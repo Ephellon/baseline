@@ -19437,11 +19437,23 @@
      * The shared storage of Map and Set: entries [key, value] with deletion holes,
      * so iterators keep their place as the spec requires (§24.1.5.1).
      */
-    function Collection() {
+    function Collection(owner /*:?object*/) {
         this.entries = [];
         this.index   = {};
         this.size    = 0;
+        this.owner   = owner;
     }
+
+    /*
+     * Collection.prototype.resized
+     * A Map's or Set's `size` is a getter (§24.1.3.10), which native code reads as
+     * its marker (D1); so each instance also keeps an own, hidden `size` in step,
+     * which native code reads as a number (CONTRACT.md D26).
+     */
+    Collection.prototype.resized = function() /*:void*/ {
+        if(this.owner != null)
+            this.owner.size = this.size;
+    };
 
     Collection.prototype.find = function(key /*:any*/) /*:number*/ {
         var slot = entryKey(key);
@@ -19476,6 +19488,7 @@
             this.index[slot] = this.entries.length - 1;
 
         ++this.size;
+        this.resized();
     };
 
     Collection.prototype.remove = function(key /*:any*/) /*:boolean*/ {
@@ -19492,6 +19505,7 @@
 
         this.entries[position] = null;
         --this.size;
+        this.resized();
 
         return true;
     };
@@ -19502,6 +19516,7 @@
 
         this.index = {};
         this.size  = 0;
+        this.resized();
     };
 
     /*
@@ -19550,8 +19565,15 @@
     function initCollection(object /*:object*/, type /*:string*/, iterable /*:any*/) /*:object*/ {
         var record;
 
-        object['\x01bl\x01store'] = new Collection();
+        object['\x01bl\x01store'] = new Collection(type === 'Map' || type === 'Set' ? object : null);
         object['\x01bl\x01kind']  = type;
+        hide(object, '\x01bl\x01store');
+        hide(object, '\x01bl\x01kind');
+
+        if(type === 'Map' || type === 'Set') {
+            object.size = 0;
+            hide(object, 'size');
+        }
 
         if(iterable != null) {
             record = runtime.iterator(iterable);
@@ -19731,43 +19753,80 @@
      * compiled program and the host call this.
      */
     runtime.drain = function() /*:void*/ {
-        var next, wait, index;
+        runJobs();
+
+        while(runNextTimer())
+            ;
+    };
+
+    /*
+     * runNextTimer
+     * One turn of the event loop after the jobs: the timer due first (earliest,
+     * then oldest) runs once it is due, then the jobs it queued. Without
+     * WScript.Sleep (other hosts) a timer not due yet only returns, so the
+     * caller asks again. False when no timer is left.
+     */
+    function runNextTimer() /*:boolean*/ {
+        var next = 0
+            , timer, wait;
+
+        if(!timers.length)
+            return false;
+
+        for(var index = 1; index < timers.length; ++index)
+            if(timers[index].due < timers[next].due || (timers[index].due === timers[next].due && timers[index].order < timers[next].order))
+                next = index;
+
+        wait = timers[next].due - (+new Date);
+
+        if(wait > 0) {
+            if(typeof WScript === 'undefined' || typeof WScript.Sleep === 'undefined')
+                return true;
+
+            WScript.Sleep(wait);
+        }
+
+        timer = timers[next];
+
+        if(timer.repeat) {
+            timer.due   = (+new Date) + timer.delay;
+            timer.order = ++timerOrder;
+        } else {
+            nativeSplice.call(timers, next, 1);
+        }
+
+        try {
+            timer.callback.apply(global, timer.args);
+        } catch(error) {
+            reportError(error);
+        }
 
         runJobs();
 
-        loop: while(timers.length) {
-            next = 0;
+        return true;
+    }
 
-            for(index = 1; index < timers.length; ++index)
-                if(timers[index].due < timers[next].due || (timers[index].due === timers[next].due && timers[index].order < timers[next].order))
-                    next = index;
+    /*
+     * runtime.wait
+     * A synchronous await for hosts that need one (WSH scripts, polyfills.js
+     * await()): runs the event loop until `value` settles, then returns its
+     * result or throws its reason. A value that is not a thenable comes back as
+     * it is. Not a spec'd function. A promise nothing can settle any more (no
+     * jobs, no timers) is a TypeError rather than a hang.
+     */
+    runtime.wait = function(value /*:any*/) /*:any*/ {
+        var promise = promiseResolve(value);
 
-            wait = timers[next].due - (+new Date);
+        runJobs();
 
-            if(wait > 0) {
-                if(typeof WScript !== 'undefined' && typeof WScript.Sleep !== 'undefined')
-                    WScript.Sleep(wait);
-                else
-                    continue loop;
-            }
+        while(promise['\x01bl\x01state'] === 'pending')
+            if(!runNextTimer())
+                throw new TypeError("baseline.wait: the promise can no longer settle (no jobs or timers are left)");
 
-            var timer = timers[next];
+        if(promise['\x01bl\x01state'] === 'rejected')
+            throw promise['\x01bl\x01result'];
 
-            if(timer.repeat) {
-                timer.due   = (+new Date) + timer.delay;
-                timer.order = ++timerOrder;
-            } else {
-                nativeSplice.call(timers, next, 1);
-            }
-
-            try {
-                timer.callback.apply(global, timer.args);
-            } catch(error) {
-                reportError(error);
-            }
-
-            runJobs();
-        }
+        return promise['\x01bl\x01result'];
     };
 
     /*

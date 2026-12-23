@@ -133,6 +133,7 @@ The only ways in which compiled code (**C**), `baseline.eval` (**E**), or native
 | D23 | C | Indirect `eval` and `new Function` in compiled code are JScript's: they accept ES3 source only, and `eval` runs in the calling function's scope. | The runtime does not replace the global `eval` and `Function` (D8): native code relies on JScript's eval, for example to load scripts into the global scope. Under `baseline.eval`, an indirect eval is interpreted as eval code (§19.2.1.1). |
 | D24 | E | A sloppy direct eval may declare a `var` with the name of a `let` or `const` in a block between it and its function; the spec makes that a SyntaxError (§19.2.1.3 step 3). | Not implemented yet. |
 | D25 | C E | A function whose parameters have default values or patterns keeps its parameters and its body's `var`s in one environment. The spec uses two (§10.2.11 step 28), which a closure in a default value can tell apart only by naming a body `var` that shadows a parameter. | Both engines use one environment per function call. |
+| D26 | C E | Each `Map` and `Set` has an own, non-enumerable `size` data property, kept in step with its contents, besides the `size` getter on its prototype. So `hasOwnProperty('size')` is true, and assigning to `size` changes what it reads. | Native code reads a getter as its marker (D1), and Ghetto95's native code reads `.size`. |
 
 These are **not** deviations, because the spec allows them: weak collections (`WeakMap`, `WeakSet`) never release their targets, since the spec never requires garbage collection.
 
