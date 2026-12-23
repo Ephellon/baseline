@@ -10107,6 +10107,10 @@
         if(node.operator === 'in' && node.left.type === 'PrivateName')
             return this.call('privHas', [this.expression(node.right, true), this.privateKey(node.left)]);
 
+        // instanceof honors Symbol.hasInstance (§13.10.2).
+        if(node.operator === 'instanceof')
+            return this.call('instanceOf', [this.expression(node.left, true), this.expression(node.right, true)]);
+
         return esBinary(node.operator, this.expression(node.left, true), this.expression(node.right, true));
     };
 
@@ -15692,26 +15696,7 @@
     };
 
     Interpreter.prototype.instanceOf = function(value /*:any*/, target /*:any*/) /*:boolean*/ {
-        var check;
-
-        if(!(target instanceof Object) && typeof target !== 'function')
-            throw new TypeError("Right-hand side of 'instanceof' is not an object");
-
-        check = layerGet(target, SymbolHasInstance.key);
-
-        if(check != null)
-            return !!this.call(check, target, [value], null);
-
-        if(typeof target !== 'function')
-            throw new TypeError("Right-hand side of 'instanceof' is not callable");
-
-        if(!(value instanceof Object) && typeof value !== 'function')
-            return false;
-
-        if(!(layerGet(target, 'prototype') instanceof Object))
-            throw new TypeError("Function has non-object prototype in instanceof check");
-
-        return value instanceof target;
+        return runtime.instanceOf(value, target);
     };
 
     INTERPRETER_STEPS.AssignmentExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
@@ -17062,6 +17047,38 @@
             return value.key;
 
         return String(value);
+    };
+
+    /*
+     * runtime.instanceOf
+     * InstanceofOperator (§13.10.2): the target's Symbol.hasInstance method
+     * decides when it has one; otherwise OrdinaryHasInstance, natively.
+     */
+    runtime.instanceOf = function(value /*:any*/, target /*:any*/) /*:boolean*/ {
+        var check;
+
+        if(!(target instanceof Object) && typeof target !== 'function')
+            throw new TypeError("Right-hand side of 'instanceof' is not an object");
+
+        check = layerGet(target, SymbolHasInstance.key);
+
+        if(check != null) {
+            if(typeof check !== 'function')
+                throw new TypeError("Symbol.hasInstance is not a function");
+
+            return !!check.call(target, value);
+        }
+
+        if(typeof target !== 'function')
+            throw new TypeError("Right-hand side of 'instanceof' is not callable");
+
+        if(!(value instanceof Object) && typeof value !== 'function')
+            return false;
+
+        if(!(layerGet(target, 'prototype') instanceof Object))
+            throw new TypeError("Function has non-object prototype in instanceof check");
+
+        return value instanceof target;
     };
 
     /*
