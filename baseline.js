@@ -10282,16 +10282,28 @@
 
     /*
      * Lowerer.prototype.newExpression
-     * R-NEW-1: the callee is checked to be a constructor (arrows and methods are
-     * not; §13.3.5.1.1) before the arguments are evaluated.
+     * R-NEW-1 (§13.3.5.1.1 EvaluateNew): the callee, then the arguments, then
+     * the check that the callee is a constructor (arrows and methods are not).
+     * With arguments, the check rides in the last one, so `new` stays native:
+     *   new (t1 = F)(a, (t2 = b, bl$.constructor(t1), t2))
      */
     Lowerer.prototype.newExpression = function(node /*:object*/) /*:object*/ {
-        var callee = this.call('constructor', [this.expression(node.callee, true)]);
+        var args = node.arguments
+            , callee, list, last, target;
 
-        if(this.hasSpread(node.arguments))
-            return this.call('construct', [callee, this.spreadArray(node.arguments)]);
+        if(this.hasSpread(args))
+            return this.call('construct', [this.expression(node.callee, true), this.spreadArray(args)]);
 
-        return esNew(callee, this.argumentList(node.arguments));
+        if(!args.length)
+            return esNew(this.call('constructor', [this.expression(node.callee, true)]), []);
+
+        target = this.temp();
+        callee = esAssign(esId(target), this.expression(node.callee, true));
+        list   = this.argumentList(args);
+        last   = this.temp();
+        list[list.length - 1] = esSequence([esAssign(esId(last), list[list.length - 1]), this.call('constructor', [esId(target)]), esId(last)]);
+
+        return esNew(callee, list);
     };
 
     /*
@@ -16995,8 +17007,17 @@
     function layerGet(object /*:any*/, key /*:string*/) /*:any*/ {
         var value;
 
-        if(!(object instanceof Object))
-            return typeof object === 'string' ? runtime.stringIndex(object, key) : object[key];
+        // A primitive reads its prototype's properties natively; a getter there
+        // is called with the primitive itself as `this`. A host object is read
+        // natively and nothing else.
+        if(!(object instanceof Object)) {
+            if(typeof object !== 'string' && typeof object !== 'number' && typeof object !== 'boolean')
+                return object[key];
+
+            value = typeof object === 'string' ? runtime.stringIndex(object, key) : object[key];
+
+            return value instanceof Accessor ? value.read(object) : value;
+        }
 
         value = object[key];
 
@@ -17275,10 +17296,7 @@
      * F's prototype is called, and an object returned by F replaces the instance.
      */
     runtime.construct = function(Callee /*:function*/, args /*:Array*/) /*:object*/ {
-        if(typeof Callee !== 'function')
-            throw new TypeError("Not a constructor");
-
-        return nativeConstruct(Callee, args);
+        return nativeConstruct(runtime.constructor(Callee), args);
     };
 
     var hostCallers  = []
