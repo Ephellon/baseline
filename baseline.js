@@ -12149,6 +12149,93 @@
         return this.run();
     };
 
+    /*
+     * Interpreter
+     * Holds the step table and the program-wide state of one baseline.eval run.
+     */
+    function Interpreter(program /*:object*/, source /*:string*/) {
+        this.program = program;
+        this.source  = source;
+        this.steps   = INTERPRETER_STEPS;
+    }
+
+    // The step functions, by node type. Statement steps finish with
+    // machine.complete(completion); expression steps with machine.yieldValue(value).
+    var INTERPRETER_STEPS = {};
+
+    /*
+     * statementList
+     * Runs a list of statements in order, stopping at the first abrupt completion.
+     * Used by Program, BlockStatement, and function bodies.
+     */
+    function statementList(machine /*:Machine*/, frame /*:object*/, list /*:Array*/) /*:boolean*/ {
+        if(frame.state > 0 && machine.completion.type !== 'normal') {
+            machine.complete(machine.completion);
+
+            return true;
+        }
+
+        if(frame.state >= list.length) {
+            machine.complete(NORMAL);
+
+            return true;
+        }
+
+        machine.push(list[frame.state++], frame.env);
+
+        return false;
+    }
+
+    INTERPRETER_STEPS.BlockStatement = function(machine /*:Machine*/, frame /*:object*/) /*:void*/ {
+        if(frame.state === 0 && frame.blockEnv == null) {
+            frame.blockEnv = new Env(frame.env);
+            frame.env      = frame.blockEnv;
+            this.instantiateBlock(frame.node.body, frame.env, frame.node.scope);
+        }
+
+        statementList(machine, frame, frame.node.body);
+    };
+
+    INTERPRETER_STEPS.EmptyStatement = function(machine /*:Machine*/) /*:void*/ {
+        machine.complete(NORMAL);
+    };
+
+    INTERPRETER_STEPS.DebuggerStatement = INTERPRETER_STEPS.EmptyStatement;
+
+    INTERPRETER_STEPS.ExpressionStatement = function(machine /*:Machine*/, frame /*:object*/) /*:void*/ {
+        if(frame.state === 0) {
+            frame.state = 1;
+            machine.push(frame.node.expression, frame.env);
+
+            return;
+        }
+
+        machine.complete(NORMAL);
+    };
+
+    /*
+     * Interpreter.prototype.instantiateBlock
+     * BlockDeclarationInstantiation (§14.2.3): lexical names enter their TDZ and
+     * function declarations are created on block entry.
+     */
+    Interpreter.prototype.instantiateBlock = function(list /*:Array*/, env /*:Env*/, scope /*:?object*/) /*:void*/ {
+        if(scope != null) {
+            for(var key in scope.bindings) {
+                if(!own(scope.bindings, key))
+                    continue;
+
+                var binding = scope.bindings[key];
+
+                if(binding.isLexical())
+                    env.declare(binding.name, runtime.UNINIT, binding.kind === 'const' || binding.kind === 'using' || binding.kind === 'class-name');
+            }
+        }
+
+        for(var index = 0; index < list.length; ++index)
+            if(list[index].type === 'FunctionDeclaration')
+                env.declare(list[index].id.name, this.makeFunction(list[index], env), false);
+    };
+
     // :interpreter-end
 
     // ================================================================
