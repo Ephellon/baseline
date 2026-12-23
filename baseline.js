@@ -8000,6 +8000,9 @@
         var binding = node.binding
             , target;
 
+        if(binding != null && binding.importFrom != null)
+            return this.importRead(binding);
+
         if(binding == null) {
             // R-STRICT-2: a strict function's arguments object is not linked to its
             // parameters (§10.4.4.6), so it reads from an unlinked copy.
@@ -8303,7 +8306,16 @@
         else if(node.annexIf)
             this.hoistFunctions(node.body, out);
 
-        this.statements(this.withoutHoisted(node.body), out);
+        var self = this
+            , list = this.withoutHoisted(node.body);
+
+        out.push.apply(out, this.usingBlock(list, function() {
+            var inner = [];
+
+            self.statements(list, inner);
+
+            return inner;
+        }));
 
         return esBlock(out, node);
     };
@@ -8919,7 +8931,17 @@
 
         if(node.body.type === 'BlockStatement') {
             this.enterFunctionBody(scope, body, node.body.body);
-            this.statements(this.withoutHoisted(node.body.body), body);
+
+            var self = this
+                , list = this.withoutHoisted(node.body.body);
+
+            body.push.apply(body, this.usingBlock(list, function() {
+                var inner = [];
+
+                self.statements(list, inner);
+
+                return inner;
+            }));
         } else {
             body.push(esReturn(this.expression(node.body, true), node.body));
         }
@@ -10627,12 +10649,205 @@
         throw internalError("undeclared private name " + name);
     };
 
-    Lowerer.prototype.moduleStatement = function(node /*:object*/) /*:void*/ {
-        this.notYet(node, "An import or export");
+    // ---- 6m. Modules (§16.2) and using (Explicit Resource Management) ----
+
+    /*
+     * Lowerer.prototype.moduleStatement
+     * R-MOD-1: imports become namespace objects from the loader (read live through
+     * their export accessors, R-NAME-1); exports become accessors on this module's
+     * namespace, defined when the module starts so cycles see them (§16.2.1.6).
+     */
+    Lowerer.prototype.moduleStatement = function(node /*:object*/, out /*:Array*/) /*:void*/ {
+        var exportsName = this.moduleExports()
+            , index, specifier, ns, declaration;
+
+        switch(node.type) {
+            case 'ImportDeclaration': {
+                ns = this.fresh('module');
+                this.hoistVar(ns);
+                this.fn.prologue.push(esStatement(esAssign(esId(ns), this.call('importModule', [esString(node.source.value)])), node));
+
+                for(index = 0; index < node.specifiers.length; ++index) {
+                    specifier = node.specifiers[index];
+
+                    var binding = specifier.local.binding;
+
+                    binding.importFrom = ns;
+                    binding.importName = specifier.type === 'ImportDefaultSpecifier' ? 'default' : specifier.type === 'ImportNamespaceSpecifier' ? null : this.propertyName(specifier.imported);
+                }
+            } break;
+
+            case 'ExportNamedDeclaration': {
+                if(node.source != null) {
+                    ns = this.fresh('module');
+                    this.hoistVar(ns);
+                    this.fn.prologue.push(esStatement(esAssign(esId(ns), this.call('importModule', [esString(node.source.value)])), node));
+
+                    for(index = 0; index < node.specifiers.length; ++index) {
+                        specifier = node.specifiers[index];
+                        this.fn.prologue.push(esStatement(this.call('reexport', [esId(exportsName), esString(this.propertyName(specifier.exported)), esId(ns), esString(this.propertyName(specifier.local))])));
+                    }
+
+                    break;
+                }
+
+                if(node.declaration != null) {
+                    declaration = node.declaration;
+                    this.statement(declaration, out);
+
+                    var names = declaration.type === 'VariableDeclaration' ? boundNamesOf(declaration, []) : [declaration.id];
+
+                    for(index = 0; index < names.length; ++index)
+                        this.exportLive(exportsName, names[index].name, names[index].binding);
+
+                    break;
+                }
+
+                for(index = 0; index < node.specifiers.length; ++index) {
+                    specifier = node.specifiers[index];
+                    this.exportLive(exportsName, this.propertyName(specifier.exported), specifier.local.binding);
+                }
+            } break;
+
+            case 'ExportDefaultDeclaration': {
+                declaration = node.declaration;
+
+                if((declaration.type === 'FunctionDeclaration' || declaration.type === 'ClassDeclaration') && declaration.id != null) {
+                    this.statement(declaration, out);
+                    this.exportLive(exportsName, 'default', declaration.id.binding);
+                } else {
+                    var value = declaration.type === 'FunctionDeclaration' ? this.functionValue(declaration, null) : declaration.type === 'ClassDeclaration' ? this.classValue(declaration, 'default') : this.namedValue(declaration, { type: 'Identifier', name: 'default' });
+
+                    out.push(esStatement(this.call('exportValue', [esId(exportsName), esString('default'), value]), node));
+                }
+            } break;
+
+            case 'ExportAllDeclaration': {
+                ns = this.call('importModule', [esString(node.source.value)]);
+
+                if(node.exported != null)
+                    this.fn.prologue.push(esStatement(this.call('exportValue', [esId(exportsName), esString(this.propertyName(node.exported)), ns]), node));
+                else
+                    this.fn.prologue.push(esStatement(this.call('exportAll', [esId(exportsName), ns]), node));
+            } break;
+        } // :switch node.type
     };
 
-    Lowerer.prototype.usingDeclaration = function(node /*:object*/) /*:void*/ {
-        this.notYet(node, "A 'using' declaration");
+    /*
+     * Lowerer.prototype.moduleExports
+     * This module's namespace object, created on line 1 by the loader.
+     */
+    Lowerer.prototype.moduleExports = function() /*:string*/ {
+        if(this.exportsName == null) {
+            this.exportsName = this.fresh('exports');
+            this.programVar(this.exportsName);
+            this.programPrologue(esStatement(esAssign(esId(this.exportsName), this.call('moduleExports', []))));
+        }
+
+        return this.exportsName;
+    };
+
+    /*
+     * Lowerer.prototype.programPrologue
+     * A statement placed at the very start of the program.
+     */
+    Lowerer.prototype.programPrologue = function(statement /*:object*/) /*:void*/ {
+        var fn = this.fn;
+
+        while(fn.outer != null)
+            fn = fn.outer;
+
+        fn.prologue.unshift(statement);
+    };
+
+    /*
+     * Lowerer.prototype.exportLive
+     * An exported local binding: a getter that reads it, so importers see later
+     * assignments (live bindings, §16.2.1.6.2).
+     */
+    Lowerer.prototype.exportLive = function(exportsName /*:string*/, name /*:string*/, binding /*:object*/) /*:void*/ {
+        var getter = esFunction([], [esReturn(binding.importFrom != null ? this.importRead(binding) : this.bindingTarget(binding))]);
+
+        this.programPrologue(esStatement(this.call('exportLive', [esId(exportsName), esString(name), getter])));
+    };
+
+    /*
+     * Lowerer.prototype.importRead
+     * A read of an imported binding: the namespace's export, through its accessor.
+     */
+    Lowerer.prototype.importRead = function(binding /*:object*/) /*:object*/ {
+        if(binding.importName == null)
+            return esId(binding.importFrom);
+
+        return this.call('get', [esId(binding.importFrom), esString(binding.importName)]);
+    };
+
+    /*
+     * Lowerer.prototype.usingDeclaration
+     * R-USING-1: each `using x = v` registers v's dispose method on the enclosing
+     * block's disposal stack (set up by usingBlock) and binds x to v.
+     */
+    Lowerer.prototype.usingDeclaration = function(node /*:object*/, out /*:Array*/) /*:void*/ {
+        var stack = this.usingStack
+            , list  = [];
+
+        if(stack == null)
+            throw internalError("'using' outside a block with a disposal stack");
+
+        for(var index = 0; index < node.declarations.length; ++index) {
+            var declarator = node.declarations[index];
+
+            declarator.id.binding.declarationNode = declarator;
+            list.push(this.bindPattern(declarator.id, esCall(esMember(esId(stack), 'use'), [this.expression(declarator.init, true), esBoolean(node.kind === 'await using')]), true));
+        }
+
+        out.push(esStatement(esSequence(list), node));
+    };
+
+    /*
+     * Lowerer.prototype.usingBlock
+     * R-USING-2: a statement list with `using` declarations runs inside
+     *   try { … } catch(e) { stack.fail(e) } finally { [await] stack.dispose() }
+     * so its resources are disposed in reverse order when the block exits, and a
+     * disposal error is combined with the block's own in a SuppressedError.
+     */
+    Lowerer.prototype.usingBlock = function(list /*:Array*/, lower /*:function*/) /*:Array*/ {
+        var hasUsing = false
+            , isAsync  = false
+            , stack, saved, inner, error;
+
+        for(var index = 0; index < list.length; ++index) {
+            if(list[index].type === 'VariableDeclaration' && (list[index].kind === 'using' || list[index].kind === 'await using')) {
+                hasUsing = true;
+
+                if(list[index].kind === 'await using')
+                    isAsync = true;
+            }
+        }
+
+        if(!hasUsing)
+            return lower();
+
+        stack = this.fresh('disposal');
+        error = this.fresh('error');
+        this.hoistVar(stack);
+        saved = this.usingStack;
+        this.usingStack = stack;
+        inner = lower();
+        this.usingStack = saved;
+
+        var dispose = esCall(esMember(esId(stack), isAsync ? 'disposeAsync' : 'dispose'), []);
+
+        return [
+            esStatement(esAssign(esId(stack), this.call('disposalStack', [])))
+            , {
+                type: 'TryStatement'
+                , block: esBlock(inner)
+                , handler: { type: 'CatchClause', param: esId(error), body: esBlock([esStatement(esCall(esMember(esId(stack), 'fail'), [esId(error)]))]) }
+                , finalizer: esBlock([esStatement(isAsync ? { type: 'AwaitExpression', argument: dispose } : dispose)])
+                , synthetic: true
+            }
+        ];
     };
 
     /*
@@ -12472,6 +12687,223 @@
 
     runtime.protoOf = function(object /*:any*/) /*:any*/ {
         return Object.getPrototypeOf(object);
+    };
+
+    // -- using (Explicit Resource Management) --
+
+    /*
+     * SuppressedErrorFunction
+     * SuppressedError: a disposal error that hides an earlier one.
+     */
+    var SuppressedErrorFunction = function(error /*:any*/, suppressed /*:any*/, message /*:any*/) {
+        var result = new Error(message === void null ? "An error was suppressed during disposal" : String(message));
+
+        result.name = 'SuppressedError';
+        result.error = error;
+        result.suppressed = suppressed;
+
+        return result;
+    };
+
+    install(global, 'SuppressedError', SuppressedErrorFunction);
+
+    /*
+     * runtime.disposalStack
+     * The resources of one block (DisposeCapability): use() registers a value's
+     * dispose method; fail() records the block's error; dispose() runs the
+     * methods in reverse order and throws what remains (DisposeResources).
+     */
+    runtime.disposalStack = function() /*:object*/ {
+        var resources = []
+            , failed    = false
+            , error     = void null;
+
+        /*
+         * record
+         * Combines a new error with the pending one (a SuppressedError).
+         */
+        function record(next /*:any*/) /*:void*/ {
+            error  = failed ? new SuppressedErrorFunction(next, error) : next;
+            failed = true;
+        }
+
+        return {
+            use: function(value /*:any*/, isAsync /*:boolean*/) /*:any*/ {
+                var method;
+
+                if(value == null)
+                    return value;
+
+                if(!(value instanceof Object) && typeof value !== 'function')
+                    throw new TypeError("A 'using' value must be an object, null, or undefined");
+
+                method = isAsync ? layerGet(value, SymbolAsyncDispose.key) : null;
+
+                if(method == null)
+                    method = layerGet(value, SymbolDispose.key);
+
+                if(typeof method !== 'function')
+                    throw new TypeError("The value of a 'using' declaration has no [Symbol.dispose] method");
+
+                resources.push({ value: value, method: method, isAsync: isAsync });
+
+                return value;
+            }
+            , fail: function(next /*:any*/) /*:void*/ {
+                record(next);
+            }
+            , dispose: function() /*:void*/ {
+                while(resources.length) {
+                    var resource = resources.pop();
+
+                    try {
+                        resource.method.call(resource.value);
+                    } catch(next) {
+                        record(next);
+                    }
+                }
+
+                if(failed)
+                    throw error;
+            }
+            , disposeAsync: function() /*:object*/ {
+                var step = function() {
+                    if(!resources.length) {
+                        if(failed)
+                            throw error;
+
+                        return void null;
+                    }
+
+                    var resource = resources.pop()
+                        , outcome;
+
+                    try {
+                        outcome = resource.method.call(resource.value);
+                    } catch(next) {
+                        record(next);
+
+                        return step();
+                    }
+
+                    return promiseResolve(resource.isAsync ? outcome : void null).then(step, function(next) {
+                        record(next);
+
+                        return step();
+                    });
+                };
+
+                return promiseResolve(void null).then(step);
+            }
+        };
+    };
+
+    // -- Modules (§16.2) --
+
+    var modules   = {}
+        , moduleStack = [];
+
+    /*
+     * runtime.moduleExports
+     * The namespace object of the module being evaluated.
+     */
+    runtime.moduleExports = function() /*:object*/ {
+        return moduleStack.length ? moduleStack[moduleStack.length - 1].exports : runtime.withPrototype({}, null);
+    };
+
+    runtime.exportLive = function(exportsObject /*:object*/, name /*:string*/, getter /*:function*/) /*:void*/ {
+        exportsObject[name] = new Accessor(getter, null, true);
+    };
+
+    runtime.exportValue = function(exportsObject /*:object*/, name /*:string*/, value /*:any*/) /*:void*/ {
+        exportsObject[name] = value;
+    };
+
+    runtime.reexport = function(exportsObject /*:object*/, name /*:string*/, from /*:object*/, imported /*:string*/) /*:void*/ {
+        exportsObject[name] = new Accessor(function() {
+            return layerGet(from, imported);
+        }, null, true);
+    };
+
+    runtime.exportAll = function(exportsObject /*:object*/, from /*:object*/) /*:void*/ {
+        for(var key in from)
+            if(own(from, key) && key !== 'default' && !isHiddenKey(key) && !own(exportsObject, key))
+                exportsObject[key] = (function(name) {
+                    return new Accessor(function() {
+                        return layerGet(from, name);
+                    }, null, true);
+                })(key);
+    };
+
+    /*
+     * runtime.loader
+     * How a specifier becomes source text: replaceable by the host. The default
+     * reads a file relative to the importing module (WSH: ADODB.Stream as UTF-8).
+     */
+    runtime.loader = function(path /*:string*/) /*:string*/ {
+        var stream = new ActiveXObject("ADODB.Stream")
+            , text;
+
+        stream.Type    = 2;
+        stream.Charset = "utf-8";
+        stream.Open();
+        stream.LoadFromFile(path);
+        text = stream.ReadText();
+        stream.Close();
+
+        return text;
+    };
+
+    /*
+     * resolveSpecifier
+     * A relative specifier against the importing module's folder.
+     */
+    function resolveSpecifier(specifier /*:string*/) /*:string*/ {
+        var base = moduleStack.length ? moduleStack[moduleStack.length - 1].path : '';
+
+        if(/^\.\.?[\\\/]/.test(specifier) && base.length)
+            return base.replace(/[^\\\/]*$/, '') + specifier.replace(/^\.[\\\/]/, '');
+
+        return specifier;
+    }
+
+    /*
+     * runtime.importModule
+     * Loads, compiles and evaluates a module once (keyed by resolved path), and
+     * returns its namespace. A module imported during its own evaluation (a cycle)
+     * gets the namespace as it is so far.
+     */
+    runtime.importModule = function(specifier /*:string*/) /*:object*/ {
+        var path = resolveSpecifier(specifier)
+            , record, code;
+
+        if(own(modules, '$' + path))
+            return modules['$' + path].exports;
+
+        record = { path: path, exports: runtime.withPrototype({}, null) };
+        record.exports[SymbolToStringTag.key] = 'Module';
+        hide(record.exports, SymbolToStringTag.key);
+        modules['$' + path] = record;
+        code = String(baseline(runtime.loader(path), { use: ['module'] }));
+        moduleStack.push(record);
+
+        try {
+            (0, eval)(code);
+        } finally {
+            moduleStack.pop();
+        }
+
+        return record.exports;
+    };
+
+    runtime.importDynamic = function(specifier /*:any*/) /*:object*/ {
+        return PromiseFunction['try'](function() {
+            return runtime.importModule(String(specifier));
+        });
+    };
+
+    runtime.importMeta = function() /*:object*/ {
+        return { url: moduleStack.length ? moduleStack[moduleStack.length - 1].path : '' };
     };
 
     // -- Private names (§6.2.12) --
