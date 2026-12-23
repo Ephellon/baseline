@@ -2620,7 +2620,7 @@
             , body;
 
         this.enterFunction(this.module ? 'module' : 'script', false, false);
-        this.fn.strict = this.module;
+        this.fn.strict = this.module || this.caller.use.strict === true;
         body = this.parseBody(true, function(parser) {
             return parser.peek().type === 'eof';
         });
@@ -9761,13 +9761,23 @@
      * (CONTRACT.md §5).
      */
     Lowerer.prototype.regexLiteral = function(node /*:object*/) /*:object*/ {
-        var features = node.info.features;
-
-        if(/[^gim]/.test(node.flags) || features.namedGroups || features.lookbehind || features.properties || features.modifiers || features.unicodeSets)
+        if(!regexSupported(node))
             throw inputError(UnsupportedError, "This regular expression uses a feature ES3 cannot express yet (flags '" + node.flags + "')", this.source, node.start, node.line, node.column);
 
         return { type: 'RegExpLiteral', pattern: node.pattern, flags: node.flags };
     };
+
+    /*
+     * regexSupported
+     * Whether JScript's RegExp runs a pattern as written: flags g, i and m only,
+     * and none of the ES2018+ pattern features (R-REGEX-1, CONTRACT.md §5).
+     * baseline.eval checks the same before it runs a program.
+     */
+    function regexSupported(node /*:object*/) /*:boolean*/ {
+        var features = node.info.features;
+
+        return !(/[^gim]/.test(node.flags) || features.namedGroups || features.lookbehind || features.properties || features.modifiers || features.unicodeSets);
+    }
 
     /*
      * Lowerer.prototype.templateLiteral
@@ -11954,37 +11964,74 @@
     // stack. Objects, property access and built-ins are the runtime's (section 9),
     // shared with compiled code.
 
+    // ---- 8a. Environments and completions ----
+
     /*
      * Env
-     * A declarative environment record (§9.1.1.1): name → value, with
-     * runtime.UNINIT marking a lexical binding in its TDZ, and the set of
-     * immutable (const) names.
+     * An environment record (§9.1): name → value, with runtime.UNINIT marking a
+     * lexical binding in its TDZ. `consts` holds the immutable names: true is a
+     * TypeError on every write, 'sloppy' only in strict code (a named function
+     * expression's own name, §15.2.5). A function environment also holds the
+     * `this` binding and what `super` and new.target need (§9.1.1.3); an object
+     * environment (`with`, §9.1.1.2) resolves names on `object`.
      */
     function Env(parent /*:?Env*/) {
-        this.parent = parent;
-        this.values = {};
-        this.consts = {};
+        this.parent       = parent;
+        this.values       = {};
+        this.consts       = {};
+        this.strict       = parent != null && parent.strict;
+        this.object       = null;
+        this.hasThis      = false;
+        this.isVarScope   = false;
+        this.privateNames = null;
+        this.disposables  = null;
+        this.owner        = null;
+        this.mapped       = null;
     }
 
-    Env.prototype.declare = function(name /*:string*/, value /*:any*/, immutable /*:boolean*/) /*:void*/ {
+    Env.prototype.declare = function(name /*:string*/, value /*:any*/, immutable /*:any*/) /*:void*/ {
         this.values['$' + name] = value;
 
         if(immutable)
-            this.consts['$' + name] = true;
+            this.consts['$' + name] = immutable;
     };
 
+    /*
+     * Env.prototype.find
+     * The environment that holds `name`, searching outward (§9.4.2
+     * ResolveBinding), or null when only the global object can have it.
+     */
     Env.prototype.find = function(name /*:string*/) /*:?Env*/ {
-        for(var env = this; env != null; env = env.parent)
-            if(own(env.values, '$' + name))
+        var key = '$' + name;
+
+        for(var env = this; env != null; env = env.parent) {
+            if(env.object != null) {
+                if(withHas(env.object, name))
+                    return env;
+            } else if(own(env.values, key)) {
                 return env;
+            }
+        }
 
         return null;
     };
 
     /*
-     * Env.prototype.lookup / assign
-     * GetBindingValue / SetMutableBinding (§9.1.1.1.6, §9.1.1.1.5); unresolved
-     * names fall back to the global object (§9.1.1.4).
+     * withHas
+     * HasBinding of an object environment (§9.1.1.2.1).
+     */
+    function withHas(object /*:any*/, name /*:string*/) /*:boolean*/ {
+        if(!(object instanceof Object))
+            return typeof object === 'string' ? (name === 'length' || /^(0|[1-9][0-9]*)$/.test(name) && +name < object.length || name in String.prototype) : name in object;
+
+        return name in object;
+    }
+
+    /*
+     * Env.prototype.lookup / assign / initialize
+     * GetBindingValue, SetMutableBinding and InitializeBinding (§9.1.1.1); an
+     * unresolved name falls back to the global object (§9.1.1.4), and a write to
+     * a mapped parameter updates the arguments object (§10.4.4.7).
      */
     Env.prototype.lookup = function(name /*:string*/) /*:any*/ {
         var env = this.find(name)
@@ -11997,16 +12044,24 @@
             return global[name];
         }
 
+        if(env.object != null)
+            return layerGet(env.object, name);
+
         value = env.values['$' + name];
 
         if(value === runtime.UNINIT)
             runtime.tdz(name);
 
+        if(value instanceof ImportBinding)
+            return value.read();
+
         return value;
     };
 
     Env.prototype.assign = function(name /*:string*/, value /*:any*/, strict /*:boolean*/) /*:any*/ {
-        var env = this.find(name);
+        var env = this.find(name)
+            , key = '$' + name
+            , mode;
 
         if(env == null) {
             if(strict && !(name in global))
@@ -12017,21 +12072,105 @@
             return value;
         }
 
-        if(env.values['$' + name] === runtime.UNINIT)
+        if(env.object != null)
+            return putValue(env.object, name, value, strict);
+
+        if(env.values[key] === runtime.UNINIT)
             runtime.tdz(name);
 
-        if(own(env.consts, '$' + name))
+        mode = env.consts[key];
+
+        if(mode) {
+            if(mode === true || strict)
+                runtime.constWrite(name);
+
+            return value;
+        }
+
+        if(env.values[key] instanceof ImportBinding)
             runtime.constWrite(name);
 
-        env.values['$' + name] = value;
+        env.values[key] = value;
+
+        if(env.mapped != null && own(env.mapped.indices, key))
+            env.mapped.object[env.mapped.indices[key]] = value;
 
         return value;
+    };
+
+    Env.prototype.initialize = function(name /*:string*/, value /*:any*/) /*:void*/ {
+        var env = this.find(name);
+
+        if(env == null || env.object != null)
+            throw internalError("initializing an undeclared name " + name);
+
+        env.values['$' + name] = value;
+    };
+
+    /*
+     * thisEnvOf / thisValue
+     * GetThisEnvironment (§9.4.3) — arrows have none of their own — and
+     * ResolveThisBinding, a ReferenceError before a derived constructor's super().
+     */
+    function thisEnvOf(env /*:Env*/) /*:Env*/ {
+        while(!env.hasThis)
+            env = env.parent;
+
+        return env;
+    }
+
+    function thisValue(env /*:Env*/) /*:any*/ {
+        var value = thisEnvOf(env).thisValue;
+
+        if(value === runtime.UNINIT)
+            runtime.thisTDZ();
+
+        return value;
+    }
+
+    /*
+     * varEnvOf
+     * The environment `var` declarations land in: the nearest function, static
+     * block or program environment.
+     */
+    function varEnvOf(env /*:Env*/) /*:Env*/ {
+        while(!env.isVarScope)
+            env = env.parent;
+
+        return env;
+    }
+
+    /*
+     * privateNameOf
+     * The PrivateName `#name` refers to, from the innermost class declaring it
+     * (§9.2 PrivateEnvironment Records).
+     */
+    function privateNameOf(env /*:Env*/, name /*:string*/) /*:PrivateName*/ {
+        for(var scope = env; scope != null; scope = scope.parent)
+            if(scope.privateNames != null && own(scope.privateNames, '$' + name))
+                return scope.privateNames['$' + name];
+
+        throw internalError("undeclared private name #" + name);
+    }
+
+    /*
+     * ImportBinding
+     * An imported name: an indirect binding that reads the exporting module's
+     * namespace each time (§16.2.1.6.2, CreateImportBinding).
+     */
+    function ImportBinding(namespace /*:object*/, name /*:string*/) {
+        this.namespace = namespace;
+        this.name      = name;
+    }
+
+    ImportBinding.prototype.read = function() /*:any*/ {
+        return layerGet(this.namespace, this.name);
     };
 
     /*
      * Completion
      * A statement's completion record (§6.2.4): normal, return, break, continue
-     * (with a label), or throw.
+     * (with a label), or throw. EMPTY is the spec's ~empty~ value.
      */
     function Completion(type /*:string*/, value /*:any*/, label /*:?string*/) {
         this.type  = type;
@@ -12039,35 +12178,67 @@
         this.label = label;
     }
 
-    var NORMAL = new Completion('normal', void null, null);
+    var EMPTY  = { toString: function() { return '[baseline empty]'; } }
+        , NORMAL = new Completion('normal', EMPTY, null);
+
+    /*
+     * updateEmpty
+     * UpdateEmpty (§6.2.4.4): a completion with an empty value takes `value`.
+     */
+    function updateEmpty(completion /*:Completion*/, value /*:any*/) /*:Completion*/ {
+        return completion.value === EMPTY ? new Completion(completion.type, value, completion.label) : completion;
+    }
+
+    // Markers: the base of a `super` member, and an optional chain that
+    // short-circuited inside a longer chain (§13.3.9.1).
+    var SUPER        = { toString: function() { return '[baseline super]'; } }
+        , CHAIN_BROKEN = { toString: function() { return '[baseline chain]'; } };
+
+    // ---- 8b. The machine ----
 
     /*
      * Machine
-     * Runs one activation: the body of a script, module or function. `run`
-     * returns a Completion, or a suspension { suspend: 'yield' | 'await', value }
-     * when the body is a coroutine; `resume` continues it.
+     * Runs one activation: the body of a script, module, function, field
+     * initializer or static block. `run` returns a Completion, or a suspension
+     * { suspend: 'start' | 'yield' | 'await', value, raw } when the body is a
+     * coroutine; `resume` continues it.
      *
-     * Frames are { node, env, state, values } and each node type has a step
-     * function that pushes child frames and reads their results from `this.value`
-     * (an expression's value) or `this.completion` (a statement's).
+     * Frames are { node, env, state, step, handler }. A frame's step function is
+     * `step`, or the step table's entry for its node type; it pushes child frames
+     * and reads their results from `value` (an expression's) or `completion` (a
+     * statement's). A throw — a host exception, or a coroutine resumed with
+     * throw() / return() — becomes `pending`, and frames are popped until one
+     * with a `handler` takes it (try, loops that close iterators, patterns,
+     * scopes that dispose resources).
      */
-    function Machine(interpreter /*:Interpreter*/, fn /*:object*/) {
+    function Machine(interpreter /*:Interpreter*/, coroutine /*:?string*/) {
         this.interpreter = interpreter;
-        this.fn          = fn;
+        this.coroutine   = coroutine;
         this.stack       = [];
         this.value       = void null;
         this.completion  = NORMAL;
         this.pending     = null;
+        this.receiver    = void null;
+        this.receiverKey = null;
     }
 
     /*
-     * Machine.prototype.push / pop
-     * Start evaluating a node; finish the top frame with a value or completion.
+     * Machine.prototype.push / pushStep / yieldValue / complete
+     * Start evaluating a node (with an explicit step function); finish the top
+     * frame with a value or a completion.
      */
     Machine.prototype.push = function(node /*:object*/, env /*:Env*/) /*:object*/ {
-        var frame = { node: node, env: env, state: 0, values: [] };
+        var frame = { node: node, env: env, state: 0, step: null, handler: null };
 
         this.stack.push(frame);
+
+        return frame;
+    };
+
+    Machine.prototype.pushStep = function(step /*:function*/, node /*:object*/, env /*:Env*/) /*:object*/ {
+        var frame = this.push(node, env);
+
+        frame.step = step;
 
         return frame;
     };
@@ -12084,28 +12255,26 @@
 
     /*
      * Machine.prototype.run
-     * The evaluation loop. A host exception becomes a throw completion that
-     * unwinds frames to the nearest try frame (§14.15.3).
+     * The evaluation loop. A host exception becomes a pending throw completion
+     * that unwinds frames to the nearest handler (§14.15.3).
      */
     Machine.prototype.run = function() /*:object*/ {
-        var frame, step, suspension;
+        var steps = this.interpreter.steps
+            , frame, step, suspension, pending;
 
         loop: while(this.stack.length) {
             frame = this.stack[this.stack.length - 1];
 
             if(this.pending != null) {
-                // A throw (or other abrupt completion) is unwinding.
-                if(frame.node.type === 'TryStatement' && frame.state < 3) {
-                    step = this.interpreter.steps.TryStatement;
-                } else if(frame.unwind != null) {
-                    step = frame.unwind;
-                } else {
+                if(frame.handler == null) {
                     this.stack.pop();
 
                     continue loop;
                 }
+
+                step = frame.handler;
             } else {
-                step = this.interpreter.steps[frame.node.type];
+                step = frame.step != null ? frame.step : steps[frame.node.type];
 
                 if(step == null)
                     throw internalError("the interpreter has no step for " + frame.node.type);
@@ -12121,11 +12290,10 @@
 
             if(suspension != null)
                 return suspension;
-        }
+        } // :loop
 
         if(this.pending != null) {
-            var pending = this.pending;
-
+            pending = this.pending;
             this.pending = null;
 
             return pending;
@@ -12136,7 +12304,8 @@
 
     /*
      * Machine.prototype.resume
-     * Continues a suspended coroutine with the value sent in (or a throw).
+     * Continues a suspended coroutine with the value sent in, or with a throw or
+     * return completion that unwinds from the suspension point.
      */
     Machine.prototype.resume = function(kind /*:string*/, value /*:any*/) /*:object*/ {
         if(kind === 'throw')
@@ -12150,13 +12319,46 @@
     };
 
     /*
-     * Interpreter
-     * Holds the step table and the program-wide state of one baseline.eval run.
+     * MachineCoroutine
+     * A suspended interpreter activation as the runtime's generator and async
+     * drivers see it (section 9, CompiledCoroutine is the compiled one):
+     * resume(kind, value) runs to the next suspension and reports { kind, value,
+     * raw }, or throws what escaped the body. `raw` marks a yield whose value is
+     * an iterator result to pass on as it is (yield*, §15.5.5), and a return
+     * whose value was already awaited (§15.6.2 for async generators).
      */
-    function Interpreter(program /*:object*/, source /*:string*/) {
-        this.program = program;
-        this.source  = source;
-        this.steps   = INTERPRETER_STEPS;
+    function MachineCoroutine(machine /*:Machine*/) {
+        this.machine = machine;
+    }
+
+    MachineCoroutine.prototype.resume = function(kind /*:?string*/, value /*:any*/) /*:object*/ {
+        var outcome = kind == null ? this.machine.run() : this.machine.resume(kind, value);
+
+        if(outcome instanceof Completion) {
+            if(outcome.type === 'throw')
+                throw outcome.value;
+
+            return { kind: 'return', value: outcome.type === 'return' ? outcome.value : void null, raw: true };
+        }
+
+        return { kind: outcome.suspend, value: outcome.value, raw: outcome.raw === true };
+    };
+
+    // ---- 8c. The interpreter ----
+
+    /*
+     * Interpreter
+     * The step table and the program-wide state of one baseline.eval run.
+     * `flags` are the merged directive and option flags; `module` is the module
+     * record when the program is a Module.
+     */
+    function Interpreter(program /*:object*/, source /*:string*/, flags /*:object*/, module /*:?object*/) {
+        this.program    = program;
+        this.source     = source;
+        this.flags      = flags;
+        this.module     = module;
+        this.steps      = INTERPRETER_STEPS;
+        this.globalVars = {};
     }
 
     // The step functions, by node type. Statement steps finish with
@@ -12164,76 +12366,4370 @@
     var INTERPRETER_STEPS = {};
 
     /*
-     * statementList
-     * Runs a list of statements in order, stopping at the first abrupt completion.
-     * Used by Program, BlockStatement, and function bodies.
+     * Interpreter.prototype.describe
+     * The source text of a node, shortened, for error messages.
      */
-    function statementList(machine /*:Machine*/, frame /*:object*/, list /*:Array*/) /*:boolean*/ {
-        if(frame.state > 0 && machine.completion.type !== 'normal') {
-            machine.complete(machine.completion);
+    Interpreter.prototype.describe = function(node /*:?object*/) /*:string*/ {
+        var text = node == null ? 'expression' : this.source.slice(node.start, node.end);
 
-            return true;
-        }
-
-        if(frame.state >= list.length) {
-            machine.complete(NORMAL);
-
-            return true;
-        }
-
-        machine.push(list[frame.state++], frame.env);
-
-        return false;
-    }
-
-    INTERPRETER_STEPS.BlockStatement = function(machine /*:Machine*/, frame /*:object*/) /*:void*/ {
-        if(frame.state === 0 && frame.blockEnv == null) {
-            frame.blockEnv = new Env(frame.env);
-            frame.env      = frame.blockEnv;
-            this.instantiateBlock(frame.node.body, frame.env, frame.node.scope);
-        }
-
-        statementList(machine, frame, frame.node.body);
+        return text.length > 40 ? text.slice(0, 37) + '...' : text;
     };
 
-    INTERPRETER_STEPS.EmptyStatement = function(machine /*:Machine*/) /*:void*/ {
+    /*
+     * evaluate
+     * Starts evaluating an expression. A name, literal or `this` is evaluated at
+     * once (machine.value is set and the result is true); anything else is pushed
+     * as a frame whose value arrives later (false).
+     */
+    function evaluate(machine /*:Machine*/, node /*:object*/, env /*:Env*/) /*:boolean*/ {
+        switch(node.type) {
+            case 'Identifier': {
+                machine.value = env.lookup(node.name)
+            } break;
+
+            case 'StringLiteral':
+            case 'NumericLiteral':
+            case 'BooleanLiteral': {
+                machine.value = node.value
+            } break;
+
+            case 'NullLiteral': {
+                machine.value = null
+            } break;
+
+            case 'ThisExpression': {
+                machine.value = thisValue(env)
+            } break;
+
+            default: {
+                machine.push(node, env);
+
+                return false;
+            } break;
+        } // :switch node.type
+
+        return true;
+    }
+
+    // ---- 8d. Properties ----
+
+    var MAPPED = '\x01bl\x01mapped';
+
+    /*
+     * getV
+     * GetValue of a property reference (§6.2.5.5): through the property layer,
+     * with a string's indices readable; null and undefined bases throw.
+     */
+    function getV(base /*:any*/, key /*:string*/) /*:any*/ {
+        if(base == null)
+            throw new TypeError("Cannot read properties of " + base + " (reading '" + key + "')");
+
+        return layerGet(base, key);
+    }
+
+    /*
+     * putValue
+     * PutValue of a property reference (§6.2.5.6, §10.1.9 [[Set]]): an accessor's
+     * setter takes the write; otherwise the property is set natively. A primitive
+     * base has no own properties to set, so only an inherited setter can take the
+     * write, and strict code throws (§10.1.9.2 step 2.b). Writing a mapped
+     * arguments index updates its parameter (§10.4.4.2).
+     */
+    function putValue(object /*:any*/, key /*:string*/, value /*:any*/, strict /*:boolean*/) /*:any*/ {
+        var existing, map;
+
+        if(object == null)
+            throw new TypeError("Cannot set properties of " + object + " (setting '" + key + "')");
+
+        if(object instanceof Object) {
+            existing = object[key];
+
+            if(existing instanceof Accessor)
+                return existing.write(object, value, strict);
+
+            object[key] = value;
+
+            if(object instanceof ArgumentsObject && own(object, MAPPED)) {
+                map = object[MAPPED];
+
+                if(own(map.names, '$' + key))
+                    map.env.values['$' + map.names['$' + key]] = value;
+            }
+
+            return value;
+        }
+
+        if(typeof object === 'string' || typeof object === 'number' || typeof object === 'boolean') {
+            existing = layerGet(object, key);
+
+            if(existing instanceof Accessor)
+                return existing.write(object, value, strict);
+
+            if(strict)
+                throw new TypeError("Cannot create property '" + key + "' on " + typeof object + " '" + object + "'");
+
+            return value;
+        }
+
+        // A host object (COM): set natively.
+        object[key] = value;
+
+        return value;
+    }
+
+    /*
+     * deleteProperty
+     * The delete operator on a property reference (§13.5.1.2): a property that
+     * cannot be deleted is a TypeError in strict code. Deleting also clears the
+     * key's non-enumerable flag, so a property added later is enumerable.
+     */
+    function deleteProperty(object /*:any*/, key /*:string*/, strict /*:boolean*/) /*:boolean*/ {
+        var deleted;
+
+        if(object == null)
+            throw new TypeError("Cannot convert undefined or null to object");
+
+        if(!(object instanceof Object) && typeof object !== 'function') {
+            if(typeof object === 'string' && (key === 'length' || /^(0|[1-9][0-9]*)$/.test(key) && +key < object.length))
+                deleted = false;
+            else if(typeof object === 'object')
+                deleted = delete object[key];
+            else
+                deleted = true;
+        } else {
+            deleted = delete object[key];
+
+            if(deleted && own(object, HIDDEN + key))
+                delete object[HIDDEN + key];
+        }
+
+        if(!deleted && strict)
+            throw new TypeError("Cannot delete property '" + key + "' of " + object);
+
+        return deleted;
+    }
+
+    /*
+     * Interpreter.prototype.getMember / putMember
+     * Reads and writes a member reference evaluated by memberReference: a
+     * `super` member, a private name, or an ordinary property.
+     */
+    Interpreter.prototype.getMember = function(env /*:Env*/, object /*:any*/, key /*:any*/) /*:any*/ {
+        if(object === SUPER)
+            return runtime.superGet(superParent(env), runtime.toKey(key), thisValue(env));
+
+        if(key instanceof PrivateName)
+            return runtime.privGet(object, key);
+
+        return getV(object, typeof key === 'string' ? key : runtime.toKey(key));
+    };
+
+    Interpreter.prototype.putMember = function(env /*:Env*/, object /*:any*/, key /*:any*/, value /*:any*/) /*:any*/ {
+        if(object === SUPER)
+            return runtime.superSet(superParent(env), runtime.toKey(key), value, thisValue(env), true);
+
+        if(key instanceof PrivateName)
+            return runtime.privSet(object, key, value);
+
+        return putValue(object, typeof key === 'string' ? key : runtime.toKey(key), value, env.strict);
+    };
+
+    /*
+     * superParent
+     * Where `super.x` looks: the prototype of the running method's home object
+     * (§10.2.8 [[HomeObject]], §13.3.7.3 MakeSuperPropertyReference). ES3 cannot
+     * change a prototype, so the parent is recorded when the home is made.
+     */
+    function superParent(env /*:Env*/) /*:any*/ {
+        var home = thisEnvOf(env).home;
+
+        if(home == null)
+            throw internalError("super outside a method");
+
+        return home.parent;
+    }
+
+    /*
+     * memberReference
+     * Evaluates a member expression's object and then its key into frame.object
+     * and frame.key (§13.3.2.1), resuming where it left off; true once both are
+     * there. A `super` base is SUPER (after checking `this` is bound, §13.3.7.1);
+     * a private key is its PrivateName; a computed key is the raw value, made a
+     * property key where it is used (§6.2.5.5 step 3).
+     */
+    function memberReference(machine /*:Machine*/, frame /*:object*/, node /*:object*/) /*:boolean*/ {
+        var state = frame.refState || 0;
+
+        if(state === 3)
+            return true;
+
+        if(state === 0) {
+            frame.refState = 1;
+
+            if(node.object.type === 'Super') {
+                thisValue(frame.env);
+                machine.value = SUPER;
+            } else if(!evaluate(machine, node.object, frame.env)) {
+                return false;
+            }
+
+            state = 1;
+        }
+
+        if(state === 1) {
+            frame.object   = machine.value;
+            frame.refState = 2;
+
+            if(node.property.type === 'PrivateName')
+                machine.value = privateNameOf(frame.env, node.property.id.name);
+            else if(!node.computed)
+                machine.value = node.property.name;
+            else if(!evaluate(machine, node.property, frame.env))
+                return false;
+        }
+
+        frame.key      = machine.value;
+        frame.refState = 3;
+
+        return true;
+    }
+
+    /*
+     * isHost
+     * A host (COM) object, or the WSH global object: not an instance of Object.
+     * Its methods can only be called directly (com-guard.js).
+     */
+    function isHost(value /*:any*/) /*:boolean*/ {
+        return value !== null && typeof value === 'object' && !(value instanceof Object);
+    }
+
+    /*
+     * propertyKey
+     * The key of a non-computed property name (§13.2.5.4 PropertyName).
+     */
+    function propertyKey(key /*:object*/) /*:string*/ {
+        switch(key.type) {
+            case 'Identifier': {
+                return key.name
+            } break;
+
+            case 'StringLiteral': {
+                return key.value
+            } break;
+
+            case 'NumericLiteral': {
+                return numberKey(key.value)
+            } break;
+
+            case 'BigIntLiteral': {
+                return key.value
+            } break;
+        } // :switch key.type
+
+        throw internalError("unexpected property key " + key.type);
+    }
+
+    // ---- 8e. Calls and functions ----
+
+    var CODE = '\x01bl\x01code';
+
+    /*
+     * FunctionCode
+     * What an interpreted function object carries (§10.2 ECMAScript function
+     * objects): its node, closure environment, kind ('normal', 'arrow',
+     * 'method', 'getter', 'setter', 'constructor'), coroutine kind ('generator',
+     * 'async', 'async-generator' or null), and for methods the home object
+     * { object, parent }. Class constructors add `fields` (the instance
+     * elements) and `parentClass`.
+     */
+    function FunctionCode(interpreter /*:Interpreter*/, node /*:?object*/, env /*:Env*/, kind /*:string*/, coroutine /*:?string*/, home /*:?object*/) {
+        this.interpreter      = interpreter;
+        this.node             = node;
+        this.env              = env;
+        this.kind             = kind;
+        this.coroutine        = coroutine;
+        this.home             = home;
+        this.strict           = node == null || node.scope.strict;
+        this.classConstructor = false;
+        this.derived          = false;
+        this.fields           = null;
+        this.parentClass      = null;
+        this.name             = '';
+    }
+
+    /*
+     * expectedArgumentCount
+     * ExpectedArgumentCount (§15.1.5): the parameters before the first default or
+     * rest — a function's `length`.
+     */
+    function expectedArgumentCount(params /*:Array*/) /*:number*/ {
+        for(var index = 0; index < params.length; ++index)
+            if(params[index].type === 'AssignmentPattern' || params[index].type === 'RestElement')
+                return index;
+
+        return params.length;
+    }
+
+    /*
+     * Interpreter.prototype.makeFunction
+     * OrdinaryFunctionCreate (§10.2.3): a real JScript function, so native code
+     * can call it, that re-enters the interpreter. Its `length` is set from the
+     * parameter list, and its FunctionCode is kept hidden on it. Generators get a
+     * prototype inheriting the generator prototype (§15.5.3); arrows, methods
+     * and coroutines are not constructors.
+     */
+    Interpreter.prototype.makeFunction = function(node /*:object*/, env /*:Env*/, kind /*:string*/, home /*:?object*/) /*:function*/ {
+        var interpreter = this
+            , coroutine   = node.generator ? (node.async ? 'async-generator' : 'generator') : (node.async ? 'async' : null)
+            , code        = new FunctionCode(this, node, env, kind, coroutine, home)
+            , fn;
+
+        fn = makeArity(expectedArgumentCount(node.params), function() {
+            return interpreter.callFromHost(fn, this, arguments);
+        });
+
+        fn[CODE] = code;
+        hide(fn, CODE);
+
+        if(coroutine === 'generator')
+            fn.prototype = runtime.withPrototype({}, GeneratorPrototype);
+        else if(coroutine === 'async-generator')
+            fn.prototype = runtime.withPrototype({}, AsyncGeneratorPrototype);
+
+        if((kind !== 'normal' && kind !== 'constructor') || coroutine != null)
+            fn[NOT_CONSTRUCTOR] = true;
+
+        return fn;
+    };
+
+    /*
+     * Interpreter.prototype.callFromHost
+     * An interpreted function called by native code: `this` comes as JScript
+     * passes it (the global object for none, which strict code reads as
+     * undefined, R-STRICT-1), and a call through `new` is recognized by its fresh
+     * instance, as runtime.newTarget does.
+     */
+    Interpreter.prototype.callFromHost = function(fn /*:function*/, self /*:any*/, args /*:object*/) /*:any*/ {
+        var code      = fn[CODE]
+            , list      = []
+            , newTarget = void null;
+
+        for(var index = 0; index < args.length; ++index)
+            list.push(args[index]);
+
+        if((code.kind === 'normal' || code.kind === 'constructor') && code.coroutine == null && self instanceof Object && fn.prototype instanceof Object && self instanceof fn && self !== fn.prototype)
+            newTarget = typeof self.constructor === 'function' ? self.constructor : fn;
+
+        if(newTarget === void null && code.strict && self === global)
+            self = void null;
+
+        return code.interpreter.invoke(code, fn, self, list, newTarget);
+    };
+
+    var functionCall = Function.prototype.call;
+
+    /*
+     * Interpreter.prototype.call
+     * Call(F, V, args) (§7.3.14). An interpreted function is invoked directly, so
+     * `this` reaches it unconverted; so is one reached through .call / .apply.
+     */
+    Interpreter.prototype.call = function(fn /*:any*/, self /*:any*/, args /*:Array*/, callee /*:?object*/) /*:any*/ {
+        var code;
+
+        if(typeof fn !== 'function')
+            throw new TypeError(this.describe(callee) + " is not a function");
+
+        if(own(fn, CODE)) {
+            code = fn[CODE];
+
+            return code.interpreter.invoke(code, fn, self, args, void null);
+        }
+
+        if((fn === functionCall || fn === functionApply) && typeof self === 'function' && own(self, CODE)) {
+            code = self[CODE];
+
+            return code.interpreter.invoke(code, self, args[0], fn === functionCall ? args.slice(1) : listFromArrayLike(args[1]), void null);
+        }
+
+        return functionApply.call(fn, self, args);
+    };
+
+    /*
+     * listFromArrayLike
+     * CreateListFromArrayLike (§7.3.18), for Function.prototype.apply.
+     */
+    function listFromArrayLike(value /*:any*/) /*:Array*/ {
+        var list = []
+            , length;
+
+        if(value == null)
+            return list;
+
+        if(!(value instanceof Object) && typeof value !== 'function')
+            throw new TypeError("CreateListFromArrayLike called on non-object");
+
+        length = toLength(layerGet(value, 'length'));
+
+        for(var index = 0; index < length; ++index)
+            list.push(layerGet(value, String(index)));
+
+        return list;
+    }
+
+    /*
+     * Interpreter.prototype.construct
+     * Construct(F, args, newTarget) (§7.3.15). An interpreted base constructor
+     * gets a new instance of newTarget.prototype (§10.1.13
+     * OrdinaryCreateFromConstructor); a derived one creates it through super().
+     * Native constructors are called with `new`.
+     */
+    Interpreter.prototype.construct = function(F /*:any*/, args /*:Array*/, newTarget /*:function*/, callee /*:?object*/) /*:object*/ {
+        var code, proto;
+
+        if(typeof F !== 'function' || F[NOT_CONSTRUCTOR] === true)
+            throw new TypeError(this.describe(callee) + " is not a constructor");
+
+        if(!own(F, CODE))
+            return nativeConstruct(F, args);
+
+        code = F[CODE];
+
+        if(code.derived)
+            return code.interpreter.invoke(code, F, void null, args, newTarget);
+
+        proto = layerGet(newTarget, 'prototype');
+
+        return code.interpreter.invoke(code, F, runtime.withPrototype({}, proto instanceof Object ? proto : Object.prototype), args, newTarget);
+    };
+
+    /*
+     * Interpreter.prototype.superConstruct
+     * The construction step of super(…) and of a derived default constructor
+     * (§13.3.7.1 steps 3-6): the parent class makes the instance. A native parent
+     * is given an instance of newTarget.prototype to initialize (as compiled
+     * code does, runtime.superConstruct).
+     */
+    Interpreter.prototype.superConstruct = function(code /*:FunctionCode*/, args /*:Array*/, newTarget /*:function*/) /*:object*/ {
+        var Super = code.parentClass
+            , proto;
+
+        if(typeof Super !== 'function' || Super[NOT_CONSTRUCTOR] === true)
+            throw new TypeError("Super constructor " + Super + " of anonymous class is not a constructor");
+
+        if(own(Super, CODE))
+            return Super[CODE].interpreter.construct(Super, args, newTarget, null);
+
+        proto = layerGet(newTarget, 'prototype');
+
+        return runtime.superConstruct(Super, runtime.withPrototype({}, proto instanceof Object ? proto : Object.prototype), args);
+    };
+
+    /*
+     * Interpreter.prototype.invoke
+     * [[Call]] and [[Construct]] of an interpreted function (§10.2.1, §10.2.2):
+     * binds `this`, adds a base class's fields, and runs the body on a new
+     * Machine. A generator runs its parameters, then returns its generator
+     * object (§27.5.3.1); an async function returns its promise (§27.7.5.1).
+     */
+    Interpreter.prototype.invoke = function(code /*:FunctionCode*/, fn /*:function*/, self /*:any*/, args /*:Array*/, newTarget /*:any*/) /*:any*/ {
+        var env, machine, frame, outcome, value, proto;
+
+        if(code.classConstructor && newTarget === void null)
+            throw new TypeError("Class constructor " + code.name + " cannot be invoked without 'new'");
+
+        if(code.node == null)
+            return this.defaultConstructor(code, args, self, newTarget);
+
+        env = this.functionEnv(code, fn, self, newTarget);
+
+        if(code.classConstructor && !code.derived)
+            runtime.initFields(self, code.fields);
+
+        machine = new Machine(this, code.coroutine);
+        frame   = machine.pushStep(functionBody, code.node, env);
+        frame.code = code;
+        frame.args = args;
+        env.owner  = frame;
+
+        if(code.coroutine === 'async')
+            return asyncRun(new MachineCoroutine(machine));
+
+        outcome = machine.run();
+
+        if(outcome instanceof Completion && outcome.type === 'throw')
+            throw outcome.value;
+
+        if(code.coroutine != null) {
+            proto = layerGet(fn, 'prototype');
+
+            if(code.coroutine === 'generator')
+                return newGenerator(proto instanceof Object ? proto : GeneratorPrototype, new MachineCoroutine(machine));
+
+            return newAsyncGenerator(proto instanceof Object ? proto : AsyncGeneratorPrototype, new MachineCoroutine(machine));
+        }
+
+        value = outcome.type === 'return' ? outcome.value : void null;
+
+        if(code.derived)
+            return runtime.derivedReturn(value, env.thisValue);
+
+        if(newTarget !== void null && !(value instanceof Object) && typeof value !== 'function')
+            return env.thisValue;
+
+        return value;
+    };
+
+    /*
+     * Interpreter.prototype.functionEnv
+     * The environment of one call (§10.2.1.1 PrepareForOrdinaryCall,
+     * §10.2.1.2 OrdinaryCallBindThis): sloppy code sees an object `this`, the
+     * global object for none; a derived constructor's is unbound until super().
+     */
+    Interpreter.prototype.functionEnv = function(code /*:FunctionCode*/, fn /*:function*/, self /*:any*/, newTarget /*:any*/) /*:Env*/ {
+        var env = new Env(code.env);
+
+        env.strict     = code.strict;
+        env.isVarScope = true;
+        env.callee     = fn;
+        env.code       = code;
+
+        if(code.kind === 'arrow')
+            return env;
+
+        env.hasThis   = true;
+        env.newTarget = newTarget;
+        env.home      = code.home;
+
+        if(code.derived)
+            env.thisValue = runtime.UNINIT;
+        else if(code.strict || newTarget !== void null)
+            env.thisValue = self;
+        else if(self == null)
+            env.thisValue = global;
+        else if(typeof self === 'string' || typeof self === 'number' || typeof self === 'boolean')
+            env.thisValue = Object(self);
+        else
+            env.thisValue = self;
+
+        return env;
+    };
+
+    /*
+     * Interpreter.prototype.defaultConstructor
+     * A class without a constructor (§15.7.14 step 14): a base class makes the
+     * instance itself; a derived one passes its arguments to the parent.
+     */
+    Interpreter.prototype.defaultConstructor = function(code /*:FunctionCode*/, args /*:Array*/, self /*:any*/, newTarget /*:function*/) /*:object*/ {
+        var instance;
+
+        if(!code.derived)
+            return runtime.initFields(self, code.fields);
+
+        instance = this.superConstruct(code, args, newTarget);
+
+        return runtime.initFields(instance, code.fields);
+    };
+
+    /*
+     * functionBody
+     * One activation's steps (§10.2.1.4 OrdinaryCallEvaluateBody): the
+     * parameters and declarations (FunctionDeclarationInstantiation, §10.2.11),
+     * then the body, then disposal of the body's `using` resources. A
+     * generator suspends between the declarations and the body.
+     */
+    function functionBody(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node   = frame.node
+            , env    = frame.env
+            , params = node.params
+            , param, value, list, result;
+
+        if(frame.state === 0) {
+            frame.state = this.declareParameters(node, env, frame.args, frame.code) ? 2 : 1;
+            frame.index = 0;
+        }
+
+        // Parameters with defaults or patterns, bound left to right (§10.2.11 step 26).
+        params: while(frame.state === 1) {
+            if(frame.index >= params.length) {
+                frame.state = 2;
+
+                break params;
+            }
+
+            param = params[frame.index];
+
+            if(param.type === 'RestElement') {
+                list = [];
+
+                for(var index = frame.index; index < frame.args.length; ++index)
+                    list.push(frame.args[index]);
+
+                ++frame.index;
+
+                if(!this.bindPattern(machine, param.argument, list, env, 'init'))
+                    return null;
+
+                continue params;
+            }
+
+            value = frame.index < frame.args.length ? frame.args[frame.index] : void null;
+            ++frame.index;
+
+            if(!this.bindPattern(machine, param, value, env, 'init'))
+                return null;
+        } // :params
+
+        if(frame.state === 2) {
+            this.instantiateScope(node.scope, node.body.type === 'BlockStatement' ? node.body.body : [], env, true);
+            frame.state = 3;
+
+            if(frame.code.coroutine === 'generator' || frame.code.coroutine === 'async-generator')
+                return { suspend: 'start', value: void null };
+        }
+
+        if(frame.state === 3) {
+            frame.state = 4;
+
+            if(node.body.type === 'BlockStatement')
+                machine.pushStep(statementsStep, node.body, env).list = node.body.body;
+            else
+                machine.push(node.body, env);
+
+            return null;
+        }
+
+        if(frame.state === 4) {
+            if(node.body.type === 'BlockStatement')
+                result = new Completion('return', machine.completion.type === 'return' ? machine.completion.value : void null, null);
+            else
+                result = new Completion('return', machine.value, null);
+
+            frame.state = 5;
+
+            return finishScope(machine, frame, result);
+        }
+
+        return null;
+    }
+
+    /*
+     * Interpreter.prototype.declareParameters
+     * FunctionDeclarationInstantiation steps 15-26 (§10.2.11): the arguments
+     * object, then the parameter names — bound at once when the list is simple,
+     * otherwise left in their TDZ for functionBody to initialize in order.
+     * Returns true when the parameters are bound.
+     */
+    Interpreter.prototype.declareParameters = function(node /*:object*/, env /*:Env*/, args /*:Array*/, code /*:FunctionCode*/) /*:boolean*/ {
+        var scope    = node.scope
+            , params   = node.params
+            , existing = own(scope.bindings, '$arguments') ? scope.bindings.$arguments : null
+            , names, index, needed;
+
+        if(scope.hasSimpleParams) {
+            for(index = 0; index < params.length; ++index)
+                env.declare(params[index].name, index < args.length ? args[index] : void null, false);
+        } else {
+            names = [];
+
+            for(index = 0; index < params.length; ++index)
+                boundNamesOf(params[index], names);
+
+            for(index = 0; index < names.length; ++index)
+                env.declare(names[index].name, runtime.UNINIT, false);
+        }
+
+        // An arguments object, unless a parameter (or, with simple parameters, a
+        // function or lexical declaration) already has the name (§10.2.11 step 18).
+        needed = code.kind !== 'arrow' && (scope.usesArguments || (existing != null && existing.kind === 'var'));
+
+        if(existing != null && (existing.kind === 'param' || (scope.hasSimpleParams && existing.kind !== 'var')))
+            needed = false;
+
+        if(needed)
+            env.declare('arguments', this.argumentsObject(args, env, node, !code.strict && scope.hasSimpleParams, env.callee), false);
+
+        return scope.hasSimpleParams;
+    };
+
+    /*
+     * ArgumentsObject
+     * The class of interpreted arguments objects, so a write to one can be told
+     * apart cheaply (putValue).
+     */
+    function ArgumentsObject() {}
+
+    /*
+     * Interpreter.prototype.argumentsObject
+     * CreateMappedArgumentsObject / CreateUnmappedArgumentsObject (§10.4.4.6,
+     * §10.4.4.7). A mapped object keeps each parameter index and its binding in
+     * step: through Env.prototype.assign one way and putValue the other.
+     */
+    Interpreter.prototype.argumentsObject = function(args /*:Array*/, env /*:Env*/, node /*:object*/, mapped /*:boolean*/, fn /*:function*/) /*:object*/ {
+        var object = new ArgumentsObject()
+            , map, index, name;
+
+        for(index = 0; index < args.length; ++index)
+            object[index] = args[index];
+
+        object.length = args.length;
+        hide(object, 'length');
+        object[SymbolIterator.key] = arrayValues;
+        hide(object, SymbolIterator.key);
+
+        if(!mapped) {
+            runtime.defineAccessor(object, 'callee', throwCallee, throwCallee, false);
+
+            return object;
+        }
+
+        object.callee = fn;
+        hide(object, 'callee');
+        map = { env: env, object: object, names: {}, indices: {} };
+
+        // From the last parameter down, so a repeated name maps its last position.
+        mapping: for(index = Math.min(args.length, node.params.length) - 1; index >= 0; --index) {
+            name = node.params[index].name;
+
+            if(own(map.indices, '$' + name))
+                continue mapping;
+
+            map.indices['$' + name] = index;
+            map.names['$' + index]  = name;
+        }
+
+        object[MAPPED] = map;
+        hide(object, MAPPED);
+        env.mapped = map;
+
+        return object;
+    };
+
+    /*
+     * throwCallee
+     * %ThrowTypeError% (§10.2.4.1), for a strict arguments object's `callee`.
+     */
+    function throwCallee() /*:void*/ {
+        throw new TypeError("'caller', 'callee', and 'arguments' properties may not be accessed in strict mode");
+    }
+
+    /*
+     * Interpreter.prototype.instantiateScope
+     * The declarations of a scope, before its code runs (§10.2.11 steps 27-36,
+     * §14.2.3 BlockDeclarationInstantiation): with `varScoped`, var names start
+     * undefined (keeping a parameter's value); lexical names enter their TDZ;
+     * function declarations are created.
+     */
+    Interpreter.prototype.instantiateScope = function(scope /*:?object*/, list /*:Array*/, env /*:Env*/, varScoped /*:boolean*/) /*:void*/ {
+        var binding;
+
+        if(scope != null) {
+            bindings: for(var key in scope.bindings) {
+                if(!own(scope.bindings, key))
+                    continue bindings;
+
+                binding = scope.bindings[key];
+
+                if(binding.kind === 'param' || binding.kind === 'import' || binding.kind === 'catch')
+                    continue bindings;
+
+                if(binding.isLexical())
+                    env.declare(binding.name, runtime.UNINIT, binding.kind === 'const' || binding.kind === 'using' || binding.kind === 'class-name');
+                else if(varScoped && !own(env.values, key))
+                    env.declare(binding.name, void null, false);
+            } // :bindings
+        }
+
+        this.declareFunctions(list, env, false);
+    };
+
+    /*
+     * Interpreter.prototype.declareFunctions
+     * Creates the function declarations of a statement list (through labels and
+     * export declarations). `globalObject` puts them on the global object, as a
+     * Script's top level does (§16.1.7 GlobalDeclarationInstantiation).
+     */
+    Interpreter.prototype.declareFunctions = function(list /*:Array*/, env /*:Env*/, globalObject /*:boolean*/) /*:void*/ {
+        var node, fn;
+
+        for(var index = 0; index < list.length; ++index) {
+            node = list[index];
+
+            while(node.type === 'LabeledStatement')
+                node = node.body;
+
+            if((node.type === 'ExportNamedDeclaration' || node.type === 'ExportDefaultDeclaration') && node.declaration != null)
+                node = node.declaration;
+
+            if(node.type !== 'FunctionDeclaration')
+                continue;
+
+            fn = this.makeFunction(node, env, 'normal', null);
+
+            if(globalObject)
+                global[node.id.name] = fn;
+            else
+                env.declare(node.id != null ? node.id.name : '*default*', fn, false);
+        }
+    };
+
+    // ---- 8f. Patterns (§8.6.2 BindingInitialization, §13.15.5) ----
+
+    /*
+     * Interpreter.prototype.bindPattern
+     * Binds `value` to a target. mode: 'init' initializes declared bindings (let,
+     * const, parameters, catch); 'var' assigns through name resolution; 'assign'
+     * is destructuring assignment, whose targets may be members. A plain name is
+     * bound at once (true); a pattern pushes a frame (false).
+     */
+    Interpreter.prototype.bindPattern = function(machine /*:Machine*/, target /*:object*/, value /*:any*/, env /*:Env*/, mode /*:string*/) /*:boolean*/ {
+        var frame;
+
+        if(target.type === 'Identifier') {
+            this.bindName(env, target.name, value, mode);
+
+            return true;
+        }
+
+        if(target.type === 'ObjectPattern' || target.type === 'ArrayPattern') {
+            frame = machine.pushStep(target.type === 'ObjectPattern' ? objectPatternStep : arrayPatternStep, target, env);
+            frame.value = value;
+            frame.mode  = mode;
+
+            return false;
+        }
+
+        frame = machine.pushStep(elementStep, target, env);
+        frame.fetch = constantFetch(value);
+        frame.mode  = mode;
+
+        return false;
+    };
+
+    Interpreter.prototype.bindName = function(env /*:Env*/, name /*:string*/, value /*:any*/, mode /*:string*/) /*:void*/ {
+        if(mode === 'init')
+            env.initialize(name, value);
+        else
+            env.assign(name, value, env.strict);
+    };
+
+    /*
+     * constantFetch / propertyFetch / restFetch / stepFetch / collectFetch
+     * How an element target gets its value, called after the target reference
+     * is evaluated (§13.15.5.5 step 1, §13.15.5.6 step 1).
+     */
+    function constantFetch(value /*:any*/) /*:function*/ {
+        return function() {
+            return value;
+        };
+    }
+
+    function propertyFetch(source /*:any*/, key /*:string*/) /*:function*/ {
+        return function() {
+            return getV(source, key);
+        };
+    }
+
+    function restFetch(source /*:any*/, keys /*:Array*/) /*:function*/ {
+        return function() {
+            return runtime.objectRest(source, keys);
+        };
+    }
+
+    function stepFetch(record /*:IteratorRecord*/) /*:function*/ {
+        return function() {
+            return record.step() ? record.value : void null;
+        };
+    }
+
+    function collectFetch(record /*:IteratorRecord*/) /*:function*/ {
+        return function() {
+            return record.rest();
+        };
+    }
+
+    /*
+     * pushElement
+     * Pushes an element target of a pattern.
+     */
+    function pushElement(machine /*:Machine*/, parent /*:object*/, target /*:object*/, fetch /*:function*/) /*:void*/ {
+        var frame = machine.pushStep(elementStep, target, parent.env);
+
+        frame.fetch = fetch;
+        frame.mode  = parent.mode;
+    }
+
+    /*
+     * objectPatternStep
+     * An object pattern (§8.6.3 PropertyBindingInitialization, §13.15.5.3): the
+     * source must not be null or undefined; each property's key is evaluated,
+     * then its target; a rest element copies the keys not named.
+     */
+    function objectPatternStep(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var properties = frame.node.properties
+            , property;
+
+        if(frame.state === 0) {
+            if(frame.value == null)
+                throw new TypeError("Cannot destructure '" + frame.value + "' as it is " + (frame.value === null ? "null" : "undefined"));
+
+            frame.state = 1;
+            frame.index = 0;
+            frame.phase = 0;
+            frame.keys  = [];
+        }
+
+        properties: while(frame.index < properties.length) {
+            property = properties[frame.index];
+
+            if(frame.phase === 2) {
+                frame.phase = 0;
+                ++frame.index;
+
+                continue properties;
+            }
+
+            if(property.type === 'RestElement') {
+                frame.phase = 2;
+                pushElement(machine, frame, property.argument, restFetch(frame.value, frame.keys));
+
+                return null;
+            }
+
+            if(frame.phase === 0) {
+                frame.phase = 1;
+
+                if(!property.computed)
+                    machine.value = propertyKey(property.key);
+                else if(!evaluate(machine, property.key, frame.env))
+                    return null;
+            }
+
+            frame.key = property.computed ? runtime.toKey(machine.value) : machine.value;
+            frame.keys.push(frame.key);
+            frame.phase = 2;
+            pushElement(machine, frame, property.value, propertyFetch(frame.value, frame.key));
+
+            return null;
+        } // :properties
+
+        machine.stack.pop();
+
+        return null;
+    }
+
+    /*
+     * arrayPatternStep
+     * An array pattern (§8.6.3 IteratorBindingInitialization, §13.15.5.5): one
+     * iterator step per element; the iterator is closed when the pattern ends
+     * before it does, or by an abrupt completion (arrayPatternAbrupt).
+     */
+    function arrayPatternStep(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var elements = frame.node.elements
+            , element;
+
+        if(frame.state === 0) {
+            frame.state   = 1;
+            frame.record  = runtime.iterator(frame.value);
+            frame.index   = 0;
+            frame.handler = arrayPatternAbrupt;
+        }
+
+        elements: while(frame.index < elements.length) {
+            element = elements[frame.index++];
+
+            if(element == null) {
+                frame.record.step();
+
+                continue elements;
+            }
+
+            if(element.type === 'RestElement')
+                pushElement(machine, frame, element.argument, collectFetch(frame.record));
+            else
+                pushElement(machine, frame, element, stepFetch(frame.record));
+
+            return null;
+        } // :elements
+
+        frame.handler = null;
+        machine.stack.pop();
+        frame.record.close();
+
+        return null;
+    }
+
+    /*
+     * arrayPatternAbrupt
+     * IteratorClose with the abrupt completion (§7.4.11): a throw keeps its own
+     * error; a return lets an error from return() replace it.
+     */
+    function arrayPatternAbrupt(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        frame.handler = null;
+
+        if(machine.pending.type === 'throw')
+            frame.record.abort();
+        else
+            frame.record.close();
+
+        return null;
+    }
+
+    /*
+     * elementStep
+     * One element of a pattern: a member target's reference is evaluated first,
+     * then the value is fetched, then a default applies to undefined, then the
+     * value is bound — to a name, a member, or a nested pattern.
+     */
+    function elementStep(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var target = frame.node
+            , inner  = target.type === 'AssignmentPattern' ? target.left : target;
+
+        if(frame.state === 0) {
+            if(frame.mode === 'assign' && inner.type === 'MemberExpression' && !memberReference(machine, frame, inner))
+                return null;
+
+            frame.state  = 1;
+            frame.result = frame.fetch();
+
+            if(frame.result === void null && target.type === 'AssignmentPattern') {
+                frame.state = 2;
+
+                if(!evaluate(machine, target.right, frame.env))
+                    return null;
+            }
+        }
+
+        if(frame.state === 2)
+            frame.result = machine.value;
+
+        if(frame.state < 3) {
+            frame.state = 3;
+
+            if(inner.type === 'MemberExpression') {
+                this.putMember(frame.env, frame.object, frame.key, frame.result);
+            } else if(!this.bindPattern(machine, inner, frame.result, frame.env, frame.mode)) {
+                return null;
+            }
+        }
+
+        machine.stack.pop();
+
+        return null;
+    }
+
+    // ---- 8g. Statement lists, scopes and disposal ----
+
+    /*
+     * runList
+     * Runs a statement list one statement per call, resuming at frame.index
+     * (§14.2.2): returns the list's completion — carrying the last non-empty
+     * value (UpdateEmpty) — once the list ends or a statement completes
+     * abruptly, and null while a statement runs.
+     */
+    function runList(machine /*:Machine*/, frame /*:object*/, list /*:Array*/) /*:?Completion*/ {
+        var completion;
+
+        if(frame.index == null) {
+            frame.index = 0;
+            frame.last  = EMPTY;
+        } else {
+            completion = machine.completion;
+
+            if(completion.value !== EMPTY)
+                frame.last = completion.value;
+
+            if(completion.type !== 'normal')
+                return updateEmpty(completion, frame.last);
+        }
+
+        if(frame.index >= list.length)
+            return new Completion('normal', frame.last, null);
+
+        machine.push(list[frame.index++], frame.env);
+
+        return null;
+    }
+
+    /*
+     * statementsStep
+     * A statement list run in the frame's environment: a function or static
+     * block body, whose declarations its caller instantiated.
+     */
+    function statementsStep(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var completion = runList(machine, frame, frame.list);
+
+        return completion == null ? null : finishScope(machine, frame, completion);
+    }
+
+    /*
+     * needsEnv
+     * Whether a block-like node declares anything, so needs its own environment
+     * (cached on the node).
+     */
+    function needsEnv(node /*:object*/) /*:boolean*/ {
+        if(node.needsEnv == null) {
+            node.needsEnv = false;
+
+            if(node.scope != null)
+                for(var key in node.scope.bindings)
+                    if(own(node.scope.bindings, key))
+                        node.needsEnv = true;
+        }
+
+        return node.needsEnv;
+    }
+
+    /*
+     * finishScope
+     * A frame that owns an environment ends: its `using` resources are disposed
+     * first (DisposeResources, Explicit Resource Management §4), then it
+     * completes with `completion`.
+     */
+    function finishScope(machine /*:Machine*/, frame /*:object*/, completion /*:Completion*/) /*:?object*/ {
+        var env = frame.env;
+
+        if(env.owner === frame && env.disposables != null && env.disposables.length)
+            return beginDisposal(machine, frame, completion, false);
+
+        machine.complete(completion);
+
+        return null;
+    }
+
+    /*
+     * addDisposable
+     * AddDisposableResource: a `using` value's dispose method is looked up now
+     * and called when its scope exits. null and undefined are allowed; an
+     * `await using` of them still awaits at exit.
+     */
+    function addDisposable(env /*:Env*/, value /*:any*/, isAsync /*:boolean*/) /*:void*/ {
+        var method = null;
+
+        if(value == null) {
+            if(!isAsync)
+                return;
+        } else {
+            if(!(value instanceof Object) && typeof value !== 'function')
+                throw new TypeError("A 'using' value must be an object, null, or undefined");
+
+            if(isAsync)
+                method = layerGet(value, SymbolAsyncDispose.key);
+
+            if(method == null)
+                method = layerGet(value, SymbolDispose.key);
+
+            if(typeof method !== 'function')
+                throw new TypeError("The value of a 'using' declaration has no [Symbol.dispose] method");
+        }
+
+        if(env.owner == null)
+            throw internalError("a 'using' declaration outside a scope that disposes");
+
+        if(env.disposables == null)
+            env.disposables = [];
+
+        env.disposables.push({ value: value, method: method, isAsync: isAsync });
+        env.owner.handler = disposalHandler;
+    }
+
+    /*
+     * disposalHandler / beginDisposal / disposeStep / disposeRejected
+     * Disposal when the scope exits: abruptly (the handler takes the pending
+     * completion) or normally. Resources are disposed in reverse order; an
+     * `await using` one is awaited; each error joins the completion as a
+     * SuppressedError over the earlier one.
+     */
+    function disposalHandler(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var completion = machine.pending;
+
+        machine.pending = null;
+
+        return beginDisposal(machine, frame, completion, true);
+    }
+
+    function beginDisposal(machine /*:Machine*/, frame /*:object*/, completion /*:Completion*/, fromPending /*:boolean*/) /*:?object*/ {
+        frame.handler     = null;
+        frame.exit        = completion;
+        frame.exitPending = fromPending;
+        frame.failed      = completion.type === 'throw';
+        frame.error       = frame.failed ? completion.value : void null;
+        frame.step        = disposeStep;
+
+        return disposeStep.call(machine.interpreter, machine, frame);
+    }
+
+    function disposeStep(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var list = frame.env.disposables
+            , resource, result, completion;
+
+        frame.handler = null;
+
+        resources: while(list.length) {
+            resource = list.pop();
+
+            try {
+                result = resource.method == null ? void null : this.call(resource.method, resource.value, [], null);
+            } catch(error) {
+                recordDisposal(frame, error);
+
+                continue resources;
+            }
+
+            if(resource.isAsync) {
+                frame.handler = disposeRejected;
+
+                return { suspend: 'await', value: result };
+            }
+        } // :resources
+
+        completion = frame.failed ? new Completion('throw', frame.error, null) : frame.exit;
+        machine.stack.pop();
+
+        if(completion.type === 'throw' || frame.exitPending)
+            machine.pending = completion;
+        else
+            machine.completion = completion;
+
+        return null;
+    }
+
+    function disposeRejected(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        recordDisposal(frame, machine.pending.value);
+        machine.pending = null;
+        frame.handler   = null;
+
+        return null;
+    }
+
+    function recordDisposal(frame /*:object*/, error /*:any*/) /*:void*/ {
+        frame.error  = frame.failed ? new SuppressedErrorFunction(error, frame.error) : error;
+        frame.failed = true;
+    }
+
+    // ---- 8h. Statements ----
+
+    /*
+     * programStep
+     * ScriptEvaluation / module evaluation (§16.1.6, §16.2.1.6.4): the
+     * declarations, then the body.
+     */
+    function programStep(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var completion;
+
+        if(frame.state === 0) {
+            frame.state = 1;
+            this.instantiateProgram(frame.node, frame.env);
+        }
+
+        completion = runList(machine, frame, frame.node.body);
+
+        return completion == null ? null : finishScope(machine, frame, completion);
+    }
+
+    /*
+     * Interpreter.prototype.instantiateProgram
+     * GlobalDeclarationInstantiation (§16.1.7): a Script's var and function
+     * names are properties of the global object; its lexical names live in the
+     * program environment. A Module keeps everything in its environment, and
+     * binds its imports and exports first (instantiateModule).
+     */
+    Interpreter.prototype.instantiateProgram = function(program /*:object*/, env /*:Env*/) /*:void*/ {
+        var scope    = program.scope
+            , isModule = program.sourceType === 'module'
+            , binding;
+
+        if(isModule)
+            this.instantiateModule(program, env);
+
+        bindings: for(var key in scope.bindings) {
+            if(!own(scope.bindings, key))
+                continue bindings;
+
+            binding = scope.bindings[key];
+
+            if(binding.kind === 'import')
+                continue bindings;
+
+            if(binding.isLexical()) {
+                env.declare(binding.name, runtime.UNINIT, binding.kind === 'const' || binding.kind === 'using' || binding.kind === 'class-name');
+            } else if(isModule) {
+                if(!own(env.values, key))
+                    env.declare(binding.name, void null, false);
+            } else {
+                this.globalVars[key] = true;
+
+                if(!(binding.name in global))
+                    global[binding.name] = void null;
+            }
+        } // :bindings
+
+        this.declareFunctions(program.body, env, !isModule);
+    };
+
+    INTERPRETER_STEPS.BlockStatement = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var completion;
+
+        if(frame.state === 0) {
+            frame.state = 1;
+
+            if(needsEnv(frame.node)) {
+                frame.env = new Env(frame.env);
+                frame.env.owner = frame;
+                this.instantiateScope(frame.node.scope, frame.node.body, frame.env, false);
+            }
+        }
+
+        completion = runList(machine, frame, frame.node.body);
+
+        return completion == null ? null : finishScope(machine, frame, completion);
+    };
+
+    INTERPRETER_STEPS.EmptyStatement = function(machine /*:Machine*/) /*:?object*/ {
         machine.complete(NORMAL);
+
+        return null;
     };
 
     INTERPRETER_STEPS.DebuggerStatement = INTERPRETER_STEPS.EmptyStatement;
 
-    INTERPRETER_STEPS.ExpressionStatement = function(machine /*:Machine*/, frame /*:object*/) /*:void*/ {
+    INTERPRETER_STEPS.ExpressionStatement = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         if(frame.state === 0) {
             frame.state = 1;
-            machine.push(frame.node.expression, frame.env);
+
+            if(!evaluate(machine, frame.node.expression, frame.env))
+                return null;
+        }
+
+        machine.complete(new Completion('normal', machine.value, null));
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.FunctionDeclaration = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node = frame.node
+            , env, value;
+
+        // Created with its scope (§10.2.11, §14.2.3). A sloppy block function is
+        // also copied to its function's var binding here (§B.3.2.1).
+        if(node.annexB != null) {
+            value = frame.env.lookup(node.id.name);
+            env   = varEnvOf(frame.env);
+
+            if(env.globalVars)
+                global[node.id.name] = value;
+            else
+                env.values['$' + node.id.name] = value;
+        }
+
+        machine.complete(NORMAL);
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.ClassDeclaration = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        if(frame.state === 0) {
+            frame.state = 1;
+            machine.pushStep(classStep, frame.node, frame.env);
+
+            return null;
+        }
+
+        frame.env.initialize(frame.node.id != null ? frame.node.id.name : '*default*', machine.value);
+        machine.complete(NORMAL);
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.VariableDeclaration = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node         = frame.node
+            , declarations = node.declarations
+            , declarator;
+
+        if(frame.state === 0) {
+            frame.state = 1;
+            frame.index = 0;
+            frame.phase = 0;
+        }
+
+        declarations: while(frame.index < declarations.length) {
+            declarator = declarations[frame.index];
+
+            if(frame.phase === 0) {
+                if(declarator.init == null) {
+                    // `var x;` does nothing here; `let x;` is undefined from now on (§14.3.1.2).
+                    if(node.kind !== 'var')
+                        this.bindName(frame.env, declarator.id.name, void null, 'init');
+
+                    ++frame.index;
+
+                    continue declarations;
+                }
+
+                frame.phase = 1;
+
+                if(!evaluate(machine, declarator.init, frame.env))
+                    return null;
+            }
+
+            if(frame.phase === 1) {
+                frame.phase = 2;
+
+                if(node.kind === 'using' || node.kind === 'await using')
+                    addDisposable(frame.env, machine.value, node.kind === 'await using');
+
+                if(!this.bindPattern(machine, declarator.id, machine.value, frame.env, node.kind === 'var' ? 'var' : 'init'))
+                    return null;
+            }
+
+            frame.phase = 0;
+            ++frame.index;
+        } // :declarations
+
+        machine.complete(NORMAL);
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.ReturnStatement = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node = frame.node;
+
+        if(frame.state === 0) {
+            frame.state = 1;
+
+            if(node.argument == null)
+                machine.value = void null;
+            else if(!evaluate(machine, node.argument, frame.env))
+                return null;
+        }
+
+        // An async generator awaits what it returns (§14.10.1 step 3).
+        if(frame.state === 1 && node.argument != null && machine.coroutine === 'async-generator') {
+            frame.state = 2;
+
+            return { suspend: 'await', value: machine.value };
+        }
+
+        machine.complete(new Completion('return', machine.value, null));
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.ThrowStatement = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        if(frame.state === 0) {
+            frame.state = 1;
+
+            if(!evaluate(machine, frame.node.argument, frame.env))
+                return null;
+        }
+
+        throw machine.value;
+    };
+
+    INTERPRETER_STEPS.BreakStatement = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        machine.complete(new Completion('break', EMPTY, frame.node.label != null ? frame.node.label.name : null));
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.ContinueStatement = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        machine.complete(new Completion('continue', EMPTY, frame.node.label != null ? frame.node.label.name : null));
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.IfStatement = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node = frame.node;
+
+        if(frame.state === 0) {
+            frame.state = 1;
+
+            if(!evaluate(machine, node.test, frame.env))
+                return null;
+        }
+
+        if(frame.state === 1) {
+            frame.state = 2;
+
+            if(machine.value) {
+                machine.push(node.consequent, frame.env);
+
+                return null;
+            }
+
+            if(node.alternate != null) {
+                machine.push(node.alternate, frame.env);
+
+                return null;
+            }
+
+            machine.complete(new Completion('normal', void null, null));
+
+            return null;
+        }
+
+        machine.complete(updateEmpty(machine.completion, void null));
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.LabeledStatement = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var completion;
+
+        if(frame.state === 0) {
+            frame.state = 1;
+            machine.push(frame.node.body, frame.env).labels = (frame.labels || []).concat([frame.node.label.name]);
+
+            return null;
+        }
+
+        completion = machine.completion;
+
+        if(completion.type === 'break' && completion.label === frame.node.label.name)
+            completion = new Completion('normal', completion.value, null);
+
+        machine.complete(completion);
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.WithStatement = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var env, object;
+
+        if(frame.state === 0) {
+            frame.state = 1;
+
+            if(!evaluate(machine, frame.node.object, frame.env))
+                return null;
+        }
+
+        if(frame.state === 1) {
+            object = machine.value;
+
+            if(object == null)
+                throw new TypeError("Cannot convert undefined or null to object");
+
+            env = new Env(frame.env);
+            env.object = (object instanceof Object || typeof object === 'function' || isHost(object)) ? object : Object(object);
+            frame.state = 2;
+            machine.push(frame.node.body, env);
+
+            return null;
+        }
+
+        machine.complete(updateEmpty(machine.completion, void null));
+
+        return null;
+    };
+
+    // ---- 8i. Loops (§14.7) ----
+
+    /*
+     * loopContinues
+     * LoopContinues (§14.7.1.2): a normal completion, or a continue for this loop.
+     */
+    function loopContinues(completion /*:Completion*/, labels /*:Array*/) /*:boolean*/ {
+        if(completion.type === 'normal')
+            return true;
+
+        if(completion.type !== 'continue')
+            return false;
+
+        return completion.label == null || indexOf(labels, completion.label) >= 0;
+    }
+
+    /*
+     * loopEnd
+     * The completion a loop ends with when its body does not continue it: the
+     * loop's value fills an empty one, and a break for this loop ends it
+     * normally (§14.7.1.1 LabelledEvaluation of a BreakableStatement).
+     */
+    function loopEnd(completion /*:Completion*/, value /*:any*/, labels /*:Array*/) /*:Completion*/ {
+        completion = updateEmpty(completion, value);
+
+        if(completion.type === 'break' && (completion.label == null || indexOf(labels, completion.label) >= 0))
+            return new Completion('normal', completion.value, null);
+
+        return completion;
+    }
+
+    INTERPRETER_STEPS.WhileStatement = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node   = frame.node
+            , labels = frame.labels || []
+            , completion;
+
+        if(frame.state === 0) {
+            frame.state = 1;
+            frame.V     = void null;
+        }
+
+        loop: while(true) {
+            if(frame.state === 1) {
+                frame.state = 2;
+
+                if(!evaluate(machine, node.test, frame.env))
+                    return null;
+            }
+
+            if(frame.state === 2) {
+                if(!machine.value) {
+                    machine.complete(new Completion('normal', frame.V, null));
+
+                    return null;
+                }
+
+                frame.state = 3;
+                machine.push(node.body, frame.env);
+
+                return null;
+            }
+
+            completion = machine.completion;
+
+            if(!loopContinues(completion, labels)) {
+                machine.complete(loopEnd(completion, frame.V, labels));
+
+                return null;
+            }
+
+            if(completion.value !== EMPTY)
+                frame.V = completion.value;
+
+            frame.state = 1;
+        } // :loop
+    };
+
+    INTERPRETER_STEPS.DoWhileStatement = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node   = frame.node
+            , labels = frame.labels || []
+            , completion;
+
+        if(frame.state === 0) {
+            frame.state = 1;
+            frame.V     = void null;
+        }
+
+        loop: while(true) {
+            if(frame.state === 1) {
+                frame.state = 2;
+                machine.push(node.body, frame.env);
+
+                return null;
+            }
+
+            if(frame.state === 2) {
+                completion = machine.completion;
+
+                if(!loopContinues(completion, labels)) {
+                    machine.complete(loopEnd(completion, frame.V, labels));
+
+                    return null;
+                }
+
+                if(completion.value !== EMPTY)
+                    frame.V = completion.value;
+
+                frame.state = 3;
+
+                if(!evaluate(machine, node.test, frame.env))
+                    return null;
+            }
+
+            if(!machine.value) {
+                machine.complete(new Completion('normal', frame.V, null));
+
+                return null;
+            }
+
+            frame.state = 1;
+        } // :loop
+    };
+
+    /*
+     * declareHead
+     * The names a lexical loop head declares, in their TDZ in `env`.
+     */
+    function declareHead(declaration /*:object*/, env /*:Env*/) /*:Array*/ {
+        var names = []
+            , list  = [];
+
+        for(var index = 0; index < declaration.declarations.length; ++index)
+            boundNamesOf(declaration.declarations[index].id, names);
+
+        for(index = 0; index < names.length; ++index) {
+            env.declare(names[index].name, runtime.UNINIT, declaration.kind !== 'let');
+            list.push(names[index].name);
+        }
+
+        return list;
+    }
+
+    INTERPRETER_STEPS.ForStatement = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node   = frame.node
+            , init   = node.init
+            , labels = frame.labels || []
+            , completion, names;
+
+        if(frame.state === 0) {
+            frame.state        = 1;
+            frame.V            = void null;
+            frame.outerEnv     = frame.env;
+            frame.perIteration = null;
+
+            // A lexical head gets the loop's own environment (§14.7.4.2).
+            if(init != null && init.type === 'VariableDeclaration' && init.kind !== 'var') {
+                frame.env = new Env(frame.env);
+                frame.env.owner = frame;
+                names = declareHead(init, frame.env);
+
+                if(init.kind === 'let')
+                    frame.perIteration = names;
+            }
+
+            if(init != null) {
+                if(init.type === 'VariableDeclaration') {
+                    machine.push(init, frame.env);
+
+                    return null;
+                }
+
+                if(!evaluate(machine, init, frame.env))
+                    return null;
+            }
+        }
+
+        // ForBodyEvaluation (§14.7.4.3).
+        if(frame.state === 1) {
+            copyIteration(frame);
+            frame.state = 2;
+        }
+
+        loop: while(true) {
+            if(frame.state === 2) {
+                frame.state = 3;
+
+                if(node.test == null)
+                    machine.value = true;
+                else if(!evaluate(machine, node.test, frame.env))
+                    return null;
+            }
+
+            if(frame.state === 3) {
+                if(!machine.value)
+                    return finishScope(machine, frame, new Completion('normal', frame.V, null));
+
+                frame.state = 4;
+                machine.push(node.body, frame.env);
+
+                return null;
+            }
+
+            if(frame.state === 4) {
+                completion = machine.completion;
+
+                if(!loopContinues(completion, labels))
+                    return finishScope(machine, frame, loopEnd(completion, frame.V, labels));
+
+                if(completion.value !== EMPTY)
+                    frame.V = completion.value;
+
+                copyIteration(frame);
+                frame.state = 5;
+
+                if(node.update != null && !evaluate(machine, node.update, frame.env))
+                    return null;
+            }
+
+            frame.state = 2;
+        } // :loop
+    };
+
+    /*
+     * copyIteration
+     * CreatePerIterationEnvironment (§14.7.4.4): each iteration of a `let` loop
+     * gets a fresh copy of the head's bindings, so closures keep their own.
+     */
+    function copyIteration(frame /*:object*/) /*:void*/ {
+        var names = frame.perIteration
+            , copy;
+
+        if(names == null)
+            return;
+
+        copy = new Env(frame.outerEnv);
+
+        for(var index = 0; index < names.length; ++index)
+            copy.declare(names[index], frame.env.values['$' + names[index]], false);
+
+        frame.env = copy;
+    }
+
+
+    INTERPRETER_STEPS.ForInStatement = forInOfStep;
+    INTERPRETER_STEPS.ForOfStatement = forInOfStep;
+
+    /*
+     * forInOfStep
+     * for-in, for-of and for-await (§14.7.5): the head expression is evaluated
+     * with the loop's lexical names in their TDZ; each iteration binds the next
+     * key or value in a fresh environment (iterationStep). Leaving a for-of
+     * early closes its iterator.
+     */
+    function forInOfStep(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node   = frame.node
+            , left   = node.left
+            , labels = frame.labels || []
+            , value, completion, head, iteration;
+
+        if(frame.state === 0) {
+            frame.state = 1;
+            frame.V     = void null;
+            head        = frame.env;
+
+            if(left.type === 'VariableDeclaration' && left.kind !== 'var') {
+                head = new Env(frame.env);
+                declareHead(left, head);
+            }
+
+            if(!evaluate(machine, node.right, head))
+                return null;
+        }
+
+        if(frame.state === 1) {
+            value = machine.value;
+            frame.state = 2;
+
+            if(node.type === 'ForInStatement') {
+                // §14.7.5.6 step 7.b: nothing to enumerate ends the loop at once.
+                if(value == null) {
+                    machine.complete(new Completion('normal', void null, null));
+
+                    return null;
+                }
+
+                frame.object   = value;
+                frame.keys     = runtime.forInKeys(value);
+                frame.keyIndex = 0;
+            } else if(node['await']) {
+                frame.record  = runtime.asyncIterator(value);
+                frame.handler = forAwaitAbrupt;
+            } else {
+                frame.record  = runtime.iterator(value);
+                frame.handler = forOfAbrupt;
+            }
+        }
+
+        loop: while(true) {
+            if(frame.state === 2) {
+                if(node.type === 'ForInStatement') {
+                    value = EMPTY;
+
+                    keys: while(frame.keyIndex < frame.keys.length) {
+                        var key = frame.keys[frame.keyIndex++];
+
+                        // A key deleted during the loop is skipped (§14.7.5.9).
+                        if(runtime.hasKey(frame.object, key)) {
+                            value = key;
+
+                            break keys;
+                        }
+                    } // :keys
+
+                    if(value === EMPTY) {
+                        machine.complete(new Completion('normal', frame.V, null));
+
+                        return null;
+                    }
+                } else if(node['await']) {
+                    frame.state = 6;
+
+                    return { suspend: 'await', value: runtime.asyncNext(frame.record) };
+                } else {
+                    if(!frame.record.step()) {
+                        frame.handler = null;
+                        machine.complete(new Completion('normal', frame.V, null));
+
+                        return null;
+                    }
+
+                    value = frame.record.value;
+                }
+
+                frame.state = 3;
+            }
+
+            if(frame.state === 6) {
+                if(runtime.asyncDone(frame.record, machine.value)) {
+                    frame.handler = null;
+                    machine.complete(new Completion('normal', frame.V, null));
+
+                    return null;
+                }
+
+                value = frame.record.value;
+                frame.state = 3;
+            }
+
+            if(frame.state === 3) {
+                frame.state = 4;
+                iteration = machine.pushStep(iterationStep, node, frame.env);
+                iteration.value = value;
+
+                return null;
+            }
+
+            if(frame.state === 4) {
+                completion = machine.completion;
+
+                if(!loopContinues(completion, labels)) {
+                    completion = loopEnd(completion, frame.V, labels);
+
+                    if(node.type === 'ForInStatement') {
+                        machine.complete(completion);
+
+                        return null;
+                    }
+
+                    frame.handler = null;
+
+                    if(!node['await']) {
+                        frame.record.close();
+                        machine.complete(completion);
+
+                        return null;
+                    }
+
+                    return closeAsync(machine, frame, completion, false);
+                }
+
+                if(completion.value !== EMPTY)
+                    frame.V = completion.value;
+
+                frame.state = 2;
+
+                continue loop;
+            }
+
+            // State 7: an async iterator's return() was awaited (closeAsync).
+            frame.handler = null;
+
+            if(frame.closing.type !== 'throw' && !(machine.value instanceof Object))
+                throw new TypeError("Iterator result is not an object");
+
+            if(frame.closingPending) {
+                machine.pending = frame.closing;
+
+                return null;
+            }
+
+            machine.complete(frame.closing);
+
+            return null;
+        } // :loop
+    }
+
+    /*
+     * iterationStep
+     * One iteration of a for-in / for-of body (§14.7.5.7 ForIn/OfBodyEvaluation):
+     * binds the value — in a new environment for a lexical head, which a
+     * `using` head disposes after the body — then runs the body.
+     */
+    function iterationStep(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var left = frame.node.left
+            , target, mode;
+
+        if(frame.state === 0) {
+            frame.state = 1;
+            target = left;
+            mode   = 'assign';
+
+            if(left.type === 'VariableDeclaration') {
+                target = left.declarations[0].id;
+                mode   = 'var';
+
+                if(left.kind !== 'var') {
+                    mode = 'init';
+                    frame.env = new Env(frame.env);
+                    frame.env.owner = frame;
+                    declareHead(left, frame.env);
+
+                    if(left.kind === 'using' || left.kind === 'await using')
+                        addDisposable(frame.env, frame.value, left.kind === 'await using');
+                }
+            }
+
+            if(!this.bindPattern(machine, target, frame.value, frame.env, mode))
+                return null;
+        }
+
+        if(frame.state === 1) {
+            frame.state = 2;
+            machine.push(frame.node.body, frame.env);
+
+            return null;
+        }
+
+        return finishScope(machine, frame, machine.completion);
+    }
+
+    /*
+     * forOfAbrupt / forAwaitAbrupt / closeAsync / closeRejected
+     * Leaving a for-of by a throw or a return completion closes its iterator
+     * (§7.4.11 IteratorClose, §7.4.13 AsyncIteratorClose): after a throw, errors
+     * from return() are ignored; otherwise they replace the completion. An async
+     * iterator's return() result is awaited and must be an object.
+     */
+    function forOfAbrupt(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        frame.handler = null;
+
+        if(machine.pending.type === 'throw')
+            frame.record.abort();
+        else
+            frame.record.close();
+
+        return null;
+    }
+
+    function forAwaitAbrupt(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var completion = machine.pending;
+
+        frame.handler   = null;
+        machine.pending = null;
+
+        return closeAsync(machine, frame, completion, true);
+    }
+
+    function closeAsync(machine /*:Machine*/, frame /*:object*/, completion /*:Completion*/, fromPending /*:boolean*/) /*:?object*/ {
+        var record = frame.record
+            , closer, result;
+
+        if(record.done) {
+            if(fromPending)
+                machine.pending = completion;
+            else
+                machine.complete(completion);
+
+            return null;
+        }
+
+        record.done = true;
+
+        try {
+            closer = layerGet(record.iterator, 'return');
+            result = closer == null ? void null : this.call(closer, record.iterator, [], null);
+        } catch(error) {
+            if(completion.type !== 'throw')
+                throw error;
+
+            closer = null;
+        }
+
+        if(closer == null) {
+            if(fromPending)
+                machine.pending = completion;
+            else
+                machine.complete(completion);
+
+            return null;
+        }
+
+        frame.closing        = completion;
+        frame.closingPending = fromPending;
+        frame.state          = 7;
+        frame.handler        = closeRejected;
+
+        return { suspend: 'await', value: result };
+    }
+
+    function closeRejected(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        frame.handler = null;
+
+        if(frame.closing.type === 'throw')
+            machine.pending = frame.closing;
+
+        return null;
+    }
+
+    INTERPRETER_STEPS.SwitchStatement = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node  = frame.node
+            , cases = node.cases
+            , clause, completion, index;
+
+        if(frame.state === 0) {
+            frame.state = 1;
+
+            if(!evaluate(machine, node.discriminant, frame.env))
+                return null;
+        }
+
+        if(frame.state === 1) {
+            frame.discriminant = machine.value;
+            frame.state        = 2;
+            frame.caseIndex    = 0;
+            frame.start        = -1;
+
+            // The case block's declarations (§14.12.4 step 5).
+            if(needsEnv(node)) {
+                var list = [];
+
+                for(index = 0; index < cases.length; ++index)
+                    list = list.concat(cases[index].consequent);
+
+                frame.env = new Env(frame.env);
+                frame.env.owner = frame;
+                this.instantiateScope(node.scope, list, frame.env, false);
+            }
+        }
+
+        // CaseBlockEvaluation (§14.12.2): the cases before and after `default`, in
+        // order, until one is strictly equal; `default` when none is.
+        tests: while(frame.state === 2 || frame.state === 3) {
+            if(frame.state === 3) {
+                if(frame.discriminant === machine.value) {
+                    frame.start = frame.caseIndex;
+                    frame.state = 4;
+
+                    break tests;
+                }
+
+                ++frame.caseIndex;
+                frame.state = 2;
+            }
+
+            if(frame.caseIndex >= cases.length) {
+                for(index = 0; index < cases.length; ++index)
+                    if(cases[index].test == null)
+                        frame.start = index;
+
+                frame.state = 4;
+
+                break tests;
+            }
+
+            clause = cases[frame.caseIndex];
+
+            if(clause.test == null) {
+                ++frame.caseIndex;
+
+                continue tests;
+            }
+
+            frame.state = 3;
+
+            if(!evaluate(machine, clause.test, frame.env))
+                return null;
+        } // :tests
+
+        if(frame.state === 4) {
+            frame.state = 5;
+            frame.list  = [];
+
+            if(frame.start < 0)
+                return finishScope(machine, frame, new Completion('normal', void null, null));
+
+            for(index = frame.start; index < cases.length; ++index)
+                frame.list = frame.list.concat(cases[index].consequent);
+        }
+
+        completion = runList(machine, frame, frame.list);
+
+        if(completion == null)
+            return null;
+
+        if(completion.type === 'break' && completion.label == null)
+            completion = new Completion('normal', completion.value, null);
+
+        if(completion.value === EMPTY)
+            completion = new Completion(completion.type, void null, completion.label);
+
+        return finishScope(machine, frame, completion);
+    };
+
+    /*
+     * TryStatement
+     * §14.15.3. States: 1 the block runs, 2 the catch parameter is being bound,
+     * 3 the catch block runs, 4 the finally block runs. tryAbrupt takes a throw
+     * (or a coroutine's return) arriving in states 1-3; the finally block then
+     * runs, and the saved completion resumes unless finally ends abruptly.
+     */
+    INTERPRETER_STEPS.TryStatement = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node = frame.node
+            , completion;
+
+        switch(frame.state) {
+            case 0: {
+                frame.state   = 1;
+                frame.handler = tryAbrupt;
+                machine.push(node.block, frame.env);
+            } break;
+
+            case 1:
+            case 3: {
+                return tryFinally(machine, frame, machine.completion, false)
+            } break;
+
+            case 2: {
+                frame.state = 3;
+                machine.push(node.handler.body, frame.catchEnv);
+            } break;
+
+            default: {
+                completion = machine.completion;
+
+                if(completion.type !== 'normal') {
+                    machine.complete(updateEmpty(completion, void null));
+                } else if(frame.savedPending) {
+                    machine.pending = frame.saved;
+                } else {
+                    machine.complete(updateEmpty(frame.saved, void null));
+                }
+            } break;
+        } // :switch frame.state
+
+        return null;
+    };
+
+    /*
+     * tryAbrupt
+     * A pending completion reaches the try statement: a throw from the block
+     * goes to the catch clause; anything else goes to finally.
+     */
+    function tryAbrupt(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node       = frame.node
+            , completion = machine.pending
+            , param;
+
+        machine.pending = null;
+
+        if(frame.state !== 1 || completion.type !== 'throw' || node.handler == null)
+            return tryFinally(machine, frame, completion, true);
+
+        // CatchClauseEvaluation (§14.15.2): the parameter in its own environment.
+        frame.state    = 2;
+        frame.catchEnv = new Env(frame.env);
+        param          = node.handler.param;
+
+        if(param != null) {
+            var names = boundNamesOf(param, []);
+
+            for(var index = 0; index < names.length; ++index)
+                frame.catchEnv.declare(names[index].name, runtime.UNINIT, false);
+
+            if(!this.bindPattern(machine, param, completion.value, frame.catchEnv, 'init'))
+                return null;
+        }
+
+        frame.state = 3;
+        machine.push(node.handler.body, frame.catchEnv);
+
+        return null;
+    }
+
+    /*
+     * tryFinally
+     * After the block or the catch clause: runs finally with the completion
+     * saved, or ends with it.
+     */
+    function tryFinally(machine /*:Machine*/, frame /*:object*/, completion /*:Completion*/, fromPending /*:boolean*/) /*:?object*/ {
+        frame.handler = null;
+
+        if(frame.node.finalizer == null) {
+            if(fromPending)
+                machine.pending = completion;
+            else
+                machine.complete(updateEmpty(completion, void null));
+
+            return null;
+        }
+
+        frame.saved        = completion;
+        frame.savedPending = fromPending;
+        frame.state        = 4;
+        machine.push(frame.node.finalizer, frame.env);
+
+        return null;
+    }
+
+    // ---- 8j. Modules (§16.2) ----
+
+    /*
+     * Interpreter.prototype.instantiateModule
+     * InitializeEnvironment of a module (§16.2.1.6.4): imported modules are
+     * loaded and evaluated, imports become indirect bindings, and every export
+     * becomes a live accessor on this module's namespace, so importers — and
+     * cycles — see later assignments.
+     */
+    Interpreter.prototype.instantiateModule = function(program /*:object*/, env /*:Env*/) /*:void*/ {
+        var record  = this.module
+            , exports = record.exports
+            , body    = program.body
+            , node, index, item, specifier, ns, names, declaration;
+
+        for(index = 0; index < body.length; ++index) {
+            node = body[index];
+
+            switch(node.type) {
+                case 'ImportDeclaration': {
+                    ns = this.importModule(node.source.value);
+
+                    for(item = 0; item < node.specifiers.length; ++item) {
+                        specifier = node.specifiers[item];
+
+                        if(specifier.type === 'ImportNamespaceSpecifier')
+                            env.declare(specifier.local.name, ns, true);
+                        else
+                            env.declare(specifier.local.name, new ImportBinding(ns, specifier.type === 'ImportDefaultSpecifier' ? 'default' : propertyKey(specifier.imported)), false);
+                    }
+                } break;
+
+                case 'ExportNamedDeclaration': {
+                    if(node.source != null) {
+                        ns = this.importModule(node.source.value);
+
+                        for(item = 0; item < node.specifiers.length; ++item)
+                            runtime.reexport(exports, propertyKey(node.specifiers[item].exported), ns, propertyKey(node.specifiers[item].local));
+                    } else if(node.declaration != null) {
+                        declaration = node.declaration;
+                        names = declaration.type === 'VariableDeclaration' ? boundNamesOf(declaration, []) : [declaration.id];
+
+                        for(item = 0; item < names.length; ++item)
+                            runtime.exportLive(exports, names[item].name, liveGetter(env, names[item].name));
+                    } else {
+                        for(item = 0; item < node.specifiers.length; ++item)
+                            runtime.exportLive(exports, propertyKey(node.specifiers[item].exported), liveGetter(env, node.specifiers[item].local.name));
+                    }
+                } break;
+
+                case 'ExportDefaultDeclaration': {
+                    declaration = node.declaration;
+
+                    if((declaration.type === 'FunctionDeclaration' || declaration.type === 'ClassDeclaration') && declaration.id != null) {
+                        runtime.exportLive(exports, 'default', liveGetter(env, declaration.id.name));
+                    } else {
+                        if(declaration.type !== 'FunctionDeclaration')
+                            env.declare('*default*', runtime.UNINIT, false);
+
+                        runtime.exportLive(exports, 'default', liveGetter(env, '*default*'));
+                    }
+                } break;
+
+                case 'ExportAllDeclaration': {
+                    ns = this.importModule(node.source.value);
+
+                    if(node.exported != null)
+                        runtime.exportValue(exports, propertyKey(node.exported), ns);
+                    else
+                        runtime.exportAll(exports, ns);
+                } break;
+            } // :switch node.type
+        }
+    };
+
+    /*
+     * liveGetter
+     * The getter of an exported binding.
+     */
+    function liveGetter(env /*:Env*/, name /*:string*/) /*:function*/ {
+        return function() {
+            return env.lookup(name);
+        };
+    }
+
+    INTERPRETER_STEPS.ImportDeclaration = INTERPRETER_STEPS.EmptyStatement;
+    INTERPRETER_STEPS.ExportAllDeclaration = INTERPRETER_STEPS.EmptyStatement;
+
+    INTERPRETER_STEPS.ExportNamedDeclaration = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        if(frame.state === 0 && frame.node.declaration != null) {
+            frame.state = 1;
+            machine.push(frame.node.declaration, frame.env);
+
+            return null;
+        }
+
+        machine.complete(NORMAL);
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.ExportDefaultDeclaration = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var declaration = frame.node.declaration;
+
+        if(frame.state === 0) {
+            frame.state = 1;
+
+            if(declaration.type === 'FunctionDeclaration') {
+                machine.complete(NORMAL);
+
+                return null;
+            }
+
+            if(declaration.type === 'ClassDeclaration') {
+                machine.push(declaration, frame.env);
+
+                return null;
+            }
+
+            frame.state = 2;
+
+            if(!evaluate(machine, declaration, frame.env))
+                return null;
+        }
+
+        if(frame.state === 2)
+            frame.env.initialize('*default*', machine.value);
+
+        machine.complete(NORMAL);
+
+        return null;
+    };
+
+    /*
+     * Interpreter.prototype.importModule
+     * Loads, interprets and evaluates a module once (the runtime's module
+     * registry, shared with compiled code), relative to this module's path.
+     */
+    Interpreter.prototype.importModule = function(specifier /*:string*/) /*:object*/ {
+        var flags = this.flags;
+
+        return runtime.importModule(specifier, function(source /*:string*/, record /*:object*/) /*:void*/ {
+            var program = parse(source, { module: true, use: flags.use, ban: flags.ban })
+                , interpreter, outcome;
+
+            analyze(program, source);
+            interpreter = new Interpreter(program, source, flags, record);
+            outcome     = interpreter.runProgram();
+
+            if(outcome instanceof Completion && outcome.type === 'throw')
+                throw outcome.value;
+
+            if(!(outcome instanceof Completion))
+                throw inputError(UnsupportedError, "Top-level await in an imported module is not supported (CONTRACT.md §5)", source, 0, 1, 1);
+        }, this.module != null ? this.module.path : null);
+    };
+
+    /*
+     * Interpreter.prototype.runProgram
+     * Evaluates the program on a new Machine: a Completion, or a suspension
+     * when a module awaits at its top level.
+     */
+    Interpreter.prototype.runProgram = function() /*:object*/ {
+        var program = this.program
+            , env     = new Env(null)
+            , machine = new Machine(this, program.sourceType === 'module' ? 'async' : null)
+            , frame;
+
+        env.strict     = program.strict || program.sourceType === 'module';
+        env.hasThis    = true;
+        env.thisValue  = program.sourceType === 'module' ? void null : global;
+        env.isVarScope = true;
+        env.globalVars = program.sourceType !== 'module';
+        frame          = machine.pushStep(programStep, program, env);
+        env.owner      = frame;
+        this.machine   = machine;
+
+        return machine.run();
+    };
+
+    // ---- 8k. Expressions ----
+
+    INTERPRETER_STEPS.Identifier = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        machine.yieldValue(frame.env.lookup(frame.node.name));
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.ThisExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        machine.yieldValue(thisValue(frame.env));
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.NullLiteral = function(machine /*:Machine*/) /*:?object*/ {
+        machine.yieldValue(null);
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.StringLiteral = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        machine.yieldValue(frame.node.value);
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.NumericLiteral = INTERPRETER_STEPS.StringLiteral;
+    INTERPRETER_STEPS.BooleanLiteral = INTERPRETER_STEPS.StringLiteral;
+
+    INTERPRETER_STEPS.BigIntLiteral = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        // R-BIGINT-1: interned runtime values (CONTRACT.md D5).
+        machine.yieldValue(runtime.bigint(frame.node.value));
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.RegExpLiteral = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        // A new object each evaluation (§13.2.7.3); the flags were checked before
+        // the program ran (regexSupported).
+        machine.yieldValue(new RegExp(frame.node.pattern, frame.node.flags));
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.TopicReference = function(machine /*:Machine*/) /*:?object*/ {
+        machine.yieldValue(topicOf(machine));
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.DotAssignBase = function(machine /*:Machine*/) /*:?object*/ {
+        machine.yieldValue(dotBaseOf(machine));
+
+        return null;
+    };
+
+    /*
+     * topicOf / dotBaseOf
+     * The topic of the innermost pipe whose body is running (R-PIPE-1), and the
+     * target value of the innermost `.=` whose chain is running (R-DOT-1). Pipe
+     * bodies and `.=` chains cannot contain functions that use them, so the
+     * frame is always on this machine's stack.
+     */
+    function topicOf(machine /*:Machine*/) /*:any*/ {
+        for(var index = machine.stack.length - 1; index >= 0; --index) {
+            var frame = machine.stack[index];
+
+            if(frame.node.type === 'BinaryExpression' && frame.node.operator === '|>' && frame.state === 2)
+                return frame.topic;
+        }
+
+        throw internalError("a topic reference outside a pipe body");
+    }
+
+    function dotBaseOf(machine /*:Machine*/) /*:any*/ {
+        for(var index = machine.stack.length - 1; index >= 0; --index)
+            if(machine.stack[index].dotReady === true)
+                return machine.stack[index].dotBase;
+
+        throw internalError("a '.=' base outside its chain");
+    }
+
+    INTERPRETER_STEPS.TemplateLiteral = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node = frame.node;
+
+        // R-TPL-1: each substitution goes through ToString (§13.2.8.6).
+        if(frame.state === 0) {
+            frame.state = 1;
+            frame.index = 0;
+            frame.text  = node.quasis[0].value.cooked;
+        } else {
+            frame.text += runtime.toString(machine.value) + node.quasis[++frame.index].value.cooked;
+        }
+
+        while(frame.index < node.expressions.length) {
+            if(!evaluate(machine, node.expressions[frame.index], frame.env))
+                return null;
+
+            frame.text += runtime.toString(machine.value) + node.quasis[++frame.index].value.cooked;
+        }
+
+        machine.yieldValue(frame.text);
+
+        return null;
+    };
+
+    /*
+     * templateObject
+     * GetTemplateObject (§13.2.8.4): one array of cooked strings, with `.raw`,
+     * per call site, made the first time the site runs.
+     */
+    function templateObject(node /*:object*/) /*:Array*/ {
+        var cooked = []
+            , raw    = [];
+
+        if(node.siteObject == null) {
+            for(var index = 0; index < node.quasi.quasis.length; ++index) {
+                var value = node.quasi.quasis[index].value;
+
+                cooked.push(value.cooked == null ? void null : value.cooked);
+                raw.push(value.raw);
+            }
+
+            node.siteObject = runtime.template(cooked, raw);
+        }
+
+        return node.siteObject;
+    }
+
+    INTERPRETER_STEPS.TaggedTemplateExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node = frame.node;
+
+        // R-TPL-2: the tag (a method keeps its `this`), the site's template
+        // object, then the substitutions.
+        if(!this.calleeReference(machine, frame, node.tag))
+            return null;
+
+        if(!argumentList(machine, frame, node.quasi.expressions))
+            return null;
+
+        machine.yieldValue(this.invokeCallee(frame, [templateObject(node)].concat(frame.args), node.tag));
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.ArrayExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var elements = frame.node.elements
+            , element;
+
+        // R-ARRAY-1 / R-SPREAD-1 (§13.2.4.1 ArrayAccumulation): holes advance the
+        // length; a spread element appends what its iterator produces.
+        if(frame.state === 0) {
+            frame.state  = 1;
+            frame.array  = [];
+            frame.index  = 0;
+            frame.length = 0;
+        } else {
+            arrayElement(frame, elements[frame.index++], machine.value);
+        }
+
+        elements: while(frame.index < elements.length) {
+            element = elements[frame.index];
+
+            if(element == null) {
+                ++frame.length;
+                ++frame.index;
+
+                continue elements;
+            }
+
+            if(!evaluate(machine, element.type === 'SpreadElement' ? element.argument : element, frame.env))
+                return null;
+
+            arrayElement(frame, element, machine.value);
+            ++frame.index;
+        } // :elements
+
+        frame.array.length = frame.length;
+        machine.yieldValue(frame.array);
+
+        return null;
+    };
+
+    /*
+     * arrayElement
+     * Adds an evaluated element (or spread) to the array being built.
+     */
+    function arrayElement(frame /*:object*/, element /*:object*/, value /*:any*/) /*:void*/ {
+        var record;
+
+        if(element.type !== 'SpreadElement') {
+            frame.array[frame.length++] = value;
 
             return;
         }
 
-        machine.complete(NORMAL);
+        record = runtime.iterator(value);
+
+        while(record.step())
+            frame.array[frame.length++] = record.value;
+    }
+
+    INTERPRETER_STEPS.ObjectExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var properties = frame.node.properties
+            , property, value;
+
+        // R-OBJ-1 (§13.2.5.4): properties in source order. Methods get the object
+        // as their home; `__proto__: v` sets the prototype (§B.3.1).
+        if(frame.state === 0) {
+            frame.state  = 1;
+            frame.object = {};
+            frame.home   = { object: frame.object, parent: Object.prototype };
+            frame.index  = 0;
+            frame.phase  = 0;
+        }
+
+        properties: while(frame.index < properties.length) {
+            property = properties[frame.index];
+
+            if(frame.phase === 0) {
+                frame.phase = 1;
+
+                if(property.type === 'SpreadElement') {
+                    if(!evaluate(machine, property.argument, frame.env))
+                        return null;
+                } else if(property.computed) {
+                    if(!evaluate(machine, property.key, frame.env))
+                        return null;
+                }
+            }
+
+            if(frame.phase === 1) {
+                if(property.type === 'SpreadElement') {
+                    runtime.copyData(frame.object, machine.value, null);
+                    frame.phase = 0;
+                    ++frame.index;
+
+                    continue properties;
+                }
+
+                frame.key = property.computed ? runtime.toKey(machine.value) : propertyKey(property.key);
+
+                if(property.type === 'ObjectMethod') {
+                    this.objectMethod(frame, property);
+                    frame.phase = 0;
+                    ++frame.index;
+
+                    continue properties;
+                }
+
+                frame.phase = 2;
+
+                if(!evaluate(machine, property.value, frame.env))
+                    return null;
+            }
+
+            value = machine.value;
+
+            if(!property.computed && !property.shorthand && frame.key === '__proto__') {
+                frame.object = runtime.withPrototype(frame.object, value);
+                frame.home.object = frame.object;
+
+                if(value === null || value instanceof Object || typeof value === 'function')
+                    frame.home.parent = value;
+            } else {
+                runtime.defineData(frame.object, frame.key, value);
+            }
+
+            frame.phase = 0;
+            ++frame.index;
+        } // :properties
+
+        machine.yieldValue(frame.object);
+
+        return null;
     };
 
     /*
-     * Interpreter.prototype.instantiateBlock
-     * BlockDeclarationInstantiation (§14.2.3): lexical names enter their TDZ and
-     * function declarations are created on block entry.
+     * Interpreter.prototype.objectMethod
+     * A method, getter or setter of an object literal (§15.4.4
+     * MethodDefinitionEvaluation): accessors are enumerable there.
      */
-    Interpreter.prototype.instantiateBlock = function(list /*:Array*/, env /*:Env*/, scope /*:?object*/) /*:void*/ {
-        if(scope != null) {
-            for(var key in scope.bindings) {
-                if(!own(scope.bindings, key))
-                    continue;
+    Interpreter.prototype.objectMethod = function(frame /*:object*/, property /*:object*/) /*:void*/ {
+        var kind = property.kind === 'get' ? 'getter' : property.kind === 'set' ? 'setter' : 'method'
+            , fn   = this.makeFunction(property, frame.env, kind, frame.home);
 
-                var binding = scope.bindings[key];
+        if(kind === 'method')
+            runtime.defineData(frame.object, frame.key, fn);
+        else
+            runtime.defineAccessor(frame.object, frame.key, kind === 'getter' ? fn : null, kind === 'setter' ? fn : null, true);
+    };
 
-                if(binding.isLexical())
-                    env.declare(binding.name, runtime.UNINIT, binding.kind === 'const' || binding.kind === 'using' || binding.kind === 'class-name');
-            }
+    INTERPRETER_STEPS.FunctionExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node = frame.node
+            , env  = frame.env
+            , fn;
+
+        // A named function expression sees its own name, immutably (§15.2.5).
+        if(node.id != null) {
+            env = new Env(env);
+            fn  = this.makeFunction(node, env, 'normal', null);
+            env.declare(node.id.name, fn, 'sloppy');
+        } else {
+            fn = this.makeFunction(node, env, 'normal', null);
         }
 
-        for(var index = 0; index < list.length; ++index)
-            if(list[index].type === 'FunctionDeclaration')
-                env.declare(list[index].id.name, this.makeFunction(list[index], env), false);
+        machine.yieldValue(fn);
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.ArrowFunctionExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        machine.yieldValue(this.makeFunction(frame.node, frame.env, 'arrow', null));
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.SequenceExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var expressions = frame.node.expressions;
+
+        if(frame.state === 0) {
+            frame.state = 1;
+            frame.index = 0;
+        }
+
+        while(frame.index < expressions.length)
+            if(!evaluate(machine, expressions[frame.index++], frame.env))
+                return null;
+
+        machine.yieldValue(machine.value);
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.ConditionalExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node = frame.node;
+
+        if(frame.state === 0) {
+            frame.state = 1;
+
+            if(!evaluate(machine, node.test, frame.env))
+                return null;
+        }
+
+        if(frame.state === 1) {
+            frame.state = 2;
+
+            if(!evaluate(machine, machine.value ? node.consequent : node.alternate, frame.env))
+                return null;
+        }
+
+        machine.yieldValue(machine.value);
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.LogicalExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node = frame.node
+            , left;
+
+        if(frame.state === 0) {
+            frame.state = 1;
+
+            if(!evaluate(machine, node.left, frame.env))
+                return null;
+        }
+
+        // R-LOGIC-1 (§13.13.1): the right side runs only when it decides the
+        // value. With "use nan-nullish", NaN counts as nullish for `??`.
+        if(frame.state === 1) {
+            left = machine.value;
+
+            if(node.operator === '&&' ? !left : node.operator === '||' ? !!left : !(left == null || (this.flags.use['nan-nullish'] && left !== left))) {
+                machine.yieldValue(left);
+
+                return null;
+            }
+
+            frame.state = 2;
+
+            if(!evaluate(machine, node.right, frame.env))
+                return null;
+        }
+
+        machine.yieldValue(machine.value);
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.UnaryExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node     = frame.node
+            , argument = node.argument
+            , value;
+
+        if(node.operator === 'typeof')
+            return this.typeofStep(machine, frame);
+
+        if(node.operator === 'delete')
+            return this.deleteStep(machine, frame);
+
+        if(frame.state === 0) {
+            frame.state = 1;
+
+            if(!evaluate(machine, argument, frame.env))
+                return null;
+        }
+
+        value = machine.value;
+
+        switch(node.operator) {
+            case '-': {
+                value = -value
+            } break;
+
+            case '+': {
+                value = +value
+            } break;
+
+            case '!': {
+                value = !value
+            } break;
+
+            case '~': {
+                value = ~value
+            } break;
+
+            case 'void': {
+                value = void null
+            } break;
+        } // :switch node.operator
+
+        machine.yieldValue(value);
+
+        return null;
+    };
+
+    /*
+     * Interpreter.prototype.typeofStep
+     * typeof (§13.5.3.1): an unresolvable name is "undefined" rather than an
+     * error; Symbols and BigInts report their types (runtime.typeOf); a host
+     * object's member is tested natively, since a COM method cannot be read
+     * into a value.
+     */
+    Interpreter.prototype.typeofStep = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var argument = frame.node.argument
+            , type;
+
+        if(argument.type === 'Identifier') {
+            if(frame.env.find(argument.name) == null && !(argument.name in global))
+                machine.yieldValue('undefined');
+            else
+                machine.yieldValue(runtime.typeOf(frame.env.lookup(argument.name)));
+
+            return null;
+        }
+
+        if(argument.type === 'MemberExpression') {
+            if(!memberReference(machine, frame, argument))
+                return null;
+
+            if(isHost(frame.object) && !(frame.key instanceof PrivateName)) {
+                type = typeof frame.object[runtime.toKey(frame.key)];
+                machine.yieldValue(type === 'unknown' ? 'function' : type);
+
+                return null;
+            }
+
+            machine.yieldValue(runtime.typeOf(this.getMember(frame.env, frame.object, frame.key)));
+
+            return null;
+        }
+
+        if(frame.state === 0) {
+            frame.state = 1;
+
+            if(!evaluate(machine, argument, frame.env))
+                return null;
+        }
+
+        machine.yieldValue(runtime.typeOf(machine.value));
+
+        return null;
+    };
+
+    /*
+     * Interpreter.prototype.deleteStep
+     * delete (§13.5.1.2): a member is deleted (strict code throws when it cannot
+     * be); `delete super.x` is a ReferenceError; a sloppy `delete name` removes
+     * only an implicit global or a `with` object's property; anything else is
+     * evaluated and gives true.
+     */
+    Interpreter.prototype.deleteStep = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var argument = frame.node.argument
+            , env, sub;
+
+        switch(argument.type) {
+            case 'MemberExpression': {
+                if(!memberReference(machine, frame, argument))
+                    return null;
+
+                if(frame.object === SUPER)
+                    throw new ReferenceError("Unsupported reference to 'super'");
+
+                machine.yieldValue(deleteProperty(frame.object, runtime.toKey(frame.key), frame.env.strict));
+            } break;
+
+            case 'OptionalMemberExpression': {
+                if(frame.state === 0) {
+                    frame.state = 1;
+                    sub = machine.push(argument, frame.env);
+                    sub.forDelete = true;
+
+                    return null;
+                }
+
+                machine.yieldValue(machine.value);
+            } break;
+
+            case 'Identifier': {
+                env = frame.env.find(argument.name);
+
+                if(env == null)
+                    machine.yieldValue((argument.name in global) ? (own(this.globalVars, '$' + argument.name) ? false : delete global[argument.name]) : true);
+                else if(env.object != null)
+                    machine.yieldValue(deleteProperty(env.object, argument.name, false));
+                else
+                    machine.yieldValue(false);
+            } break;
+
+            default: {
+                if(frame.state === 0) {
+                    frame.state = 1;
+
+                    if(!evaluate(machine, argument, frame.env))
+                        return null;
+                }
+
+                machine.yieldValue(true);
+            } break;
+        } // :switch argument.type
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.UpdateExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node     = frame.node
+            , argument = node.argument
+            , env      = frame.env
+            , old, value;
+
+        // R-UPDATE-1 (§13.4.2.1): ToNumeric of the old value, then the write.
+        if(argument.type === 'CallExpression') {
+            if(frame.state === 0) {
+                frame.state = 1;
+
+                if(!evaluate(machine, argument, env))
+                    return null;
+            }
+
+            runtime.invalidTarget();
+        }
+
+        if(argument.type === 'Identifier') {
+            old = +env.lookup(argument.name);
+            value = node.operator === '++' ? old + 1 : old - 1;
+            env.assign(argument.name, value, env.strict);
+        } else {
+            if(!memberReference(machine, frame, argument))
+                return null;
+
+            old = +this.getMember(env, frame.object, frame.key);
+            value = node.operator === '++' ? old + 1 : old - 1;
+            this.putMember(env, frame.object, frame.key, value);
+        }
+
+        machine.yieldValue(node.prefix ? value : old);
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.BinaryExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node = frame.node;
+
+        // R-PIPE-1: the head once, bound as the topic, then the body.
+        if(node.operator === '|>') {
+            if(frame.state === 0) {
+                frame.state = 1;
+
+                if(!evaluate(machine, node.left, frame.env))
+                    return null;
+            }
+
+            if(frame.state === 1) {
+                frame.topic = machine.value;
+                frame.state = 2;
+
+                if(!evaluate(machine, node.right, frame.env))
+                    return null;
+            }
+
+            machine.yieldValue(machine.value);
+
+            return null;
+        }
+
+        // `#x in o` (§13.10.1): a private brand check.
+        if(node.left.type === 'PrivateName') {
+            if(frame.state === 0) {
+                frame.state = 1;
+
+                if(!evaluate(machine, node.right, frame.env))
+                    return null;
+            }
+
+            machine.yieldValue(runtime.privHas(machine.value, privateNameOf(frame.env, node.left.id.name)));
+
+            return null;
+        }
+
+        if(frame.state === 0) {
+            frame.state = 1;
+
+            if(!evaluate(machine, node.left, frame.env))
+                return null;
+        }
+
+        if(frame.state === 1) {
+            frame.left  = machine.value;
+            frame.state = 2;
+
+            if(!evaluate(machine, node.right, frame.env))
+                return null;
+        }
+
+        machine.yieldValue(this.binaryOperation(node.operator, frame.left, machine.value));
+
+        return null;
+    };
+
+    /*
+     * Interpreter.prototype.binaryOperation
+     * ApplyStringOrNumericBinaryOperator and the relational and equality
+     * operators (§13.15.3, §13.10, §13.11): JScript's own operators, with `**`
+     * through the captured Math.pow, `in` with property keys, and instanceof
+     * honoring Symbol.hasInstance (§13.10.2 InstanceofOperator).
+     */
+    Interpreter.prototype.binaryOperation = function(operator /*:string*/, left /*:any*/, right /*:any*/) /*:any*/ {
+        switch(operator) {
+            case '+': {
+                return left + right
+            } break;
+
+            case '-': {
+                return left - right
+            } break;
+
+            case '*': {
+                return left * right
+            } break;
+
+            case '/': {
+                return left / right
+            } break;
+
+            case '%': {
+                return left % right
+            } break;
+
+            case '**': {
+                return runtime.pow(left, right)
+            } break;
+
+            case '<<': {
+                return left << right
+            } break;
+
+            case '>>': {
+                return left >> right
+            } break;
+
+            case '>>>': {
+                return left >>> right
+            } break;
+
+            case '&': {
+                return left & right
+            } break;
+
+            case '|': {
+                return left | right
+            } break;
+
+            case '^': {
+                return left ^ right
+            } break;
+
+            case '==': {
+                return left == right
+            } break;
+
+            case '!=': {
+                return left != right
+            } break;
+
+            case '===': {
+                return left === right
+            } break;
+
+            case '!==': {
+                return left !== right
+            } break;
+
+            case '<': {
+                return left < right
+            } break;
+
+            case '>': {
+                return left > right
+            } break;
+
+            case '<=': {
+                return left <= right
+            } break;
+
+            case '>=': {
+                return left >= right
+            } break;
+
+            case 'in': {
+                if(!(right instanceof Object) && typeof right !== 'function' && !isHost(right))
+                    throw new TypeError("Cannot use 'in' operator to search for '" + runtime.toString(left) + "' in " + right);
+
+                return runtime.toKey(left) in right
+            } break;
+
+            case 'instanceof': {
+                return this.instanceOf(left, right)
+            } break;
+        } // :switch operator
+
+        throw internalError("unknown binary operator " + operator);
+    };
+
+    Interpreter.prototype.instanceOf = function(value /*:any*/, target /*:any*/) /*:boolean*/ {
+        var check;
+
+        if(!(target instanceof Object) && typeof target !== 'function')
+            throw new TypeError("Right-hand side of 'instanceof' is not an object");
+
+        check = layerGet(target, SymbolHasInstance.key);
+
+        if(check != null)
+            return !!this.call(check, target, [value], null);
+
+        if(typeof target !== 'function')
+            throw new TypeError("Right-hand side of 'instanceof' is not callable");
+
+        if(!(value instanceof Object) && typeof value !== 'function')
+            return false;
+
+        if(!(layerGet(target, 'prototype') instanceof Object))
+            throw new TypeError("Function has non-object prototype in instanceof check");
+
+        return value instanceof target;
+    };
+
+    INTERPRETER_STEPS.AssignmentExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node     = frame.node
+            , left     = node.left
+            , operator = node.operator
+            , env      = frame.env
+            , old, value;
+
+        // Destructuring assignment (§13.15.5): the value is the right side's.
+        if(left.type === 'ObjectPattern' || left.type === 'ArrayPattern') {
+            if(frame.state === 0) {
+                frame.state = 1;
+
+                if(!evaluate(machine, node.right, env))
+                    return null;
+            }
+
+            if(frame.state === 1) {
+                frame.state  = 2;
+                frame.result = machine.value;
+
+                if(!this.bindPattern(machine, left, frame.result, env, 'assign'))
+                    return null;
+            }
+
+            machine.yieldValue(frame.result);
+
+            return null;
+        }
+
+        // `f() = v` calls f, then throws (GRAMMAR.md §8, as Node does).
+        if(left.type === 'CallExpression') {
+            if(frame.state === 0) {
+                frame.state = 1;
+
+                if(!evaluate(machine, left, env))
+                    return null;
+            }
+
+            runtime.invalidTarget();
+        }
+
+        // R-ASSIGN-1 (§13.15.2): the target's reference, then for compound
+        // operators its value — logical ones stop here when they can — then the
+        // right side, then the write.
+        if(frame.state === 0) {
+            if(left.type === 'MemberExpression' && !memberReference(machine, frame, left))
+                return null;
+
+            frame.state = 1;
+
+            if(operator !== '=') {
+                old = left.type === 'Identifier' ? env.lookup(left.name) : this.getMember(env, frame.object, frame.key);
+                frame.old = old;
+
+                if((operator === '&&=' && !old) || (operator === '||=' && old) || (operator === '??=' && old != null)) {
+                    machine.yieldValue(old);
+
+                    return null;
+                }
+
+                // R-DOT-1: the chain on the right starts from the target's value.
+                if(operator === '.=') {
+                    frame.dotBase  = old;
+                    frame.dotReady = true;
+                }
+            }
+
+            if(!evaluate(machine, node.right, env))
+                return null;
+        }
+
+        value = machine.value;
+        frame.dotReady = false;
+
+        if(operator !== '=' && operator !== '.=' && operator !== '&&=' && operator !== '||=' && operator !== '??=')
+            value = this.binaryOperation(operator.slice(0, -1), frame.old, value);
+
+        if(left.type === 'Identifier')
+            env.assign(left.name, value, env.strict);
+        else
+            this.putMember(env, frame.object, frame.key, value);
+
+        machine.yieldValue(value);
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.MemberExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        if(!memberReference(machine, frame, frame.node))
+            return null;
+
+        machine.yieldValue(this.getMember(frame.env, frame.object, frame.key));
+
+        return null;
+    };
+
+    /*
+     * Interpreter.prototype.methodValue
+     * The callee value of an evaluated member (machine.receiver is its `this`):
+     * runtime.HOST for a host object's method, which is called by name.
+     */
+    Interpreter.prototype.methodValue = function(machine /*:Machine*/, frame /*:object*/) /*:any*/ {
+        this.methodOf(frame, frame.object, frame.key);
+        machine.receiver    = frame.self;
+        machine.receiverKey = frame.hostKey;
+
+        return frame.fn;
+    };
+
+    /*
+     * Interpreter.prototype.methodOf
+     * Sets frame.fn and frame.self for a call of a member reference: a `super`
+     * method gets this function's `this`; a host object's method is runtime.HOST,
+     * called by name (frame.hostKey).
+     */
+    Interpreter.prototype.methodOf = function(frame /*:object*/, object /*:any*/, key /*:any*/) /*:void*/ {
+        frame.hostKey = null;
+
+        if(object === SUPER) {
+            frame.fn   = this.getMember(frame.env, SUPER, key);
+            frame.self = thisValue(frame.env);
+
+            return;
+        }
+
+        frame.self = object;
+
+        if(key instanceof PrivateName) {
+            frame.fn = runtime.privGet(object, key);
+
+            return;
+        }
+
+        if(isHost(object)) {
+            frame.fn      = runtime.HOST;
+            frame.hostKey = runtime.toKey(key);
+
+            return;
+        }
+
+        frame.fn = getV(object, typeof key === 'string' ? key : runtime.toKey(key));
+    };
+
+    /*
+     * Interpreter.prototype.calleeReference
+     * The callee of a call and the `this` it gets (§13.3.6.1 EvaluateCall): a
+     * member's object, whose method is read now, before the arguments; a `with`
+     * object for a name found on it; otherwise undefined. A parenthesized
+     * optional chain keeps the object it read from. Resumable; true once
+     * frame.fn and frame.self are set.
+     */
+    Interpreter.prototype.calleeReference = function(machine /*:Machine*/, frame /*:object*/, callee /*:object*/) /*:boolean*/ {
+        var env, sub;
+
+        if(frame.calleeState === 2)
+            return true;
+
+        if(callee.type === 'MemberExpression') {
+            if(!memberReference(machine, frame, callee))
+                return false;
+
+            this.methodOf(frame, frame.object, frame.key);
+            frame.calleeState = 2;
+
+            return true;
+        }
+
+        if(frame.calleeState !== 1) {
+            frame.calleeState = 1;
+            frame.hostKey     = null;
+
+            if(callee.type === 'Identifier') {
+                env = frame.env.find(callee.name);
+                frame.self = env != null && env.object != null ? env.object : void null;
+                frame.fn   = frame.env.lookup(callee.name);
+                frame.calleeState = 2;
+
+                return true;
+            }
+
+            if(callee.type === 'OptionalMemberExpression' || callee.type === 'OptionalCallExpression') {
+                machine.receiver    = void null;
+                machine.receiverKey = null;
+                sub = machine.push(callee, frame.env);
+                sub.wantThis = true;
+
+                return false;
+            }
+
+            if(!evaluate(machine, callee, frame.env))
+                return false;
+
+            frame.fn   = machine.value;
+            frame.self = void null;
+            frame.calleeState = 2;
+
+            return true;
+        }
+
+        // A pushed chain finished: its value, and the object it was read from.
+        frame.fn      = machine.value;
+        frame.self    = machine.receiver;
+        frame.hostKey = machine.receiverKey;
+        frame.calleeState = 2;
+
+        return true;
+    };
+
+    /*
+     * Interpreter.prototype.invokeCallee
+     * Calls what calleeReference found.
+     */
+    Interpreter.prototype.invokeCallee = function(frame /*:object*/, args /*:Array*/, callee /*:object*/) /*:any*/ {
+        if(frame.fn === runtime.HOST)
+            return hostInvoke(frame.self, frame.hostKey, args);
+
+        return this.call(frame.fn, frame.self, args, callee);
+    };
+
+    /*
+     * argumentList
+     * ArgumentListEvaluation (§13.3.8.1), resumable: evaluates `list` into
+     * frame.args, spreading iterables (R-SPREAD-1). True once done.
+     */
+    function argumentList(machine /*:Machine*/, frame /*:object*/, list /*:Array*/) /*:boolean*/ {
+        var argument;
+
+        if(frame.args == null) {
+            frame.args     = [];
+            frame.argIndex = 0;
+        } else if(frame.argPending) {
+            frame.argPending = false;
+            addArgument(frame.args, list[frame.argIndex++], machine.value);
+        }
+
+        while(frame.argIndex < list.length) {
+            argument = list[frame.argIndex];
+
+            if(!evaluate(machine, argument.type === 'SpreadElement' ? argument.argument : argument, frame.env)) {
+                frame.argPending = true;
+
+                return false;
+            }
+
+            addArgument(frame.args, argument, machine.value);
+            ++frame.argIndex;
+        }
+
+        return true;
+    }
+
+    function addArgument(args /*:Array*/, argument /*:object*/, value /*:any*/) /*:void*/ {
+        var record;
+
+        if(argument.type !== 'SpreadElement') {
+            args.push(value);
+
+            return;
+        }
+
+        record = runtime.iterator(value);
+
+        while(record.step())
+            args.push(record.value);
+    }
+
+    var nativeEval = global.eval;
+
+    INTERPRETER_STEPS.CallExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node = frame.node;
+
+        if(node.callee.type === 'Super')
+            return this.superCall(machine, frame);
+
+        // R-CALL-1: the callee and its `this`, then the arguments, then the call.
+        if(!this.calleeReference(machine, frame, node.callee))
+            return null;
+
+        if(!argumentList(machine, frame, node.arguments))
+            return null;
+
+        // A direct eval runs in this scope (§19.2.1.1 PerformEval).
+        if(node.callee.type === 'Identifier' && node.callee.name === 'eval' && frame.fn === nativeEval) {
+            machine.yieldValue(this.directEval(frame.env, frame.args));
+
+            return null;
+        }
+
+        machine.yieldValue(this.invokeCallee(frame, frame.args, node.callee));
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.NewExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node = frame.node;
+
+        if(frame.state === 0) {
+            frame.state = 1;
+
+            if(!evaluate(machine, node.callee, frame.env))
+                return null;
+        }
+
+        if(frame.state === 1) {
+            frame.fn    = machine.value;
+            frame.state = 2;
+        }
+
+        // R-NEW-1 (§13.3.5.1.1): the arguments, then the constructor check.
+        if(!argumentList(machine, frame, node.arguments))
+            return null;
+
+        machine.yieldValue(this.construct(frame.fn, frame.args, frame.fn, node.callee));
+
+        return null;
+    };
+
+    /*
+     * chainLink
+     * Evaluates the object or callee of an optional-chain link: an inner link of
+     * the same chain is pushed as part of it (§13.3.9.1 OptionalChain).
+     */
+    function chainLink(machine /*:Machine*/, frame /*:object*/, child /*:object*/, wantThis /*:boolean*/) /*:boolean*/ {
+        var sub;
+
+        if(child.type === 'OptionalMemberExpression' || child.type === 'OptionalCallExpression') {
+            machine.receiver    = void null;
+            machine.receiverKey = null;
+            sub = machine.push(child, frame.env);
+            sub.inChain  = !child.parenthesized;
+            sub.wantThis = wantThis;
+
+            return false;
+        }
+
+        return evaluate(machine, child, frame.env);
+    }
+
+    /*
+     * chainBroken
+     * A link found a null or undefined base after `?.`: the whole chain is
+     * undefined (true for `delete`), and nothing after it runs.
+     */
+    function chainBroken(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        machine.receiver    = void null;
+        machine.receiverKey = null;
+        machine.yieldValue(frame.inChain ? CHAIN_BROKEN : (frame.forDelete ? true : void null));
+
+        return null;
+    }
+
+    INTERPRETER_STEPS.OptionalMemberExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node = frame.node
+            , object, key;
+
+        // R-OPT-1 (§13.3.9).
+        if(frame.state === 0) {
+            frame.state = 1;
+
+            if(!chainLink(machine, frame, node.object, false))
+                return null;
+        }
+
+        if(frame.state === 1) {
+            object = machine.value;
+
+            if(object === CHAIN_BROKEN || (node.optional && object == null))
+                return chainBroken(machine, frame);
+
+            frame.object = object;
+            frame.state  = 2;
+
+            if(node.property.type === 'PrivateName')
+                machine.value = privateNameOf(frame.env, node.property.id.name);
+            else if(!node.computed)
+                machine.value = node.property.name;
+            else if(!evaluate(machine, node.property, frame.env))
+                return null;
+        }
+
+        key = machine.value;
+
+        if(frame.forDelete) {
+            machine.yieldValue(deleteProperty(frame.object, runtime.toKey(key), frame.env.strict));
+
+            return null;
+        }
+
+        if(frame.wantThis) {
+            frame.key = key;
+            machine.yieldValue(this.methodValue(machine, frame));
+
+            return null;
+        }
+
+        machine.yieldValue(this.getMember(frame.env, frame.object, key));
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.OptionalCallExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node   = frame.node
+            , callee = node.callee
+            , value;
+
+        if(frame.state === 0) {
+            frame.state = 1;
+            frame.memberCallee = callee.type === 'MemberExpression';
+
+            if(!frame.memberCallee && !chainLink(machine, frame, callee, true))
+                return null;
+        }
+
+        if(frame.state === 1) {
+            if(frame.memberCallee) {
+                if(!memberReference(machine, frame, callee))
+                    return null;
+
+                this.methodOf(frame, frame.object, frame.key);
+            } else if(callee.type === 'OptionalMemberExpression' || callee.type === 'OptionalCallExpression') {
+                frame.fn      = machine.value;
+                frame.self    = machine.receiver;
+                frame.hostKey = machine.receiverKey;
+            } else {
+                frame.fn      = machine.value;
+                frame.self    = void null;
+                frame.hostKey = null;
+            }
+
+            if(frame.fn === CHAIN_BROKEN || (node.optional && frame.fn == null))
+                return chainBroken(machine, frame);
+
+            frame.state = 2;
+        }
+
+        if(!argumentList(machine, frame, node.arguments))
+            return null;
+
+        value = this.invokeCallee(frame, frame.args, callee);
+
+        // A call's value has no `this` of its own for a call that follows.
+        machine.receiver    = void null;
+        machine.receiverKey = null;
+        machine.yieldValue(value);
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.YieldExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node = frame.node;
+
+        if(frame.state === 0) {
+            frame.state = 1;
+
+            if(node.argument == null)
+                machine.value = void null;
+            else if(!evaluate(machine, node.argument, frame.env))
+                return null;
+        }
+
+        if(node.delegate)
+            return this.delegateStep(machine, frame);
+
+        // §15.5.5 Yield: suspend with the value; next(v) resumes with v. In an
+        // async generator the runtime awaits the value first, and a return(v)
+        // resumption awaits v before returning (§27.6.3.8).
+        if(frame.state === 1) {
+            frame.state = 2;
+
+            if(machine.coroutine === 'async-generator')
+                frame.handler = asyncYieldResumed;
+
+            return { suspend: 'yield', value: machine.value };
+        }
+
+        if(frame.state === 2) {
+            frame.handler = null;
+            machine.yieldValue(machine.value);
+
+            return null;
+        }
+
+        machine.pending = new Completion('return', machine.value, null);
+
+        return null;
+    };
+
+    function asyncYieldResumed(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var completion = machine.pending;
+
+        frame.handler = null;
+
+        if(completion.type !== 'return')
+            return null;
+
+        machine.pending = null;
+        frame.state     = 3;
+
+        return { suspend: 'await', value: completion.value };
+    }
+
+    /*
+     * getMethod
+     * GetMethod (§7.3.10): undefined and null are "no method".
+     */
+    function getMethod(object /*:any*/, key /*:string*/) /*:?function*/ {
+        var method = layerGet(object, key);
+
+        if(method == null)
+            return null;
+
+        if(typeof method !== 'function')
+            throw new TypeError("'" + key + "' is not a function");
+
+        return method;
+    }
+
+    /*
+     * Interpreter.prototype.delegateStep
+     * yield* (§15.5.5 steps 4-7): each request the generator receives goes to
+     * the inner iterator, and each of its results is passed on as it is (an
+     * async generator passes its value on, unawaited). States: 10 send the
+     * received completion, 11 read the inner result, 12 suspended, 13 an async
+     * close awaited, 14 a return value awaited, 15 a return resumption awaited.
+     */
+    Interpreter.prototype.delegateStep = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var isAsync = machine.coroutine === 'async-generator'
+            , record, received, inner, method, value;
+
+        if(frame.state === 1) {
+            frame.record   = isAsync ? runtime.asyncIterator(machine.value) : runtime.iterator(machine.value);
+            frame.received = new Completion('normal', void null, null);
+            frame.state    = 10;
+        }
+
+        record = frame.record;
+
+        delegation: while(true) {
+            if(frame.state === 12) {
+                frame.handler  = null;
+                frame.received = new Completion('normal', machine.value, null);
+                frame.state    = 10;
+            }
+
+            if(frame.state === 15) {
+                frame.handler  = null;
+                frame.received = new Completion('return', machine.value, null);
+                frame.state    = 10;
+            }
+
+            if(frame.state === 13) {
+                if(!(machine.value instanceof Object))
+                    throw new TypeError("Iterator result is not an object");
+
+                throw new TypeError("The iterator does not provide a 'throw' method");
+            }
+
+            if(frame.state === 14) {
+                machine.pending = new Completion('return', machine.value, null);
+
+                return null;
+            }
+
+            if(frame.state === 10) {
+                received = frame.received;
+                frame.returning = false;
+
+                if(received.type === 'normal') {
+                    inner = this.call(record.next, record.iterator, [received.value], null);
+                } else if(received.type === 'throw') {
+                    method = getMethod(record.iterator, 'throw');
+
+                    if(method == null) {
+                        // Close the inner iterator, then a TypeError (step 7.b.iii).
+                        method = getMethod(record.iterator, 'return');
+
+                        if(method != null && isAsync) {
+                            frame.state = 13;
+
+                            return { suspend: 'await', value: this.call(method, record.iterator, [], null) };
+                        }
+
+                        if(method != null && !(this.call(method, record.iterator, [], null) instanceof Object))
+                            throw new TypeError("Iterator result is not an object");
+
+                        throw new TypeError("The iterator does not provide a 'throw' method");
+                    }
+
+                    inner = this.call(method, record.iterator, [received.value], null);
+                } else {
+                    method = getMethod(record.iterator, 'return');
+
+                    if(method == null) {
+                        if(isAsync) {
+                            frame.state = 14;
+
+                            return { suspend: 'await', value: received.value };
+                        }
+
+                        machine.pending = received;
+
+                        return null;
+                    }
+
+                    inner = this.call(method, record.iterator, [received.value], null);
+                    frame.returning = true;
+                }
+
+                frame.state = 11;
+
+                if(isAsync)
+                    return { suspend: 'await', value: inner };
+
+                machine.value = inner;
+            }
+
+            // State 11: the inner result.
+            inner = machine.value;
+
+            if(!(inner instanceof Object))
+                throw new TypeError("Iterator result " + inner + " is not an object");
+
+            if(layerGet(inner, 'done')) {
+                value = layerGet(inner, 'value');
+
+                if(!frame.returning) {
+                    machine.yieldValue(value);
+
+                    return null;
+                }
+
+                if(isAsync) {
+                    frame.state = 14;
+
+                    return { suspend: 'await', value: value };
+                }
+
+                machine.pending = new Completion('return', value, null);
+
+                return null;
+            }
+
+            frame.state   = 12;
+            frame.handler = delegateResumed;
+
+            return { suspend: 'yield', value: isAsync ? layerGet(inner, 'value') : inner, raw: true };
+        } // :delegation
+    };
+
+    /*
+     * delegateResumed / delegateUnwrapped
+     * throw() or return() while delegating: becomes the received completion. An
+     * async generator awaits a return value first; if that rejects, the
+     * rejection is what the inner iterator receives (§27.6.3.8).
+     */
+    function delegateResumed(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var completion = machine.pending;
+
+        machine.pending = null;
+        frame.handler   = null;
+
+        if(completion.type === 'return' && machine.coroutine === 'async-generator') {
+            frame.state   = 15;
+            frame.handler = delegateUnwrapped;
+
+            return { suspend: 'await', value: completion.value };
+        }
+
+        frame.received = completion;
+        frame.state    = 10;
+
+        return null;
+    }
+
+    function delegateUnwrapped(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        frame.handler   = null;
+        frame.received  = machine.pending;
+        machine.pending = null;
+        frame.state     = 10;
+
+        return null;
+    }
+
+    INTERPRETER_STEPS.AwaitExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        // R-ASYNC-1 (§27.7.5.3 Await): the driver resolves the value and resumes
+        // with the result, or throws the reason here.
+        if(frame.state === 0) {
+            frame.state = 1;
+
+            if(!evaluate(machine, frame.node.argument, frame.env))
+                return null;
+        }
+
+        if(frame.state === 1) {
+            frame.state = 2;
+
+            return { suspend: 'await', value: machine.value };
+        }
+
+        machine.yieldValue(machine.value);
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.MetaProperty = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var record = this.module;
+
+        // R-META-1: new.target of the enclosing function; import.meta of this module.
+        if(frame.node.meta.name === 'new') {
+            machine.yieldValue(thisEnvOf(frame.env).newTarget);
+
+            return null;
+        }
+
+        if(record.meta == null) {
+            record.meta = runtime.withPrototype({}, null);
+            record.meta.url = record.path;
+        }
+
+        machine.yieldValue(record.meta);
+
+        return null;
+    };
+
+    INTERPRETER_STEPS.ImportExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var interpreter = this
+            , specifier;
+
+        if(frame.state === 0) {
+            frame.state = 1;
+
+            if(!evaluate(machine, frame.node.source, frame.env))
+                return null;
+        }
+
+        // import() (§13.3.10.1): a promise for the namespace; failures reject it.
+        specifier = machine.value;
+        machine.yieldValue(PromiseFunction['try'](function() {
+            return interpreter.importModule(runtime.toString(specifier));
+        }));
+
+        return null;
+    };
+
+    /*
+     * Interpreter.prototype.directEval
+     * PerformEval for a direct call (§19.2.1.1): the code runs in the caller's
+     * scope. Sloppy code declares its vars and functions in the caller's var
+     * environment (EvalDeclarationInstantiation, §19.2.1.3); strict code keeps
+     * them in its own.
+     */
+    Interpreter.prototype.directEval = function(env /*:Env*/, args /*:Array*/) /*:any*/ {
+        var source = args[0]
+            , use    = {}
+            , program, interpreter, lexEnv, varEnv, machine, frame, outcome, binding;
+
+        if(typeof source !== 'string')
+            return source;
+
+        if(env.strict)
+            use.strict = true;
+
+        program = parse(source, { module: false, use: use, ban: {} });
+        analyze(program, source);
+        interpreter = new Interpreter(program, source, this.flags, this.module);
+        interpreter.globalVars = this.globalVars;
+        lexEnv = new Env(env);
+        lexEnv.strict = env.strict || program.strict;
+
+        if(lexEnv.strict) {
+            lexEnv.isVarScope = true;
+            varEnv = lexEnv;
+        } else {
+            varEnv = varEnvOf(env);
+        }
+
+        bindings: for(var key in program.scope.bindings) {
+            if(!own(program.scope.bindings, key))
+                continue bindings;
+
+            binding = program.scope.bindings[key];
+
+            if(binding.isLexical())
+                lexEnv.declare(binding.name, runtime.UNINIT, binding.kind === 'const' || binding.kind === 'class-name');
+            else if(varEnv.globalVars && !(binding.name in global))
+                global[binding.name] = void null;
+            else if(!varEnv.globalVars && !own(varEnv.values, key))
+                varEnv.declare(binding.name, void null, false);
+        } // :bindings
+
+        for(var index = 0; index < program.body.length; ++index) {
+            var node = program.body[index];
+
+            if(node.type !== 'FunctionDeclaration')
+                continue;
+
+            if(varEnv.globalVars)
+                global[node.id.name] = interpreter.makeFunction(node, lexEnv, 'normal', null);
+            else
+                varEnv.values['$' + node.id.name] = interpreter.makeFunction(node, lexEnv, 'normal', null);
+        }
+
+        machine = new Machine(interpreter, null);
+        frame   = machine.pushStep(statementsStep, program, lexEnv);
+        frame.list   = program.body;
+        lexEnv.owner = frame;
+        outcome = machine.run();
+
+        if(outcome.type === 'throw')
+            throw outcome.value;
+
+        return outcome.value === EMPTY ? void null : outcome.value;
+    };
+
+    // ---- 8l. Classes (§15.7) ----
+
+    // The heritage of a class without `extends`.
+    var NO_HERITAGE = { toString: function() { return '[baseline no heritage]'; } };
+
+    INTERPRETER_STEPS.ClassExpression = classStep;
+
+    /*
+     * classStep
+     * ClassDefinitionEvaluation (§15.7.14). States: 0 the heritage, in the class
+     * scope; 1 the constructor and prototype; 2 the elements in order — methods
+     * and accessors defined, computed keys evaluated, fields collected; 3 the
+     * class binding, then static fields and static blocks in order. The value
+     * is the class.
+     */
+    function classStep(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var node    = frame.node
+            , members = node.body.body
+            , member, key, entry;
+
+        if(frame.state === 0) {
+            frame.state    = 1;
+            frame.classEnv = this.classEnv(node, frame.env);
+
+            if(node.superClass == null)
+                machine.value = NO_HERITAGE;
+            else if(!evaluate(machine, node.superClass, frame.classEnv))
+                return null;
+        }
+
+        if(frame.state === 1) {
+            this.classConstructor(frame, node, machine.value);
+            frame.state = 2;
+            frame.index = 0;
+            frame.phase = 0;
+        }
+
+        if(frame.state === 2) {
+            elements: while(frame.index < members.length) {
+                member = members[frame.index];
+
+                if(member.type === 'StaticBlock' || (member.type === 'ClassMethod' && member.kind === 'constructor')) {
+                    if(member.type === 'StaticBlock')
+                        frame.statics.push(member);
+
+                    ++frame.index;
+
+                    continue elements;
+                }
+
+                if(frame.phase === 0) {
+                    frame.phase = 1;
+
+                    if(member.computed && !evaluate(machine, member.key, frame.classEnv))
+                        return null;
+                }
+
+                if(member.computed)
+                    key = runtime.toKey(machine.value);
+                else if(member.key.type === 'PrivateName')
+                    key = privateNameOf(frame.classEnv, member.key.id.name);
+                else
+                    key = propertyKey(member.key);
+
+                this.classElement(frame, member, key);
+                frame.phase = 0;
+                ++frame.index;
+            } // :elements
+
+            frame.state = 3;
+        }
+
+        if(node.id != null)
+            frame.classEnv.initialize(node.id.name, frame.F);
+
+        for(var index = 0; index < frame.statics.length; ++index) {
+            entry = frame.statics[index];
+
+            if(isArray(entry))
+                runtime.defineField(frame.F, entry[0], entry[1], entry[2]);
+            else
+                this.staticBlock(entry, frame.classEnv, frame.F, frame.staticHome);
+        }
+
+        machine.yieldValue(frame.F);
+
+        return null;
+    }
+
+    /*
+     * Interpreter.prototype.classEnv
+     * The class scope (§15.7.14 steps 1-6): the inner, immutable class name in
+     * its TDZ, and a new PrivateName for each private name the body declares.
+     */
+    Interpreter.prototype.classEnv = function(node /*:object*/, outer /*:Env*/) /*:Env*/ {
+        var env     = new Env(outer)
+            , names   = {}
+            , members = node.body.body
+            , name;
+
+        env.strict = true;
+
+        if(node.id != null)
+            env.declare(node.id.name, runtime.UNINIT, true);
+
+        for(var index = 0; index < members.length; ++index) {
+            if(members[index].key == null || members[index].key.type !== 'PrivateName')
+                continue;
+
+            name = members[index].key.id.name;
+
+            if(!own(names, '$' + name))
+                names['$' + name] = runtime.privateName(name);
+        }
+
+        env.privateNames = names;
+
+        return env;
+    };
+
+    /*
+     * Interpreter.prototype.classConstructor
+     * The constructor and the prototype links (§15.7.14 steps 5-18): the
+     * heritage must be a constructor or null; the class's prototype inherits
+     * its prototype, and its methods' home objects record where `super` looks.
+     */
+    Interpreter.prototype.classConstructor = function(frame /*:object*/, node /*:object*/, heritage /*:any*/) /*:void*/ {
+        var members = node.body.body
+            , ctor    = null
+            , protoParent, constructorParent, F, code;
+
+        for(var index = 0; index < members.length; ++index)
+            if(members[index].type === 'ClassMethod' && members[index].kind === 'constructor')
+                ctor = members[index];
+
+        if(heritage === NO_HERITAGE) {
+            protoParent       = Object.prototype;
+            constructorParent = Function.prototype;
+        } else if(heritage === null) {
+            protoParent       = null;
+            constructorParent = Function.prototype;
+        } else {
+            if(typeof heritage !== 'function' || heritage[NOT_CONSTRUCTOR] === true)
+                throw new TypeError("Class extends value " + heritage + " is not a constructor or null");
+
+            protoParent = layerGet(heritage, 'prototype');
+
+            if(protoParent !== null && !(protoParent instanceof Object))
+                throw new TypeError("Class extends value does not have valid prototype property " + protoParent);
+
+            constructorParent = heritage;
+        }
+
+        F    = ctor != null ? this.makeFunction(ctor, frame.classEnv, 'constructor', null) : this.defaultConstructorFunction(frame.classEnv);
+        code = F[CODE];
+        code.classConstructor = true;
+        code.derived          = heritage !== NO_HERITAGE;
+        code.parentClass      = heritage === NO_HERITAGE ? null : heritage;
+        code.name             = node.id != null ? node.id.name : '';
+        code.fields           = [];
+        code.strict           = true;
+
+        runtime.classSetup(F, heritage === NO_HERITAGE ? runtime.noSuper() : heritage, code.name);
+
+        code.home        = { object: F.prototype, parent: protoParent };
+        frame.F          = F;
+        frame.proto      = F.prototype;
+        frame.protoHome  = code.home;
+        frame.staticHome = { object: F, parent: constructorParent };
+        frame.statics    = [];
+    };
+
+    /*
+     * Interpreter.prototype.defaultConstructorFunction
+     * A class without a constructor gets one with no code (§15.7.14 step 14).
+     */
+    Interpreter.prototype.defaultConstructorFunction = function(env /*:Env*/) /*:function*/ {
+        var interpreter = this
+            , fn;
+
+        fn = makeArity(0, function() {
+            return interpreter.callFromHost(fn, this, arguments);
+        });
+
+        fn[CODE] = new FunctionCode(this, null, env, 'constructor', null, null);
+        hide(fn, CODE);
+
+        return fn;
+    };
+
+    /*
+     * Interpreter.prototype.classElement
+     * ClassElementEvaluation (§15.7.13) for one member: a method or accessor is
+     * defined (non-enumerable) on the prototype or the class; a private method
+     * is recorded on its PrivateName; a field is collected with its
+     * initializer, to run for each instance (or, static, at the end).
+     */
+    Interpreter.prototype.classElement = function(frame /*:object*/, member /*:object*/, key /*:any*/) /*:void*/ {
+        var isStatic = member.isStatic
+            , target   = isStatic ? frame.F : frame.proto
+            , home     = isStatic ? frame.staticHome : frame.protoHome
+            , kind     = member.kind === 'get' ? 'getter' : member.kind === 'set' ? 'setter' : 'method'
+            , entry, fn;
+
+        switch(member.type) {
+            case 'ClassMethod': {
+                fn = this.makeFunction(member, frame.classEnv, kind, home);
+
+                if(kind === 'method')
+                    runtime.defineMethod(target, key, fn);
+                else
+                    runtime.defineAccessor(target, key, kind === 'getter' ? fn : null, kind === 'setter' ? fn : null, false);
+            } break;
+
+            case 'ClassPrivateMethod': {
+                fn = this.makeFunction(member, frame.classEnv, kind, home);
+                runtime.privateMethod(key, member.kind, fn, isStatic, isStatic ? frame.F : frame.F[CODE].fields);
+            } break;
+
+            default: {
+                entry = [key, this.fieldInitializer(member, frame.classEnv, home), member.type === 'ClassPrivateProperty'];
+
+                if(isStatic)
+                    frame.statics.push(entry);
+                else
+                    frame.F[CODE].fields.push(entry);
+            } break;
+        } // :switch member.type
+    };
+
+    /*
+     * Interpreter.prototype.fieldInitializer
+     * A field's initializer (§15.7.10 ClassFieldDefinitionEvaluation): a function
+     * the runtime calls with the instance (or class) as `this`; null for a field
+     * without one.
+     */
+    Interpreter.prototype.fieldInitializer = function(member /*:object*/, classEnv /*:Env*/, home /*:object*/) /*:?function*/ {
+        var interpreter = this;
+
+        if(member.value == null)
+            return null;
+
+        return function() {
+            return interpreter.runInitializer(member.value, classEnv, this, home);
+        };
+    };
+
+    /*
+     * Interpreter.prototype.methodEnv
+     * The environment of a field initializer or static block: like a method's,
+     * with `this` the receiver, no new.target, and super from `home`.
+     */
+    Interpreter.prototype.methodEnv = function(classEnv /*:Env*/, receiver /*:any*/, home /*:object*/) /*:Env*/ {
+        var env = new Env(classEnv);
+
+        env.strict     = true;
+        env.hasThis    = true;
+        env.thisValue  = receiver;
+        env.home       = home;
+        env.newTarget  = void null;
+        env.isVarScope = true;
+
+        return env;
+    };
+
+    Interpreter.prototype.runInitializer = function(expression /*:object*/, classEnv /*:Env*/, receiver /*:any*/, home /*:object*/) /*:any*/ {
+        var machine = new Machine(this, null)
+            , outcome;
+
+        machine.push(expression, this.methodEnv(classEnv, receiver, home));
+        outcome = machine.run();
+
+        if(outcome.type === 'throw')
+            throw outcome.value;
+
+        return machine.value;
+    };
+
+    /*
+     * Interpreter.prototype.staticBlock
+     * ClassStaticBlockDefinitionEvaluation (§15.7.11): its body runs once, with
+     * the class as `this`, in a function-like scope of its own.
+     */
+    Interpreter.prototype.staticBlock = function(block /*:object*/, classEnv /*:Env*/, F /*:function*/, home /*:object*/) /*:void*/ {
+        var env     = this.methodEnv(classEnv, F, home)
+            , machine = new Machine(this, null)
+            , frame, outcome;
+
+        this.instantiateScope(block.scope, block.body, env, true);
+        frame = machine.pushStep(statementsStep, block, env);
+        frame.list = block.body;
+        env.owner  = frame;
+        outcome = machine.run();
+
+        if(outcome.type === 'throw')
+            throw outcome.value;
+    };
+
+    /*
+     * Interpreter.prototype.superCall
+     * super(…) (§13.3.7.1): the arguments, then the parent constructs the
+     * instance with this constructor's new.target; `this` is bound once, and the
+     * class's fields are added.
+     */
+    Interpreter.prototype.superCall = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        var env, result;
+
+        if(!argumentList(machine, frame, frame.node.arguments))
+            return null;
+
+        env    = thisEnvOf(frame.env);
+        result = this.superConstruct(env.code, frame.args, env.newTarget);
+
+        if(env.thisValue !== runtime.UNINIT)
+            throw new ReferenceError("Super constructor may only be called once");
+
+        env.thisValue = result;
+        runtime.initFields(result, env.code.fields);
+        machine.yieldValue(result);
+
+        return null;
     };
 
     // :interpreter-end
@@ -12687,18 +17183,47 @@
      * F's prototype is called, and an object returned by F replaces the instance.
      */
     runtime.construct = function(Callee /*:function*/, args /*:Array*/) /*:object*/ {
-        var Stub, instance, result;
-
         if(typeof Callee !== 'function')
             throw new TypeError("Not a constructor");
 
-        Stub = function() {};
-        Stub.prototype = Callee.prototype;
-        instance = new Stub();
-        result   = Callee.apply(instance, args);
-
-        return (result !== null && (typeof result === 'object' || typeof result === 'function')) ? result : instance;
+        return nativeConstruct(Callee, args);
     };
+
+    var hostCallers  = []
+        , constructors = [];
+
+    /*
+     * hostInvoke / nativeConstruct
+     * `object[name](...args)` and `new F(...args)` for any number of arguments:
+     * a host (COM) method cannot be read into a value to apply, and ES3 cannot
+     * spread into `new`. One caller per argument count is made on first use.
+     */
+    function hostInvoke(object /*:any*/, name /*:string*/, args /*:Array*/) /*:any*/ {
+        var count = args.length;
+
+        if(hostCallers[count] == null)
+            hostCallers[count] = new Function('o', 'k', 'a', 'return o[k](' + argumentNames(count) + ');');
+
+        return hostCallers[count](object, name, args);
+    }
+
+    function nativeConstruct(F /*:function*/, args /*:Array*/) /*:object*/ {
+        var count = args.length;
+
+        if(constructors[count] == null)
+            constructors[count] = new Function('F', 'a', 'return new F(' + argumentNames(count) + ');');
+
+        return constructors[count](F, args);
+    }
+
+    function argumentNames(count /*:number*/) /*:string*/ {
+        var list = [];
+
+        for(var index = 0; index < count; ++index)
+            list.push('a[' + index + ']');
+
+        return list.join(', ');
+    }
 
     /*
      * runtime.apply / applyMethod
@@ -12715,31 +17240,8 @@
     };
 
     runtime.applyMethod = function(method /*:any*/, receiver /*:any*/, name /*:string*/, args /*:Array*/) /*:any*/ {
-        if(method === runtime.HOST) {
-            switch(args.length) {
-                case 0: {
-                    return receiver[name]()
-                } break;
-
-                case 1: {
-                    return receiver[name](args[0])
-                } break;
-
-                case 2: {
-                    return receiver[name](args[0], args[1])
-                } break;
-
-                case 3: {
-                    return receiver[name](args[0], args[1], args[2])
-                } break;
-
-                case 4: {
-                    return receiver[name](args[0], args[1], args[2], args[3])
-                } break;
-            } // :switch args.length
-
-            throw new TypeError("A host method cannot be called with more than four spread arguments");
-        }
+        if(method === runtime.HOST)
+            return hostInvoke(receiver, name, args);
 
         return runtime.apply(method, receiver, args);
     };
@@ -12823,9 +17325,17 @@
 
                 proto = runtime.withPrototype({}, Super.prototype);
 
-                for(var key in Super)
-                    if(own(Super, key) && key !== 'prototype' && key !== CLASS_CTOR)
-                        Class[key] = Super[key];
+                // The runtime's own keys (and private names) stay behind; a
+                // non-enumerable static stays non-enumerable.
+                statics: for(var key in Super) {
+                    if(!own(Super, key) || key === 'prototype' || /^\x01(bl|priv)\x01/.test(key))
+                        continue statics;
+
+                    Class[key] = Super[key];
+
+                    if(own(Super, HIDDEN + key))
+                        hide(Class, key);
+                } // :statics
             }
 
             Class.prototype = proto;
@@ -13151,10 +17661,12 @@
 
     /*
      * resolveSpecifier
-     * A relative specifier against the importing module's folder.
+     * A relative specifier against the importing module's folder (`base`, or the
+     * module being evaluated).
      */
-    function resolveSpecifier(specifier /*:string*/) /*:string*/ {
-        var base = moduleStack.length ? moduleStack[moduleStack.length - 1].path : '';
+    function resolveSpecifier(specifier /*:string*/, base /*:?string*/) /*:string*/ {
+        if(base == null)
+            base = moduleStack.length ? moduleStack[moduleStack.length - 1].path : '';
 
         if(/^\.\.?[\\\/]/.test(specifier) && base.length)
             return base.replace(/[^\\\/]*$/, '') + specifier.replace(/^\.[\\\/]/, '');
@@ -13164,13 +17676,15 @@
 
     /*
      * runtime.importModule
-     * Loads, compiles and evaluates a module once (keyed by resolved path), and
-     * returns its namespace. A module imported during its own evaluation (a cycle)
-     * gets the namespace as it is so far.
+     * Loads and evaluates a module once (keyed by resolved path), and returns its
+     * namespace. A module imported during its own evaluation (a cycle) gets the
+     * namespace as it is so far. Compiled code compiles the module; the
+     * interpreter passes an `evaluator(source, record)` that interprets it, and
+     * its own path as `base`.
      */
-    runtime.importModule = function(specifier /*:string*/) /*:object*/ {
-        var path = resolveSpecifier(specifier)
-            , record, code;
+    runtime.importModule = function(specifier /*:string*/, evaluator /*:?function*/, base /*:?string*/) /*:object*/ {
+        var path = resolveSpecifier(specifier, base)
+            , record, source;
 
         if(own(modules, '$' + path))
             return modules['$' + path].exports;
@@ -13179,11 +17693,14 @@
         record.exports[SymbolToStringTag.key] = 'Module';
         hide(record.exports, SymbolToStringTag.key);
         modules['$' + path] = record;
-        code = String(baseline(runtime.loader(path), { use: ['module'] }));
+        source = runtime.loader(path);
         moduleStack.push(record);
 
         try {
-            (0, eval)(code);
+            if(evaluator != null)
+                evaluator(source, record);
+            else
+                (0, eval)(String(baseline(source, { use: ['module'] })));
         } finally {
             moduleStack.pop();
         }
@@ -15660,17 +20177,46 @@
     }
 
     /*
+     * CompiledCoroutine
+     * A compiled coroutine body as the drivers below see it (the interpreter's is
+     * MachineCoroutine): resume(kind, value) runs it to its next suspension and
+     * reports { kind: 'yield' | 'await' | 'delegate' | 'return', value }, or
+     * throws what escaped it. A null kind starts it.
+     */
+    function CompiledCoroutine(step /*:function*/, entries /*:Array*/, self /*:any*/) {
+        this.context = new Context(entries);
+        this.step    = step;
+        this.self    = self;
+    }
+
+    CompiledCoroutine.prototype.resume = function(kind /*:?string*/, value /*:any*/) /*:object*/ {
+        if(kind != null)
+            resumeWith(this.context, kind, value);
+
+        return runStep(this.context, this.step, this.self);
+    };
+
+    var arityFactories = [];
+
+    /*
      * makeArity
      * A function with `length` set to `count` that forwards to `impl`
-     * (JScript cannot change a function's length after it is created).
+     * (JScript cannot change a function's length after it is created). One
+     * factory per length is made on first use.
      */
     function makeArity(count /*:number*/, impl /*:function*/) /*:function*/ {
-        var names = [];
+        var names;
 
-        for(var index = 0; index < count; ++index)
-            names.push('a' + index);
+        if(arityFactories[count] == null) {
+            names = [];
 
-        return new Function('impl', 'return function(' + names.join(', ') + ') { return impl.apply(this, arguments); };')(impl);
+            for(var index = 0; index < count; ++index)
+                names.push('a' + index);
+
+            arityFactories[count] = new Function('impl', 'return function(' + names.join(', ') + ') { return impl.apply(this, arguments); };');
+        }
+
+        return arityFactories[count](impl);
     }
 
     var GeneratorPrototype = {};
@@ -15759,36 +20305,27 @@
                 kind = 'next';
             }
 
-            if(state.started)
-                resumeWith(state.context, kind, value);
-
+            outcome = state.coroutine.resume(state.started ? kind : null, value);
             state.started = true;
 
-            resume: while(true) {
-                outcome = runStep(state.context, state.step, state.self);
+            // A compiled yield* hands the generator to the inner iterator.
+            while(outcome.kind === 'delegate') {
+                var record = runtime.iterator(outcome.value);
 
-                if(outcome.kind === 'delegate') {
-                    var record = runtime.iterator(outcome.value);
+                state.delegate = { iterator: record.iterator, next: record.next };
+                result = record.next.call(record.iterator, void null);
 
-                    state.delegate = { iterator: record.iterator, next: record.next };
-                    result = record.next.call(record.iterator, void null);
+                if(!(result instanceof Object))
+                    throw new TypeError("Iterator result is not an object");
 
-                    if(!(result instanceof Object))
-                        throw new TypeError("Iterator result is not an object");
+                if(!layerGet(result, 'done')) {
+                    state.running = false;
 
-                    if(!layerGet(result, 'done')) {
-                        state.running = false;
-
-                        return result;
-                    }
-
-                    state.delegate = null;
-                    state.context.sent = layerGet(result, 'value');
-
-                    continue resume;
+                    return result;
                 }
 
-                break resume;
+                state.delegate = null;
+                outcome = state.coroutine.resume('next', layerGet(result, 'value'));
             }
         } catch(error) {
             state.running  = false;
@@ -15805,7 +20342,24 @@
             return { value: outcome.value, done: true };
         }
 
+        // An interpreted yield* passes the inner iterator's result on as it is.
+        if(outcome.raw)
+            return outcome.value;
+
         return { value: outcome.value, done: false };
+    }
+
+    /*
+     * newGenerator
+     * A suspended generator object (§27.5.3.1 GeneratorStart) over a coroutine.
+     */
+    function newGenerator(prototype /*:object*/, coroutine /*:object*/) /*:object*/ {
+        var generator = runtime.withPrototype({}, prototype);
+
+        generator['\x01bl\x01gen'] = { coroutine: coroutine, started: false, running: false, finished: false, delegate: null };
+        hide(generator, '\x01bl\x01gen');
+
+        return generator;
     }
 
     install(GeneratorPrototype, 'next', function(value) { return generatorResume(checkGenerator(this), 'next', value); });
@@ -15833,13 +20387,9 @@
             , fn;
 
         fn = makeArity(count, function() {
-            var parts     = outer.apply(this, arguments)
-                , generator = runtime.withPrototype({}, layerGet(fn, 'prototype') instanceof Object ? fn.prototype : prototype);
+            var parts = outer.apply(this, arguments);
 
-            generator['\x01bl\x01gen'] = { step: parts[0], context: new Context(parts[1]), self: this, started: false, running: false, finished: false, delegate: null };
-            hide(generator, '\x01bl\x01gen');
-
-            return generator;
+            return newGenerator(layerGet(fn, 'prototype') instanceof Object ? fn.prototype : prototype, new CompiledCoroutine(parts[0], parts[1], this));
         });
 
         fn.prototype = prototype;
@@ -15856,54 +20406,18 @@
      */
     runtime.async = function(outer /*:function*/, count /*:number*/) /*:function*/ {
         var fn = makeArity(count, function() {
-            var capability = newCapability()
-                , parts, context, step, self = this;
+            var parts, failed;
 
             try {
                 parts = outer.apply(this, arguments);
             } catch(error) {
-                capability.reject(error);
+                failed = newCapability();
+                failed.reject(error);
 
-                return capability.promise;
+                return failed.promise;
             }
 
-            context = new Context(parts[1]);
-            step    = parts[0];
-
-            /*
-             * advance
-             * Runs until the next await (scheduling the resume) or the end.
-             */
-            function advance(kind /*:string*/, value /*:any*/) /*:void*/ {
-                var outcome;
-
-                try {
-                    if(kind != null)
-                        resumeWith(context, kind, value);
-
-                    outcome = runStep(context, step, self);
-                } catch(error) {
-                    capability.reject(error);
-
-                    return;
-                }
-
-                if(outcome.kind === 'return') {
-                    capability.resolve(outcome.value);
-
-                    return;
-                }
-
-                performThen(promiseResolve(outcome.value), function(result) {
-                    advance('next', result);
-                }, function(reason) {
-                    advance('throw', reason);
-                }, null);
-            }
-
-            advance(null, null);
-
-            return capability.promise;
+            return asyncRun(new CompiledCoroutine(parts[0], parts[1], this), null);
         });
 
         fn[NOT_CONSTRUCTOR] = true;
@@ -15911,11 +20425,74 @@
         return fn;
     };
 
+    /*
+     * asyncRun
+     * Drives an async body (§27.7.5.1 AsyncFunctionStart) and returns its
+     * promise: it runs until an await, which resumes it from a promise job, and
+     * its completion settles the promise. `first` is an outcome the body already
+     * reached (a module suspended at its top level).
+     */
+    function asyncRun(coroutine /*:object*/, first /*:?object*/) /*:object*/ {
+        var capability = newCapability();
+
+        /*
+         * advance / reached
+         * Resumes the body; acts on where it stopped.
+         */
+        function advance(kind /*:?string*/, value /*:any*/) /*:void*/ {
+            var outcome;
+
+            try {
+                outcome = coroutine.resume(kind, value);
+            } catch(error) {
+                capability.reject(error);
+
+                return;
+            }
+
+            reached(outcome);
+        }
+
+        function reached(outcome /*:object*/) /*:void*/ {
+            if(outcome.kind === 'return') {
+                capability.resolve(outcome.value);
+
+                return;
+            }
+
+            performThen(promiseResolve(outcome.value), function(result) {
+                advance('next', result);
+            }, function(reason) {
+                advance('throw', reason);
+            }, null);
+        }
+
+        if(first != null)
+            reached(first);
+        else
+            advance(null, null);
+
+        return capability.promise;
+    }
+
     var AsyncGeneratorPrototype = {};
 
     install(AsyncGeneratorPrototype, SymbolAsyncIterator.key, function() {
         return this;
     });
+
+    /*
+     * newAsyncGenerator
+     * A suspended async generator object (§27.6.3.1 AsyncGeneratorStart).
+     */
+    function newAsyncGenerator(prototype /*:object*/, coroutine /*:object*/) /*:object*/ {
+        var object = runtime.withPrototype({}, prototype);
+
+        object['\x01bl\x01agen'] = { coroutine: coroutine, queue: [], busy: false, started: false, finished: false };
+        hide(object, '\x01bl\x01agen');
+
+        return object;
+    }
 
     /*
      * runtime.asyncGenerator
@@ -15928,14 +20505,9 @@
             , fn;
 
         fn = makeArity(count, function() {
-            var parts  = outer.apply(this, arguments)
-                , object = runtime.withPrototype({}, prototype)
-                , state  = { step: parts[0], context: new Context(parts[1]), self: this, queue: [], busy: false, started: false, finished: false };
+            var parts = outer.apply(this, arguments);
 
-            object['\x01bl\x01agen'] = state;
-            hide(object, '\x01bl\x01agen');
-
-            return object;
+            return newAsyncGenerator(prototype, new CompiledCoroutine(parts[0], parts[1], this));
         });
 
         fn.prototype = prototype;
@@ -16015,10 +20587,7 @@
          */
         function advance(kind /*:?string*/, value /*:any*/) /*:void*/ {
             try {
-                if(kind != null)
-                    resumeWith(state.context, kind, value);
-
-                outcome = runStep(state.context, state.step, state.self);
+                outcome = state.coroutine.resume(kind, value);
             } catch(error) {
                 finish(false, error);
 
@@ -16035,12 +20604,28 @@
                 return;
             }
 
+            // A raw outcome (the interpreter's) was awaited in the body already
+            // (§14.10.1 step 3), or is a yield* value passed on unawaited (§15.5.5).
             if(outcome.kind === 'return') {
+                if(outcome.raw) {
+                    finish(true, { value: outcome.value, done: true });
+
+                    return;
+                }
+
                 performThen(promiseResolve(outcome.value), function(result) {
                     finish(true, { value: result, done: true });
                 }, function(reason) {
                     finish(false, reason);
                 }, null);
+
+                return;
+            }
+
+            if(outcome.raw) {
+                state.busy = false;
+                state.queue.shift().capability.resolve({ value: outcome.value, done: false });
+                asyncGeneratorDrain(state);
 
                 return;
             }
@@ -16285,25 +20870,8 @@
         if(match != null && hashText(source.slice(match[0].length)) === match[1])
             return result(source, { input: source, precompiled: true, startedTransform: started, stoppedTransform: new Date, transformingTook: 0 });
 
-        program = parse(source, { module: !!flags.use.module, use: flags.use, ban: flags.ban });
-        useFlags = { use: {}, ban: {} };
-
-        for(var key in flags.use)
-            if(own(flags.use, key))
-                useFlags.use[key] = true;
-
-        for(key in flags.ban)
-            if(own(flags.ban, key))
-                useFlags.ban[key] = true;
-
-        for(key in program.flags.use)
-            if(own(program.flags.use, key))
-                useFlags.use[key] = true;
-
-        for(key in program.flags.ban)
-            if(own(program.flags.ban, key))
-                useFlags.ban[key] = true;
-
+        program  = parse(source, { module: !!flags.use.module, use: flags.use, ban: flags.ban });
+        useFlags = mergeFlags(flags, program.flags);
         analysis = analyze(program, source);
 
         if(useFlags.use.es3) {
@@ -16333,6 +20901,103 @@
             , stoppedTransform: new Date
             , transformingTook: new Date - started
         });
+    };
+
+    /*
+     * mergeFlags
+     * The flags in force: the caller's options and the file's own directives.
+     */
+    function mergeFlags(options /*:object*/, directives /*:object*/) /*:object*/ {
+        var flags = { use: {}, ban: {} };
+
+        for(var word in flags) {
+            for(var key in options[word])
+                if(own(options[word], key))
+                    flags[word][key] = true;
+
+            for(key in directives[word])
+                if(own(directives[word], key))
+                    flags[word][key] = true;
+        }
+
+        return flags;
+    }
+
+    /*
+     * checkRegexes
+     * Every regular expression literal must be one JScript can run
+     * (regexSupported), as compiling would require.
+     */
+    function checkRegexes(node /*:any*/, source /*:string*/) /*:void*/ {
+        var fields;
+
+        if(node == null || typeof node !== 'object')
+            return;
+
+        if(isArray(node)) {
+            for(var index = 0; index < node.length; ++index)
+                checkRegexes(node[index], source);
+
+            return;
+        }
+
+        if(node.type === 'RegExpLiteral' && !regexSupported(node))
+            throw inputError(UnsupportedError, "This regular expression uses a feature ES3 cannot express yet (flags '" + node.flags + "')", source, node.start, node.line, node.column);
+
+        fields = CHILDREN[node.type] || [];
+
+        for(index = 0; index < fields.length; ++index)
+            checkRegexes(node[fields[index]], source);
+    }
+
+    /*
+     * baseline.eval
+     * Runs ESX source directly, without compiling it (CONTRACT.md §2, T1): parsed
+     * and analyzed as baseline() does, then interpreted (section 8). "ban eval"
+     * (in the file or the options) refuses with a TypeError; "use es3" runs the
+     * checked ES3 source natively. Returns the program's completion value, as
+     * eval does — or, for a module that awaits at its top level, a promise.
+     *
+     * Input:  source  — the program text
+     *         options — { use: [flag names], ban: [flag names] } (optional)
+     */
+    baseline.eval = function(source /*:string*/, options /*:?object*/) /*:any*/ {
+        var flags, program, useFlags, record, interpreter, outcome;
+
+        if(typeof source !== 'string' && !(source instanceof String))
+            throw new TypeError("baseline.eval() expects the program text as a string");
+
+        source   = String(source);
+        flags    = readOptions(options);
+        program  = parse(source, { module: !!flags.use.module, use: flags.use, ban: flags.ban });
+        useFlags = mergeFlags(flags, program.flags);
+
+        if(useFlags.ban['eval'])
+            throw new TypeError("This program bans eval (\"ban eval\"); compile it with baseline() instead");
+
+        analyze(program, source);
+
+        if(useFlags.use.es3)
+            return (0, eval)(source);
+
+        checkRegexes(program.body, source);
+
+        if(program.sourceType === 'module') {
+            record = { path: '', exports: runtime.withPrototype({}, null) };
+            record.exports[SymbolToStringTag.key] = 'Module';
+            hide(record.exports, SymbolToStringTag.key);
+        }
+
+        interpreter = new Interpreter(program, source, useFlags, record);
+        outcome     = interpreter.runProgram();
+
+        if(!(outcome instanceof Completion))
+            return asyncRun(new MachineCoroutine(interpreter.machine), { kind: outcome.suspend, value: outcome.value });
+
+        if(outcome.type === 'throw')
+            throw outcome.value;
+
+        return outcome.value === EMPTY ? void null : outcome.value;
     };
 
     // ---- The state-machine pass (R-GEN-…) ----
