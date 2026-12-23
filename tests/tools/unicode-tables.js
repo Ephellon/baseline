@@ -1,11 +1,17 @@
 // unicode-tables.js
-// Regenerates the ID_Start / ID_Continue tables inside baseline.js from Node's own
-// Unicode data, replacing the text between the /*@@ID_START@@*/ and
-// /*@@ID_CONTINUE@@*/ markers. Run it when the pinned Unicode version changes:
+// Regenerates the Unicode tables inside baseline.js from Node's own Unicode
+// data: ID_Start / ID_Continue (between the /*@@ID_START@@*/ and
+// /*@@ID_CONTINUE@@*/ markers), and the property-escape tables (§22.2.2.9:
+// General_Category, the binary properties of Table 67, Script and
+// Script_Extensions) after the /*@@UNICODE_PROPERTIES@@*/ and
+// /*@@UNICODE_ALIASES@@*/ markers. Run it when the pinned Unicode version
+// changes:
 //
 //     node tests/tools/unicode-tables.js
 //
 // The tables are part of baseline.js itself; this script is not a build step.
+// Every name written is one Node accepts and that matches the same code
+// points, so a name baseline knows always means what the spec says.
 
 'use strict';
 
@@ -46,11 +52,115 @@ function encode(list) {
     return list.map(([start, end]) => start.toString(36) + (start === end ? '' : '-' + (end - start).toString(36))).join(',');
 }
 
+/*
+ * accepted
+ * The pattern for a property escape, or null when Node refuses the name.
+ */
+function accepted(body) {
+    try {
+        return new RegExp(String.raw`^\p{` + body + '}$', 'u');
+    } catch(error) {
+        return null;
+    }
+}
+
+// General_Category values: each short name with its long name and other
+// aliases (PropertyValueAliases.txt), composites included.
+const GENERAL_CATEGORY = {
+    C: ['Other'], Cc: ['Control', 'cntrl'], Cf: ['Format'], Cn: ['Unassigned'], Co: ['Private_Use'], Cs: ['Surrogate']
+    , L: ['Letter'], LC: ['Cased_Letter'], Ll: ['Lowercase_Letter'], Lm: ['Modifier_Letter'], Lo: ['Other_Letter'], Lt: ['Titlecase_Letter'], Lu: ['Uppercase_Letter']
+    , M: ['Mark', 'Combining_Mark'], Mc: ['Spacing_Mark'], Me: ['Enclosing_Mark'], Mn: ['Nonspacing_Mark']
+    , N: ['Number'], Nd: ['Decimal_Number', 'digit'], Nl: ['Letter_Number'], No: ['Other_Number']
+    , P: ['Punctuation', 'punct'], Pc: ['Connector_Punctuation'], Pd: ['Dash_Punctuation'], Pe: ['Close_Punctuation'], Pf: ['Final_Punctuation'], Pi: ['Initial_Punctuation'], Po: ['Other_Punctuation'], Ps: ['Open_Punctuation']
+    , S: ['Symbol'], Sc: ['Currency_Symbol'], Sk: ['Modifier_Symbol'], Sm: ['Math_Symbol'], So: ['Other_Symbol']
+    , Z: ['Separator'], Zl: ['Line_Separator'], Zp: ['Paragraph_Separator'], Zs: ['Space_Separator']
+};
+
+// The binary properties of Table 67, with their aliases.
+const BINARY = {
+    ASCII: [], ASCII_Hex_Digit: ['AHex'], Alphabetic: ['Alpha'], Any: [], Assigned: [], Bidi_Control: ['Bidi_C'], Bidi_Mirrored: ['Bidi_M']
+    , Case_Ignorable: ['CI'], Cased: [], Changes_When_Casefolded: ['CWCF'], Changes_When_Casemapped: ['CWCM'], Changes_When_Lowercased: ['CWL']
+    , Changes_When_NFKC_Casefolded: ['CWKCF'], Changes_When_Titlecased: ['CWT'], Changes_When_Uppercased: ['CWU'], Dash: []
+    , Default_Ignorable_Code_Point: ['DI'], Deprecated: ['Dep'], Diacritic: ['Dia'], Emoji: [], Emoji_Component: ['EComp'], Emoji_Modifier: ['EMod']
+    , Emoji_Modifier_Base: ['EBase'], Emoji_Presentation: ['EPres'], Extended_Pictographic: ['ExtPict'], Extender: ['Ext'], Grapheme_Base: ['Gr_Base']
+    , Grapheme_Extend: ['Gr_Ext'], Hex_Digit: ['Hex'], IDS_Binary_Operator: ['IDSB'], IDS_Trinary_Operator: ['IDST'], ID_Continue: ['IDC'], ID_Start: ['IDS']
+    , Ideographic: ['Ideo'], Join_Control: ['Join_C'], Logical_Order_Exception: ['LOE'], Lowercase: ['Lower'], Math: [], Noncharacter_Code_Point: ['NChar']
+    , Pattern_Syntax: ['Pat_Syn'], Pattern_White_Space: ['Pat_WS'], Quotation_Mark: ['QMark'], Radical: [], Regional_Indicator: ['RI']
+    , Sentence_Terminal: ['STerm'], Soft_Dotted: ['SD'], Terminal_Punctuation: ['Term'], Unified_Ideograph: ['UIdeo'], Uppercase: ['Upper']
+    , Variation_Selector: ['VS'], White_Space: ['space'], XID_Continue: ['XIDC'], XID_Start: ['XIDS']
+};
+
+const tables  = {};
+const aliases = {};
+
+/*
+ * name
+ * Records `form` as a name of table `key` when Node accepts it and it matches
+ * the same code points.
+ */
+function name(form, key) {
+    const pattern = accepted(form);
+
+    if(pattern != null && encode(ranges(pattern)) === tables[key])
+        aliases[form] = key;
+}
+
+for(const short of Object.keys(GENERAL_CATEGORY)) {
+    const key = 'gc:' + short;
+
+    tables[key] = encode(ranges(accepted('General_Category=' + short)));
+
+    for(const value of [short].concat(GENERAL_CATEGORY[short]))
+        for(const form of [value, 'gc=' + value, 'General_Category=' + value])
+            name(form, key);
+}
+
+for(const property of Object.keys(BINARY)) {
+    const key = 'b:' + property;
+
+    tables[key] = encode(ranges(accepted(property)));
+
+    for(const form of [property].concat(BINARY[property]))
+        name(form, key);
+}
+
+// Scripts: every four-letter code Node knows, then the long name Intl gives it
+// (a long name Node refuses, or that means something else, is left out).
+const display = new Intl.DisplayNames(['en'], { type: 'script' });
+
+for(let a = 65; a <= 90; a++) for(let b = 97; b <= 122; b++) for(let c = 97; c <= 122; c++) for(let d = 97; d <= 122; d++) {
+    const code = String.fromCharCode(a, b, c, d);
+
+    if(accepted('Script=' + code) == null)
+        continue;
+
+    let long = null;
+
+    try {
+        long = display.of(code).replace(/[ -]/g, '_');
+    } catch(error) {}
+
+    for(const [property, short] of [['Script', 'sc'], ['Script_Extensions', 'scx']]) {
+        const key = short + ':' + code;
+
+        tables[key] = encode(ranges(accepted(property + '=' + code)));
+
+        for(const value of long != null ? [code, long] : [code])
+            for(const form of [short + '=' + value, property + '=' + value])
+                name(form, key);
+    }
+}
+
+const quote     = (text) => "'" + text + "'";
+const tableText = '{ ' + Object.keys(tables).sort().map((key) => quote(key) + ': ' + quote(tables[key])).join(', ') + ' }';
+const aliasText = '{ ' + Object.keys(aliases).sort().map((key) => quote(key) + ': ' + quote(aliases[key])).join(', ') + ' }';
+
 let text = fs.readFileSync(FILE, 'utf8');
 
 text = text.replace(/\/\*@@ID_START@@\*\/'[^']*'/, `/*@@ID_START@@*/'${encode(ranges(/\p{ID_Start}/u))}'`);
 text = text.replace(/\/\*@@ID_CONTINUE@@\*\/'[^']*'/, `/*@@ID_CONTINUE@@*/'${encode(ranges(/\p{ID_Continue}/u))}'`);
-text = text.replace(/Unicode \d+\.\d+, generated/, `Unicode ${process.versions.unicode}, generated`);
+text = text.replace(/\/\*@@UNICODE_PROPERTIES@@\*\/\{[^}]*\}/, () => '/*@@UNICODE_PROPERTIES@@*/' + tableText);
+text = text.replace(/\/\*@@UNICODE_ALIASES@@\*\/\{[^}]*\}/, () => '/*@@UNICODE_ALIASES@@*/' + aliasText);
 
 fs.writeFileSync(FILE, text);
-console.log(`Unicode ${process.versions.unicode} tables written to baseline.js`);
+console.log(`Unicode ${process.versions.unicode} tables written to baseline.js: ${Object.keys(tables).length} tables, ${Object.keys(aliases).length} names`);
