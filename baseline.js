@@ -16988,9 +16988,13 @@
     function classStep(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var node    = frame.node
             , members = node.body.body
-            , member, key, entry;
+            , member, key, entry, heritage, value;
 
+        // ESX proposal (decorators): the class decorators come before the heritage.
         if(frame.state === 0) {
+            if(!decoratorList(machine, frame, node.decorators || [], frame.env, 'classDecorators'))
+                return null;
+
             frame.state    = 1;
             frame.classEnv = this.classEnv(node, frame.env);
 
@@ -17001,10 +17005,16 @@
         }
 
         if(frame.state === 1) {
-            this.classConstructor(frame, node, machine.value);
+            heritage = machine.value;
+            this.classConstructor(frame, node, heritage);
             frame.state = 2;
             frame.index = 0;
             frame.phase = 0;
+
+            if(classDecorated(node)) {
+                frame.decoration = runtime.decorations(frame.classDecorators, frame.F, heritage === NO_HERITAGE ? null : heritage, node.id != null ? node.id.name : (frame.name ? frame.name : void null));
+                frame.F[CODE].fields.decoration = frame.decoration;
+            }
         }
 
         if(frame.state === 2) {
@@ -17020,7 +17030,11 @@
                     continue elements;
                 }
 
+                // An element's decorators are evaluated before its computed key.
                 if(frame.phase === 0) {
+                    if(!decoratorList(machine, frame, member.decorators || [], frame.classEnv, 'memberDecorators'))
+                        return null;
+
                     frame.phase = 1;
 
                     if(member.computed && !evaluate(machine, member.key, frame.classEnv))
@@ -17034,7 +17048,8 @@
                 else
                     key = propertyKey(member.key);
 
-                this.classElement(frame, member, key);
+                this.classElement(frame, member, key, frame.memberDecorators);
+                frame.memberDecorators = null;
                 frame.phase = 0;
                 ++frame.index;
             } // :elements
@@ -17042,21 +17057,71 @@
             frame.state = 3;
         }
 
+        // Decorators apply before the static elements; inside the body the class's
+        // name is the class decorators' result (R16).
+        if(frame.decoration != null)
+            frame.decoration.apply();
+
         if(node.id != null)
-            frame.classEnv.initialize(node.id.name, frame.F);
+            frame.classEnv.initialize(node.id.name, frame.decoration != null ? frame.decoration.Class : frame.F);
 
         for(var index = 0; index < frame.statics.length; ++index) {
             entry = frame.statics[index];
 
             if(isArray(entry))
-                runtime.defineField(frame.F, entry[0], entry[1], entry[2]);
+                runtime.defineField(frame.F, entry[0], entry[1], entry[2], entry[3], entry[4]);
             else
                 this.staticBlock(entry, frame.classEnv, frame.F, frame.staticHome);
         }
 
-        machine.yieldValue(frame.F);
+        value = frame.decoration != null ? frame.decoration.finish() : frame.F;
+        machine.yieldValue(value);
 
         return null;
+    }
+
+    /*
+     * decoratorList
+     * Evaluates a list of decorator expressions in order into frame[field],
+     * resuming where an expression suspended the machine. Returns false while
+     * one is being evaluated.
+     */
+    function decoratorList(machine /*:Machine*/, frame /*:object*/, list /*:Array*/, env /*:Env*/, field /*:string*/) /*:boolean*/ {
+        if(frame[field] == null)
+            frame[field] = [];
+
+        while(frame[field].length < list.length) {
+            if(frame.decoratorPending) {
+                frame.decoratorPending = false;
+                frame[field].push(machine.value);
+
+                continue;
+            }
+
+            frame.decoratorPending = true;
+
+            if(!evaluate(machine, list[frame[field].length], env))
+                return false;
+        }
+
+        return true;
+    }
+
+    /*
+     * classDecorated
+     * Whether a class or any of its elements has decorators.
+     */
+    function classDecorated(node /*:object*/) /*:boolean*/ {
+        var members = node.body.body;
+
+        if(node.decorators && node.decorators.length)
+            return true;
+
+        for(var index = 0; index < members.length; ++index)
+            if(members[index].decorators && members[index].decorators.length)
+                return true;
+
+        return false;
     }
 
     /*
@@ -17168,12 +17233,14 @@
      * is recorded on its PrivateName; a field is collected with its
      * initializer, to run for each instance (or, static, at the end).
      */
-    Interpreter.prototype.classElement = function(frame /*:object*/, member /*:object*/, key /*:any*/) /*:void*/ {
-        var isStatic = member.isStatic
-            , target   = isStatic ? frame.F : frame.proto
-            , home     = isStatic ? frame.staticHome : frame.protoHome
-            , kind     = member.kind === 'get' ? 'getter' : member.kind === 'set' ? 'setter' : 'method'
-            , entry, fn;
+    Interpreter.prototype.classElement = function(frame /*:object*/, member /*:object*/, key /*:any*/, decorators /*:?Array*/) /*:void*/ {
+        var isStatic   = member.isStatic
+            , target     = isStatic ? frame.F : frame.proto
+            , home       = isStatic ? frame.staticHome : frame.protoHome
+            , kind       = member.kind === 'get' ? 'getter' : member.kind === 'set' ? 'setter' : 'method'
+            , holder     = isStatic ? frame.F : frame.F[CODE].fields
+            , decorated  = decorators != null && decorators.length > 0
+            , entry, fn, storage, pair, index, initializer, after = null;
 
         switch(member.type) {
             case 'ClassMethod': {
@@ -17183,15 +17250,43 @@
                     runtime.defineMethod(target, key, fn);
                 else
                     runtime.defineAccessor(target, key, kind === 'getter' ? fn : null, kind === 'setter' ? fn : null, false);
+
+                if(decorated)
+                    frame.decoration.element(kind, target, key, isStatic, decorators);
             } break;
 
             case 'ClassPrivateMethod': {
                 fn = this.makeFunction(member, frame.classEnv, kind, home, key);
-                runtime.privateMethod(key, member.kind, fn, isStatic, isStatic ? frame.F : frame.F[CODE].fields);
+                runtime.privateMethod(key, member.kind, fn, isStatic, holder);
+
+                if(decorated)
+                    frame.decoration.element(kind, null, key, isStatic, decorators);
             } break;
 
             default: {
-                entry = [key, this.fieldInitializer(member, frame.classEnv, home, key), member.type === 'ClassPrivateProperty'];
+                initializer = this.fieldInitializer(member, frame.classEnv, home, key);
+
+                // ESX proposal (decorators): `accessor x = v` is a getter and setter
+                // over private storage, initialized like a private field (R-DECO-2).
+                if(member.type === 'ClassAccessorProperty') {
+                    storage = runtime.privateName('accessor storage');
+                    pair    = runtime.autoAccessor(storage);
+
+                    if(key instanceof PrivateName) {
+                        runtime.privateMethod(key, 'get', pair.get, isStatic, holder);
+                        runtime.privateMethod(key, 'set', pair.set, isStatic, holder);
+                    } else {
+                        runtime.defineAccessor(target, key, pair.get, pair.set, false, true);
+                    }
+                }
+
+                if(decorated) {
+                    index       = frame.decoration.element(storage != null ? 'accessor' : 'field', key instanceof PrivateName ? null : target, key, isStatic, decorators);
+                    initializer = frame.decoration.initializer(index, initializer);
+                    after       = frame.decoration.after(index);
+                }
+
+                entry = [storage != null ? storage : key, initializer, storage != null || member.type === 'ClassPrivateProperty', false, after];
 
                 if(isStatic)
                     frame.statics.push(entry);
@@ -25317,9 +25412,7 @@
         if(node.type === 'RegExpLiteral')
             checkRegexLiteral(node, source);
 
-        if(!compiling && ((node.decorators && node.decorators.length) || node.type === 'ClassAccessorProperty'))
-            problem = "Decorators and auto-accessors (an ESX proposal) are compiled only for now: baseline.eval does not run them yet (CONTRACT.md §5)";
-        else if(compiling && node.type === 'WithStatement')
+        if(compiling && node.type === 'WithStatement')
             problem = "'with' is not supported: name lookup through it would bypass the property layer (CONTRACT.md §5)";
         else if(compiling && node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'eval' && node.callee.binding == null)
             problem = "Direct eval is not supported in compiled code (CONTRACT.md §5); use (0, eval)(…), new Function, or baseline.eval";

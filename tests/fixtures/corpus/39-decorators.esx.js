@@ -1,6 +1,5 @@
-// @compiled-only
 // Decorators (TC39 stage 2.7) and auto-accessors, with decorator metadata.
-// No engine runs them yet; 39-decorators.ref.js writes each class out by hand.
+// Node does not run them yet; 39-decorators.ref.js writes each class out by hand.
 
 const events = [];
 const note = (text) => events.push(text);

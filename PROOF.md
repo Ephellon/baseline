@@ -239,7 +239,7 @@ Each lemma states what a runtime helper computes, in spec terms. Both engines ca
 
 **R15 — Weak references and stacks.** `WeakRef` and `FinalizationRegistry` never see a target collected, which §9.9.3 allows: `deref()` returns the target, cleanup never runs, `unregister` removes the cells whose token matches (§26.1, §26.2). CanBeHeldWeakly (§9.13) rejects symbols Symbol.for registered. `DisposableStack` / `AsyncDisposableStack` keep a DisposeCapability (R10) and follow §27.3–4: once disposed, every method but dispose throws a ReferenceError; `move` hands the capability over.
 
-**R16 — Decorations (proposal, compiled only).** `Decoration` holds one decorated class's evaluation (`GRAMMAR.md` §6.6): `element` records each decorated element; `apply` decorates them in the groups and order §6.6 gives, each element's decorators last to first with a fresh context, checking every result, then applies the class decorators and sets `Symbol.metadata`; `initializer` / `after` wrap a field's initializer and run its added initializers after `defineField`; `start` runs non-static method initializers in `initFields`; `finish` runs the class initializers and gives the final class. There is no tc39.es spec text for this design yet (`GRAMMAR.md` §6.6), so this lemma is stated against the proposal's README and checked only against a hand-written desugaring.
+**R16 — Decorations (proposal).** `Decoration` holds one decorated class's evaluation (`GRAMMAR.md` §6.6): `element` records each decorated element; `apply` decorates them in the groups and order §6.6 gives, each element's decorators last to first with a fresh context, checking every result, then applies the class decorators and sets `Symbol.metadata`; `initializer` / `after` wrap a field's initializer and run its added initializers after `defineField`; `start` runs non-static method initializers in `initFields`; `finish` runs the class initializers and gives the final class. The interpreter's `classStep` uses the same Decoration, evaluating the class decorators before the heritage and each element's before its key. There is no tc39.es spec text for this design yet (`GRAMMAR.md` §6.6), so this lemma is stated against the proposal's README and checked against a hand-written desugaring.
 
 ---
 
@@ -475,8 +475,7 @@ The ΔE deviations:
 - D1–D3, D5, D7, D8, D11, D12, D14, D15, D17: shared runtime representations;
 - D13 and D20: native callers;
 - D21: the `"use es3"` path;
-- D25: the parameter environment E5 names;
-- decorators and auto-accessors, which the feature check refuses (`CONTRACT.md` §5).
+- D25: the parameter environment E5 names.
 
 Everything else in §5 is the spec's algorithm.
 
@@ -732,7 +731,7 @@ In every other case the check is emitted, so the output throws exactly where E2 
 
 **R-DECO-1 / R-DECO-2 — decorators and auto-accessors** (proposal; `classValue`).
 - **Lowered to:** the class function takes the class decorators (evaluated first) before the heritage; it creates a Decoration (R16) after `classSetup`; each element's decorators are evaluated into a var before its computed key, and the element is registered after it is defined; fields get `initializer` / `after`; the static elements begin with `apply()`, which the inner class name follows to the final class; the function returns `finish()`. `accessor x = v` is `autoAccessor` over private storage plus a field for that storage (R-DECO-2).
-- **Matches** the proposal's semantics as `GRAMMAR.md` §6.6 states them; the interpreter refuses decorators, so this rule is checked against a hand-written desugaring (`39-decorators`), not against `baseline.eval`.
+- **Matches** `classStep` with the same Decoration (R16); both are checked against a hand-written desugaring (`39-decorators`).
 
 ### 6.3 Generators and async functions
 
@@ -882,7 +881,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-REGEX-1/2, R-PROP-4 | regex-engine |
 | R-GLOBAL-1 | 37-global-scope |
 | R-THROW-1 | 38-throw-expressions |
-| R-DECO-1/2 | 39-decorators (compiled only) |
+| R-DECO-1/2 | 39-decorators |
 | R12, R14, R15 | iterator-helpers, set-methods, function-constructor, weak-references, disposable-stack |
 | lexer additions | 02-numeric-separators, 25-radix-literals, 28-raw-assign |
 | eval-only (§5.10, `with`) | 36-eval-only |
@@ -915,5 +914,5 @@ What this document does not establish, so that nothing above is read as more tha
 2. **Hand-written, not machine-checked.** A machine-checked proof would need a formal model of ESX, which is out of scope.
 3. **Built-ins (D8).** Each runtime-replaced built-in is argued only through the fixtures that use it. Phase 4 adds a per-built-in coverage list.
 4. **Known small gaps.** The separate parameter environment of §10.2.11 step 28 (E5) is not implemented (D25). Unicode property escapes need tables (`CONTRACT.md` §5).
-6. **Decorators.** R16 and R-DECO-1/2 rest on the proposal's README, not on a tc39.es spec text, and the interpreter does not run them, so T2 does not cover them.
+6. **Decorators.** R16 and R-DECO-1/2 rest on the proposal's README, not on a tc39.es spec text.
 5. **The engine.** JScript is assumed to run ES3 as the probes measured (`CONTRACT.md` §7, assumption 2).

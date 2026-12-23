@@ -101,7 +101,6 @@ These are valid ESX that the ES3 target cannot express faithfully. Each is found
 | Direct `eval(…)` | compiled | the evaluated string would need compiling against the caller's renamed bindings. Indirect eval and `new Function` in compiled code are JScript's own (D23). `baseline.eval` runs a direct eval in the caller's scope, and an indirect one in the global scope (§19.2.1.1). |
 | Top-level `await` | compiled; under `baseline.eval`, a module that another module imports | a compiled program, and an import, run to the end synchronously. Under `baseline.eval` the entry module may await; then `baseline.eval` returns a promise. |
 | Regular-expression property escapes (`\p{…}`, `\P{…}`) and strings in `v`-flag classes (`\q{…}`) | both | The runtime's matcher (R-REGEX-2) carries no Unicode property tables yet. Every other flag and pattern feature of §22.2 runs on it. A literal is refused by the feature check; `new RegExp(…)` with one throws the UnsupportedError when it is called. |
-| Decorators and `accessor` auto-accessors (`GRAMMAR.md` §6.6) | `baseline.eval` | A draft that is compiled only (R-DECO-1, R-DECO-2). The interpreter does not run them yet. |
 
 ---
 

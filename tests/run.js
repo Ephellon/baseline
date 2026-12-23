@@ -22,7 +22,7 @@
 //   // @eval-only           first-line directive: run under baseline.eval only
 //                           (it uses what compiled code refuses, CONTRACT.md §5)
 //   // @compiled-only       first-line directive: run compiled only (it uses what
-//                           baseline.eval refuses: decorators, auto-accessors)
+//                           baseline.eval refuses)
 //   // @wrapped             first-line directive: the compiled run evaluates the
 //                           output inside a function (wsh-host.js reads it)
 //

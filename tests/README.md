@@ -42,7 +42,7 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
   - `// @compile-only` — only check that compiling succeeds and JScript can parse the output;
   - `// @module` — run as a Module from its own path, so relative imports resolve beside it. Node runs it with `vm.SourceTextModule`; the compiled run loads it through `baseline.importModule`, and the evaluated run through `baseline.eval(source, { use: ['module'], path })`. Put the files it imports in a subfolder with the extension `.mod.js`, so they are not taken for fixtures;
   - `// @eval-only` — run under `baseline.eval` only, for what compiled code refuses (`CONTRACT.md` §5: `with`, direct eval);
-  - `// @compiled-only` — run compiled only, for what `baseline.eval` refuses (`CONTRACT.md` §5: decorators, auto-accessors);
+  - `// @compiled-only` — run compiled only, for what `baseline.eval` refuses;
   - `// @wrapped` — the compiled run evaluates the output inside a function, as a REPL helper or script loader might (`"use global-scope"`).
 - A directive is a plain comment with a space after `//`, so it is never a magic comment: those (`//#`, `//@`) put their marker right after the `//` (ECMA-426 §11.1.2.1.1).
 
