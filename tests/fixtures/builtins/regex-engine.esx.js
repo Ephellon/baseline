@@ -76,7 +76,7 @@ log(copy !== source, copy.source, copy.flags, changed.flags, RegExp(source) === 
 log(new RegExp('a/b').source, new RegExp('').source, String(new RegExp('\n', 's')), new RegExp('x', 'dsy').toString());
 log(/(?<x>a)/.source, /a/v.unicodeSets, /a/u.unicode, /a/u.unicodeSets, /a/.dotAll, RegExp.prototype.flags, typeof RegExp.prototype.sticky);
 log(/(?<n>x)/ instanceof RegExp, Object.prototype.toString.call(/(?<n>x)/), /a/s.constructor === RegExp);
-log(RegExp.escape('Hello, World. (1+1=2)?'), RegExp.escape('_x'), RegExp.escape('\n   -'), new RegExp(RegExp.escape('a.b*c?')).test('a.b*c?'));
+log(RegExp.escape('Hello, World. (1+1=2)?'), RegExp.escape('_x'), RegExp.escape('\n \u2028 -'), new RegExp(RegExp.escape('a.b*c?')).test('a.b*c?'));
 
 // Subclasses run on the matcher and may override exec.
 class Lower extends RegExp {

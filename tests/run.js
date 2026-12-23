@@ -21,6 +21,8 @@
 //                           so relative imports resolve beside it
 //   // @eval-only           first-line directive: run under baseline.eval only
 //                           (it uses what compiled code refuses, CONTRACT.md §5)
+//   // @compiled-only       first-line directive: run compiled only (it uses what
+//                           baseline.eval refuses: decorators, auto-accessors)
 //   // @wrapped             first-line directive: the compiled run evaluates the
 //                           output inside a function (wsh-host.js reads it)
 //
@@ -106,6 +108,7 @@ function findFixtures(filter) {
                 , compileOnly: /^\/\/ @compile-only/m.test(head)
                 , module: /^\/\/ @module/m.test(head)
                 , evalOnly: /^\/\/ @eval-only/m.test(head)
+                , compiledOnly: /^\/\/ @compiled-only/m.test(head)
                 , reference: fs.existsSync(reference) ? reference : file
             };
         });
@@ -210,8 +213,9 @@ async function main() {
 
     for(const fixture of fixtures) {
         // Compile-only and expected-error fixtures never run the program, so one check covers every mode;
-        // an eval-only fixture uses what compiled code refuses (CONTRACT.md §5).
-        const modes = (fixture.compileOnly || fixture.expectError) ? ['check'] : fixture.evalOnly ? options.modes.filter((mode) => mode === 'eval') : options.modes;
+        // an eval-only fixture uses what compiled code refuses, a compiled-only one
+        // what baseline.eval refuses (CONTRACT.md §5).
+        const modes = (fixture.compileOnly || fixture.expectError) ? ['check'] : fixture.evalOnly ? options.modes.filter((mode) => mode === 'eval') : fixture.compiledOnly ? options.modes.filter((mode) => mode === 'compiled') : options.modes;
 
         for(const mode of modes) {
             tasks.push(async () => {

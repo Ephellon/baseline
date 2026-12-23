@@ -382,7 +382,7 @@
         , '<', '>', '<=', '>=', '==', '!=', '===', '!==', '+', '-', '*', '/', '%', '**'
         , '++', '--', '<<', '>>', '>>>', '&', '|', '^', '!', '&&', '||'
         , '=', '+=', '-=', '*=', '/=', '%=', '**=', '<<=', '>>=', '>>>=', '&=', '|=', '^='
-        , '&&=', '||=', '=>', '|>', '.=', '~='
+        , '&&=', '||=', '=>', '|>', '.=', '~=', '@'
     ]);
 
     /*
@@ -2815,6 +2815,10 @@
         var token = this.token(true)
             , next;
 
+        // ESX proposal (decorators): a decorated class declaration.
+        if(token.type === 'punct' && token.value === '@')
+            return this.parseDecoratedClass(true, false);
+
         if(token.type === 'name' && !token.escaped) {
             switch(token.value) {
                 case 'function': {
@@ -4394,6 +4398,10 @@
         var token = this.token(true)
             , node, next, third;
 
+        // ESX proposal (decorators): a decorated class expression.
+        if(token.type === 'punct' && token.value === '@')
+            return this.parseDecoratedClass(false, true);
+
         switch(token.type) {
             case 'number': {
                 return this.parseNumber(token)
@@ -5711,12 +5719,83 @@
      * Parser.prototype.parseClass
      * A class declaration or expression (§15.7). All class code is strict.
      */
+    /*
+     * Parser.prototype.parseDecorators
+     * ESX proposal (decorators, TC39 stage 2.7): `@` before a class or a class
+     * element, then a name with `.` accesses and at most one call at the end,
+     * or any expression in parentheses. Returns the expressions, in order.
+     */
+    Parser.prototype.parseDecorators = function() /*:Array*/ {
+        var list = []
+            , at, expression, node;
+
+        while(this.is('@')) {
+            at = this.advance();
+            this.feature('decorators', at);
+
+            if(this.is('(')) {
+                this.advance();
+                expression = this.parseExpression(false, null);
+                this.expect(')');
+            } else {
+                expression = this.identifier(false);
+
+                while(this.is('.')) {
+                    this.advance();
+                    expression = this.parseDotMember(expression, false, false);
+                }
+
+                if(this.is('(')) {
+                    node = this.beginAt(expression);
+                    node.callee    = expression;
+                    node.arguments = this.parseArguments().list;
+                    expression = this.finish(node, 'CallExpression');
+                }
+            }
+
+            list.push(expression);
+        }
+
+        return list;
+    };
+
+    /*
+     * Parser.prototype.parseDecoratedClass
+     * Decorators, then the class they decorate (a statement, a default export's
+     * class, or an expression). `export` may come before or after them.
+     */
+    Parser.prototype.parseDecoratedClass = function(isStatement /*:boolean*/, anonymousOK /*:boolean*/) /*:object*/ {
+        var decorators = this.parseDecorators()
+            , token      = this.peek()
+            , node;
+
+        if(isStatement && token.type === 'name' && token.value === 'export' && !token.escaped && this.module) {
+            node = this.parseExport();
+
+            if(node.declaration == null || (node.declaration.type !== 'ClassDeclaration' && node.declaration.type !== 'ClassExpression') || node.declaration.decorators.length)
+                this.fail("Decorators must be followed by a class", token);
+
+            node.declaration.decorators = decorators;
+
+            return node;
+        }
+
+        if(!(token.type === 'name' && token.value === 'class' && !token.escaped))
+            this.unexpected(token, "Decorators must be followed by a class");
+
+        node = this.parseClass(isStatement, anonymousOK);
+        node.decorators = decorators;
+
+        return node;
+    };
+
     Parser.prototype.parseClass = function(isStatement /*:boolean*/, anonymousOK /*:boolean*/) /*:object*/ {
         var keyword     = this.advance()
             , node        = this.begin(keyword)
             , outerStrict = this.fn.strict
             , token;
 
+        node.decorators = [];
         this.feature('classes', keyword);
         this.fn.strict    = true;
         this.lexer.strict = true;
@@ -5800,7 +5879,8 @@
      * private names it declares; a getter and a setter may share a name.
      */
     Parser.prototype.parseClassMember = function(scope /*:object*/) /*:object*/ {
-        var token       = this.token(true)
+        var decorators  = this.parseDecorators()
+            , token       = this.token(true)
             , node        = this.begin(token)
             , isStatic    = false
             , isAsync     = false
@@ -5808,10 +5888,15 @@
             , kind        = 'method'
             , next, key, name, type;
 
+        node.decorators = decorators;
+
         if(token.type === 'name' && token.value === 'static' && !token.escaped) {
             next = this.lookahead();
 
             if(next.type === 'punct' && next.value === '{') {
+                if(decorators.length)
+                    this.fail("A static block cannot be decorated", token);
+
                 this.advance();
 
                 return this.parseStaticBlock(node);
@@ -5821,6 +5906,44 @@
                 this.advance();
                 isStatic = true;
                 token    = this.peek();
+            }
+        }
+
+        // ESX proposal (decorators): `accessor x = v` declares an auto-accessor,
+        // a getter / setter pair over private storage. A line break after
+        // `accessor` makes it a field named accessor.
+        if(token.type === 'name' && token.value === 'accessor' && !token.escaped) {
+            next = this.lookahead();
+
+            if(this.isPropertyNameStart(next) && !next.nl) {
+                this.feature('decorators', token);
+                this.advance();
+                key = this.parsePropertyName(true);
+                node.key      = key.key;
+                node.computed = key.computed;
+                node.isStatic = isStatic;
+                name = key.computed ? null : (key.key.type === 'PrivateName' ? null : this.propertyKeyName(key.key));
+
+                if(key.key.type === 'PrivateName' && key.key.id.name === 'constructor')
+                    this.fail("'#constructor' is not a valid private name", key.key);
+
+                if(name === 'constructor' || (isStatic && name === 'prototype'))
+                    this.fail("An auto-accessor cannot be named '" + name + "'", key.key);
+
+                if(key.key.type === 'PrivateName')
+                    this.declarePrivate(scope, key.key, 'field', isStatic);
+
+                node.value = null;
+
+                if(this.eat('=')) {
+                    this.enterFunction('field', false, false);
+                    node.value = this.parseAssign(false);
+                    this.exitFunction();
+                }
+
+                this.semicolon();
+
+                return this.finish(node, 'ClassAccessorProperty');
             }
         }
 
@@ -5862,6 +5985,9 @@
             if(!isStatic && name === 'constructor') {
                 if(kind !== 'method' || isAsync || isGenerator)
                     this.fail("A class constructor cannot be a getter, setter, async, or generator", key.key);
+
+                if(decorators.length)
+                    this.fail("A class constructor cannot be decorated", key.key);
 
                 kind = 'constructor';
             }
@@ -6406,13 +6532,14 @@
         , 'ArrowFunctionExpression': ['params', 'body']
         , 'VariableDeclaration': ['declarations']
         , 'VariableDeclarator': ['id', 'init']
-        , 'ClassDeclaration': ['id', 'superClass', 'body']
-        , 'ClassExpression': ['id', 'superClass', 'body']
+        , 'ClassDeclaration': ['decorators', 'id', 'superClass', 'body']
+        , 'ClassExpression': ['decorators', 'id', 'superClass', 'body']
         , 'ClassBody': ['body']
-        , 'ClassMethod': ['key', 'params', 'body']
-        , 'ClassPrivateMethod': ['key', 'params', 'body']
-        , 'ClassProperty': ['key', 'value']
-        , 'ClassPrivateProperty': ['key', 'value']
+        , 'ClassMethod': ['decorators', 'key', 'params', 'body']
+        , 'ClassPrivateMethod': ['decorators', 'key', 'params', 'body']
+        , 'ClassProperty': ['decorators', 'key', 'value']
+        , 'ClassPrivateProperty': ['decorators', 'key', 'value']
+        , 'ClassAccessorProperty': ['decorators', 'key', 'value']
         , 'ImportDeclaration': ['specifiers', 'source']
         , 'ImportSpecifier': ['imported', 'local']
         , 'ImportDefaultSpecifier': ['local']
@@ -6935,7 +7062,8 @@
             } break;
 
             case 'ClassProperty':
-            case 'ClassPrivateProperty': {
+            case 'ClassPrivateProperty':
+            case 'ClassAccessorProperty': {
                 if(node.computed)
                     this.walk(node.key);
             } break;
@@ -7276,8 +7404,12 @@
      * the heritage expression is evaluated inside that scope too.
      */
     Analyzer.prototype.walkClass = function(node /*:object*/) /*:void*/ {
-        var scope = this.enter('class', node);
+        var scope;
 
+        // Class decorators are evaluated before the class scope exists; element
+        // decorators inside it, like computed keys (ESX proposal, decorators).
+        this.walkList(node.decorators || []);
+        scope = this.enter('class', node);
         scope.strict = true;
 
         if(node.id != null)
@@ -7288,7 +7420,9 @@
         members: for(var index = 0; index < node.body.body.length; ++index) {
             var member = node.body.body[index];
 
-            if(member.type === 'ClassProperty' || member.type === 'ClassPrivateProperty') {
+            this.walkList(member.decorators || []);
+
+            if(member.type === 'ClassProperty' || member.type === 'ClassPrivateProperty' || member.type === 'ClassAccessorProperty') {
                 if(member.computed)
                     this.walk(member.key);
 
@@ -10541,6 +10675,19 @@
     };
 
     /*
+     * Lowerer.prototype.expressionList
+     * Each expression of a list, lowered in order.
+     */
+    Lowerer.prototype.expressionList = function(list /*:Array*/) /*:Array*/ {
+        var out = [];
+
+        for(var index = 0; index < list.length; ++index)
+            out.push(this.expression(list[index], true));
+
+        return out;
+    };
+
+    /*
      * Lowerer.prototype.classValue
      * R-CLASS-2: a class as an ES3 value, built inside a function that receives
      * the evaluated superclass (§15.7.14 ClassDefinitionEvaluation):
@@ -10565,16 +10712,40 @@
             , derived     = node.superClass != null
             , members     = node.body.body
             , constructorNode = null
-            , index, member, key, target, value, result;
+            , decorated   = !!(node.decorators && node.decorators.length)
+            , decorations = null
+            , decoratorsName = null
+            , index, member, key, target, value, result, decorators, elementIndex, kind;
 
         fn.strict = true;
         this.prepareScope(scope);
 
-        // The class's own name inside the class body is the constructor itself.
+        for(index = 0; index < members.length; ++index)
+            if(members[index].decorators && members[index].decorators.length)
+                decorated = true;
+
+        // R-DECO-1: a decorated class keeps a Decoration (runtime.decorations).
+        // Its class decorators were evaluated before the heritage, as the
+        // function's first argument. Inside the body the class's name reads the
+        // class decorators' replacement once they have run (selfName).
+        if(decorated) {
+            decorations    = this.fresh('decoration');
+            decoratorsName = this.fresh('decorators');
+            this.hoistVar(decorations);
+
+            if(node.id != null) {
+                var selfName = this.fresh('self');
+
+                this.hoistVar(selfName);
+            }
+        }
+
+        // The class's own name inside the class body is the constructor itself
+        // (or, decorated, selfName).
         if(node.id != null)
             for(var bindingKey in scope.bindings)
                 if(own(scope.bindings, bindingKey) && scope.bindings[bindingKey].kind === 'class-name')
-                    scope.bindings[bindingKey].output = ctorName;
+                    scope.bindings[bindingKey].output = selfName != null ? selfName : ctorName;
 
         // Private names: one key object per class evaluation (§15.7.14 step 6).
         for(index = 0; index < members.length; ++index) {
@@ -10599,6 +10770,14 @@
         body.unshift(esVar([esDeclarator(ctorName, this.constructorFunction(node, constructorNode, ctorName, superName, fieldsName, derived)), esDeclarator(fieldsName, { type: 'ArrayExpression', elements: [] })]));
         body.push(esStatement(this.call('classSetup', [esId(ctorName), derived ? esId(superName) : this.call('noSuper', []), esString(className)])));
 
+        if(decorated) {
+            if(selfName != null)
+                body.push(esStatement(esAssign(esId(selfName), esId(ctorName))));
+
+            body.push(esStatement(esAssign(esId(decorations), this.call('decorations', [esId(decoratorsName), esId(ctorName), derived ? esId(superName) : esNull(), className.length ? esString(className) : esUndefined()]))));
+            body.push(esStatement(esAssign(esMember(esId(fieldsName), 'decoration'), esId(decorations))));
+        }
+
         members: for(index = 0; index < members.length; ++index) {
             member = members[index];
 
@@ -10613,11 +10792,22 @@
 
             this.home = { constructor: ctorName, superName: superName, isStatic: member.isStatic, derived: derived };
             target = member.isStatic ? esId(ctorName) : esMember(esId(ctorName), 'prototype');
+            decorators = null;
+
+            // An element's decorators are evaluated before its computed key.
+            if(member.decorators && member.decorators.length) {
+                decorators = this.fresh('decorators');
+                this.hoistVar(decorators);
+                body.push(esStatement(esAssign(esId(decorators), { type: 'ArrayExpression', elements: this.expressionList(member.decorators) })));
+            }
 
             if(member.key.type === 'PrivateName') {
                 key = esId(privates['#' + member.key.id.name]);
             } else if(member.computed) {
-                var keyVar = this.temp();
+                var keyVar = decorated || member.type === 'ClassAccessorProperty' ? this.fresh('key') : this.temp();
+
+                if(decorated || member.type === 'ClassAccessorProperty')
+                    this.hoistVar(keyVar);
 
                 body.push(esStatement(esAssign(esId(keyVar), this.call('toKey', [this.expression(member.key, true)]))));
                 key = esId(keyVar);
@@ -10635,30 +10825,87 @@
                 else
                     body.push(esStatement(this.call('defineMethod', [target, key, value])));
 
+                if(decorators != null)
+                    body.push(esStatement(esCall(esMember(esId(decorations), 'element'), [esString(member.kind === 'get' ? 'getter' : member.kind === 'set' ? 'setter' : 'method'), target, key, esBoolean(member.isStatic), esId(decorators)])));
+
                 continue members;
             }
 
+            // R-DECO-2: `accessor x = v` is a getter and setter over private
+            // storage, which is initialized like a private field.
+            var storage = null;
+
+            if(member.type === 'ClassAccessorProperty') {
+                var pair = this.fresh('accessor');
+
+                storage = this.fresh('storage');
+                this.hoistVar(storage);
+                this.hoistVar(pair);
+                body.push(esStatement(esAssign(esId(storage), this.call('privateName', [esString('accessor storage')]))));
+                body.push(esStatement(esAssign(esId(pair), this.call('autoAccessor', [esId(storage)]))));
+
+                if(member.key.type === 'PrivateName') {
+                    body.push(esStatement(this.call('privateMethod', [key, esString('get'), esMember(esId(pair), 'get'), esBoolean(member.isStatic), member.isStatic ? esId(ctorName) : esId(fieldsName)])));
+                    body.push(esStatement(this.call('privateMethod', [key, esString('set'), esMember(esId(pair), 'set'), esBoolean(member.isStatic), member.isStatic ? esId(ctorName) : esId(fieldsName)])));
+                } else {
+                    body.push(esStatement(this.call('defineAccessor', [target, key, esMember(esId(pair), 'get'), esMember(esId(pair), 'set'), esBoolean(false), esBoolean(true)])));
+                }
+            }
+
             // A field: its initializer runs later, with `this` the instance (or the
-            // class). A computed key names the anonymous function it holds then.
+            // class). A computed key names the anonymous function it holds then. A
+            // decorated class registers it, so decorators can wrap its initializer
+            // and run what they add right after it is defined.
             var initializer = this.fieldInitializer(member)
-                , fieldNamed  = esBoolean(member.computed && member.value != null && isAnonymousFunction(member.value))
-                , record      = { type: 'ArrayExpression', elements: [key, initializer, esBoolean(member.key.type === 'PrivateName'), fieldNamed] };
+                , fieldNamed  = esBoolean(storage == null && member.computed && member.value != null && isAnonymousFunction(member.value))
+                , fieldKey    = storage != null ? esId(storage) : key
+                , isPrivate   = esBoolean(storage != null || member.key.type === 'PrivateName')
+                , after       = esNull()
+                , record;
+
+            if(decorators != null) {
+                kind         = storage != null ? 'accessor' : 'field';
+                elementIndex = this.fresh('element');
+                this.hoistVar(elementIndex);
+                body.push(esStatement(esAssign(esId(elementIndex), esCall(esMember(esId(decorations), 'element'), [esString(kind), member.key.type === 'PrivateName' ? esNull() : target, key, esBoolean(member.isStatic), esId(decorators)]))));
+                initializer = esCall(esMember(esId(decorations), 'initializer'), [esId(elementIndex), initializer]);
+                after       = esCall(esMember(esId(decorations), 'after'), [esId(elementIndex)]);
+            }
+
+            record = { type: 'ArrayExpression', elements: [fieldKey, initializer, isPrivate, fieldNamed, after] };
 
             if(member.isStatic)
-                statics.push(esStatement(this.call('defineField', [esId(ctorName), key, initializer, esBoolean(member.key.type === 'PrivateName'), fieldNamed])));
+                statics.push(esStatement(this.call('defineField', [esId(ctorName), fieldKey, initializer, isPrivate, fieldNamed, after])));
             else
                 body.push(esStatement(esCall(esMember(esId(fieldsName), 'push'), [record])));
         }
 
         this.home = null;
         this.privateScopes.pop();
-        body.push.apply(body, statics);
-        body.push(esReturn(esId(ctorName)));
 
-        result = esFunction([superName], this.functionPrologue(fn).concat(body));
+        // The decorators apply before the static elements run (R-DECO-1), and
+        // the class expression's value is the decorated class.
+        if(decorated) {
+            if(selfName != null)
+                statics.unshift(esStatement(esAssign(esId(selfName), esMember(esId(decorations), 'Class'))));
+
+            statics.unshift(esStatement(esCall(esMember(esId(decorations), 'apply'), [])));
+        }
+
+        body.push.apply(body, statics);
+        body.push(esReturn(decorated ? esCall(esMember(esId(decorations), 'finish'), []) : esId(ctorName)));
+
+        if(!decorated) {
+            result = esFunction([superName], this.functionPrologue(fn).concat(body));
+            this.exitFunction();
+
+            return esCall(result, [derived ? this.expression(node.superClass, true) : esUndefined()]);
+        }
+
+        result = esFunction([decoratorsName, superName], this.functionPrologue(fn).concat(body));
         this.exitFunction();
 
-        return esCall(result, [derived ? this.expression(node.superClass, true) : esUndefined()]);
+        return esCall(result, [{ type: 'ArrayExpression', elements: this.expressionList(node.decorators) }, derived ? this.expression(node.superClass, true) : esUndefined()]);
     };
 
     /*
@@ -11340,7 +11587,10 @@
      * Printer.prototype.flushComments
      * Prints every comment that starts before `offset` and has not been printed,
      * each on its own source line where possible. A comment starting with '@'
-     * gets a space so JScript's conditional compilation cannot run it.
+     * could run under JScript's conditional compilation, so it is changed: the
+     * magic comments `//@ sourceURL=` and `//@ sourceMappingURL=` take their
+     * current form `//#`, which must also follow the `//` or `/*` with no space
+     * between; any other gets a space after the `//` or `/*`.
      */
     Printer.prototype.flushComments = function(offset /*:number*/) /*:void*/ {
         var comment, text;
@@ -11354,7 +11604,9 @@
             this.moveTo(this.lineOf(comment.start), false);
             text = comment.text;
 
-            if(text.charAt(0) === '@')
+            if(/^@\s*source(Mapping)?URL=/.test(text))
+                text = '#' + text.slice(1);
+            else if(text.charAt(0) === '@')
                 text = ' ' + text;
 
             if(comment.kind === 'block')
@@ -17797,7 +18049,7 @@
         return runtime.defineData(object, key, runtime.named(fn, key, null));
     };
 
-    runtime.defineField = function(target /*:object*/, key /*:any*/, initializer /*:?function*/, isPrivate /*:boolean*/, named /*:?boolean*/) /*:void*/ {
+    runtime.defineField = function(target /*:object*/, key /*:any*/, initializer /*:?function*/, isPrivate /*:boolean*/, named /*:?boolean*/, after /*:?function*/) /*:void*/ {
         var value = initializer == null ? void null : initializer.call(target);
 
         // NamedEvaluation by a computed key (§15.7.10 step 1.b).
@@ -17810,14 +18062,16 @@
 
             target[key.key] = value;
             hide(target, key.key);
+        } else {
+            if(own(target, key) && target[key] instanceof Accessor)
+                delete target[key];
 
-            return;
+            target[key] = value;
         }
 
-        if(own(target, key) && target[key] instanceof Accessor)
-            delete target[key];
-
-        target[key] = value;
+        // A decorated field's added initializers run right after it (R-DECO-1).
+        if(after != null)
+            after(target);
     };
 
     /*
@@ -17836,8 +18090,12 @@
             hide(instance, brands[index].key);
         }
 
+        // A decorated class runs its method decorators' initializers next.
+        if(fields.decoration != null)
+            fields.decoration.start(instance);
+
         for(index = 0; index < fields.length; ++index)
-            runtime.defineField(instance, fields[index][0], fields[index][1], fields[index][2], fields[index][3]);
+            runtime.defineField(instance, fields[index][0], fields[index][1], fields[index][2], fields[index][3], fields[index][4]);
 
         return instance;
     };
@@ -18455,6 +18713,339 @@
         return own(object, key.key);
     };
 
+    // -- Decorators (ESX proposal, TC39 stage 2.7, with decorator metadata) --
+    // R-DECO-1: a decorated class keeps one Decoration through its evaluation.
+    // Element decorators are evaluated with the element (before its computed
+    // key) and applied once every element is defined: static methods, getters,
+    // setters and auto-accessors, then non-static ones, then static fields, then
+    // non-static fields, then the class decorators, each element's decorators
+    // last to first with a context of their own. Initializers added through
+    // addInitializer run as the proposal places them.
+
+    /*
+     * runtime.autoAccessor
+     * The getter and setter of `accessor x`, over its private storage.
+     */
+    runtime.autoAccessor = function(storage /*:PrivateName*/) /*:object*/ {
+        return {
+            get: function() { return runtime.privGet(this, storage); }
+            , set: function(value) { runtime.privSet(this, storage, value); }
+        };
+    };
+
+    /*
+     * Decoration
+     * The state of one decorated class's evaluation. `classDecorators` were
+     * evaluated before the class heritage; the metadata object inherits the
+     * superclass's (Symbol.metadata).
+     */
+    function Decoration(classDecorators /*:Array*/, Class /*:function*/, Super /*:any*/, name /*:any*/) {
+        var parent = typeof Super === 'function' ? layerGet(Super, SymbolMetadata.key) : null;
+
+        this.classDecorators = classDecorators;
+        this.Class           = Class;
+        this.name            = name;
+        this.elements        = [];
+        this.staticExtra     = [];
+        this.instanceExtra   = [];
+        this.classExtra      = [];
+        this.metadata        = runtime.withPrototype({}, isObject(parent) ? parent : null);
+    }
+
+    runtime.decorations = function(classDecorators /*:Array*/, Class /*:function*/, Super /*:any*/, name /*:any*/) /*:Decoration*/ {
+        return new Decoration(classDecorators, Class, Super, name);
+    };
+
+    /*
+     * Decoration.prototype.element
+     * Records an element: kind is method, getter, setter, field or accessor;
+     * `key` is a property key or a PrivateName; `target` is the prototype or
+     * the class. Returns its index, by which a field's initializer finds it.
+     */
+    Decoration.prototype.element = function(kind /*:string*/, target /*:object*/, key /*:any*/, isStatic /*:boolean*/, decorators /*:Array*/) /*:number*/ {
+        this.elements.push({ kind: kind, target: target, key: key, isStatic: isStatic, isPrivate: key instanceof PrivateName, decorators: decorators, initializers: [], extra: [] });
+
+        return this.elements.length - 1;
+    };
+
+    /*
+     * Decoration.prototype.initializer / after
+     * A decorated field's (or auto-accessor storage's) initializer, which passes
+     * the value through the decorators' initializers, outermost first; and the
+     * hook defineField calls once the field exists, which runs the initializers
+     * that element's decorators added.
+     */
+    Decoration.prototype.initializer = function(index /*:number*/, initializer /*:?function*/) /*:function*/ {
+        var element = this.elements[index];
+
+        return function() {
+            var value = initializer == null ? void null : initializer.call(this);
+
+            for(var position = 0; position < element.initializers.length; ++position)
+                value = element.initializers[position].call(this, value);
+
+            return value;
+        };
+    };
+
+    Decoration.prototype.after = function(index /*:number*/) /*:function*/ {
+        var element = this.elements[index];
+
+        return function(target) {
+            runInitializers(element.extra, target);
+        };
+    };
+
+    function runInitializers(list /*:Array*/, receiver /*:any*/) /*:void*/ {
+        for(var index = 0; index < list.length; ++index)
+            list[index].call(receiver);
+    }
+
+    /*
+     * Decoration.prototype.start
+     * Construction's first step after the private methods: the initializers
+     * non-static method, getter and setter decorators added.
+     */
+    Decoration.prototype.start = function(instance /*:object*/) /*:void*/ {
+        runInitializers(this.instanceExtra, instance);
+    };
+
+    /*
+     * decoratorName / decoratorAccess
+     * context.name (a private element's is "#name") and context.access: has,
+     * and get and set as the kind allows, on any object given to them.
+     */
+    function decoratorName(key /*:any*/) /*:any*/ {
+        if(key instanceof PrivateName)
+            return '#' + key.name;
+
+        return typeof key === 'string' && key.charCodeAt(0) === 1 && own(symbolsByKey, key) ? symbolsByKey[key] : key;
+    }
+
+    function decoratorAccess(element /*:object*/) /*:object*/ {
+        var key    = element.key
+            , access = {}
+            , kind   = element.kind;
+
+        access.has = function(object) {
+            return element.isPrivate ? runtime.privHas(object, key) : (isObject(object) ? key in object : false);
+        };
+
+        if(kind !== 'setter') {
+            access.get = function(object) {
+                return element.isPrivate ? runtime.privGet(object, key) : layerGet(object, key);
+            };
+        }
+
+        if(kind === 'setter' || kind === 'field' || kind === 'accessor') {
+            access.set = function(object, value) {
+                var current;
+
+                if(element.isPrivate) {
+                    runtime.privSet(object, key, value);
+
+                    return;
+                }
+
+                current = object[key];
+
+                if(current instanceof Accessor)
+                    current.write(object, value, true);
+                else
+                    object[key] = value;
+            };
+        }
+
+        return access;
+    }
+
+    /*
+     * Decoration.prototype.decorate
+     * Applies one element's decorators, last to first. Each gets a fresh
+     * context; addInitializer is refused once that element is done. A method,
+     * getter or setter decorator returns a replacement function or undefined; a
+     * field decorator an initializer or undefined; an accessor decorator an
+     * object with get, set and init, each a function or undefined.
+     */
+    Decoration.prototype.decorate = function(element /*:object*/) /*:void*/ {
+        var done       = false
+            , kind       = element.kind
+            , extra      = element.kind === 'field' || element.kind === 'accessor' ? element.extra : element.isStatic ? this.staticExtra : this.instanceExtra
+            , value      = this.currentValue(element)
+            , context, result;
+
+        function accept(fn /*:any*/, what /*:string*/) /*:?function*/ {
+            if(fn !== void null && typeof fn !== 'function')
+                throw new TypeError("A " + kind + " decorator's " + what + " must be a function or undefined");
+
+            return fn;
+        }
+
+        for(var index = element.decorators.length - 1; index >= 0; --index) {
+            context = {
+                kind: kind
+                , name: decoratorName(element.key)
+                , 'static': element.isStatic
+                , 'private': element.isPrivate
+                , access: decoratorAccess(element)
+                , metadata: this.metadata
+                , addInitializer: function(initializer) {
+                    if(done)
+                        throw new TypeError("Cannot add initializers after decoration has completed");
+
+                    extra.push(callable(initializer, "addInitializer"));
+                }
+            };
+
+            result = callable(element.decorators[index], "A decorator").call(void null, kind === 'accessor' ? { get: value.get, set: value.set } : value, context);
+
+            if(kind === 'accessor') {
+                if(result === void null)
+                    continue;
+
+                if(!isObject(result))
+                    throw new TypeError("An accessor decorator must return an object or undefined");
+
+                value = { get: accept(layerGet(result, 'get'), 'get') || value.get, set: accept(layerGet(result, 'set'), 'set') || value.set };
+
+                if(accept(layerGet(result, 'init'), 'init') != null)
+                    element.initializers.unshift(layerGet(result, 'init'));
+            } else if(accept(result, 'result') != null) {
+                if(kind === 'field')
+                    element.initializers.unshift(result);
+                else
+                    value = result;
+            }
+        }
+
+        done = true;
+        this.replaceValue(element, value);
+    };
+
+    /*
+     * Decoration.prototype.currentValue / replaceValue
+     * What a decorator receives for an element, and how the final value takes
+     * its place: on the target's property, or on the PrivateName record every
+     * instance's brand points at.
+     */
+    Decoration.prototype.currentValue = function(element /*:object*/) /*:any*/ {
+        var key = element.key
+            , slot;
+
+        if(element.kind === 'field')
+            return void null;
+
+        if(element.isPrivate)
+            return element.kind === 'method' ? key.method : element.kind === 'getter' ? key.getter : element.kind === 'setter' ? key.setter : { get: key.getter, set: key.setter };
+
+        slot = element.target[key];
+
+        if(element.kind === 'method')
+            return slot;
+
+        return element.kind === 'getter' ? slot.get : element.kind === 'setter' ? slot.set : { get: slot.get, set: slot.set };
+    };
+
+    Decoration.prototype.replaceValue = function(element /*:object*/, value /*:any*/) /*:void*/ {
+        var key = element.key
+            , slot;
+
+        if(element.kind === 'field')
+            return;
+
+        if(element.isPrivate) {
+            if(element.kind === 'method')
+                key.method = value;
+            else if(element.kind === 'getter')
+                key.getter = value;
+            else if(element.kind === 'setter')
+                key.setter = value;
+            else {
+                key.getter = value.get;
+                key.setter = value.set;
+            }
+
+            return;
+        }
+
+        if(element.kind === 'method') {
+            element.target[key] = value;
+
+            return;
+        }
+
+        slot = element.target[key];
+
+        if(element.kind === 'getter')
+            slot.get = value;
+        else if(element.kind === 'setter')
+            slot.set = value;
+        else {
+            slot.get = value.get;
+            slot.set = value.set;
+        }
+    };
+
+    /*
+     * Decoration.prototype.apply
+     * Runs at the start of the class's static elements, once every element is
+     * defined: the element decorators in their groups, then the class
+     * decorators (a class decorator returns a replacement or undefined), then
+     * the static method initializers. The metadata lands on the final class.
+     */
+    Decoration.prototype.apply = function() /*:void*/ {
+        var groups = [
+                function(element) { return element.isStatic && element.kind !== 'field'; }
+                , function(element) { return !element.isStatic && element.kind !== 'field'; }
+                , function(element) { return element.isStatic && element.kind === 'field'; }
+                , function(element) { return !element.isStatic && element.kind === 'field'; }
+            ]
+            , self = this
+            , done = false
+            , result;
+
+        for(var group = 0; group < groups.length; ++group)
+            for(var index = 0; index < this.elements.length; ++index)
+                if(groups[group](this.elements[index]) && this.elements[index].decorators.length)
+                    this.decorate(this.elements[index]);
+
+        for(index = this.classDecorators.length - 1; index >= 0; --index) {
+            result = callable(this.classDecorators[index], "A decorator").call(void null, this.Class, {
+                kind: 'class'
+                , name: this.name
+                , metadata: this.metadata
+                , addInitializer: function(initializer) {
+                    if(done)
+                        throw new TypeError("Cannot add initializers after decoration has completed");
+
+                    self.classExtra.push(callable(initializer, "addInitializer"));
+                }
+            });
+
+            if(result !== void null) {
+                if(typeof result !== 'function')
+                    throw new TypeError("A class decorator must return a function or undefined");
+
+                this.Class = result;
+            }
+        }
+
+        done = true;
+        this.Class[SymbolMetadata.key] = this.metadata;
+        runInitializers(this.staticExtra, this.Class);
+    };
+
+    /*
+     * Decoration.prototype.finish
+     * After the static fields and blocks: the class decorators' initializers,
+     * with `this` the final class, which the class expression evaluates to.
+     */
+    Decoration.prototype.finish = function() /*:function*/ {
+        runInitializers(this.classExtra, this.Class);
+
+        return this.Class;
+    };
+
     // -- Templates --
 
     /*
@@ -18628,7 +19219,8 @@
         , SymbolMatchAll      = new SymbolValue('Symbol.matchAll')
         , SymbolReplace       = new SymbolValue('Symbol.replace')
         , SymbolSearch        = new SymbolValue('Symbol.search')
-        , SymbolSplit         = new SymbolValue('Symbol.split');
+        , SymbolSplit         = new SymbolValue('Symbol.split')
+        , SymbolMetadata      = new SymbolValue('Symbol.metadata');
 
     /*
      * BigIntValue
@@ -19457,6 +20049,7 @@
     SymbolFunction.replace       = SymbolReplace;
     SymbolFunction.search        = SymbolSearch;
     SymbolFunction.split         = SymbolSplit;
+    SymbolFunction.metadata      = SymbolMetadata;
     SymbolFunction.prototype     = SymbolValue.prototype;
     install(global, 'Symbol', SymbolFunction);
 
@@ -21348,8 +21941,8 @@
                 out += char + source.charAt(++index);
             } else if(char === '/' && !inClass) {
                 out += '\\/';
-            } else if(char === '\n' || char === '\r' || char === ' ' || char === ' ') {
-                out += char === '\n' ? '\\n' : char === '\r' ? '\\r' : char === ' ' ? '\\u2028' : '\\u2029';
+            } else if(char === '\n' || char === '\r' || char === '\u2028' || char === '\u2029') {
+                out += char === '\n' ? '\\n' : char === '\r' ? '\\r' : char === '\u2028' ? '\\u2028' : '\\u2029';
             } else {
                 if(char === '[')
                     inClass = true;
@@ -24723,7 +25316,9 @@
         if(node.type === 'RegExpLiteral')
             checkRegexLiteral(node, source);
 
-        if(compiling && node.type === 'WithStatement')
+        if(!compiling && ((node.decorators && node.decorators.length) || node.type === 'ClassAccessorProperty'))
+            problem = "Decorators and auto-accessors (an ESX proposal) are compiled only for now: baseline.eval does not run them yet (CONTRACT.md §5)";
+        else if(compiling && node.type === 'WithStatement')
             problem = "'with' is not supported: name lookup through it would bypass the property layer (CONTRACT.md §5)";
         else if(compiling && node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'eval' && node.callee.binding == null)
             problem = "Direct eval is not supported in compiled code (CONTRACT.md §5); use (0, eval)(…), new Function, or baseline.eval";

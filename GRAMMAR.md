@@ -308,7 +308,7 @@ The printer emits only the ES3 grammar (ECMA-262, 3rd edition, Annex A), and wit
 | Trailing commas and trailing elisions | `[1, 2,]` has length 3, `[,]` has length 2, `{ a: 1, }` is a syntax error | no trailing comma; holes spelled out explicitly |
 | Reserved words as property names | `o.class` and `{ class: 1 }` are syntax errors (`keyword-property-*`) | `o['class']`, `{ 'class': 1 }` |
 | `\v` | read as the letter `v` (`vertical-tab-escape`) | `\x0B` |
-| Comments starting with `@` | conditional compilation runs code inside `/*@…@*/` and `//@…` (`conditional-compilation-*`) | `/* @…`, `// @…` |
+| Comments starting with `@` | conditional compilation runs code inside `/*@…@*/` and `//@…` (`conditional-compilation-*`) | `/* @…`, `// @…`; the magic comments `//@ sourceURL=` and `//@ sourceMappingURL=` become their current form `//# …` instead, since a magic comment's marker must follow `//` or `/*` with no space |
 | String indexing `s[i]` | `undefined` (`string-index`) | `s.charAt(i)` where the string-ness is known |
 | `/[/]/`-style unescaped `/` in a class | accepted by this engine, but not by the ES3 grammar | `/[\/]/` |
 
