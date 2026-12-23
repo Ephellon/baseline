@@ -13554,6 +13554,25 @@
         } // :params
 
         if(frame.state === 2) {
+            // Parameters with defaults or patterns keep their environment; the
+            // body's vars get a new one inside it, where a var that repeats a
+            // parameter's name starts with that parameter's value (§10.2.11
+            // step 28), so closures in the parameters never see the body's.
+            if(!node.scope.hasSimpleParams && node.body.type === 'BlockStatement') {
+                env            = new Env(env);
+                env.isVarScope = true;
+                env.callee     = frame.env.callee;
+                env.code       = frame.env.code;
+                env.owner      = frame;
+                list           = varNamesOf(node.body, []);
+
+                for(var index = 0; index < list.length; ++index)
+                    if(own(frame.env.values, '$' + list[index].name))
+                        env.declare(list[index].name, frame.env.values['$' + list[index].name], false);
+
+                frame.env = env;
+            }
+
             this.instantiateScope(node.scope, node.body.type === 'BlockStatement' ? node.body.body : [], env, true);
             frame.state = 3;
 
@@ -13709,7 +13728,7 @@
                 if(binding.isLexical()) {
                     env.declare(binding.name, runtime.UNINIT, binding.kind === 'const' || binding.kind === 'using' || binding.kind === 'class-name');
 
-                    // A function keeps its lexical names beside its vars (D25), so
+                    // A function keeps its lexical names beside its vars, so
                     // they are marked for direct eval's hoisting check.
                     if(varScoped) {
                         env.lexical = env.lexical || {};
