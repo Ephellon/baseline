@@ -49,7 +49,9 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 ## Probes
 
 `probes/` measures JScript itself rather than baseline:
-- `jscript-quirks.js` — where JScript differs from the spec (43 checks, among them `eval-scope`: eval runs in its caller's scope even when called indirectly; `eval-function-expression`: eval completes `(function() {})` with undefined; Node confirms the expected column);
+- `jscript-quirks.js` — where JScript differs from the spec (45 checks, among them `host-call-assignment` and `typeof-unknown`, `eval-scope`: eval runs in its caller's scope even when called indirectly; `eval-function-expression`: eval completes `(function() {})` with undefined; Node confirms the expected column);
 - `accessor-cost.js`, `com-guard.js` — how COM objects react to the property layer's check, and what the check costs.
+
+`tools/host-check.js` runs what only a WSH host can show (assignment through a COM parameterized property, `typeof` of COM members) through both engines against stated results: `cscript //nologo tests\tools\host-check.js`.
 
 Run each with `cscript //nologo tests\probes\NAME.js`. `CONTRACT.md` and `GRAMMAR.md` cite them by check name.

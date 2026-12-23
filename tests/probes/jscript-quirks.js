@@ -164,6 +164,27 @@ probe('error-to-string', "TypeError: t", function() {
     return String(new TypeError('t'));
 });
 
+// ---- COM objects ----
+// A call can be an assignment target: it puts a parameterized property
+// (baseline keeps this, R-ASSIGN-2). The spec's answer is a ReferenceError.
+probe('host-call-assignment', "ReferenceError", function() {
+    var dictionary = new ActiveXObject("Scripting.Dictionary");
+
+    try {
+        eval("dictionary.Item('a') = 5");
+    } catch(error) {
+        return error.name;
+    }
+
+    return String(dictionary.Item('a'));
+});
+
+// A COM method's typeof is 'unknown' (baseline keeps this, CONTRACT.md D28);
+// the spec's table gives 'function' for a callable object.
+probe('typeof-unknown', "function", function() {
+    return typeof new ActiveXObject("Scripting.Dictionary").Item;
+});
+
 // ---- What already exists ----
 probe('has-JSON', "object", function() { return typeof JSON; });
 probe('has-Array.isArray', "function", function() { return typeof Array.isArray; });

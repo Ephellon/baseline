@@ -10240,6 +10240,14 @@
                 return result;
             }
 
+            // A member of a host object may only be the direct operand of typeof
+            // (a COM method throws when read): runtime.typeOfMember.
+            if(argument.type === 'MemberExpression' && argument.object.type !== 'Super' && argument.property.type !== 'PrivateName') {
+                var parts = this.memberParts(argument);
+
+                return this.call('typeOfMember', [parts.object, parts.computed ? parts.key : esString(parts.key)]);
+            }
+
             return this.call('typeOf', [this.expression(argument, true)]);
         }
 
@@ -10370,6 +10378,24 @@
     };
 
     /*
+     * isCallTarget
+     * A call that R-ASSIGN-2 can assign through: `object.m(args)` or
+     * `object[k](args)`, with no spread argument, not on super or a private name.
+     */
+    function isCallTarget(node /*:object*/) /*:boolean*/ {
+        var callee = node.callee;
+
+        if(callee.type !== 'MemberExpression' || callee.object.type === 'Super' || callee.property.type === 'PrivateName')
+            return false;
+
+        for(var index = 0; index < node.arguments.length; ++index)
+            if(node.arguments[index].type === 'SpreadElement')
+                return false;
+
+        return true;
+    }
+
+    /*
      * Lowerer.prototype.assignment
      * R-ASSIGN-1: `=` with a name, member, or pattern target; compound operators
      * read the target once and write back; `&&=` `||=` `??=` assign only when they
@@ -10392,17 +10418,39 @@
             if(left.type === 'Identifier')
                 return this.storeName(left, this.namedValue(node.right, left), false);
 
-            if(left.type === 'CallExpression')
+            if(left.type === 'CallExpression' && !isCallTarget(left))
                 return esSequence([this.expression(left, true), this.call('invalidTarget', [])]);
 
-            return this.memberWrite(left, this.expression(node.right, true), used);
+            if(left.type !== 'CallExpression')
+                return this.memberWrite(left, this.expression(node.right, true), used);
         }
 
-        if(left.type === 'CallExpression')
+        if(left.type === 'CallExpression' && (!isCallTarget(left) || operator === '.='))
             return esSequence([this.expression(left, true), this.call('invalidTarget', [])]);
 
+        // R-ASSIGN-2: `object.m(args) = value` assigns through a host object's
+        // parameterized property; any other base calls, then throws
+        // (runtime.callTarget).
+        if(left.type === 'CallExpression') {
+            var callTarget = this.fresh('callTarget')
+                , callParts  = this.memberParts(left.callee);
+
+            this.hoistVar(callTarget);
+
+            var memberPrefix = esSequence([
+                esAssign(esId(callTarget), this.call('callTarget', [callParts.object, callParts.computed ? callParts.key : esString(callParts.key)]))
+                , this.call('callArgs', [esId(callTarget), { type: 'ArrayExpression', elements: this.expressionList(left.arguments) }])
+            ]);
+
+            if(operator === '=')
+                return esSequence([memberPrefix, this.call('hostPut', [esId(callTarget), this.expression(node.right, true)])]);
+
+            read  = this.call('hostRead', [esId(callTarget)]);
+            write = function(self, value) {
+                return self.call('hostPut', [esId(callTarget), value]);
+            };
         // Compound forms: obtain a reader and a writer for the target, evaluated once.
-        if(left.type === 'Identifier') {
+        } else if(left.type === 'Identifier') {
             read  = this.reference(left);
             write = function(self, value) {
                 return self.storeName(left, value, false);
@@ -15801,9 +15849,10 @@
             if(!memberReference(machine, frame, argument))
                 return null;
 
+            // A COM method keeps JScript's 'unknown' (runtime.typeOf, D28).
             if(isHost(frame.object) && !(frame.key instanceof PrivateName)) {
                 type = typeof frame.object[runtime.toKey(frame.key)];
-                machine.yieldValue(type === 'unknown' ? 'function' : type);
+                machine.yieldValue(type);
 
                 return null;
             }
@@ -16118,7 +16167,7 @@
         }
 
         // `f() = v` calls f, then throws (GRAMMAR.md §8, as Node does).
-        if(left.type === 'CallExpression') {
+        if(left.type === 'CallExpression' && (!isCallTarget(left) || operator === '.=')) {
             if(frame.state === 0) {
                 frame.state = 1;
 
@@ -16127,6 +16176,54 @@
             }
 
             runtime.invalidTarget();
+        }
+
+        // R-ASSIGN-2: `object.m(args) = v` assigns through a host object's
+        // parameterized property; any other base is called, then throws.
+        if(left.type === 'CallExpression') {
+            if(frame.state === 0) {
+                if(!memberReference(machine, frame, left.callee))
+                    return null;
+
+                frame.state  = 1;
+                frame.target = runtime.callTarget(frame.object, frame.key);
+            }
+
+            if(frame.state === 1) {
+                if(!argumentList(machine, frame, left.arguments))
+                    return null;
+
+                frame.state = 2;
+
+                if(!frame.target.host) {
+                    this.call(frame.target.method, frame.object, frame.args, left.callee);
+                    runtime.invalidTarget();
+                }
+
+                frame.target.args = frame.args;
+
+                if(operator !== '=') {
+                    frame.old = runtime.hostRead(frame.target);
+
+                    if((operator === '&&=' && !frame.old) || (operator === '||=' && frame.old) || (operator === '??=' && frame.old != null)) {
+                        machine.yieldValue(frame.old);
+
+                        return null;
+                    }
+                }
+
+                if(!evaluate(machine, node.right, env))
+                    return null;
+            }
+
+            value = machine.value;
+
+            if(operator !== '=' && operator !== '&&=' && operator !== '||=' && operator !== '??=')
+                value = this.binaryOperation(operator.slice(0, -1), frame.old, value);
+
+            machine.yieldValue(runtime.hostPut(frame.target, value));
+
+            return null;
         }
 
         // R-ASSIGN-1 (§13.15.2): the target's reference, then for compound
@@ -17478,6 +17575,59 @@
         throw new ReferenceError("Invalid left-hand side in assignment");
     };
 
+    /*
+     * runtime.callTarget / callArgs / hostRead / hostPut
+     * R-ASSIGN-2: a call as an assignment target, `object.m(args) = value`.
+     * JScript assigns through a COM object's parameterized property that way
+     * (`dict.Item(key) = value`, `host-call-assignment` in jscript-quirks.js),
+     * so a host base keeps its object, key and arguments for a native put, and
+     * a compound operator reads the property by calling it. Any other base is
+     * the call the expression names, then the ReferenceError (Node's behavior,
+     * GRAMMAR.md §8), before the right side runs. The method is read before
+     * the arguments are evaluated, as in a call; a COM method cannot be read,
+     * which is why a host base is recorded instead.
+     */
+    runtime.callTarget = function(object /*:any*/, key /*:any*/) /*:object*/ {
+        var name = runtime.toKey(key);
+
+        if(object != null && typeof object === 'object' && !(object instanceof Object))
+            return { object: object, key: name, args: null, host: true, method: null };
+
+        if(object == null)
+            throw new TypeError("Cannot read properties of " + object + " (reading '" + name + "')");
+
+        return { object: object, key: name, args: null, host: false, method: layerGet(object, name) };
+    };
+
+    runtime.callArgs = function(target /*:object*/, args /*:Array*/) /*:void*/ {
+        if(target.host) {
+            target.args = args;
+
+            return;
+        }
+
+        if(typeof target.method !== 'function')
+            throw new TypeError(String(target.key) + " is not a function");
+
+        functionApply.call(target.method, target.object, args);
+        runtime.invalidTarget();
+    };
+
+    runtime.hostRead = function(target /*:object*/) /*:any*/ {
+        return hostInvoke(target.object, target.key, target.args);
+    };
+
+    var hostAssigners = [];
+
+    runtime.hostPut = function(target /*:object*/, value /*:any*/) /*:any*/ {
+        var count = target.args.length;
+
+        if(hostAssigners[count] == null)
+            hostAssigners[count] = new NativeFunction('o', 'k', 'a', 'v', 'return o[k](' + argumentNames(count) + ') = v;');
+
+        return hostAssigners[count](target.object, target.key, target.args, value);
+    };
+
     // R-THROW-1 (proposal): a throw expression.
     runtime.raise = function(value /*:any*/) /*:void*/ {
         throw value;
@@ -17531,7 +17681,10 @@
     /*
      * runtime.typeOf
      * typeof for values native typeof calls 'object': Symbols and BigInts are
-     * runtime objects (CONTRACT.md D6).
+     * runtime objects (CONTRACT.md D6). A host value JScript calls 'unknown'
+     * (a COM method, `typeof-unknown` in jscript-quirks.js) stays 'unknown':
+     * the spec leaves a host object's typeof to the host (§13.5.3.1), and
+     * scripts written for WSH test for it (CONTRACT.md D28).
      */
     runtime.typeOf = function(value /*:any*/) /*:string*/ {
         var type = typeof value;
@@ -17544,10 +17697,26 @@
                 return 'bigint';
         }
 
-        if(type === 'unknown')
-            return 'function';
-
         return type;
+    };
+
+    /*
+     * runtime.typeOfMember
+     * R-UNARY-1: `typeof object[key]`. A host object's member is given to
+     * native typeof directly, the one use besides a call that a COM method
+     * allows (com-guard.js), so a method reads 'unknown'; anything else is read
+     * through the property layer.
+     */
+    runtime.typeOfMember = function(object /*:any*/, key /*:any*/) /*:string*/ {
+        var name = runtime.toKey(key);
+
+        if(object != null && typeof object === 'object' && !(object instanceof Object))
+            return typeof object[name];
+
+        if(object == null)
+            throw new TypeError("Cannot read properties of " + object + " (reading '" + name + "')");
+
+        return runtime.typeOf(layerGet(object, name));
     };
 
     /*

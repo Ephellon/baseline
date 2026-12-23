@@ -611,7 +611,7 @@ In every other case the check is emitted, so the output throws exactly where E2 
   - Methods with `super` get the object as their home.
 - **Matches** the `ObjectExpression` step. The prototype replacement copies the properties made so far, which is unobservable: the object has not escaped yet.
 
-**R-UNARY-1 — unary operators** (`unary`).
+**R-UNARY-1 — unary operators** (`unary`). `typeof object.member` is `typeOfMember(object, key)`: native `typeof` of the member for a host object (D28), `typeOf` of the layer read otherwise, as the interpreter's typeof step does.
 - **Lowered to:**
   - `typeof` goes through `runtime.typeOf` (Symbols, BigInts). An undeclared name's `typeof` stays native, so it does not throw.
   - `delete` of a member is native.
@@ -628,6 +628,10 @@ In every other case the check is emitted, so the output throws exactly where E2 
   - `#x in o` becomes `privHas`.
 - `instanceof` calls `runtime.instanceOf`, the InstanceofOperator both engines share (§13.10.2, `instanceof-has-instance`).
 - **Matches** `binaryOperation` and the `LogicalExpression` step.
+
+**R-ASSIGN-2 — a call as an assignment target** (`assignment`, `runtime.callTarget`).
+- **Lowered to:** `t = callTarget(object, key), callArgs(t, [args]), hostPut(t, value)`, with `hostRead(t)` for a compound operator. A host base is kept for JScript's native `o[k](…) = v`; any other base reads the method, evaluates the arguments, makes the call and throws the ReferenceError before the right side.
+- **Matches** the interpreter's assignment step, which takes the same two paths. Checked under cscript by `tests/tools/host-check.js` (24 checks), since the reference has no COM objects.
 
 **R-ASSIGN-1 / R-DOT-1 — assignment** (`assignment`).
 - **Lowered to:**

@@ -283,7 +283,7 @@ Nodes follow `babel-parser-spec.md` (the `@babel/parser` AST), with these differ
 - **Pipe:** `BinaryExpression` with `operator: '|>'`, and `TopicReference` nodes, as Babel models Hack pipes.
 - **`.=`:** `AssignmentExpression` with `operator: '.='`. Its `right` is the member/call chain, whose innermost object is a `DotAssignBase` placeholder for the target's value.
 - **`~=`:** read straight into `AssignmentExpression` with `operator: '='` and a `StringLiteral` marked `rawString: true`.
-- **Call targets:** like Node, `f() = 1`, `f()++` and `for (f() in o)` parse. The call node is marked `callTarget: true`, and evaluating the assignment calls `f` and then throws a `ReferenceError`.
+- **Call targets:** like Node, `f() = 1`, `f()++` and `for (f() in o)` parse. The call node is marked `callTarget: true`, and evaluating the assignment calls `f` and then throws a `ReferenceError`. The exception is JScript's own: when `=` or a compound operator assigns to `object.m(args)` (or `object[k](args)`, without spread) and `object` is a host (COM) object, the assignment puts that parameterized property, as JScript does (`dictionary.Item(key) = value`, `host-call-assignment`): the object, key and arguments are evaluated, then the right side, then the put; a compound operator first reads the property by calling it. Logical assignment to a call stays a SyntaxError (§13.15.1).
 - **`using`:** `VariableDeclaration` with `kind: 'using'` or `kind: 'await using'`.
 - **Radix literals:** `NumericLiteral` / `BigIntLiteral`, with `value` already computed. A `BigIntLiteral`'s value is its decimal digit string.
 - **Regular expressions:** a `RegExpLiteral` carries `info`, the pattern's tree and the features it uses (`PatternParser` in `baseline.js`).
