@@ -38,7 +38,8 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 - For syntax no engine runs (the pipe, radix-36 literals), add `NAME.ref.js`: the same program in standard JS, with each step written out by hand.
 - Directives on the first lines:
   - `// @expect-error SyntaxError` — compiling must throw that error (the program is never run);
-  - `// @compile-only` — only check that compiling succeeds and JScript can parse the output.
+  - `// @compile-only` — only check that compiling succeeds and JScript can parse the output;
+  - `// @module` — run as a Module from its own path, so relative imports resolve beside it. Node runs it with `vm.SourceTextModule`; the compiled run loads it through `baseline.importModule`, and the evaluated run through `baseline.eval(source, { use: ['module'], path })`. Put the files it imports in a subfolder with the extension `.mod.js`, so they are not taken for fixtures.
 
 ## Probes
 

@@ -8269,7 +8269,7 @@
             } break;
 
             case 'WithStatement': {
-                throw inputError(UnsupportedError, "'with' is not supported: name lookup through it would bypass the property layer (CONTRACT.md §5)", this.source, node.start, node.line, node.column);
+                throw internalError("a 'with' statement reached lowering; checkSupported refuses it")
             } break;
 
             case 'ImportDeclaration': {
@@ -8402,7 +8402,7 @@
 
             if(node.type === 'FunctionDeclaration') {
                 var binding = node.id.binding
-                    , value   = this.functionValue(node, binding);
+                    , value   = this.named(this.functionValue(node, binding), node.id.name);
 
                 out.push(esStatement(esAssign(this.bindingTarget(binding), value), node));
             }
@@ -8507,15 +8507,28 @@
 
     /*
      * Lowerer.prototype.namedValue
-     * An initializer; an anonymous function or class gets the binding's name
-     * (§8.4 NamedEvaluation), so `.name` matches.
+     * An initializer; an anonymous function or class gets the name of the
+     * binding or property key it is stored under (§8.4 NamedEvaluation,
+     * IsAnonymousFunctionDefinition looks through parentheses), so `.name`
+     * matches. `id` is an identifier, a literal key, or a { type: 'Name' }.
      */
     Lowerer.prototype.namedValue = function(init /*:object*/, id /*:object*/) /*:object*/ {
-        if(id.type === 'Identifier' && (init.type === 'ArrowFunctionExpression' || init.type === 'FunctionExpression' || init.type === 'ClassExpression') && init.id == null && !init.parenthesized)
-            return this.expression(init, true, id.name);
+        var name = id.type === 'Identifier' || id.type === 'Name' ? id.name : id.type === 'StringLiteral' ? id.value : id.type === 'NumericLiteral' ? numberKey(id.value) : null;
+
+        if(name != null && isAnonymousFunction(init))
+            return this.expression(init, true, name);
 
         return this.expression(init, true);
     };
+
+    /*
+     * isAnonymousFunction
+     * IsAnonymousFunctionDefinition (§8.4.3): a function, arrow or class
+     * expression without a name of its own.
+     */
+    function isAnonymousFunction(node /*:object*/) /*:boolean*/ {
+        return node.type === 'ArrowFunctionExpression' || ((node.type === 'FunctionExpression' || node.type === 'ClassExpression') && node.id == null);
+    }
 
     // ---- 6f. Loops, switch, try ----
 
@@ -8854,7 +8867,7 @@
             , value;
 
         if(binding.blockFunction || binding.env != null) {
-            out.push(esStatement(esAssign(this.bindingTarget(binding), this.functionValue(node, binding)), node));
+            out.push(esStatement(esAssign(this.bindingTarget(binding), this.named(this.functionValue(node, binding), node.id.name)), node));
 
             return;
         }
@@ -8863,12 +8876,22 @@
 
         if(value.type !== 'FunctionExpression' || node.generator || node.async) {
             this.hoistVar(binding.output);
-            this.fn.prologue.push(esStatement(esAssign(esId(binding.output), value)));
+            this.fn.prologue.push(esStatement(esAssign(esId(binding.output), this.named(value, node.id.name))));
 
             return;
         }
 
+        // The declaration is hoisted natively; its name is set on entry.
+        this.fn.prologue.push(esStatement(this.named(esId(binding.output), node.id.name)));
         out.push(place({ type: 'FunctionDeclaration', id: esId(binding.output), params: value.params, body: value.body, generator: false, async: false }, node));
+    };
+
+    /*
+     * Lowerer.prototype.named
+     * SetFunctionName for a lowered function value (runtime.named).
+     */
+    Lowerer.prototype.named = function(value /*:object*/, name /*:string*/) /*:object*/ {
+        return this.call('named', [value, esString(name)]);
     };
 
     /*
@@ -9755,18 +9778,21 @@
         if(node.type === 'FunctionExpression' && node.id != null) {
             binding = node.id.binding;
             this.prepareScope(node.nameScope);
-            value = this.functionValue(node, binding);
 
             if(binding != null && binding.references.length) {
                 binding.output = this.fresh('self');
 
-                return esCall(esFunction([], [esVar([esDeclarator(binding.output, this.functionValue(node, binding))]), esReturn(esId(binding.output))]), []);
+                return esCall(esFunction([], [esVar([esDeclarator(binding.output, this.named(this.functionValue(node, binding), node.id.name))]), esReturn(esId(binding.output))]), []);
             }
 
-            return value;
+            return this.named(this.functionValue(node, binding), node.id.name);
         }
 
-        return this.functionValue(node, null);
+        // An anonymous function is named only where NamedEvaluation applies
+        // (CONTRACT.md D19 for the rest).
+        value = this.functionValue(node, null);
+
+        return name != null ? this.named(value, name) : value;
     };
 
     /*
@@ -9777,7 +9803,7 @@
      */
     Lowerer.prototype.regexLiteral = function(node /*:object*/) /*:object*/ {
         if(!regexSupported(node))
-            throw inputError(UnsupportedError, "This regular expression uses a feature ES3 cannot express yet (flags '" + node.flags + "')", this.source, node.start, node.line, node.column);
+            throw internalError("an unsupported regular expression reached lowering; checkSupported refuses it");
 
         return { type: 'RegExpLiteral', pattern: node.pattern, flags: node.flags };
     };
@@ -9936,9 +9962,9 @@
                 value = this.functionValue(property, null, property.kind === 'get' ? 'getter' : property.kind === 'set' ? 'setter' : 'method');
 
                 if(property.kind === 'get' || property.kind === 'set')
-                    list.push(this.call('defineAccessor', [esId(object), key, property.kind === 'get' ? value : esNull(), property.kind === 'set' ? value : esNull(), esBoolean(true)]));
+                    list.push(this.call('defineAccessor', [esId(object), key, property.kind === 'get' ? value : esNull(), property.kind === 'set' ? value : esNull(), esBoolean(true), esBoolean(true)]));
                 else
-                    list.push(this.call('defineData', [esId(object), key, value]));
+                    list.push(this.call('defineNamed', [esId(object), key, value]));
 
                 continue steps;
             }
@@ -9949,7 +9975,11 @@
                 continue steps;
             }
 
-            list.push(this.call('defineData', [esId(object), key, property.computed ? this.expression(property.value, true) : this.namedValue(property.value, property.key)]));
+            // An anonymous function under a computed key is named by the key's value.
+            if(property.computed && isAnonymousFunction(property.value))
+                list.push(this.call('defineNamed', [esId(object), key, this.expression(property.value, true)]));
+            else
+                list.push(this.call('defineData', [esId(object), key, property.computed ? this.expression(property.value, true) : this.namedValue(property.value, property.key)]));
         }
 
         this.home = savedHome;
@@ -10223,7 +10253,7 @@
             return this.superCall(node);
 
         if(callee.type === 'Identifier' && callee.name === 'eval' && callee.binding == null)
-            throw inputError(UnsupportedError, "Direct eval is not supported in compiled code (CONTRACT.md §5); use (0, eval)(…) or new Function", this.source, node.start, node.line, node.column);
+            throw internalError("a direct eval reached lowering; checkSupported refuses it");
 
         if((callee.type === 'MemberExpression') && !callee.optionalBase)
             return this.methodCall(callee, args);
@@ -10381,13 +10411,6 @@
         return esId(fn.newTargetName);
     };
 
-    // ---- 6k. Not yet lowered ----
-    // Each raises UnsupportedError at the construct until its rule lands.
-
-    Lowerer.prototype.notYet = function(node /*:object*/, what /*:string*/) /*:void*/ {
-        throw inputError(UnsupportedError, what + " is not supported by this build yet", this.source, node.start, node.line, node.column);
-    };
-
     // ---- 6l. Classes (§15.7) ----
 
     /*
@@ -10417,7 +10440,7 @@
     Lowerer.prototype.classValue = function(node /*:object*/, name /*:?string*/) /*:object*/ {
         var scope       = node.scope
             , fn          = this.enterFunction(scope, false)
-            , className   = node.id != null ? node.id.name : (name || 'anonymous')
+            , className   = node.id != null ? node.id.name : (name != null ? name : '')
             , ctorName    = this.fresh('class')
             , superName   = this.fresh('super')
             , fieldsName  = this.fresh('fields')
@@ -10493,7 +10516,7 @@
                 if(member.type === 'ClassPrivateMethod')
                     body.push(esStatement(this.call('privateMethod', [key, esString(member.kind), value, esBoolean(member.isStatic), member.isStatic ? esId(ctorName) : esId(fieldsName)])));
                 else if(member.kind === 'get' || member.kind === 'set')
-                    body.push(esStatement(this.call('defineAccessor', [target, key, member.kind === 'get' ? value : esNull(), member.kind === 'set' ? value : esNull(), esBoolean(false)])));
+                    body.push(esStatement(this.call('defineAccessor', [target, key, member.kind === 'get' ? value : esNull(), member.kind === 'set' ? value : esNull(), esBoolean(false), esBoolean(true)])));
                 else
                     body.push(esStatement(this.call('defineMethod', [target, key, value])));
 
@@ -10567,7 +10590,12 @@
         fn = this.enterFunction(member.scope, false);
         fn.strict = true;
         fn.kind = 'field';
-        value = this.namedValue(member.value, member.key.type === 'Identifier' ? member.key : { type: 'Other' });
+        // A field's key names an anonymous function it holds (§15.7.10); a
+        // computed key's value is not known here (CONTRACT.md D19).
+        if(member.computed)
+            value = this.expression(member.value, true);
+        else
+            value = this.namedValue(member.value, member.key.type === 'PrivateName' ? { type: 'Name', name: '#' + member.key.id.name } : member.key);
         result = esFunction([], this.functionPrologue(fn).concat([esReturn(value)]));
         this.exitFunction();
 
@@ -10741,7 +10769,7 @@
                     this.statement(declaration, out);
                     this.exportLive(exportsName, 'default', declaration.id.binding);
                 } else {
-                    var value = declaration.type === 'FunctionDeclaration' ? this.functionValue(declaration, null) : declaration.type === 'ClassDeclaration' ? this.classValue(declaration, 'default') : this.namedValue(declaration, { type: 'Identifier', name: 'default' });
+                    var value = declaration.type === 'FunctionDeclaration' ? this.named(this.functionValue(declaration, null), 'default') : declaration.type === 'ClassDeclaration' ? this.classValue(declaration, 'default') : this.namedValue(declaration, { type: 'Identifier', name: 'default' });
 
                     out.push(esStatement(this.call('exportValue', [esId(exportsName), esString('default'), value]), node));
                 }
@@ -12395,6 +12423,21 @@
     };
 
     /*
+     * evaluateNamed
+     * evaluate, for an initializer stored under `name` (a binding name or a
+     * property key): an anonymous function or class gets that name (§8.4
+     * NamedEvaluation).
+     */
+    function evaluateNamed(machine /*:Machine*/, node /*:object*/, env /*:Env*/, name /*:any*/) /*:boolean*/ {
+        if(!isAnonymousFunction(node))
+            return evaluate(machine, node, env);
+
+        machine.push(node, env).name = name;
+
+        return false;
+    }
+
+    /*
      * evaluate
      * Starts evaluating an expression. A name, literal or `this` is evaluated at
      * once (machine.value is set and the result is true); anything else is pushed
@@ -12697,7 +12740,7 @@
      * prototype inheriting the generator prototype (§15.5.3); arrows, methods
      * and coroutines are not constructors.
      */
-    Interpreter.prototype.makeFunction = function(node /*:object*/, env /*:Env*/, kind /*:string*/, home /*:?object*/) /*:function*/ {
+    Interpreter.prototype.makeFunction = function(node /*:object*/, env /*:Env*/, kind /*:string*/, home /*:?object*/, name /*:any*/) /*:function*/ {
         var interpreter = this
             , coroutine   = node.generator ? (node.async ? 'async-generator' : 'generator') : (node.async ? 'async' : null)
             , code        = new FunctionCode(this, node, env, kind, coroutine, home)
@@ -12709,6 +12752,10 @@
 
         fn[CODE] = code;
         hide(fn, CODE);
+
+        // SetFunctionName (§10.2.9): its own name, else the key or binding it is
+        // created for, else "".
+        runtime.named(fn, node.id != null ? node.id.name : name, kind === 'getter' ? 'get' : kind === 'setter' ? 'set' : null);
 
         if(coroutine === 'generator')
             fn.prototype = runtime.withPrototype({}, GeneratorPrototype);
@@ -13182,7 +13229,7 @@
             if(node.type !== 'FunctionDeclaration')
                 continue;
 
-            fn = this.makeFunction(node, env, 'normal', null);
+            fn = this.makeFunction(node, env, 'normal', null, 'default');
 
             if(globalObject)
                 global[node.id.name] = fn;
@@ -13413,7 +13460,7 @@
             if(frame.result === void null && target.type === 'AssignmentPattern') {
                 frame.state = 2;
 
-                if(!evaluate(machine, target.right, frame.env))
+                if(!(inner.type === 'Identifier' ? evaluateNamed(machine, target.right, frame.env, inner.name) : evaluate(machine, target.right, frame.env)))
                     return null;
             }
         }
@@ -13746,9 +13793,10 @@
     };
 
     INTERPRETER_STEPS.ClassDeclaration = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        // Only `export default class {}` has no name; it is "default".
         if(frame.state === 0) {
             frame.state = 1;
-            machine.pushStep(classStep, frame.node, frame.env);
+            machine.pushStep(classStep, frame.node, frame.env).name = 'default';
 
             return null;
         }
@@ -13786,7 +13834,7 @@
 
                 frame.phase = 1;
 
-                if(!evaluate(machine, declarator.init, frame.env))
+                if(!(declarator.id.type === 'Identifier' ? evaluateNamed(machine, declarator.init, frame.env, declarator.id.name) : evaluate(machine, declarator.init, frame.env)))
                     return null;
             }
 
@@ -14789,7 +14837,7 @@
 
             frame.state = 2;
 
-            if(!evaluate(machine, declaration, frame.env))
+            if(!evaluateNamed(machine, declaration, frame.env, 'default'))
                 return null;
         }
 
@@ -14814,14 +14862,17 @@
                 , interpreter, outcome;
 
             analyze(program, source);
+            checkSupported(program.body, source, false, false);
+
+            // Importing is synchronous here, so an imported module cannot wait.
+            if(own(program.features, 'top-level-await'))
+                throw inputError(UnsupportedError, "Top-level await in an imported module is not supported (CONTRACT.md §5)", source, 0, 1, 1);
+
             interpreter = new Interpreter(program, source, flags, record);
             outcome     = interpreter.runProgram();
 
-            if(outcome instanceof Completion && outcome.type === 'throw')
+            if(outcome.type === 'throw')
                 throw outcome.value;
-
-            if(!(outcome instanceof Completion))
-                throw inputError(UnsupportedError, "Top-level await in an imported module is not supported (CONTRACT.md §5)", source, 0, 1, 1);
         }, this.module != null ? this.module.path : null);
     };
 
@@ -15100,7 +15151,7 @@
 
                 frame.phase = 2;
 
-                if(!evaluate(machine, property.value, frame.env))
+                if(!(frame.key === '__proto__' && !property.computed && !property.shorthand ? evaluate(machine, property.value, frame.env) : evaluateNamed(machine, property.value, frame.env, frame.key)))
                     return null;
             }
 
@@ -15132,7 +15183,7 @@
      */
     Interpreter.prototype.objectMethod = function(frame /*:object*/, property /*:object*/) /*:void*/ {
         var kind = property.kind === 'get' ? 'getter' : property.kind === 'set' ? 'setter' : 'method'
-            , fn   = this.makeFunction(property, frame.env, kind, frame.home);
+            , fn   = this.makeFunction(property, frame.env, kind, frame.home, frame.key);
 
         if(kind === 'method')
             runtime.defineData(frame.object, frame.key, fn);
@@ -15148,10 +15199,10 @@
         // A named function expression sees its own name, immutably (§15.2.5).
         if(node.id != null) {
             env = new Env(env);
-            fn  = this.makeFunction(node, env, 'normal', null);
+            fn  = this.makeFunction(node, env, 'normal', null, null);
             env.declare(node.id.name, fn, 'sloppy');
         } else {
-            fn = this.makeFunction(node, env, 'normal', null);
+            fn = this.makeFunction(node, env, 'normal', null, frame.name);
         }
 
         machine.yieldValue(fn);
@@ -15160,7 +15211,7 @@
     };
 
     INTERPRETER_STEPS.ArrowFunctionExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
-        machine.yieldValue(this.makeFunction(frame.node, frame.env, 'arrow', null));
+        machine.yieldValue(this.makeFunction(frame.node, frame.env, 'arrow', null, frame.name));
 
         return null;
     };
@@ -15681,8 +15732,14 @@
                 }
             }
 
-            if(!evaluate(machine, node.right, env))
+            // `=` and the logical forms name an anonymous function after the name
+            // they assign (§13.15.2 step 1.c, 5.c).
+            if(left.type === 'Identifier' && (operator === '=' || operator === '&&=' || operator === '||=' || operator === '??=')) {
+                if(!evaluateNamed(machine, node.right, env, left.name))
+                    return null;
+            } else if(!evaluate(machine, node.right, env)) {
                 return null;
+            }
         }
 
         value = machine.value;
@@ -16586,11 +16643,12 @@
         code.classConstructor = true;
         code.derived          = heritage !== NO_HERITAGE;
         code.parentClass      = heritage === NO_HERITAGE ? null : heritage;
-        code.name             = node.id != null ? node.id.name : '';
         code.fields           = [];
         code.strict           = true;
 
-        runtime.classSetup(F, heritage === NO_HERITAGE ? runtime.noSuper() : heritage, code.name);
+        // The class's name: its own, or what NamedEvaluation gave it (frame.name).
+        runtime.classSetup(F, heritage === NO_HERITAGE ? runtime.noSuper() : heritage, node.id != null ? node.id.name : (frame.name != null ? frame.name : ''));
+        code.name = F.name;
 
         code.home        = { object: F.prototype, parent: protoParent };
         frame.F          = F;
@@ -16634,7 +16692,7 @@
 
         switch(member.type) {
             case 'ClassMethod': {
-                fn = this.makeFunction(member, frame.classEnv, kind, home);
+                fn = this.makeFunction(member, frame.classEnv, kind, home, key);
 
                 if(kind === 'method')
                     runtime.defineMethod(target, key, fn);
@@ -16643,12 +16701,12 @@
             } break;
 
             case 'ClassPrivateMethod': {
-                fn = this.makeFunction(member, frame.classEnv, kind, home);
+                fn = this.makeFunction(member, frame.classEnv, kind, home, key);
                 runtime.privateMethod(key, member.kind, fn, isStatic, isStatic ? frame.F : frame.F[CODE].fields);
             } break;
 
             default: {
-                entry = [key, this.fieldInitializer(member, frame.classEnv, home), member.type === 'ClassPrivateProperty'];
+                entry = [key, this.fieldInitializer(member, frame.classEnv, home, key), member.type === 'ClassPrivateProperty'];
 
                 if(isStatic)
                     frame.statics.push(entry);
@@ -16664,14 +16722,14 @@
      * the runtime calls with the instance (or class) as `this`; null for a field
      * without one.
      */
-    Interpreter.prototype.fieldInitializer = function(member /*:object*/, classEnv /*:Env*/, home /*:object*/) /*:?function*/ {
+    Interpreter.prototype.fieldInitializer = function(member /*:object*/, classEnv /*:Env*/, home /*:object*/, key /*:any*/) /*:?function*/ {
         var interpreter = this;
 
         if(member.value == null)
             return null;
 
         return function() {
-            return interpreter.runInitializer(member.value, classEnv, this, home);
+            return interpreter.runInitializer(member.value, classEnv, this, home, key);
         };
     };
 
@@ -16693,11 +16751,16 @@
         return env;
     };
 
-    Interpreter.prototype.runInitializer = function(expression /*:object*/, classEnv /*:Env*/, receiver /*:any*/, home /*:object*/) /*:any*/ {
+    Interpreter.prototype.runInitializer = function(expression /*:object*/, classEnv /*:Env*/, receiver /*:any*/, home /*:object*/, key /*:any*/) /*:any*/ {
         var machine = new Machine(this, null)
             , outcome;
 
-        machine.push(expression, this.methodEnv(classEnv, receiver, home));
+        // An anonymous function a field holds is named by the field's key (§15.7.10).
+        if(isAnonymousFunction(expression))
+            machine.push(expression, this.methodEnv(classEnv, receiver, home)).name = key;
+        else
+            machine.push(expression, this.methodEnv(classEnv, receiver, home));
+
         outcome = machine.run();
 
         if(outcome.type === 'throw')
@@ -16966,8 +17029,18 @@
         return value;
     };
 
-    runtime.defineAccessor = function(object /*:object*/, key /*:string*/, get /*:?function*/, set /*:?function*/, enumerable /*:boolean*/) /*:void*/ {
+    runtime.defineAccessor = function(object /*:object*/, key /*:string*/, get /*:?function*/, set /*:?function*/, enumerable /*:boolean*/, named /*:?boolean*/) /*:void*/ {
         var existing = own(object, key) ? object[key] : null;
+
+        // A getter or setter written in a literal or class is named "get x" /
+        // "set x" (§15.4.4); Object.defineProperty leaves functions alone.
+        if(named) {
+            if(get != null)
+                runtime.named(get, key, 'get');
+
+            if(set != null)
+                runtime.named(set, key, 'set');
+        }
 
         if(existing instanceof Accessor) {
             if(get != null)
@@ -17364,6 +17437,31 @@
         hide(proto, 'constructor');
         Class.displayName = name;
         hide(Class, 'displayName');
+        runtime.named(Class, name, null);
+    };
+
+    /*
+     * runtime.named
+     * SetFunctionName (§10.2.9): a function's `name` from its key — "#x" for a
+     * private name, "[description]" for a Symbol — with "get" or "set" before an
+     * accessor's. Non-enumerable, as `name` is. JScript functions have no `name`
+     * of their own, so every naming the spec does is done here.
+     */
+    runtime.named = function(fn /*:function*/, key /*:any*/, prefix /*:?string*/) /*:function*/ {
+        var symbol = key instanceof SymbolValue ? key : (typeof key === 'string' && key.charCodeAt(0) === 1 && own(symbolsByKey, key) ? symbolsByKey[key] : null)
+            , name;
+
+        if(key instanceof PrivateName)
+            name = '#' + key.name;
+        else if(symbol != null)
+            name = symbol.description === void null ? '' : '[' + symbol.description + ']';
+        else
+            name = key == null ? '' : String(key);
+
+        fn.name = prefix != null ? prefix + ' ' + name : name;
+        hide(fn, 'name');
+
+        return fn;
     };
 
     /*
@@ -17382,8 +17480,18 @@
      * the class (§10.2.8 DefineMethodProperty, §7.3.33 DefineField).
      */
     runtime.defineMethod = function(target /*:object*/, key /*:string*/, fn /*:function*/) /*:void*/ {
+        runtime.named(fn, key, null);
         target[key] = fn;
         hide(target, key);
+    };
+
+    /*
+     * runtime.defineNamed
+     * An object literal's method, or an anonymous function under a computed key:
+     * named by its key (§13.2.5.5), then defined as an enumerable data property.
+     */
+    runtime.defineNamed = function(object /*:object*/, key /*:string*/, fn /*:function*/) /*:any*/ {
+        return runtime.defineData(object, key, runtime.named(fn, key, null));
     };
 
     runtime.defineField = function(target /*:object*/, key /*:any*/, initializer /*:?function*/, isPrivate /*:boolean*/) /*:void*/ {
@@ -17767,6 +17875,8 @@
      * instances through the class's field list; static ones brand the class now.
      */
     runtime.privateMethod = function(key /*:PrivateName*/, kind /*:string*/, fn /*:function*/, isStatic /*:boolean*/, Class /*:?function*/) /*:void*/ {
+        runtime.named(fn, key, kind === 'get' || kind === 'set' ? kind : null);
+
         if(kind === 'get') {
             key.kind = 'accessor';
             key.getter = fn;
@@ -20996,6 +21106,7 @@
         if(useFlags.use.es3) {
             output = source;
         } else {
+            checkSupported(program.body, source, true, false);
             lowered = new Lowerer(analysis, source, useFlags).lowerProgram();
             lowered = lowerCoroutines(lowered, source);
             output  = printProgram(lowered, source);
@@ -21047,31 +21158,48 @@
         return flags;
     }
 
+    // Nodes that start a new function body, for checkSupported's top-level test.
+    var FUNCTION_NODES = wordSet('FunctionDeclaration FunctionExpression ArrowFunctionExpression ObjectMethod ClassMethod ClassPrivateMethod ClassProperty ClassPrivateProperty StaticBlock');
+
     /*
-     * checkRegexes
-     * Every regular expression literal must be one JScript can run
-     * (regexSupported), as compiling would require.
+     * checkSupported
+     * The feature check (CONTRACT.md §5), run before anything is lowered or
+     * evaluated: each construct the target cannot express raises
+     * UnsupportedError at its position. Regular expressions JScript cannot run
+     * are refused for both engines; `with`, direct eval and top-level await only
+     * when `compiling`, since baseline.eval runs them. `nested` is true inside a
+     * function body.
      */
-    function checkRegexes(node /*:any*/, source /*:string*/) /*:void*/ {
-        var fields;
+    function checkSupported(node /*:any*/, source /*:string*/, compiling /*:boolean*/, nested /*:boolean*/) /*:void*/ {
+        var fields, problem = null;
 
         if(node == null || typeof node !== 'object')
             return;
 
         if(isArray(node)) {
             for(var index = 0; index < node.length; ++index)
-                checkRegexes(node[index], source);
+                checkSupported(node[index], source, compiling, nested);
 
             return;
         }
 
         if(node.type === 'RegExpLiteral' && !regexSupported(node))
-            throw inputError(UnsupportedError, "This regular expression uses a feature ES3 cannot express yet (flags '" + node.flags + "')", source, node.start, node.line, node.column);
+            problem = "This regular expression uses a feature ES3 cannot express yet (flags '" + node.flags + "')";
+        else if(compiling && node.type === 'WithStatement')
+            problem = "'with' is not supported: name lookup through it would bypass the property layer (CONTRACT.md §5)";
+        else if(compiling && node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'eval' && node.callee.binding == null)
+            problem = "Direct eval is not supported in compiled code (CONTRACT.md §5); use (0, eval)(…), new Function, or baseline.eval";
+        else if(compiling && !nested && (node.type === 'AwaitExpression' || (node.type === 'ForOfStatement' && node['await']) || (node.type === 'VariableDeclaration' && node.kind === 'await using')))
+            problem = "Top-level await is not supported in compiled code (CONTRACT.md §5); baseline.eval runs it";
+
+        if(problem != null)
+            throw inputError(UnsupportedError, problem, source, node.start, node.line, node.column);
 
         fields = CHILDREN[node.type] || [];
+        nested = nested || own(FUNCTION_NODES, node.type);
 
         for(index = 0; index < fields.length; ++index)
-            checkRegexes(node[fields[index]], source);
+            checkSupported(node[fields[index]], source, compiling, nested);
     }
 
     /*
@@ -21104,7 +21232,7 @@
         if(useFlags.use.es3)
             return (0, eval)(source);
 
-        checkRegexes(program.body, source);
+        checkSupported(program.body, source, false, false);
 
         // A module read from a file joins the registry, so a cycle back to it
         // finds this evaluation.
