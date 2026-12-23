@@ -1,0 +1,6327 @@
+// baseline.js
+// ESX → ES3 transpiler and interpreter for Windows Script Host (JScript).
+//
+// CONTRACT.md defines what this file guarantees, GRAMMAR.md defines the languages
+// it reads and writes, and STYLEGUIDE.md defines how it is written. It is
+// hand-written ES3 and ships exactly as it is in the repository.
+(function(global) {
+    // ================================================================
+    // 1. Environment
+    // ================================================================
+    var VERSION = '1.0.0-dev';
+
+    // Built-ins captured once, so user code that replaces them later cannot change
+    // how baseline compiles (CONTRACT.md §7, assumption 3).
+    var hasOwnProperty = Object.prototype.hasOwnProperty
+        , objectToString = Object.prototype.toString
+        , fromCharCode   = String.fromCharCode
+        , MAX_SAFE       = 9007199254740991;
+
+    /*
+     * own
+     * True when `object` has its own property `key`, asking Object.prototype
+     * directly so an own property named "hasOwnProperty" cannot interfere.
+     */
+    function own(object /*:object*/, key /*:string*/) /*:boolean*/ {
+        return hasOwnProperty.call(object, key);
+    }
+
+    /*
+     * isArray
+     * ES3 has no Array.isArray; the internal class tag is reliable for arrays.
+     */
+    function isArray(value /*:any*/) /*:boolean*/ {
+        return objectToString.call(value) === '[object Array]';
+    }
+
+    /*
+     * indexOf
+     * ES3 has no Array.prototype.indexOf. Returns the first index of `value`, or -1.
+     */
+    function indexOf(list /*:Array*/, value /*:any*/) /*:number*/ {
+        for(var index = 0; index < list.length; ++index)
+            if(list[index] === value)
+                return index;
+
+        return -1;
+    }
+
+    /*
+     * keysOf
+     * Own enumerable keys of a plain object, in insertion order.
+     */
+    function keysOf(object /*:object*/) /*:Array*/ {
+        var keys = [];
+
+        for(var key in object)
+            if(own(object, key))
+                keys.push(key);
+
+        return keys;
+    }
+
+    /*
+     * repeat
+     * `text` repeated `count` times (ES3 has no String.prototype.repeat).
+     */
+    function repeat(text /*:string*/, count /*:number*/) /*:string*/ {
+        var out = '';
+
+        for(var index = 0; index < count; ++index)
+            out += text;
+
+        return out;
+    }
+
+    // ================================================================
+    // 2. Diagnostics
+    // ================================================================
+
+    /*
+     * makeErrorType
+     * Builds one of baseline's own error constructors (UnsupportedError,
+     * InternalError). Instances are real Error objects, so `instanceof Error`
+     * holds, and they carry the same position fields as input SyntaxErrors.
+     */
+    function makeErrorType(name /*:string*/) /*:function*/ {
+        var Type = function(message /*:string*/) {
+            var error = new Error(message);
+
+            error.name = name;
+
+            return error;
+        };
+
+        Type.prototype.name = name;
+
+        return Type;
+    }
+
+    var UnsupportedError = makeErrorType('UnsupportedError')
+        , InternalError  = makeErrorType('InternalError');
+
+    /*
+     * excerpt
+     * The text of the source line holding `position`, for error messages.
+     */
+    function excerpt(source /*:string*/, position /*:number*/) /*:string*/ {
+        var start = position
+            , end = position;
+
+        while(start > 0 && !isLineBreak(source.charCodeAt(start - 1)))
+            --start;
+
+        while(end < source.length && !isLineBreak(source.charCodeAt(end)))
+            ++end;
+
+        return source.slice(start, end);
+    }
+
+    /*
+     * inputError
+     * Builds an input error (SyntaxError, TypeError or UnsupportedError) that names
+     * the position responsible: `line`, `column` (both 1-based) and `source`, the
+     * text of that line (CONTRACT.md §3).
+     */
+    function inputError(Type /*:function*/, message /*:string*/, source /*:?string*/, position /*:?number*/, line /*:?number*/, column /*:?number*/) /*:Error*/ {
+        var error = (Type === UnsupportedError)
+            ? new UnsupportedError(message)
+            : new Type(message);
+
+        if(line != null) {
+            error.line    = line;
+            error.column  = column;
+            error.message = [message, " (line ", line, ", column ", column, ")"].join('');
+
+            if(source != null && position != null)
+                error.source = excerpt(source, position);
+        }
+
+        error.description = error.message;
+
+        return error;
+    }
+
+    /*
+     * internalError
+     * A broken invariant: always a bug in baseline (CONTRACT.md §3).
+     */
+    function internalError(message /*:string*/) /*:Error*/ {
+        var error = new InternalError("baseline internal error: " + message);
+
+        error.description = error.message;
+
+        return error;
+    }
+
+    // ================================================================
+    // 3. Lexer
+    // ================================================================
+
+    // Unicode identifier tables (ID_Start, ID_Continue), Unicode 17.0, generated
+    // by tests/tools/unicode-tables.js. Each entry is a base-36 start code point,
+    // optionally followed by "-" and the base-36 length of the range minus one.
+    var ID_START_TEXT    = /*@@ID_START@@*/'1t-p,2p-p,4q,51,56,5c-m,60-u,6w-cp,jq-b,kg-4,ks,ku,og-4,om-1,oq-3,ov,p2,p4-2,p8,pa-j,pv-2a,s7-3u,wa-4l,10x-11,121,128-14,15c-q,167-3,17k-16,19q-1,19t-2q,1cl,1d1-1,1da-1,1dm-2,1dr,1e8,1ea-t,1fx-2g,1ip,1je-w,1kk-1,1kq,1kw-l,1lm,1lw,1m0,1mo-o,1nk-a,1o0-n,1op-6,1pc-15,1s4-1h,1tp,1u8,1ug-9,1v5-f,1vp-7,1vz-1,1w3-l,1wq-6,1wy,1x2-3,1x9,1xq,1y4-1,1y7-2,1yo-1,1z0,1z9-5,1zj-1,1zn-l,20a-6,20i-1,20l-1,20o-1,21l-3,21q,22a-2,22t-8,233-2,237-l,23u-6,242-1,245-4,24d,24w,25c-1,261,26d-7,26n-1,26r-l,27e-6,27m-1,27p-4,27x,28s-1,28v-2,29d,29v,29x-5,2a6-2,2aa-3,2ah-1,2ak,2am-1,2ar-1,2aw-2,2b2-b,2c0,2dh-7,2dq-2,2du-m,2ei-f,2f1,2fs-2,2fw-1,2g0-1,2gw,2h1-7,2ha-2,2he-m,2i2-9,2id-4,2il,2jg-2,2jk-1,2k1-1,2kk-8,2ku-2,2ky-14,2m5,2mm,2ms-2,2n3-2,2nu-5,2o5-h,2oq-n,2pf-8,2pp,2ps-6,2rl-1b,2sy-1,2tc-6,2v5-1,2v8,2va-4,2vg-n,2w5,2w7-9,2wi-1,2wt,2ww-4,2x2,2xo-3,2yo,30g-7,30p-z,32g-4,35s-16,37j,380-5,38a-3,38h,38l-1,38u-2,391-c,39q,3a8-11,3bb,3bh,3bk-16,3cs-98,3m2-3,3m8-6,3mg,3mi-3,3mo-14,3nu-3,3o0-w,3oy-3,3p4-6,3pc,3pe-3,3pk-e,3q0-1k,3rm-3,3rs-1u,3uo-f,3vk-2d,3y0-5,3y9-h7,4fj-g,4g1-p,4gw-22,4j2-a,4jk-h,4kf-i,4lc-h,4m8-c,4mm-2,4n4-1f,4pj,4po,4rk-2g,4u8-14,4ve,4vk-1x,4xs-u,500-t,50w-4,51c-17,52o-p,54w-m,55s-1g,59j,5c5-1a,5dx-7,5fn-t,5gu-1,5h6-17,5j4-z,5l9-2,5lm-z,5mo-a,5n4-16,5od-2,5pl-3,5pq-5,5px-1,5q2,5q8-5b,5xc-7p,654-5,65c-11,66g-5,66o-7,66x,66z,671,673-u,680-1g,69i-6,69q,69u-2,69y-6,6a8-3,6ae-5,6ao-c,6b6-2,6ba-6,6ep,6f3,6fk-c,6iq,6iv,6iy-9,6j9,6jc-5,6jo,6jq,6js,6ju-f,6kc-3,6kl-4,6ku,6lc-14,8ow-6c,8vf-3,8vm-1,8w0-11,8x3,8x9,8xc-1j,8z3,8zk-m,90g-6,90o-6,90w-6,914-6,91c-6,91k-6,91s-6,920-6,9hh-2,9i9-8,9ip-4,9iw-4,9j5-2d,9ln-4,9lt-2h,9oc-3,9ol-16,9pt-2l,9sw-v,9v4-f,a9s-533,feo-h3g,wk0-19,wlc-7g,wsw-f,wtm-1,wu8-1a,wvz-u,www-27,x07-8,x0i-2u,x3f-29,x69-g,x6r-2,x6v-3,x70-m,x8g-1f,xaa-1d,xde-5,xdn,xdp-1,xe2-r,xf4-m,xgg-s,xhg-1a,xjj,xk0-4,xk6-9,xkq-4,xkw-14,xmo-2,xms-7,xnk-m,xoa,xoe-1d,xpt,xpx-1,xq1-4,xq8,xqa,xqz-2,xr4-a,xrm-2,xs1-5,xs9-5,xsh-5,xsw-6,xt4-6,xtc-16,xuk-d,xv4-36,xz4-8mb,16ls-m,16mj-1c,1d6o-a5,1dgw-2x,1dkw-6,1dlf-4,1dlp,1dlr-9,1dm2-c,1dmg-4,1dmm,1dmo-1,1dmr-1,1dmu-2z,1dqr-a2,1e1c-1r,1e36-1h,1e5s-b,1e9c-4,1e9i-3q,1ee9-p,1ef5-p,1eg6-2g,1eiq-5,1eiy-5,1ej6-5,1eje-2,1ekg-b,1ekt-p,1elk-i,1em4-1,1em7-e,1emo-d,1eo0-3e,1etc-1g,1f28-s,1f34-1c,1f5s-v,1f71-t,1f80-11,1f9c-t,1fa8-z,1fbc-7,1fbl-4,1fcw-4d,1fhs-z,1fiw-z,1fk0-13,1flc-1f,1fn4-a,1fng-e,1fnw-6,1fo4-1,1fo7-a,1foj-e,1foz-6,1fp7-1,1fpc-1f,1fr4-8m,1g00-l,1g0w-7,1g1s-5,1g1z-15,1g36-8,1g5c-5,1g5k,1g5m-17,1g6v-1,1g70,1g73-m,1g80-m,1g8w-u,1gbk-i,1gc4-1,1gcg-l,1gdc-p,1ge8-p,1gg0-1j,1ghq-1,1gjk,1gk0-3,1gk5-2,1gk9-s,1gm8-s,1gn4-s,1gow-7,1gp5-r,1gqo-1h,1gsg-l,1gtc-i,1gu8-h,1gxs-20,1h1c-1e,1h34-1e,1h4w-z,1h6y-r,1h7z-m,1hfk-15,1hgw-1,1hhe-5,1hj4-s,1hk7,1hkg-l,1hm8-h,1ho0-k,1hpc-m,1hqb-1g,1htd-1,1hth,1htv-18,1hw0-o,1hxf-z,1hz8,1hzb,1hzk-y,1i0m,1i0z-1b,1i2p-3,1i3e,1i3g,1i4g-h,1i4z-o,1i67-1,1i80-6,1i88,1i8a-3,1i8f-e,1i8v-9,1i9c-1a,1ibp-7,1ibz-1,1ic3-l,1icq-6,1icy-1,1id1-4,1id9,1ids,1ie5-4,1if4-9,1iff,1ifi,1ifk-11,1ign,1ihd,1ihf,1iio-1g,1ikn-3,1ilb-2,1im8-1b,1io4-1,1io7,1itc-1a,1ivs-3,1iww-1b,1iys,1j0g-16,1j20,1j40-q,1j5s-6,1jb4-17,1jfk-1r,1ji7-7,1jih,1jik-7,1jit-1,1jiw-n,1jjz,1jk1,1jmo-7,1jmy-12,1joh,1joj,1jpc,1jpn-13,1jqy,1jrk,1jrw-19,1jtp,1ju8-20,1k1s-w,1k3k-8,1k3u-10,1k5c,1k6q-t,1kao-6,1kaw-1,1kaz-11,1kcm,1kdc-5,1kdj-1,1kdm-v,1kew,1kfk-17,1ko0-i,1koy,1kp0-c,1kpe-x,1kts,1kw0-pl,1log-32,1ls0-5f,1nyo-2o,1o1s-tr,1ow1-5,1oww-32y,1s00-g6,1xq8-t,1z40-fs,1zk0-u,1zlc-26,1zo0-t,1zpc-1b,1zr4-3,1zs3-k,1zst-i,205c-18,20cg-1r,20f4-o,20fv-o,20hs-22,20k0,20lv-c,20o0-1,20o3,20oi-4,20ow-5p1,26f3-v,26io-36,2dbk-3,2dbp-6,2dbx-1,2dc0-82,2dki,2dlc-2,2dlh,2dlw-3,2dm8-az,2fpc-2y,2fsg-c,2fsw-8,2ftc-9,2kg0-2c,2kie-1y,2kke-1,2kki,2kkl-1,2kkp-3,2kku-b,2kl7,2kl9-6,2klh-1s,2knb-3,2knh-7,2knq-6,2kny-r,2kor-3,2kow-4,2kp2,2kp6-6,2kpe-9f,2kyw-o,2kzm-o,2l0c-u,2l18-o,2l1y-u,2l2u-o,2l3k-u,2l4g-o,2l56-u,2l62-o,2l6s-7,2mm8-u,2mn9-5,2muo-1p,2n0g-18,2n1z-6,2n2m,2nbk-t,2ncw-17,2nrk-r,2nyo-t,2nzk,2o5c-u,2o68-2,2o6c-1,2o6f-6,2o6o-4,2o72-1,2odc-6,2odk-3,2odp-1,2ods-e,2oe8-5g,2olc-1v,2onf,2pkw-3,2pl1-q,2plt-1,2plw,2plz,2pm1-9,2pmc-3,2pmh,2pmj,2pmq,2pmv,2pmx,2pmz,2pn1-2,2pn5-1,2pn8,2pnb,2pnd,2pnf,2pnh,2pnj,2pnl-1,2pno,2pnr-3,2pnw-6,2po4-3,2po9-3,2poe,2pog-9,2por-g,2ppd-2,2pph-4,2ppn-g,2t4w-wyn,3q4g-3dp,3ti8-4gd,3xyo-5rk,43qo-h9,464g-f1,47pc-3t6,4bio-6jt'
+        , ID_CONTINUE_TEXT = /*@@ID_CONTINUE@@*/'1c-9,1t-p,2n,2p-p,4q,51,53,56,5c-m,60-u,6w-cp,jq-b,kg-4,ks,ku,lc-38,om-1,oq-3,ov,p2-4,p8,pa-j,pv-2a,s7-3u,w3-4,wa-4l,10x-11,121,128-14,13l-18,14v,14x-1,150-1,153,15c-q,167-3,174-a,17k-21,19q-2t,1cl-7,1cv-9,1d6-i,1dr,1e8-1m,1fx-2s,1j4-1h,1kq,1kt,1kw-19,1mo-r,1nk-a,1o0-n,1op-6,1p3-22,1r7-3k,1uu-9,1v5-i,1vp-7,1vz-1,1w3-l,1wq-6,1wy,1x2-3,1x8-8,1xj-1,1xn-3,1xz,1y4-1,1y7-4,1ye-b,1z0,1z2,1z5-2,1z9-5,1zj-1,1zn-l,20a-6,20i-1,20l-1,20o-1,20s,20u-4,213-1,217-2,21d,21l-3,21q,21y-f,22p-2,22t-8,233-2,237-l,23u-6,242-1,245-4,24c-9,24n-2,24r-2,24w,25c-3,25i-9,261-6,269-2,26d-7,26n-1,26r-l,27e-6,27m-1,27p-4,27w-8,287-1,28b-2,28l-2,28s-1,28v-4,292-9,29d,29u-1,29x-5,2a6-2,2aa-3,2ah-1,2ak,2am-1,2ar-1,2aw-2,2b2-b,2bi-4,2bq-2,2bu-3,2c0,2c7,2cm-9,2dc-c,2dq-2,2du-m,2ei-f,2f0-8,2fa-2,2fe-3,2fp-1,2fs-2,2fw-1,2g0-3,2g6-9,2gw-3,2h1-7,2ha-2,2he-m,2i2-9,2id-4,2ik-8,2iu-2,2iy-3,2j9-1,2jg-2,2jk-3,2jq-9,2k1-2,2kg-c,2ku-2,2ky-1e,2me-2,2mi-4,2ms-3,2n3-4,2na-9,2nu-5,2o1-2,2o5-h,2oq-n,2pf-8,2pp,2ps-6,2q2,2q7-5,2qe,2qg-7,2qu-9,2r6-1,2rl-1l,2tc-e,2ts-9,2v5-1,2v8,2va-4,2vg-n,2w5,2w7-m,2ww-4,2x2,2x4-6,2xc-9,2xo-3,2yo,2zc-1,2zk-9,305,307,309,30e-9,30p-z,31t-j,32e-h,32x-z,346,35s-21,380-25,3a8-11,3bb,3bh,3bk-16,3cs-98,3m2-3,3m8-6,3mg,3mi-3,3mo-14,3nu-3,3o0-w,3oy-3,3p4-6,3pc,3pe-3,3pk-e,3q0-1k,3rm-3,3rs-1u,3tp-2,3u1-8,3uo-f,3vk-2d,3y0-5,3y9-h7,4fj-g,4g1-p,4gw-22,4j2-a,4jk-l,4kf-l,4lc-j,4m8-c,4mm-2,4mq-1,4n4-2b,4pj,4po-1,4ps-9,4qz-2,4r3-a,4rk-2g,4u8-16,4vk-1x,4xs-u,4yo-b,4z4-b,4zq-13,50w-4,51c-17,52o-p,53k-a,54w-r,55s-1q,57k-s,58f-a,58w-9,59j,59s-d,5a7-u,5b4-b,5c0-24,5e8-9,5ez-8,5fk-37,5j4-1j,5kw-9,5l9-1c,5mo-a,5n4-16,5od-2,5ow-2,5p0-12,5q8-et,654-5,65c-11,66g-5,66o-7,66x,66z,671,673-u,680-1g,69i-6,69q,69u-2,69y-6,6a8-3,6ae-5,6ao-c,6b6-2,6ba-6,6bw-1,6db-1,6dw,6ep,6f3,6fk-c,6hc-c,6ht,6hx-b,6iq,6iv,6iy-9,6j9,6jc-5,6jo,6jq,6js,6ju-f,6kc-3,6kl-4,6ku,6lc-14,8ow-6c,8vf-8,8w0-11,8x3,8x9,8xc-1j,8z3,8zj-n,90g-6,90o-6,90w-6,914-6,91c-6,91k-6,91s-6,920-6,928-v,9hh-2,9i9-e,9ip-4,9iw-4,9j5-2d,9ll-6,9lt-2m,9ol-16,9pt-2l,9sw-v,9v4-f,a9s-533,feo-h3g,wk0-19,wlc-7g,wsw-r,wu8-1b,wvo-9,wvz-36,x07-8,x0i-2u,x3f-29,x69-1i,x7w,x8g-1f,xa8-1x,xcg-9,xcw-n,xdn,xdp-1c,xf4-z,xgg-s,xhc-1s,xjj-a,xk0-u,xkw-1i,xmo-d,xn4-9,xnk-m,xoa-20,xqz-2,xr4-f,xrm-4,xs1-5,xs9-5,xsh-5,xsw-6,xt4-6,xtc-16,xuk-d,xv4-3e,xyk-1,xyo-9,xz4-8mb,16ls-m,16mj-1c,1d6o-a5,1dgw-2x,1dkw-6,1dlf-4,1dlp-b,1dm2-c,1dmg-4,1dmm,1dmo-1,1dmr-1,1dmu-2z,1dqr-a2,1e1c-1r,1e36-1h,1e5s-b,1e68-f,1e74-f,1e7n-1,1e8d-2,1e9c-4,1e9i-3q,1eds-9,1ee9-p,1ef3,1ef5-p,1eg5-2h,1eiq-5,1eiy-5,1ej6-5,1eje-2,1ekg-b,1ekt-p,1elk-i,1em4-1,1em7-e,1emo-d,1eo0-3e,1etc-1g,1eyl,1f28-s,1f34-1c,1f4w,1f5s-v,1f71-t,1f80-16,1f9c-t,1fa8-z,1fbc-7,1fbl-4,1fcw-4d,1fhc-9,1fhs-z,1fiw-z,1fk0-13,1flc-1f,1fn4-a,1fng-e,1fnw-6,1fo4-1,1fo7-a,1foj-e,1foz-6,1fp7-1,1fpc-1f,1fr4-8m,1g00-l,1g0w-7,1g1s-5,1g1z-15,1g36-8,1g5c-5,1g5k,1g5m-17,1g6v-1,1g70,1g73-m,1g80-m,1g8w-u,1gbk-i,1gc4-1,1gcg-l,1gdc-p,1ge8-p,1gg0-1j,1ghq-1,1gjk-3,1gjp-1,1gjw-7,1gk5-2,1gk9-s,1gl4-2,1glb,1gm8-s,1gn4-s,1gow-7,1gp5-t,1gqo-1h,1gsg-l,1gtc-i,1gu8-h,1gxs-20,1h1c-1e,1h34-1e,1h4w-13,1h68-9,1h6o-11,1h7t-4,1h7z-m,1hfk-15,1hgr-1,1hgw-1,1hhe-5,1hiy-y,1hk7,1hkg-w,1hm8-l,1ho0-k,1hpc-m,1hq8-1y,1ht2-f,1htr-1n,1hvm,1hw0-o,1hww-9,1hxc-1g,1hyu-9,1hz8-3,1hzk-z,1i0m,1i0w-1w,1i2x-3,1i32-c,1i3g,1i4g-h,1i4z-10,1i66-3,1i80-6,1i88,1i8a-3,1i8f-e,1i8v-9,1i9c-1m,1ib4-9,1ibk-3,1ibp-7,1ibz-1,1ic3-l,1icq-6,1icy-1,1id1-4,1id7-9,1idj-1,1idn-2,1ids,1idz,1ie5-6,1iee-6,1ieo-4,1if4-9,1iff,1ifi,1ifk-11,1ign-9,1igy,1ih1,1ih3-3,1ih8-7,1iht-1,1iio-22,1ikw-9,1ila-3,1im8-1x,1io7,1iog-9,1itc-1h,1iuw-8,1ivs-5,1iww-1s,1iys,1iz4-9,1j0g-1k,1j28-9,1j2o-j,1j40-q,1j4t-e,1j5c-9,1j5s-6,1jb4-1m,1jfk-21,1ji7-7,1jih,1jik-7,1jit-1,1jiw-t,1jjr-1,1jjv-8,1jkg-9,1jmo-7,1jmy-19,1joa-7,1joj-1,1jpc-1q,1jrb,1jrk-21,1jtp,1ju8-20,1jz4-7,1k1s-w,1k34-9,1k3k-8,1k3u-18,1k54-8,1k5s-9,1k6q-t,1k7m-l,1k89-d,1kao-6,1kaw-1,1kaz-17,1kca,1kcc-1,1kcf-8,1kcw-9,1kdc-5,1kdj-1,1kdm-10,1keo-1,1ker-5,1kf4-9,1kfk-17,1kgw-9,1ko0-m,1kow-g,1kpe-14,1kqm-4,1kr4-a,1kts,1kw0-pl,1log-32,1ls0-5f,1nyo-2o,1o1s-tr,1ow0-l,1oww-32y,1s00-g6,1xq8-1l,1z40-fs,1zk0-u,1zkw-9,1zlc-26,1znk-9,1zo0-t,1zow-4,1zpc-1i,1zr4-3,1zrk-9,1zs3-k,1zst-i,205c-18,206o-9,20cg-1r,20f4-o,20fv-o,20hs-22,20jz-1k,20lr-g,20o0-1,20o3-1,20og-6,20ow-5p1,26f3-v,26io-36,2dbk-3,2dbp-6,2dbx-1,2dc0-82,2dki,2dlc-2,2dlh,2dlw-3,2dm8-az,2fpc-2y,2fsg-c,2fsw-8,2ftc-9,2ftp-1,2j1s-9,2jgg-19,2jhs-m,2jxh-4,2jxp-5,2jy3-7,2jyd-6,2jze-3,2k3m-2,2kg0-2c,2kie-1y,2kke-1,2kki,2kkl-1,2kkp-3,2kku-b,2kl7,2kl9-6,2klh-1s,2knb-3,2knh-7,2knq-6,2kny-r,2kor-3,2kow-4,2kp2,2kp6-6,2kpe-9f,2kyw-o,2kzm-o,2l0c-u,2l18-o,2l1y-u,2l2u-o,2l3k-u,2l4g-o,2l56-u,2l62-o,2l6s-7,2l72-1d,2lmo-1i,2lob-1d,2lpx,2lqc,2lqz-4,2lr5-e,2mm8-u,2mn9-5,2mtc-6,2mtk-g,2mu3-6,2mub-1,2mue-4,2muo-1p,2mxb,2n0g-18,2n1s-d,2n28-9,2n2m,2nbk-u,2ncw-1l,2nrk-15,2nyo-16,2o5c-u,2o68-l,2o72-1,2odc-6,2odk-3,2odp-1,2ods-e,2oe8-5g,2ok0-6,2olc-23,2onk-9,2pkw-3,2pl1-q,2plt-1,2plw,2plz,2pm1-9,2pmc-3,2pmh,2pmj,2pmq,2pmv,2pmx,2pmz,2pn1-2,2pn5-1,2pn8,2pnb,2pnd,2pnf,2pnh,2pnj,2pnl-1,2pno,2pnr-3,2pnw-6,2po4-3,2po9-3,2poe,2pog-9,2por-g,2ppd-2,2pph-4,2ppn-g,2sc0-9,2t4w-wyn,3q4g-3dp,3ti8-4gd,3xyo-5rk,43qo-h9,464g-f1,47pc-3t6,4bio-6jt,jo5c-6n';
+
+    var ID_START    = decodeRanges(ID_START_TEXT)
+        , ID_CONTINUE = decodeRanges(ID_CONTINUE_TEXT);
+
+    /*
+     * decodeRanges
+     * Expands a table string into a flat array [start0, end0, start1, end1, ...].
+     */
+    function decodeRanges(text /*:string*/) /*:Array*/ {
+        var parts  = text.length ? text.split(',') : []
+            , ranges = [];
+
+        ranges: for(var index = 0, part, dash, start; index < parts.length; ++index) {
+            part  = parts[index];
+            dash  = part.indexOf('-');
+            start = parseInt(dash < 0 ? part : part.slice(0, dash), 36);
+
+            ranges.push(start, dash < 0 ? start : start + parseInt(part.slice(dash + 1), 36));
+        }
+
+        return ranges;
+    }
+
+    /*
+     * inRanges
+     * Binary search of a flat range array for code point `cp`.
+     */
+    function inRanges(ranges /*:Array*/, cp /*:number*/) /*:boolean*/ {
+        var low  = 0
+            , high = (ranges.length >> 1) - 1
+            , middle;
+
+        while(low <= high) {
+            middle = (low + high) >> 1;
+
+            if(cp < ranges[middle * 2])
+                high = middle - 1;
+            else if(cp > ranges[middle * 2 + 1])
+                low = middle + 1;
+            else
+                return true;
+        }
+
+        return false;
+    }
+
+    /*
+     * isIdentifierStart / isIdentifierPart
+     * ECMA-262 §12.7: ID_Start plus $ and _; ID_Continue plus $, ZWNJ and ZWJ.
+     */
+    function isIdentifierStart(cp /*:number*/) /*:boolean*/ {
+        if(cp < 128)
+            return (cp >= 97 && cp <= 122) || (cp >= 65 && cp <= 90) || cp === 36 || cp === 95;
+
+        return inRanges(ID_START, cp);
+    }
+
+    function isIdentifierPart(cp /*:number*/) /*:boolean*/ {
+        if(cp < 128)
+            return (cp >= 97 && cp <= 122) || (cp >= 65 && cp <= 90) || (cp >= 48 && cp <= 57) || cp === 36 || cp === 95;
+
+        return cp === 0x200C || cp === 0x200D || inRanges(ID_CONTINUE, cp);
+    }
+
+    /*
+     * isLineBreak
+     * ECMA-262 §12.3 LineTerminator: LF, CR, LS, PS.
+     */
+    function isLineBreak(code /*:number*/) /*:boolean*/ {
+        return code === 10 || code === 13 || code === 0x2028 || code === 0x2029;
+    }
+
+    /*
+     * isWhiteSpace
+     * ECMA-262 §12.2 WhiteSpace: TAB, VT, FF, ZWNBSP, and every Space_Separator (Zs).
+     */
+    function isWhiteSpace(code /*:number*/) /*:boolean*/ {
+        if(code < 128)
+            return code === 32 || code === 9 || code === 11 || code === 12;
+
+        return false
+            || code === 0xA0
+            || code === 0xFEFF
+            || code === 0x1680
+            || (code >= 0x2000 && code <= 0x200A)
+            || code === 0x202F
+            || code === 0x205F
+            || code === 0x3000;
+    }
+
+    /*
+     * digitValue
+     * The value of a digit character in base 36, or 99 for a non-digit.
+     */
+    function digitValue(code /*:number*/) /*:number*/ {
+        if(code >= 48 && code <= 57)
+            return code - 48;
+
+        if(code >= 97 && code <= 122)
+            return code - 87;
+
+        if(code >= 65 && code <= 90)
+            return code - 55;
+
+        return 99;
+    }
+
+    /*
+     * codePointAt
+     * The code point starting at `index`, joining a surrogate pair.
+     */
+    function codePointAt(text /*:string*/, index /*:number*/) /*:number*/ {
+        var high = text.charCodeAt(index)
+            , low;
+
+        if(high >= 0xD800 && high <= 0xDBFF && index + 1 < text.length) {
+            low = text.charCodeAt(index + 1);
+
+            if(low >= 0xDC00 && low <= 0xDFFF)
+                return (high - 0xD800) * 0x400 + (low - 0xDC00) + 0x10000;
+        }
+
+        return high;
+    }
+
+    /*
+     * fromCodePoint
+     * The string for one code point, as a surrogate pair when it is astral.
+     */
+    function fromCodePoint(cp /*:number*/) /*:string*/ {
+        if(cp <= 0xFFFF)
+            return fromCharCode(cp);
+
+        cp -= 0x10000;
+
+        return fromCharCode(0xD800 + (cp >> 10), 0xDC00 + (cp & 0x3FF));
+    }
+
+    // ---- Exact natural numbers, for numeric literals beyond 2^53 ----
+    // Little-endian arrays of base-10^7 limbs. Used only at compile time.
+    var LIMB = 10000000;
+
+    /*
+     * natFromDigits
+     * Reads a digit string in `radix` into limbs, exactly.
+     */
+    function natFromDigits(digits /*:string*/, radix /*:number*/) /*:Array*/ {
+        var limbs = [0];
+
+        digits: for(var index = 0; index < digits.length; ++index) {
+            var carry = digitValue(digits.charCodeAt(index));
+
+            limbs: for(var limb = 0; limb < limbs.length; ++limb) {
+                var value = limbs[limb] * radix + carry;
+
+                limbs[limb] = value % LIMB;
+                carry       = Math.floor(value / LIMB);
+            }
+
+            while(carry > 0) {
+                limbs.push(carry % LIMB);
+                carry = Math.floor(carry / LIMB);
+            }
+        }
+
+        return limbs;
+    }
+
+    /*
+     * natToDecimal
+     * The exact decimal digit string of a limb array.
+     */
+    function natToDecimal(limbs /*:Array*/) /*:string*/ {
+        var out = String(limbs[limbs.length - 1]);
+
+        for(var index = limbs.length - 2; index >= 0; --index)
+            out += ('000000' + limbs[index]).slice(-7);
+
+        return out;
+    }
+
+    /*
+     * natIsSafe
+     * True when the limbs hold an integer no larger than 2^53 - 1.
+     */
+    function natIsSafe(limbs /*:Array*/) /*:boolean*/ {
+        var digits = natToDecimal(limbs);
+
+        return digits.length < 16 || (digits.length === 16 && digits <= '9007199254740991');
+    }
+
+    /*
+     * natToNumber
+     * The Number nearest to the limbs' value (ties to even), relying on JScript's
+     * correctly rounded decimal parsing (tests/probes/numbers.js).
+     */
+    function natToNumber(limbs /*:Array*/) /*:number*/ {
+        return parseFloat(natToDecimal(limbs));
+    }
+
+    // ---- Tokens ----
+    // Every token has: type, value, start, end, line, column, nl (a line break
+    // precedes it), endLine and endLineStart (where the next token's line count
+    // resumes). Type-specific fields are listed where each kind is read.
+
+    var PUNCTUATORS = {};
+
+    (function(list /*:Array*/) {
+        for(var index = 0; index < list.length; ++index)
+            PUNCTUATORS[list[index]] = true;
+    })([
+        '{', '}', '(', ')', '[', ']', ';', ',', '~', ':', '?', '.', '...', '?.', '??', '??='
+        , '<', '>', '<=', '>=', '==', '!=', '===', '!==', '+', '-', '*', '/', '%', '**'
+        , '++', '--', '<<', '>>', '>>>', '&', '|', '^', '!', '&&', '||'
+        , '=', '+=', '-=', '*=', '/=', '%=', '**=', '<<=', '>>=', '>>>=', '&=', '|=', '^='
+        , '&&=', '||=', '=>', '|>', '.=', '~='
+    ]);
+
+    /*
+     * Lexer
+     * Reads tokens on demand from a position, so the parser can re-read a token
+     * in another mode: whether `/` starts a regular expression depends on what the
+     * parser expects next (ECMA-262 §12, goal symbols InputElementDiv and
+     * InputElementRegExp), and a template continues after the `}` of each
+     * substitution. Comments are collected once each, however often a position is
+     * re-read.
+     *
+     * Input:  source  — the program text
+     *         options — { module: bool, proposals: bool }
+     */
+    function Lexer(source /*:string*/, options /*:object*/) {
+        this.source         = source;
+        this.length         = source.length;
+        this.module         = !!options.module;
+        this.strict         = !!options.module;
+        this.radix36        = options.proposals !== false;
+        this.radixFractions = options.proposals !== false;
+        this.comments       = [];
+        this.seen           = {};
+        this.braced         = false;
+    }
+
+    /*
+     * Lexer.prototype.fail
+     * Raises a SyntaxError at `position`, computing its line and column.
+     */
+    Lexer.prototype.fail = function(message /*:string*/, position /*:number*/) /*:void*/ {
+        var line      = 1
+            , lineStart = 0;
+
+        for(var index = 0; index < position && index < this.length; ++index) {
+            var code = this.source.charCodeAt(index);
+
+            if(code === 13 && this.source.charCodeAt(index + 1) === 10)
+                continue;
+
+            if(isLineBreak(code)) {
+                ++line;
+                lineStart = index + 1;
+            }
+        }
+
+        throw inputError(SyntaxError, message, this.source, position, line, position - lineStart + 1);
+    };
+
+    /*
+     * Lexer.prototype.make
+     * Builds a token from its kind, value and span. `cursor` carries the position
+     * state at the token's start (line, lineStart, nl).
+     */
+    Lexer.prototype.make = function(type /*:string*/, value /*:any*/, start /*:number*/, end /*:number*/, cursor /*:object*/) /*:object*/ {
+        var token = {
+            type: type
+            , value: value
+            , start: start
+            , end: end
+            , line: cursor.line
+            , column: start - cursor.lineStart + 1
+            , nl: cursor.nl
+            , endLine: cursor.line
+            , endLineStart: cursor.lineStart
+            , braced: this.braced
+        };
+
+        // `braced` records a \u{…} escape inside the token (feature tag unicode-escapes).
+        this.braced = false;
+
+        return token;
+    };
+
+    /*
+     * Lexer.prototype.skipTrivia
+     * Skips white space, line breaks and comments from cursor.pos, updating the
+     * cursor's line count and recording each comment once. HTML-like comments
+     * (ECMA-262 §B.1.1) count only in Script code.
+     */
+    Lexer.prototype.skipTrivia = function(cursor /*:object*/) /*:void*/ {
+        var source = this.source
+            , length = this.length
+            , pos    = cursor.pos
+            , code, next, start, startLine, startColumn;
+
+        trivia: while(pos < length) {
+            code = source.charCodeAt(pos);
+
+            if(isWhiteSpace(code)) {
+                ++pos;
+
+                continue trivia;
+            }
+
+            if(isLineBreak(code)) {
+                if(code === 13 && source.charCodeAt(pos + 1) === 10)
+                    ++pos;
+
+                ++pos;
+                ++cursor.line;
+                cursor.lineStart = pos;
+                cursor.nl        = true;
+
+                continue trivia;
+            }
+
+            next        = source.charCodeAt(pos + 1);
+            start       = pos;
+            startLine   = cursor.line;
+            startColumn = pos - cursor.lineStart + 1;
+
+            if(code === 47 && next === 47) {                       // '//'
+                pos = this.skipLine(pos + 2);
+                this.record('line', source.slice(start + 2, pos), start, pos, startLine, startColumn);
+
+                continue trivia;
+            }
+
+            if(code === 47 && next === 42) {                       // '/*'
+                var close = source.indexOf('*/', pos + 2);
+
+                if(close < 0)
+                    this.fail("Unterminated comment", start);
+
+                block: for(var index = pos + 2; index < close; ++index) {
+                    var inner = source.charCodeAt(index);
+
+                    if(!isLineBreak(inner))
+                        continue block;
+
+                    if(inner === 13 && source.charCodeAt(index + 1) === 10)
+                        ++index;
+
+                    ++cursor.line;
+                    cursor.lineStart = index + 1;
+                    cursor.nl        = true;
+                }
+
+                pos = close + 2;
+                this.record('block', source.slice(start + 2, close), start, pos, startLine, startColumn);
+
+                continue trivia;
+            }
+
+            if(!this.module && code === 60 && source.slice(pos, pos + 4) === '<!--') {
+                pos = this.skipLine(pos + 4);
+                this.record('html', source.slice(start + 4, pos), start, pos, startLine, startColumn);
+
+                continue trivia;
+            }
+
+            // '-->' starts a comment only at the start of a line (§B.1.1 SingleLineHTMLCloseComment).
+            if(!this.module && code === 45 && cursor.nl && source.slice(pos, pos + 3) === '-->') {
+                pos = this.skipLine(pos + 3);
+                this.record('html', source.slice(start + 3, pos), start, pos, startLine, startColumn);
+
+                continue trivia;
+            }
+
+            break trivia;
+        } // :trivia
+
+        cursor.pos = pos;
+    };
+
+    /*
+     * Lexer.prototype.skipLine
+     * The position of the next line break at or after `pos`, or the end of input.
+     */
+    Lexer.prototype.skipLine = function(pos /*:number*/) /*:number*/ {
+        while(pos < this.length && !isLineBreak(this.source.charCodeAt(pos)))
+            ++pos;
+
+        return pos;
+    };
+
+    /*
+     * Lexer.prototype.record
+     * Keeps a comment for the printer, once per start position.
+     */
+    Lexer.prototype.record = function(kind /*:string*/, text /*:string*/, start /*:number*/, end /*:number*/, line /*:number*/, column /*:number*/) /*:void*/ {
+        if(own(this.seen, start))
+            return;
+
+        this.seen[start] = true;
+        this.comments.push({ kind: kind, text: text, start: start, end: end, line: line, column: column });
+    };
+
+    /*
+     * Lexer.prototype.next
+     * Reads the token that starts at or after `state.pos`.
+     *
+     * Input:  state        — { pos, line, lineStart } where the previous token ended
+     *         regexAllowed — true where an operand may start, so '/' begins a regex
+     * Output: token
+     */
+    Lexer.prototype.next = function(state /*:object*/, regexAllowed /*:boolean*/) /*:object*/ {
+        var cursor = { pos: state.pos, line: state.line, lineStart: state.lineStart, nl: false }
+            , source = this.source
+            , code, start;
+
+        // A hashbang is only recognized as the very first characters (§12.5).
+        if(cursor.pos === 0 && source.charCodeAt(0) === 35 && source.charCodeAt(1) === 33) {
+            cursor.pos = this.skipLine(2);
+            this.record('hashbang', source.slice(2, cursor.pos), 0, cursor.pos, 1, 1);
+        }
+
+        this.skipTrivia(cursor);
+        start = cursor.pos;
+
+        if(start >= this.length)
+            return this.make('eof', '', start, start, cursor);
+
+        code = source.charCodeAt(start);
+
+        if(code === 34 || code === 39)
+            return this.readString(cursor, code);
+
+        if(code === 96)
+            return this.readTemplate(cursor, start + 1, start);
+
+        if((code >= 48 && code <= 57) || (code === 46 && digitValue(source.charCodeAt(start + 1)) < 10))
+            return this.readNumber(cursor);
+
+        if(code === 92 || isIdentifierStart(code < 0xD800 || code > 0xDBFF ? code : codePointAt(source, start)))
+            return this.readName(cursor, 'name', start);
+
+        if(code === 35) {
+            if(start + 1 < this.length && (source.charCodeAt(start + 1) === 92 || isIdentifierStart(codePointAt(source, start + 1))))
+                return this.readName(cursor, 'private', start + 1);
+
+            this.fail("Unexpected character '#'", start);
+        }
+
+        if(code === 47 && regexAllowed)
+            return this.readRegex(cursor);
+
+        return this.readPunctuator(cursor);
+    };
+
+    /*
+     * Lexer.prototype.readPunctuator
+     * The longest punctuator at the cursor (§12.8). '?.' is not a punctuator when a
+     * digit follows, so `a?.5:b` stays a conditional.
+     */
+    Lexer.prototype.readPunctuator = function(cursor /*:object*/) /*:object*/ {
+        var start = cursor.pos
+            , source = this.source;
+
+        lengths: for(var size = 4; size > 0; --size) {
+            var text = source.slice(start, start + size);
+
+            if(text.length !== size || !own(PUNCTUATORS, text))
+                continue lengths;
+
+            if(text === '?.' && digitValue(source.charCodeAt(start + 2)) < 10)
+                continue lengths;
+
+            return this.make('punct', text, start, start + size, cursor);
+        }
+
+        this.fail("Unexpected character '" + source.charAt(start) + "'", start);
+    };
+
+    /*
+     * Lexer.prototype.readEscapedCodePoint
+     * Reads a \uXXXX or \u{X…} escape starting at the backslash `pos`.
+     * Returns { cp, end }, or null when the escape is malformed.
+     */
+    Lexer.prototype.readEscapedCodePoint = function(pos /*:number*/) /*:?object*/ {
+        var source = this.source
+            , cp     = 0
+            , index;
+
+        if(source.charCodeAt(pos + 1) !== 117)                      // 'u'
+            return null;
+
+        if(source.charCodeAt(pos + 2) === 123) {                    // '{'
+            index = pos + 3;
+
+            braced: while(index < this.length && source.charCodeAt(index) !== 125) {
+                var digit = digitValue(source.charCodeAt(index));
+
+                if(digit > 15)
+                    return null;
+
+                cp = cp * 16 + digit;
+
+                if(cp > 0x10FFFF)
+                    return null;
+
+                ++index;
+            }
+
+            if(index === pos + 3 || index >= this.length)
+                return null;
+
+            this.braced = true;
+
+            return { cp: cp, end: index + 1 };
+        }
+
+        hex: for(index = pos + 2; index < pos + 6; ++index) {
+            var value = digitValue(source.charCodeAt(index));
+
+            if(value > 15)
+                return null;
+
+            cp = cp * 16 + value;
+        }
+
+        return { cp: cp, end: pos + 6 };
+    };
+
+    /*
+     * Lexer.prototype.readName
+     * An IdentifierName (§12.7) or, for type 'private', a PrivateIdentifier whose
+     * name starts at `from` (after the '#'). Unicode escapes are decoded; the
+     * token's `escaped` flag records that one was used, because escaped keywords
+     * are never keywords.
+     */
+    Lexer.prototype.readName = function(cursor /*:object*/, type /*:string*/, from /*:number*/) /*:object*/ {
+        var source  = this.source
+            , pos     = from
+            , value   = ''
+            , escaped = false
+            , first   = true
+            , cp, size, escape, token;
+
+        name: while(pos < this.length) {
+            if(source.charCodeAt(pos) === 92) {
+                escape = this.readEscapedCodePoint(pos);
+
+                if(escape == null || !(first ? isIdentifierStart(escape.cp) : isIdentifierPart(escape.cp)))
+                    this.fail("Invalid Unicode escape in identifier", pos);
+
+                value  += fromCodePoint(escape.cp);
+                pos     = escape.end;
+                escaped = true;
+                first   = false;
+
+                continue name;
+            }
+
+            cp   = codePointAt(source, pos);
+            size = cp > 0xFFFF ? 2 : 1;
+
+            if(!(first ? isIdentifierStart(cp) : isIdentifierPart(cp)))
+                break name;
+
+            value += source.slice(pos, pos + size);
+            pos   += size;
+            first  = false;
+        }
+
+        token = this.make(type, value, cursor.pos, pos, cursor);
+        token.escaped = escaped;
+
+        return token;
+    };
+
+    /*
+     * Lexer.prototype.readDigits
+     * Digits of `radix` from `pos`, with numeric separators where `separators` is
+     * true. A separator must sit between two digits (§12.9.3). For radix 36, a
+     * final "_n" not followed by an identifier character is left unread: it is the
+     * BigInt suffix (GRAMMAR.md §5.3).
+     * Output: { digits, end } — digits without separators
+     */
+    Lexer.prototype.readDigits = function(pos /*:number*/, radix /*:number*/, separators /*:boolean*/) /*:object*/ {
+        var source = this.source
+            , start  = pos
+            , digits = '';
+
+        digits: while(pos < this.length) {
+            var code = source.charCodeAt(pos);
+
+            if(digitValue(code) < radix) {
+                digits += source.charAt(pos);
+                ++pos;
+
+                continue digits;
+            }
+
+            if(code !== 95 || !separators)
+                break digits;
+
+            if(radix === 36 && source.charCodeAt(pos + 1) === 110 && !(pos + 2 < this.length && isIdentifierPart(codePointAt(source, pos + 2))))
+                break digits;
+
+            if(pos === start || digitValue(source.charCodeAt(pos + 1)) >= radix)
+                this.fail("A numeric separator must sit between two digits", pos);
+
+            ++pos;
+        }
+
+        return { digits: digits, end: pos };
+    };
+
+    /*
+     * Lexer.prototype.readNumber
+     * A NumericLiteral (§12.9.3, plus legacy octal and leading-zero decimals from
+     * §B.1.1 in sloppy code) or one of the ESX forms in GRAMMAR.md §5.3. Number
+     * tokens carry: value (Number), raw, radix, form; BigInt tokens carry value
+     * (the exact decimal digit string) and raw.
+     */
+    Lexer.prototype.readNumber = function(cursor /*:object*/) /*:object*/ {
+        var source = this.source
+            , start  = cursor.pos
+            , code   = source.charCodeAt(start)
+            , next   = source.charCodeAt(start + 1)
+            , radix  = 10
+            , form   = 'decimal'
+            , pos    = start
+            , integer, fraction = '', exponent = '', bigint = false, value, token, read, prefix;
+
+        if(code === 48 && (next === 120 || next === 88 || next === 111 || next === 79 || next === 98 || next === 66 || (next === 95 && this.radix36))) {
+            prefix = next === 95 ? '_' : source.charAt(start + 1).toLowerCase();
+            radix  = { 'x': 16, 'o': 8, 'b': 2, '_': 36 }[prefix];
+            form   = { 'x': 'hex', 'o': 'octal', 'b': 'binary', '_': 'radix36' }[prefix];
+            read   = this.readDigits(start + 2, radix, true);
+
+            if(!read.digits.length)
+                this.fail("Expected digits after '0" + prefix + "'", start + 2);
+
+            integer = read.digits;
+            pos     = read.end;
+
+            // A radix fraction (GRAMMAR.md §5.3): in hex, only when the digits after
+            // '.' are not followed by an identifier character, so 0xF.constructor stays
+            // member access; in base 36, '.' always starts a fraction.
+            if(source.charCodeAt(pos) === 46 && this.radixFractions && digitValue(source.charCodeAt(pos + 1)) < radix) {
+                var after = this.readDigits(pos + 1, radix, true);
+
+                if(radix === 36 || !(after.end < this.length && isIdentifierPart(codePointAt(source, after.end)))) {
+                    fraction = after.digits;
+                    pos      = after.end;
+                }
+            }
+
+            if(radix === 36 && source.charCodeAt(pos) === 95 && source.charCodeAt(pos + 1) === 110) {
+                bigint = true;
+                pos   += 2;
+            } else if(radix !== 36 && source.charCodeAt(pos) === 110) {
+                bigint = true;
+                ++pos;
+            }
+
+            if(bigint && fraction.length)
+                this.fail("A BigInt literal cannot have a fractional part", start);
+        } else if(code === 48 && digitValue(next) < 10) {
+            // Legacy octal (07) and leading-zero decimal (08) literals, sloppy code only.
+            read = this.readDigits(start + 1, 10, false);
+            pos  = read.end;
+
+            if(this.strict)
+                this.fail("Octal literals and leading zeros are not allowed in strict mode", start);
+
+            if(/^[0-7]+$/.test(read.digits)) {
+                radix   = 8;
+                form    = 'legacy-octal';
+                integer = read.digits;
+            } else {
+                form    = 'leading-zero';
+                integer = '0' + read.digits;
+                pos     = this.readDecimalTail(pos, cursor, false);
+                fraction = this.tail.fraction;
+                exponent = this.tail.exponent;
+            }
+
+            if(source.charCodeAt(pos) === 95)
+                this.fail("A numeric separator cannot follow a leading zero", pos);
+        } else {
+            if(code === 46) {
+                integer = '';
+            } else {
+                read    = this.readDigits(start, 10, true);
+                integer = read.digits;
+                pos     = read.end;
+
+                if(integer.length > 1 && integer.charAt(0) === '0')
+                    this.fail("A numeric separator cannot follow a leading zero", start + 1);
+            }
+
+            if(source.charCodeAt(pos) === 110 && code !== 46) {
+                bigint = true;
+                ++pos;
+            } else {
+                pos      = this.readDecimalTail(pos, cursor, true);
+                fraction = this.tail.fraction;
+                exponent = this.tail.exponent;
+            }
+        }
+
+        if(pos < this.length && (isIdentifierStart(codePointAt(source, pos)) || digitValue(source.charCodeAt(pos)) < 10 || source.charCodeAt(pos) === 92))
+            this.fail("An identifier or digit cannot directly follow a number", pos);
+
+        if(bigint) {
+            token = this.make('bigint', natToDecimal(natFromDigits(integer, radix)), start, pos, cursor);
+            token.raw = source.slice(start, pos);
+
+            return token;
+        }
+
+        value = this.numberValue(integer, fraction, exponent, radix, start);
+        token = this.make('number', value, start, pos, cursor);
+        token.raw      = source.slice(start, pos);
+        token.radix    = radix;
+        token.form     = form;
+        token.fraction = radix !== 10 && fraction.length > 0;
+
+        return token;
+    };
+
+    /*
+     * Lexer.prototype.readDecimalTail
+     * The optional ".digits" and "e±digits" of a decimal literal. Leaves the parts
+     * in this.tail and returns the end position.
+     */
+    Lexer.prototype.readDecimalTail = function(pos /*:number*/, cursor /*:object*/, separators /*:boolean*/) /*:number*/ {
+        var source = this.source
+            , tail = { fraction: '', exponent: '' }
+            , read, sign;
+
+        if(source.charCodeAt(pos) === 46) {
+            read = this.readDigits(pos + 1, 10, separators);
+            tail.fraction = read.digits;
+            pos = read.end;
+        }
+
+        if(source.charCodeAt(pos) === 101 || source.charCodeAt(pos) === 69) {
+            sign = source.charAt(pos + 1);
+            read = this.readDigits(pos + (sign === '+' || sign === '-' ? 2 : 1), 10, separators);
+
+            if(!read.digits.length)
+                this.fail("Expected digits in the exponent", pos);
+
+            tail.exponent = (sign === '-' ? '-' : '') + read.digits;
+            pos = read.end;
+        }
+
+        this.tail = tail;
+
+        return pos;
+    };
+
+    /*
+     * Lexer.prototype.numberValue
+     * The Number a literal denotes: the exact value rounded to the nearest Number,
+     * ties to even (§12.9.3.3). Radix fractions are N / radix^k, exact only while
+     * both fit in 2^53 (GRAMMAR.md §5.3); longer ones are rejected rather than
+     * rounded twice.
+     */
+    Lexer.prototype.numberValue = function(integer /*:string*/, fraction /*:string*/, exponent /*:string*/, radix /*:number*/, start /*:number*/) /*:number*/ {
+        var numerator, denominator;
+
+        if(radix === 10)
+            return parseFloat((integer.length ? integer : '0') + (fraction.length ? '.' + fraction : '') + (exponent.length ? 'e' + exponent : ''));
+
+        if(!fraction.length)
+            return natToNumber(natFromDigits(integer, radix));
+
+        numerator   = natFromDigits(integer + fraction, radix);
+        denominator = natFromDigits('1' + repeat('0', fraction.length), radix);
+
+        if(!natIsSafe(numerator) || !natIsSafe(denominator))
+            throw inputError(UnsupportedError, "This radix fraction has too many digits to round exactly", this.source, start, null, null);
+
+        return natToNumber(numerator) / natToNumber(denominator);
+    };
+
+    /*
+     * Lexer.prototype.readEscape
+     * One escape sequence in a string or template, starting at the backslash.
+     * Output: { text, end, octal, invalid } — `text` is the cooked text (null when
+     * the escape is not valid), `octal` marks legacy octal and \8 \9 escapes (an
+     * error in strict code and in templates), `invalid` marks malformed \x / \u.
+     */
+    Lexer.prototype.readEscape = function(pos /*:number*/, cursor /*:object*/) /*:object*/ {
+        var source = this.source
+            , code   = source.charCodeAt(pos + 1)
+            , simple = { 98: '\b', 102: '\f', 110: '\n', 114: '\r', 116: '\t', 118: '\x0B' }
+            , escape, value;
+
+        if(pos + 1 >= this.length)
+            return { text: null, end: pos + 1, octal: false, invalid: true };
+
+        if(own(simple, code))
+            return { text: simple[code], end: pos + 2, octal: false, invalid: false };
+
+        if(isLineBreak(code)) {
+            // LineContinuation: the escaped line break adds nothing.
+            var end = pos + 2;
+
+            if(code === 13 && source.charCodeAt(end) === 10)
+                ++end;
+
+            ++cursor.line;
+            cursor.lineStart = end;
+
+            return { text: '', end: end, octal: false, invalid: false };
+        }
+
+        if(code === 120) {                                          // \xHH
+            var high = digitValue(source.charCodeAt(pos + 2))
+                , low  = digitValue(source.charCodeAt(pos + 3));
+
+            if(high > 15 || low > 15)
+                return { text: null, end: pos + 2, octal: false, invalid: true };
+
+            return { text: fromCharCode(high * 16 + low), end: pos + 4, octal: false, invalid: false };
+        }
+
+        if(code === 117) {                                          // \u
+            escape = this.readEscapedCodePoint(pos);
+
+            if(escape == null)
+                return { text: null, end: pos + 2, octal: false, invalid: true };
+
+            return { text: fromCodePoint(escape.cp), end: escape.end, octal: false, invalid: false };
+        }
+
+        if(code === 48 && digitValue(source.charCodeAt(pos + 2)) >= 10)
+            return { text: '\0', end: pos + 2, octal: false, invalid: false };
+
+        if(code >= 48 && code <= 55) {
+            // Legacy octal escape (§B.1.2): up to three digits, at most \377.
+            var digits = source.charAt(pos + 1)
+                , next   = source.charCodeAt(pos + 2);
+
+            if(next >= 48 && next <= 55) {
+                digits += source.charAt(pos + 2);
+
+                if(code <= 51 && source.charCodeAt(pos + 3) >= 48 && source.charCodeAt(pos + 3) <= 55)
+                    digits += source.charAt(pos + 3);
+            }
+
+            value = parseInt(digits, 8);
+
+            return { text: fromCharCode(value), end: pos + 1 + digits.length, octal: true, invalid: false };
+        }
+
+        if(code === 56 || code === 57)
+            return { text: source.charAt(pos + 1), end: pos + 2, octal: true, invalid: false };
+
+        // Any other character escapes to itself (a surrogate pair stays whole).
+        value = codePointAt(source, pos + 1);
+
+        return { text: fromCodePoint(value), end: pos + 1 + (value > 0xFFFF ? 2 : 1), octal: false, invalid: false };
+    };
+
+    /*
+     * Lexer.prototype.readString
+     * A StringLiteral (§12.9.4). Tokens carry value (cooked), raw, quote, and
+     * octal (true if it used a legacy octal or \8 \9 escape, which "use strict"
+     * found later in the same prologue must still reject).
+     */
+    Lexer.prototype.readString = function(cursor /*:object*/, quote /*:number*/) /*:object*/ {
+        var source = this.source
+            , start  = cursor.pos
+            , pos    = start + 1
+            , value  = ''
+            , octal  = false
+            , first  = { line: cursor.line, lineStart: cursor.lineStart, nl: cursor.nl }
+            , token, code, escape, chunk = pos;
+
+        string: while(true) {
+            if(pos >= this.length)
+                this.fail("Unterminated string", start);
+
+            code = source.charCodeAt(pos);
+
+            if(code === quote)
+                break string;
+
+            if(code === 10 || code === 13)
+                this.fail("Unterminated string", start);
+
+            if(code !== 92) {
+                ++pos;
+
+                continue string;
+            }
+
+            value += source.slice(chunk, pos);
+            escape = this.readEscape(pos, cursor);
+
+            if(escape.invalid)
+                this.fail("Invalid escape sequence", pos);
+
+            if(escape.octal) {
+                if(this.strict)
+                    this.fail("Octal escape sequences are not allowed in strict mode", pos);
+
+                octal = true;
+            }
+
+            value += escape.text;
+            pos    = escape.end;
+            chunk  = pos;
+        }
+
+        value += source.slice(chunk, pos);
+
+        token = this.make('string', value, start, pos + 1, first);
+        token.raw          = source.slice(start, pos + 1);
+        token.quote        = source.charAt(start);
+        token.octal        = octal;
+        token.endLine      = cursor.line;
+        token.endLineStart = cursor.lineStart;
+
+        return token;
+    };
+
+    /*
+     * Lexer.prototype.readRawString
+     * The RawStringLiteral after '~=' (GRAMMAR.md §6.4): every character up to the
+     * matching quote is kept as written, backslashes included.
+     */
+    Lexer.prototype.readRawString = function(state /*:object*/) /*:object*/ {
+        var cursor = { pos: state.pos, line: state.line, lineStart: state.lineStart, nl: false }
+            , source = this.source
+            , start, quote, pos, token;
+
+        this.skipTrivia(cursor);
+        start = cursor.pos;
+        quote = source.charCodeAt(start);
+
+        if(quote !== 34 && quote !== 39)
+            this.fail("'~=' must be followed by a string literal", start);
+
+        raw: for(pos = start + 1; ; ++pos) {
+            if(pos >= this.length || isLineBreak(source.charCodeAt(pos)))
+                this.fail("Unterminated raw string", start);
+
+            if(source.charCodeAt(pos) === quote)
+                break raw;
+        }
+
+        token = this.make('string', source.slice(start + 1, pos), start, pos + 1, cursor);
+        token.raw    = source.slice(start, pos + 1);
+        token.quote  = source.charAt(start);
+        token.octal  = false;
+        token.rawString = true;
+
+        return token;
+    };
+
+    /*
+     * Lexer.prototype.readTemplate
+     * One template chunk (§12.9.6): the head after '`', or a middle or tail after
+     * the '}' that closes a substitution. Tokens carry cooked (null when an escape
+     * is invalid — allowed only in tagged templates), raw, tail (true when the
+     * chunk ends the template), and badEscape (the position of the first invalid
+     * escape). Carriage returns are normalized to LF in both cooked and raw text.
+     */
+    Lexer.prototype.readTemplate = function(cursor /*:object*/, pos /*:number*/, start /*:number*/) /*:object*/ {
+        var source    = this.source
+            , first     = { line: cursor.line, lineStart: cursor.lineStart, nl: cursor.nl }
+            , cooked    = ''
+            , raw       = ''
+            , chunk     = pos
+            , badEscape = -1
+            , tail      = true
+            , code, escape, token;
+
+        template: while(true) {
+            if(pos >= this.length)
+                this.fail("Unterminated template literal", start);
+
+            code = source.charCodeAt(pos);
+
+            if(code === 96)
+                break template;
+
+            if(code === 36 && source.charCodeAt(pos + 1) === 123) {
+                tail = false;
+
+                break template;
+            }
+
+            if(code === 92) {
+                raw += source.slice(chunk, pos);
+
+                if(cooked != null)
+                    cooked += source.slice(chunk, pos);
+
+                escape = this.readEscape(pos, cursor);
+
+                if(escape.invalid || escape.octal) {
+                    if(badEscape < 0)
+                        badEscape = pos;
+
+                    cooked = null;
+                } else if(cooked != null) {
+                    cooked += escape.text;
+                }
+
+                raw += source.slice(pos, escape.end).replace(/\r\n?/g, function($0, $$, $_) {
+                    return '\n';
+                });
+                pos   = escape.end;
+                chunk = pos;
+
+                continue template;
+            }
+
+            if(isLineBreak(code)) {
+                raw += source.slice(chunk, pos);
+
+                if(cooked != null)
+                    cooked += source.slice(chunk, pos);
+
+                if(code === 13) {
+                    if(source.charCodeAt(pos + 1) === 10)
+                        ++pos;
+
+                    raw += '\n';
+
+                    if(cooked != null)
+                        cooked += '\n';
+
+                    chunk = pos + 1;
+                } else {
+                    chunk = pos;
+                }
+
+                ++pos;
+                ++cursor.line;
+                cursor.lineStart = pos;
+
+                continue template;
+            }
+
+            ++pos;
+        } // :template
+
+        raw += source.slice(chunk, pos);
+
+        if(cooked != null)
+            cooked += source.slice(chunk, pos);
+
+        token = this.make('template', raw, start, pos + (tail ? 1 : 2), first);
+        token.cooked       = cooked;
+        token.raw          = raw;
+        token.tail         = tail;
+        token.badEscape    = badEscape;
+        token.endLine      = cursor.line;
+        token.endLineStart = cursor.lineStart;
+
+        return token;
+    };
+
+    /*
+     * Lexer.prototype.continueTemplate
+     * Reads the template chunk after the '}' that ends a substitution. `state`
+     * points just past that '}'.
+     */
+    Lexer.prototype.continueTemplate = function(state /*:object*/, brace /*:number*/) /*:object*/ {
+        var cursor = { pos: state.pos, line: state.line, lineStart: state.lineStart, nl: false };
+
+        return this.readTemplate(cursor, state.pos, brace);
+    };
+
+    /*
+     * Lexer.prototype.readRegex
+     * A RegularExpressionLiteral (§12.9.5): the body up to the closing '/', which
+     * does not count inside a class, then the flags. Tokens carry pattern and
+     * flags; the pattern itself is validated by the parser (parsePattern).
+     */
+    Lexer.prototype.readRegex = function(cursor /*:object*/) /*:object*/ {
+        var source  = this.source
+            , start   = cursor.pos
+            , pos     = start + 1
+            , inClass = false
+            , flags, token, code, bodyEnd;
+
+        body: while(true) {
+            if(pos >= this.length || isLineBreak(source.charCodeAt(pos)))
+                this.fail("Unterminated regular expression", start);
+
+            code = source.charCodeAt(pos);
+
+            if(code === 92) {
+                if(pos + 1 >= this.length || isLineBreak(source.charCodeAt(pos + 1)))
+                    this.fail("Unterminated regular expression", start);
+
+                pos += 2;
+
+                continue body;
+            }
+
+            if(code === 91) {
+                inClass = true
+            } else if(code === 93) {
+                inClass = false
+            } else if(code === 47 && !inClass) {
+                bodyEnd = pos;
+
+                break body;
+            }
+
+            ++pos;
+        }
+
+        flags = '';
+
+        flags: for(++pos; pos < this.length; ++pos) {
+            code = codePointAt(source, pos);
+
+            if(code === 92)
+                this.fail("Escape sequences are not allowed in regular expression flags", pos);
+
+            if(!isIdentifierPart(code))
+                break flags;
+
+            if(!/^[dgimsuvy]$/.test(source.charAt(pos)) || flags.indexOf(source.charAt(pos)) >= 0)
+                this.fail("Invalid regular expression flag '" + source.charAt(pos) + "'", pos);
+
+            flags += source.charAt(pos);
+        }
+
+        if(flags.indexOf('u') >= 0 && flags.indexOf('v') >= 0)
+            this.fail("A regular expression cannot use both the 'u' and 'v' flags", start);
+
+        token = this.make('regex', source.slice(start, pos), start, pos, cursor);
+        token.pattern = source.slice(start + 1, bodyEnd);
+        token.flags   = flags;
+
+        return token;
+    };
+
+    // ================================================================
+    // 4. Parser
+    // ================================================================
+
+    // ---- 4a. Regular expression patterns ----
+    // A pattern is parsed into a small tree, so the regex lowering (section 6)
+    // can rewrite it and report exactly which features it uses. Node kinds:
+    //   disjunction { alternatives }      alternative { terms }
+    //   char { cp }                       dot
+    //   class { negated, items }          range { from, to }   (inside a class)
+    //   escape { letter }                 (\d \D \w \W \s \S, and \b \B as assertions)
+    //   property { negated, name }        (\p{…} \P{…})
+    //   group { capturing, name, index, body, add, remove }
+    //   look { behind, negated, body }    backref { index, name }
+    //   anchor { value }                  ('^' or '$')
+    //   quantifier { body, min, max, greedy }
+    //   set { raw }                       (a v-flag class, kept whole)
+
+    /*
+     * PatternParser
+     * ECMA-262 §22.2.1 with Annex B (§B.1.2) for patterns without the u or v flag.
+     *
+     * Input:  text  — the pattern source between the slashes
+     *         flags — the literal's flags
+     *         named — true for the second parse of a pattern with named groups,
+     *                 where \k must be a valid backreference (§22.2.3.4 ParsePattern)
+     *         fail  — function(message, offset) that throws
+     */
+    function PatternParser(text /*:string*/, flags /*:string*/, named /*:boolean*/, fail /*:function*/) {
+        this.text     = text;
+        this.pos      = 0;
+        this.unicode  = flags.indexOf('u') >= 0 || flags.indexOf('v') >= 0;
+        this.sets     = flags.indexOf('v') >= 0;
+        this.named    = named;
+        this.fail     = fail;
+        this.groups   = 0;
+        this.names    = [];
+        this.refs     = [];
+        this.path     = [];
+        this.counter  = 0;
+        this.features = {};
+    }
+
+    /*
+     * PatternParser.prototype.parse
+     * The whole pattern. Named backreferences are checked once every group is known.
+     * Output: { tree, groups, names, features }
+     */
+    PatternParser.prototype.parse = function() /*:object*/ {
+        var tree = this.disjunction();
+
+        if(this.pos < this.text.length)
+            this.fail(this.text.charAt(this.pos) === ')' ? "Unmatched ')'" : "Unexpected '" + this.text.charAt(this.pos) + "'", this.pos);
+
+        refs: for(var index = 0; index < this.refs.length; ++index) {
+            var ref = this.refs[index];
+
+            if(!this.hasName(ref.name))
+                this.fail("Undefined group name '" + ref.name + "'", ref.at);
+        }
+
+        return { tree: tree, groups: this.groups, names: this.names, features: this.features };
+    };
+
+    /*
+     * PatternParser.prototype.hasName
+     * True when some group in the pattern has this name.
+     */
+    PatternParser.prototype.hasName = function(name /*:string*/) /*:boolean*/ {
+        for(var index = 0; index < this.names.length; ++index)
+            if(this.names[index].name === name)
+                return true;
+
+        return false;
+    };
+
+    /*
+     * PatternParser.prototype.peek / eat
+     * The code point at the cursor (-1 at the end); consume one expected character.
+     */
+    PatternParser.prototype.peek = function() /*:number*/ {
+        return this.pos < this.text.length ? codePointAt(this.text, this.pos) : -1;
+    };
+
+    PatternParser.prototype.eat = function(char /*:string*/) /*:boolean*/ {
+        if(this.text.charAt(this.pos) !== char)
+            return false;
+
+        ++this.pos;
+
+        return true;
+    };
+
+    /*
+     * PatternParser.prototype.disjunction
+     * Alternatives separated by '|'. Each alternative records its place in
+     * this.path, so a duplicate group name is allowed only in a different
+     * alternative of a common disjunction (ES2025 §22.2.1.1).
+     */
+    PatternParser.prototype.disjunction = function() /*:object*/ {
+        var id           = ++this.counter
+            , alternatives = []
+            , index        = 0;
+
+        alternatives: while(true) {
+            this.path.push(id + ':' + index);
+            alternatives.push(this.alternative());
+            this.path.pop();
+
+            if(!this.eat('|'))
+                break alternatives;
+
+            ++index;
+        }
+
+        return { kind: 'disjunction', alternatives: alternatives };
+    };
+
+    /*
+     * PatternParser.prototype.alternative
+     * Terms up to the next '|' or ')'.
+     */
+    PatternParser.prototype.alternative = function() /*:object*/ {
+        var terms = [];
+
+        while(this.pos < this.text.length && this.text.charAt(this.pos) !== '|' && this.text.charAt(this.pos) !== ')')
+            terms.push(this.term());
+
+        return { kind: 'alternative', terms: terms };
+    };
+
+    /*
+     * PatternParser.prototype.term
+     * An assertion or an atom, with its quantifier. Annex B lets a lookahead be
+     * quantified in non-unicode patterns.
+     */
+    PatternParser.prototype.term = function() /*:object*/ {
+        var start = this.pos
+            , atom  = this.atom()
+            , quantifier;
+
+        quantifier = this.quantifier(start);
+
+        if(quantifier == null)
+            return atom;
+
+        if(atom.kind === 'anchor' || (atom.kind === 'escape' && (atom.letter === 'b' || atom.letter === 'B')) || (atom.kind === 'look' && (atom.behind || this.unicode)))
+            this.fail("Nothing to repeat", start);
+
+        quantifier.body = atom;
+
+        return quantifier;
+    };
+
+    /*
+     * PatternParser.prototype.quantifier
+     * '*', '+', '?' or a braced count, then an optional '?' for lazy matching.
+     * Returns null when none follows. Annex B reads a '{' that starts no
+     * quantifier as a literal character.
+     */
+    PatternParser.prototype.quantifier = function(atomStart /*:number*/) /*:?object*/ {
+        var char = this.text.charAt(this.pos)
+            , min, max, braced;
+
+        if(char === '*') {
+            min = 0;
+            max = -1;
+        } else if(char === '+') {
+            min = 1;
+            max = -1;
+        } else if(char === '?') {
+            min = 0;
+            max = 1;
+        } else if(char === '{') {
+            braced = /^\{(\d+)(,(\d*))?\}/.exec(this.text.slice(this.pos));
+
+            if(braced == null) {
+                if(this.unicode)
+                    this.fail("Incomplete quantifier", this.pos);
+
+                return null;
+            }
+
+            min = parseInt(braced[1], 10);
+            max = braced[2] == null || braced[2] === '' ? min : (braced[3] === '' ? -1 : parseInt(braced[3], 10));
+
+            if(max >= 0 && max < min)
+                this.fail("Numbers out of order in {} quantifier", this.pos);
+
+            this.pos += braced[0].length - 1;
+        } else {
+            return null;
+        }
+
+        if(atomStart === this.pos)
+            this.fail("Nothing to repeat", this.pos);
+
+        ++this.pos;
+
+        return { kind: 'quantifier', body: null, min: min, max: max, greedy: !this.eat('?') };
+    };
+
+    /*
+     * PatternParser.prototype.atom
+     * One atom or assertion (§22.2.1 Term and Atom; §B.1.2 ExtendedAtom).
+     */
+    PatternParser.prototype.atom = function() /*:object*/ {
+        var start = this.pos
+            , char  = this.text.charAt(this.pos)
+            , cp;
+
+        switch(char) {
+            case '^':
+            case '$': {
+                ++this.pos;
+
+                return { kind: 'anchor', value: char };
+            } break;
+
+            case '.': {
+                ++this.pos;
+                this.features.dot = true;
+
+                return { kind: 'dot' };
+            } break;
+
+            case '(': {
+                return this.group()
+            } break;
+
+            case '[': {
+                return this.characterClass()
+            } break;
+
+            case '\\': {
+                return this.atomEscape()
+            } break;
+
+            case '*':
+            case '+':
+            case '?': {
+                this.fail("Nothing to repeat", start)
+            } break;
+
+            case '{': {
+                if(this.unicode || /^\{\d+(,\d*)?\}/.test(this.text.slice(this.pos)))
+                    this.fail("Nothing to repeat", start);
+            } break;
+
+            case '}':
+            case ']': {
+                if(this.unicode)
+                    this.fail("Lone '" + char + "' in a unicode pattern", start);
+            } break;
+        } // :switch char
+
+        cp = this.peek();
+        this.pos += cp > 0xFFFF ? 2 : 1;
+
+        if(cp > 0xFFFF)
+            this.features.astral = true;
+
+        return { kind: 'char', cp: cp };
+    };
+
+    /*
+     * PatternParser.prototype.group
+     * Capturing, named, non-capturing, modifier, and lookaround groups.
+     */
+    PatternParser.prototype.group = function() /*:object*/ {
+        var start = this.pos
+            , node, rest, match, added, removed;
+
+        ++this.pos;
+
+        if(!this.eat('?')) {
+            node = { kind: 'group', capturing: true, name: null, index: ++this.groups, body: null, add: '', remove: '' };
+            node.body = this.disjunction();
+
+            if(!this.eat(')'))
+                this.fail("Unterminated group", start);
+
+            return node;
+        }
+
+        rest = this.text.slice(this.pos);
+
+        if(rest.charAt(0) === '=' || rest.charAt(0) === '!' || rest.slice(0, 2) === '<=' || rest.slice(0, 2) === '<!') {
+            node = { kind: 'look', behind: rest.charAt(0) === '<', negated: false, body: null };
+            node.negated = rest.charAt(node.behind ? 1 : 0) === '!';
+            this.pos += node.behind ? 2 : 1;
+
+            if(node.behind)
+                this.features.lookbehind = true;
+
+            node.body = this.disjunction();
+
+            if(!this.eat(')'))
+                this.fail("Unterminated group", start);
+
+            return node;
+        }
+
+        if(rest.charAt(0) === '<') {
+            ++this.pos;
+            node = { kind: 'group', capturing: true, name: this.groupName(), index: ++this.groups, body: null, add: '', remove: '' };
+            this.features.namedGroups = true;
+            this.declareName(node.name, start);
+            node.body = this.disjunction();
+
+            if(!this.eat(')'))
+                this.fail("Unterminated group", start);
+
+            return node;
+        }
+
+        // (?:…) and the ES2025 pattern modifiers (?ims-ims:…)
+        match = /^([ims]*)(-([ims]*))?:/.exec(rest);
+
+        if(match == null)
+            this.fail("Invalid group", start);
+
+        // JScript reports a group that did not take part as '' rather than
+        // undefined (jscript-quirks.js, regex-unmatched-group), so the '-' is
+        // found in the text instead of from match[2].
+        added   = match[1];
+        removed = match[3] || '';
+
+        if(rest.charAt(added.length) === '-' && !added.length && !removed.length)
+            this.fail("Invalid regular expression modifiers", start);
+
+        modifiers: for(var index = 0; index < (added + removed).length; ++index) {
+            var flag = (added + removed).charAt(index);
+
+            if((added + removed).indexOf(flag) !== index)
+                this.fail("Repeated flag '" + flag + "' in modifiers", start);
+        }
+
+        if(added.length || removed.length)
+            this.features.modifiers = true;
+
+        this.pos += match[0].length;
+        node = { kind: 'group', capturing: false, name: null, index: 0, body: null, add: added, remove: removed };
+        node.body = this.disjunction();
+
+        if(!this.eat(')'))
+            this.fail("Unterminated group", start);
+
+        return node;
+    };
+
+    /*
+     * PatternParser.prototype.groupName
+     * A RegExpIdentifierName up to '>' (§22.2.1 GroupName); escapes are allowed.
+     */
+    PatternParser.prototype.groupName = function() /*:string*/ {
+        var start = this.pos
+            , name  = ''
+            , cp;
+
+        name: while(true) {
+            if(this.eat('>'))
+                break name;
+
+            if(this.text.charAt(this.pos) === '\\') {
+                cp = this.unicodeEscape(true);
+
+                if(cp < 0)
+                    this.fail("Invalid escape in group name", this.pos);
+            } else {
+                cp = this.peek();
+                this.pos += cp > 0xFFFF ? 2 : 1;
+            }
+
+            if(cp < 0 || !(name.length ? isIdentifierPart(cp) : isIdentifierStart(cp)))
+                this.fail("Invalid group name", start);
+
+            name += fromCodePoint(cp);
+        }
+
+        if(!name.length)
+            this.fail("Empty group name", start);
+
+        return name;
+    };
+
+    /*
+     * PatternParser.prototype.declareName
+     * Records a group name, rejecting a duplicate unless the two groups sit in
+     * different alternatives of a common disjunction.
+     */
+    PatternParser.prototype.declareName = function(name /*:string*/, at /*:number*/) /*:void*/ {
+        var path = this.path.slice(0);
+
+        names: for(var index = 0; index < this.names.length; ++index) {
+            var other = this.names[index]
+                , apart = false;
+
+            if(other.name !== name)
+                continue names;
+
+            levels: for(var level = 0; level < path.length && level < other.path.length; ++level) {
+                if(path[level] === other.path[level])
+                    continue levels;
+
+                apart = path[level].split(':')[0] === other.path[level].split(':')[0];
+
+                break levels;
+            }
+
+            if(!apart)
+                this.fail("Duplicate group name '" + name + "'", at);
+        }
+
+        this.names.push({ name: name, path: path });
+    };
+
+    /*
+     * PatternParser.prototype.unicodeEscape
+     * At a backslash: reads \uXXXX (joining a surrogate pair in unicode mode or in
+     * a group name) or \u{…} (unicode mode or group name only). Returns the code
+     * point, or -1 with the position unchanged when there is no valid escape.
+     */
+    PatternParser.prototype.unicodeEscape = function(inName /*:boolean*/) /*:number*/ {
+        var text  = this.text
+            , start = this.pos
+            , match, cp, low;
+
+        if(text.charAt(start + 1) !== 'u')
+            return -1;
+
+        if((this.unicode || inName) && text.charAt(start + 2) === '{') {
+            match = /^\\u\{([0-9a-fA-F]+)\}/.exec(text.slice(start));
+
+            if(match == null || parseInt(match[1], 16) > 0x10FFFF)
+                return -1;
+
+            this.pos += match[0].length;
+
+            return parseInt(match[1], 16);
+        }
+
+        match = /^\\u([0-9a-fA-F]{4})/.exec(text.slice(start));
+
+        if(match == null)
+            return -1;
+
+        cp = parseInt(match[1], 16);
+        this.pos += 6;
+
+        if((this.unicode || inName) && cp >= 0xD800 && cp <= 0xDBFF) {
+            match = /^\\u([dD][c-fC-F][0-9a-fA-F]{2})/.exec(text.slice(this.pos));
+
+            if(match != null) {
+                low = parseInt(match[1], 16);
+                this.pos += 6;
+                cp = (cp - 0xD800) * 0x400 + (low - 0xDC00) + 0x10000;
+            }
+        }
+
+        return cp;
+    };
+
+    /*
+     * PatternParser.prototype.atomEscape
+     * A backslash outside a class: a backreference, a class escape, a property
+     * escape, or a character escape.
+     */
+    PatternParser.prototype.atomEscape = function() /*:object*/ {
+        var start = this.pos
+            , text  = this.text
+            , next  = text.charAt(start + 1)
+            , match, number, name;
+
+        if(start + 1 >= text.length)
+            this.fail("\\ at end of pattern", start);
+
+        if(next === 'b' || next === 'B') {
+            this.pos += 2;
+
+            return { kind: 'escape', letter: next };
+        }
+
+        if(/[1-9]/.test(next)) {
+            match  = /^\\(\d+)/.exec(text.slice(start));
+            number = parseInt(match[1], 10);
+
+            // Annex B: a number above the group count is not a backreference; it reads
+            // as a legacy octal escape, or as an identity escape for 8 and 9.
+            if(this.unicode || number <= this.countGroups()) {
+                if(number > this.countGroups())
+                    this.fail("Invalid backreference \\" + number, start);
+
+                this.pos += match[0].length;
+
+                return { kind: 'backref', index: number, name: null };
+            }
+        }
+
+        if(next === 'k' && (this.unicode || this.named)) {
+            this.pos += 2;
+
+            if(!this.eat('<'))
+                this.fail("Invalid named backreference", start);
+
+            name = this.groupName();
+            this.refs.push({ name: name, at: start });
+
+            return { kind: 'backref', index: 0, name: name };
+        }
+
+        if((next === 'p' || next === 'P') && this.unicode)
+            return this.propertyEscape();
+
+        if(/[dDwWsS]/.test(next)) {
+            this.pos += 2;
+
+            return { kind: 'escape', letter: next };
+        }
+
+        return { kind: 'char', cp: this.characterEscape(false) };
+    };
+
+    /*
+     * PatternParser.prototype.propertyEscape
+     * \p{…} or \P{…}. Property names are checked for shape only; the feature check
+     * rejects every property escape as unsupported (CONTRACT.md §5).
+     */
+    PatternParser.prototype.propertyEscape = function() /*:object*/ {
+        var match = /^\\([pP])\{([A-Za-z_]+(=[A-Za-z0-9_]+)?)\}/.exec(this.text.slice(this.pos));
+
+        if(match == null)
+            this.fail("Invalid property escape", this.pos);
+
+        this.pos += match[0].length;
+        this.features.properties = true;
+
+        return { kind: 'property', negated: match[1] === 'P', name: match[2] };
+    };
+
+    /*
+     * PatternParser.prototype.countGroups
+     * The number of capturing groups in the whole pattern, counted ahead of time
+     * because a backreference may come before its group.
+     */
+    PatternParser.prototype.countGroups = function() /*:number*/ {
+        var text    = this.text
+            , count   = 0
+            , inClass = false;
+
+        if(this.totalGroups != null)
+            return this.totalGroups;
+
+        scan: for(var index = 0; index < text.length; ++index) {
+            var char = text.charAt(index);
+
+            if(char === '\\') {
+                ++index;
+
+                continue scan;
+            }
+
+            if(char === '[') {
+                inClass = true
+            } else if(char === ']') {
+                inClass = false
+            } else if(char === '(' && !inClass && (text.charAt(index + 1) !== '?' || (text.charAt(index + 2) === '<' && !/[=!]/.test(text.charAt(index + 3))))) {
+                ++count
+            }
+        }
+
+        this.totalGroups = count;
+
+        return count;
+    };
+
+    /*
+     * PatternParser.prototype.characterEscape
+     * A character escape after a backslash (§22.2.1 CharacterEscape, plus the
+     * Annex B forms in non-unicode patterns). Returns the code point.
+     */
+    PatternParser.prototype.characterEscape = function(inClass /*:boolean*/) /*:number*/ {
+        var start  = this.pos
+            , text   = this.text
+            , next   = text.charAt(start + 1)
+            , simple = { 't': 9, 'n': 10, 'v': 11, 'f': 12, 'r': 13 }
+            , match, cp, letter;
+
+        if(own(simple, next)) {
+            this.pos += 2;
+
+            return simple[next];
+        }
+
+        if(next === 'c') {
+            letter = text.charAt(start + 2);
+
+            if(/[A-Za-z]/.test(letter) || (inClass && !this.unicode && /[0-9_]/.test(letter))) {
+                this.pos += 3;
+
+                return letter.charCodeAt(0) % 32;
+            }
+
+            if(this.unicode)
+                this.fail("Invalid \\c escape", start);
+
+            // Annex B: a '\' before a 'c' that starts no control escape is a backslash.
+            ++this.pos;
+
+            return 92;
+        }
+
+        if(next === '0' && !/[0-9]/.test(text.charAt(start + 2))) {
+            this.pos += 2;
+
+            return 0;
+        }
+
+        if(next === 'x') {
+            match = /^\\x([0-9a-fA-F]{2})/.exec(text.slice(start));
+
+            if(match != null) {
+                this.pos += 4;
+
+                return parseInt(match[1], 16);
+            }
+
+            if(this.unicode)
+                this.fail("Invalid \\x escape", start);
+
+            this.pos += 2;
+
+            return 120;
+        }
+
+        if(next === 'u') {
+            cp = this.unicodeEscape(false);
+
+            if(cp >= 0)
+                return cp;
+
+            if(this.unicode)
+                this.fail("Invalid \\u escape", start);
+
+            this.pos += 2;
+
+            return 117;
+        }
+
+        if(this.unicode) {
+            if(/[\^$\\.*+?()[\]{}|\/]/.test(next) || (inClass && next === '-')) {
+                this.pos += 2;
+
+                return next.charCodeAt(0);
+            }
+
+            this.fail("Invalid escape '\\" + next + "'", start);
+        }
+
+        // Annex B: legacy octal escapes, then identity escapes of any other character.
+        match = /^\\([0-3][0-7]{0,2}|[4-7][0-7]?)/.exec(text.slice(start));
+
+        if(match != null) {
+            this.pos += match[0].length;
+
+            return parseInt(match[1], 8);
+        }
+
+        cp = codePointAt(text, start + 1);
+        this.pos += 1 + (cp > 0xFFFF ? 2 : 1);
+
+        return cp;
+    };
+
+    /*
+     * PatternParser.prototype.characterClass
+     * A '[…]' class. In v mode the class is kept whole after its brackets are
+     * balanced: v-flag patterns are not supported (CONTRACT.md §5).
+     */
+    PatternParser.prototype.characterClass = function() /*:object*/ {
+        var start   = this.pos
+            , items   = []
+            , negated = false
+            , item, from, depth, char;
+
+        ++this.pos;
+
+        if(this.sets) {
+            depth = 1;
+
+            sets: while(depth > 0) {
+                if(this.pos >= this.text.length)
+                    this.fail("Unterminated character class", start);
+
+                char = this.text.charAt(this.pos);
+
+                if(char === '\\') {
+                    ++this.pos
+                } else if(char === '[') {
+                    ++depth
+                } else if(char === ']') {
+                    --depth
+                }
+
+                ++this.pos;
+            }
+
+            this.features.unicodeSets = true;
+
+            return { kind: 'set', raw: this.text.slice(start, this.pos) };
+        }
+
+        negated = this.eat('^');
+
+        items: while(true) {
+            if(this.pos >= this.text.length)
+                this.fail("Unterminated character class", start);
+
+            if(this.eat(']'))
+                break items;
+
+            item = this.classAtom();
+
+            if(this.text.charAt(this.pos) === '-' && this.pos + 1 < this.text.length && this.text.charAt(this.pos + 1) !== ']') {
+                ++this.pos;
+                from = item;
+                item = this.classAtom();
+
+                if(from.kind !== 'char' || item.kind !== 'char') {
+                    // Annex B: a range with a class escape at either end is the union of its parts.
+                    if(this.unicode)
+                        this.fail("Invalid character class range", start);
+
+                    items.push(from, { kind: 'char', cp: 45 }, item);
+
+                    continue items;
+                }
+
+                if(from.cp > item.cp)
+                    this.fail("Range out of order in character class", start);
+
+                items.push({ kind: 'range', from: from.cp, to: item.cp });
+
+                continue items;
+            }
+
+            items.push(item);
+        }
+
+        return { kind: 'class', negated: negated, items: items };
+    };
+
+    /*
+     * PatternParser.prototype.classAtom
+     * One character or class escape inside '[…]'; \b means backspace there.
+     */
+    PatternParser.prototype.classAtom = function() /*:object*/ {
+        var text = this.text
+            , cp, next, match;
+
+        if(text.charAt(this.pos) !== '\\') {
+            cp = codePointAt(text, this.pos);
+            this.pos += cp > 0xFFFF ? 2 : 1;
+
+            if(cp > 0xFFFF)
+                this.features.astral = true;
+
+            return { kind: 'char', cp: cp };
+        }
+
+        next = text.charAt(this.pos + 1);
+
+        if(next === 'b') {
+            this.pos += 2;
+
+            return { kind: 'char', cp: 8 };
+        }
+
+        if(/[dDwWsS]/.test(next)) {
+            this.pos += 2;
+
+            return { kind: 'escape', letter: next };
+        }
+
+        if((next === 'p' || next === 'P') && this.unicode)
+            return this.propertyEscape();
+
+        if(/[1-9]/.test(next)) {
+            if(this.unicode)
+                this.fail("Invalid class escape", this.pos);
+
+            // Annex B: in a class, a decimal escape is a legacy octal or identity escape.
+            match = /^\\([0-3][0-7]{0,2}|[4-7][0-7]?)/.exec(text.slice(this.pos));
+
+            if(match != null) {
+                this.pos += match[0].length;
+
+                return { kind: 'char', cp: parseInt(match[1], 8) };
+            }
+        }
+
+        return { kind: 'char', cp: this.characterEscape(true) };
+    };
+
+    /*
+     * parsePattern
+     * Validates a regular expression literal and returns its tree and features.
+     * A pattern without u or v that turns out to contain a named group is parsed
+     * again with \k reserved, as §22.2.3.4 ParsePattern requires.
+     */
+    function parsePattern(text /*:string*/, flags /*:string*/, fail /*:function*/) /*:object*/ {
+        var result = new PatternParser(text, flags, false, fail).parse();
+
+        if(flags.indexOf('u') < 0 && flags.indexOf('v') < 0 && result.names.length)
+            result = new PatternParser(text, flags, true, fail).parse();
+
+        return result;
+    }
+
+    // ---- 4b. Grammar tables ----
+
+    /*
+     * wordSet
+     * A lookup object from a space-separated word list.
+     */
+    function wordSet(text /*:string*/) /*:object*/ {
+        var words = text.split(' ')
+            , out   = {};
+
+        for(var index = 0; index < words.length; ++index)
+            out[words[index]] = true;
+
+        return out;
+    }
+
+    // ECMA-262 §12.7.2 reserved words, and those reserved only in strict code.
+    var KEYWORDS        = wordSet('break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with')
+        , STRICT_RESERVED = wordSet('implements interface let package private protected public static yield');
+
+    // Feature tags (GRAMMAR.md §9). Proposal tags are also banned by "ban proposals".
+    var FEATURE_TAGS = wordSet('accessors keyword-properties trailing-commas let-const arrows classes templates destructuring defaults rest spread object-shorthand for-of generators modules binary-octal unicode-escapes regex-es2015 exponent async object-spread regex-es2018 optional-catch optional-chaining nullish bigint logical-assignment numeric-separators class-fields top-level-await regex-es2022 regex-es2024 regex-es2025 import-attributes pipeline using radix-36 radix-fractions dot-assign raw-assign')
+        , PROPOSAL_TAGS = wordSet('pipeline using radix-36 radix-fractions dot-assign raw-assign');
+
+    // Flag names and the directive word each accepts (CONTRACT.md §4). Every feature
+    // tag can also be banned.
+    var FLAG_WORDS = { 'strict': 'use', 'module': 'use', 'es3': 'use', 'nan-nullish': 'use', 'global-scope': 'use', 'proposals': 'both', 'eval': 'ban', 'headers': 'ban' };
+
+    (function() {
+        for(var tag in FEATURE_TAGS)
+            if(own(FEATURE_TAGS, tag) && !own(FLAG_WORDS, tag))
+                FLAG_WORDS[tag] = 'ban';
+    })();
+
+    var FOREIGN_DIRECTIVES = { 'use asm': true, 'use client': true, 'use server': true };
+
+    // Binary operator precedence. '??' shares the level of '||'; mixing the two
+    // without parentheses is an early error checked where each node is built.
+    var BINARY_PRECEDENCE = {
+        '??': 1, '||': 1, '&&': 2, '|': 3, '^': 4, '&': 5
+        , '==': 6, '!=': 6, '===': 6, '!==': 6
+        , '<': 7, '>': 7, '<=': 7, '>=': 7, 'instanceof': 7, 'in': 7
+        , '<<': 8, '>>': 8, '>>>': 8, '+': 9, '-': 9, '*': 10, '/': 10, '%': 10, '**': 11
+    };
+
+    var ASSIGNMENT_OPERATORS = wordSet('= += -= *= /= %= **= <<= >>= >>>= &= |= ^= &&= ||= ??=');
+
+    // ---- 4c. Parser ----
+
+    /*
+     * Parser
+     * Recursive descent over the ESX grammar (GRAMMAR.md), producing the syntax
+     * tree described in GRAMMAR.md §8. Early errors are raised as each construct
+     * is completed; those needing whole-scope knowledge (duplicate declarations,
+     * exports of undeclared names) are left to scope analysis, which still runs
+     * before lowering (STYLEGUIDE.md, Error Handling).
+     *
+     * Input:  source  — the program text
+     *         options — { module: bool, use: object, ban: object } where use/ban
+     *                   are the caller's flags as name → true
+     */
+    function Parser(source /*:string*/, options /*:object*/) {
+        this.source    = source;
+        this.module    = !!options.module;
+        this.lexer     = new Lexer(source, { module: this.module, proposals: true });
+        this.state     = { pos: 0, line: 1, lineStart: 0 };
+        this.tok       = null;
+        this.tokRegex  = false;
+        this.prev      = null;
+        this.fn        = null;
+        this.privates  = [];
+        this.topics    = [];
+        this.features  = {};
+        this.caller    = { use: options.use || {}, ban: options.ban || {} };
+        this.flags     = { use: {}, ban: {} };
+        this.bans      = {};
+        this.yieldPos  = 0;
+        this.awaitPos  = 0;
+        this.awaitIdentPos = 0;
+        this.moduleSyntax  = false;
+        this.exported  = {};
+        this.depth     = 0;
+        this.blockLevel = 0;
+        this.applyBans();
+    }
+
+    // -- Tokens --
+
+    /*
+     * Parser.prototype.token
+     * The current token, read in regex mode when `regex` is true. A cached token
+     * that starts with '/' is re-read when the requested mode differs.
+     */
+    Parser.prototype.token = function(regex /*:boolean*/) /*:object*/ {
+        var token = this.tok;
+
+        if(token == null || (this.tokRegex !== regex && this.source.charCodeAt(token.start) === 47 && token.type !== 'eof')) {
+            token = this.tok = this.lexer.next(this.state, regex);
+            this.tokRegex = regex;
+        }
+
+        return token;
+    };
+
+    Parser.prototype.peek = function() /*:object*/ {
+        return this.token(false);
+    };
+
+    /*
+     * Parser.prototype.advance
+     * Consumes the current token and returns it.
+     */
+    Parser.prototype.advance = function() /*:object*/ {
+        var token = this.tok != null ? this.tok : this.token(false);
+
+        this.prev  = token;
+        this.state = { pos: token.end, line: token.endLine, lineStart: token.endLineStart };
+        this.tok   = null;
+
+        return token;
+    };
+
+    /*
+     * Parser.prototype.lookahead
+     * The token after the current one, without consuming anything.
+     */
+    Parser.prototype.lookahead = function() /*:object*/ {
+        var token = this.peek();
+
+        return this.lexer.next({ pos: token.end, line: token.endLine, lineStart: token.endLineStart }, false);
+    };
+
+    /*
+     * Parser.prototype.relex
+     * Forgets the cached token, after a change (strict mode, flags) that can change
+     * how it reads.
+     */
+    Parser.prototype.relex = function() /*:void*/ {
+        this.tok = null;
+    };
+
+    Parser.prototype.is = function(value /*:string*/) /*:boolean*/ {
+        var token = this.peek();
+
+        return token.type === 'punct' && token.value === value;
+    };
+
+    /*
+     * Parser.prototype.isName
+     * True when the current token is the unescaped word `value` (a keyword or a
+     * contextual keyword; escaped words never act as keywords).
+     */
+    Parser.prototype.isName = function(value /*:string*/) /*:boolean*/ {
+        var token = this.peek();
+
+        return token.type === 'name' && token.value === value && !token.escaped;
+    };
+
+    Parser.prototype.eat = function(value /*:string*/) /*:boolean*/ {
+        if(!this.is(value))
+            return false;
+
+        this.advance();
+
+        return true;
+    };
+
+    Parser.prototype.eatName = function(value /*:string*/) /*:boolean*/ {
+        if(!this.isName(value))
+            return false;
+
+        this.advance();
+
+        return true;
+    };
+
+    Parser.prototype.expect = function(value /*:string*/) /*:object*/ {
+        if(!this.is(value))
+            this.unexpected(this.peek(), "Expected '" + value + "'");
+
+        return this.advance();
+    };
+
+    Parser.prototype.expectName = function(value /*:string*/) /*:object*/ {
+        if(!this.isName(value))
+            this.unexpected(this.peek(), "Expected '" + value + "'");
+
+        return this.advance();
+    };
+
+    /*
+     * Parser.prototype.fail
+     * Raises a SyntaxError at a token or node.
+     */
+    Parser.prototype.fail = function(message /*:string*/, at /*:object*/) /*:void*/ {
+        throw inputError(SyntaxError, message, this.source, at.start, at.line, at.column);
+    };
+
+    /*
+     * Parser.prototype.unexpected
+     * Raises a SyntaxError naming the unexpected token.
+     */
+    Parser.prototype.unexpected = function(token /*:object*/, expected /*:?string*/) /*:void*/ {
+        var shown = token.type === 'eof'
+            ? "end of input"
+            : "'" + this.source.slice(token.start, Math.min(token.end, token.start + 30)) + "'";
+
+        this.fail((expected ? expected + ", but found " : "Unexpected ") + shown, token);
+    };
+
+    /*
+     * Parser.prototype.semicolon
+     * Ends a statement: an explicit ';', or one inserted automatically before '}',
+     * at the end of input, or after a line break (ECMA-262 §12.10).
+     */
+    Parser.prototype.semicolon = function() /*:void*/ {
+        var token = this.peek();
+
+        if(this.eat(';'))
+            return;
+
+        if(token.type === 'eof' || token.nl || (token.type === 'punct' && token.value === '}'))
+            return;
+
+        this.unexpected(token, "Expected ';'");
+    };
+
+    /*
+     * Parser.prototype.begin / finish
+     * Start a node at a token; complete it with its type and the end of the last
+     * consumed token.
+     */
+    Parser.prototype.begin = function(token /*:object*/) /*:object*/ {
+        return { type: '', start: token.start, end: token.end, line: token.line, column: token.column };
+    };
+
+    Parser.prototype.finish = function(node /*:object*/, type /*:string*/) /*:object*/ {
+        node.type = type;
+        node.end  = this.prev.end;
+
+        return node;
+    };
+
+    /*
+     * Parser.prototype.beginAt
+     * Start a node where another node starts (for left-recursive forms).
+     */
+    Parser.prototype.beginAt = function(node /*:object*/) /*:object*/ {
+        return { type: '', start: node.start, end: node.end, line: node.line, column: node.column };
+    };
+
+    // -- Flags and features --
+
+    /*
+     * Parser.prototype.applyBans
+     * Recomputes the banned tags from the caller's and the file's flags, and tells
+     * the lexer which ESX number forms it may read.
+     */
+    Parser.prototype.applyBans = function() /*:void*/ {
+        var bans = {}
+            , all  = this.caller.use.es3 || this.flags.use.es3;
+
+        for(var tag in FEATURE_TAGS) {
+            if(!own(FEATURE_TAGS, tag))
+                continue;
+
+            if(all || this.caller.ban[tag] || this.flags.ban[tag] || (PROPOSAL_TAGS[tag] && (this.caller.ban.proposals || this.flags.ban.proposals)))
+                bans[tag] = true;
+        }
+
+        this.bans = bans;
+        this.lexer.radix36        = !bans['radix-36'];
+        this.lexer.radixFractions = !bans['radix-fractions'];
+    };
+
+    /*
+     * Parser.prototype.feature
+     * Records that the file uses a feature tag, rejecting it when a flag bans it.
+     */
+    Parser.prototype.feature = function(tag /*:string*/, at /*:object*/) /*:void*/ {
+        if(own(this.bans, tag))
+            this.fail("'" + tag + "' syntax is banned by a flag (CONTRACT.md §4)", at);
+
+        this.features[tag] = true;
+    };
+
+    // -- Function contexts --
+
+    /*
+     * Parser.prototype.enterFunction
+     * Starts a function context. `kind` is one of: script, module, function,
+     * arrow, method, getter, setter, constructor, field, static. Arrows keep the
+     * enclosing context's this, super, new.target and arguments.
+     */
+    Parser.prototype.enterFunction = function(kind /*:string*/, isAsync /*:boolean*/, isGenerator /*:boolean*/) /*:object*/ {
+        var outer = this.fn
+            , fn    = {
+                kind: kind
+                , outer: outer
+                , strict: outer != null ? outer.strict : this.module
+                , isAsync: isAsync
+                , isGenerator: isGenerator
+                , labels: []
+                , superCall: false
+                , superProp: false
+                , newTarget: false
+                , returnOK: kind !== 'script' && kind !== 'module' && kind !== 'field' && kind !== 'static'
+                , argumentsOK: true
+                , awaitIdentifierOK: !isAsync && kind !== 'module' && kind !== 'static'
+                , derived: false
+            };
+
+        if(kind === 'arrow' && outer != null) {
+            fn.superCall   = outer.superCall;
+            fn.superProp   = outer.superProp;
+            fn.newTarget   = outer.newTarget;
+            fn.argumentsOK = outer.argumentsOK;
+            fn.awaitIdentifierOK = !isAsync && outer.awaitIdentifierOK;
+        } else if(kind !== 'script' && kind !== 'module') {
+            fn.newTarget = true;
+            fn.superProp = kind === 'method' || kind === 'getter' || kind === 'setter' || kind === 'constructor' || kind === 'field' || kind === 'static';
+        }
+
+        if(kind === 'field' || kind === 'static')
+            fn.argumentsOK = false;
+
+        if(kind === 'module')
+            fn.awaitIdentifierOK = false;
+
+        fn.savedBlockLevel = this.blockLevel;
+        this.blockLevel = 0;
+        ++this.depth;
+        this.fn = fn;
+
+        return fn;
+    };
+
+    Parser.prototype.exitFunction = function() /*:void*/ {
+        this.blockLevel = this.fn.savedBlockLevel;
+        --this.depth;
+        this.fn = this.fn.outer;
+        this.lexer.strict = this.fn != null && this.fn.strict;
+    };
+
+    /*
+     * Parser.prototype.setStrict
+     * Switches the current function to strict mode; the cached token is re-read
+     * because strictness changes how numbers and strings are lexed.
+     */
+    Parser.prototype.setStrict = function() /*:void*/ {
+        this.fn.strict    = true;
+        this.lexer.strict = true;
+        this.relex();
+    };
+
+    /*
+     * Parser.prototype.inGenerator / inAsync
+     * Whether `yield` / `await` are operators here. Arrow functions are neither.
+     */
+    Parser.prototype.inGenerator = function() /*:boolean*/ {
+        return this.fn.isGenerator && this.fn.kind !== 'arrow';
+    };
+
+    Parser.prototype.inAsync = function() /*:boolean*/ {
+        return this.fn.isAsync || (this.fn.kind === 'module' && this.fn.outer == null);
+    };
+
+    // -- Identifiers --
+
+    /*
+     * Parser.prototype.checkIdentifier
+     * Early errors for a name used as an identifier reference or binding
+     * (§13.1.1): reserved words, strict-mode reserved words, yield and await in the
+     * contexts that reserve them, and — for bindings in strict code — eval and
+     * arguments.
+     */
+    Parser.prototype.checkIdentifier = function(name /*:string*/, at /*:object*/, binding /*:boolean*/) /*:void*/ {
+        var fn = this.fn;
+
+        if(own(KEYWORDS, name))
+            this.fail("'" + name + "' is a reserved word", at);
+
+        if(fn.strict && own(STRICT_RESERVED, name))
+            this.fail("'" + name + "' is reserved in strict mode", at);
+
+        if(name === 'yield' && this.inGenerator())
+            this.fail("'yield' cannot be used as an identifier here", at);
+
+        if(name === 'await' && (this.inAsync() || !fn.awaitIdentifierOK || this.module))
+            this.fail("'await' cannot be used as an identifier here", at);
+
+        if(name === 'await' && this.awaitIdentPos === 0)
+            this.awaitIdentPos = at.start + 1;
+
+        if(binding && fn.strict && (name === 'eval' || name === 'arguments'))
+            this.fail("'" + name + "' cannot be bound in strict mode", at);
+
+        if(!binding && name === 'arguments' && !this.fnArgumentsOK())
+            this.fail("'arguments' is not allowed in class field initializers or static blocks", at);
+    };
+
+    /*
+     * Parser.prototype.fnArgumentsOK
+     * False inside class field initializers and static blocks, including arrows
+     * nested in them.
+     */
+    Parser.prototype.fnArgumentsOK = function() /*:boolean*/ {
+        return this.fn.argumentsOK;
+    };
+
+    /*
+     * Parser.prototype.identifier
+     * Parses an identifier reference or binding identifier.
+     */
+    Parser.prototype.identifier = function(binding /*:boolean*/) /*:object*/ {
+        var token = this.peek()
+            , node;
+
+        if(token.type !== 'name')
+            this.unexpected(token, "Expected an identifier");
+
+        this.checkIdentifier(token.value, token, binding);
+        this.advance();
+        node = this.begin(token);
+        node.name = token.value;
+
+        return this.finish(node, 'Identifier');
+    };
+
+    /*
+     * Parser.prototype.identifierName
+     * Any IdentifierName, reserved words included (property names, labels after '.').
+     */
+    Parser.prototype.identifierName = function() /*:object*/ {
+        var token = this.peek()
+            , node;
+
+        if(token.type !== 'name')
+            this.unexpected(token, "Expected a name");
+
+        this.advance();
+        node = this.begin(token);
+        node.name = token.value;
+
+        if(own(KEYWORDS, token.value))
+            this.feature('keyword-properties', token);
+
+        return this.finish(node, 'Identifier');
+    };
+
+    /*
+     * Parser.prototype.privateName
+     * A #name, which must be declared by an enclosing class body; checked when the
+     * outermost class body ends.
+     */
+    Parser.prototype.privateName = function() /*:object*/ {
+        var token = this.peek()
+            , node, id;
+
+        if(token.type !== 'private')
+            this.unexpected(token, "Expected a private name");
+
+        if(!this.privates.length)
+            this.fail("Private name #" + token.value + " is not inside a class", token);
+
+        this.advance();
+        this.feature('class-fields', token);
+        this.privates[this.privates.length - 1].used.push(token);
+        node = this.begin(token);
+        id   = this.begin(token);
+        id.name = token.value;
+        node.id = this.finish(id, 'Identifier');
+
+        return this.finish(node, 'PrivateName');
+    };
+
+    // -- Programs and directives --
+
+    /*
+     * Parser.prototype.parseProgram
+     * Program → directive prologue (flags, "use strict"), then statements; in a
+     * Module, import and export declarations as well.
+     */
+    Parser.prototype.parseProgram = function() /*:object*/ {
+        var first = this.peek()
+            , node  = this.begin(first)
+            , body;
+
+        this.enterFunction(this.module ? 'module' : 'script', false, false);
+        this.fn.strict = this.module;
+        body = this.parseBody(true, function(parser) {
+            return parser.peek().type === 'eof';
+        });
+
+        node.body       = body;
+        node.sourceType = this.module ? 'module' : 'script';
+        node.strict     = this.fn.strict;
+        node.flags      = this.flags;
+        node.features   = this.features;
+        node.comments   = this.lexer.comments;
+        node.start      = 0;
+        node.line       = 1;
+        node.column     = 1;
+        this.exitFunction();
+        this.prev = this.peek();
+
+        return this.finish(node, 'Program');
+    };
+
+    /*
+     * Parser.prototype.parseBody
+     * A statement list with a directive prologue (a Program or a function body).
+     * At the top of a Program, prologue strings may also be flags (GRAMMAR.md §4).
+     * Stops when `done` returns true.
+     */
+    Parser.prototype.parseBody = function(isProgram /*:boolean*/, done /*:function*/) /*:Array*/ {
+        var body       = []
+            , prologue   = true
+            , directives = []
+            , statement, token;
+
+        statements: while(!done(this)) {
+            token     = this.token(true);
+            statement = this.parseStatementListItem(isProgram);
+
+            if(prologue && statement.type === 'ExpressionStatement' && statement.expression.type === 'StringLiteral' && !statement.expression.parenthesized && this.isDirectiveStatement(statement)) {
+                statement.directive = statement.expression.raw.slice(1, -1);
+                directives.push(statement);
+                this.directive(statement, directives, isProgram);
+            } else {
+                if(prologue && isProgram)
+                    this.finishFlags();
+
+                prologue = false;
+                this.checkMisplacedFlag(statement);
+            }
+
+            body.push(statement);
+        }
+
+        if(prologue && isProgram)
+            this.finishFlags();
+
+        return body;
+    };
+
+    /*
+     * Parser.prototype.isDirectiveStatement
+     * A directive is exactly one string literal followed by ';' or an inserted
+     * semicolon — `"a" + b;` is an ordinary expression statement.
+     */
+    Parser.prototype.isDirectiveStatement = function(statement /*:object*/) /*:boolean*/ {
+        return statement.expression.end === statement.end
+            || /^\s*;?$/.test(this.source.slice(statement.expression.end, statement.end));
+    };
+
+    /*
+     * Parser.prototype.directive
+     * Applies one prologue directive: "use strict" switches modes (and rejects
+     * octal escapes in the directives before it, §11.2.1); at the top of a Program,
+     * "use NAME" / "ban NAME" set flags; in a function, flag-shaped directives
+     * other than "use strict" and foreign ones are errors.
+     */
+    Parser.prototype.directive = function(statement /*:object*/, directives /*:Array*/, isProgram /*:boolean*/) /*:void*/ {
+        var text  = statement.directive
+            , words = /^(use|ban) ([a-z][a-z0-9-]*)$/.exec(text);
+
+        if(text === 'use strict') {
+            if(this.fn.simpleParams === false)
+                this.fail("\"use strict\" is not allowed in a function with non-simple parameters", statement);
+
+            if(!this.fn.strict)
+                this.setStrict();
+
+            for(var index = 0; index < directives.length; ++index)
+                if(directives[index].expression.octal)
+                    this.fail("Octal escape sequences are not allowed in strict mode", directives[index]);
+
+            if(isProgram)
+                this.setFlag('use', 'strict', statement);
+
+            return;
+        }
+
+        if(words == null || own(FOREIGN_DIRECTIVES, text))
+            return;
+
+        if(!isProgram) {
+            if(own(FLAG_WORDS, words[2]))
+                this.fail("Flags belong at the top of the file, not in a function (GRAMMAR.md §4)", statement);
+
+            return;
+        }
+
+        if(!own(FLAG_WORDS, words[2]))
+            this.fail("Unknown flag \"" + text + "\"", statement);
+
+        if(FLAG_WORDS[words[2]] !== 'both' && FLAG_WORDS[words[2]] !== words[1])
+            this.fail("\"" + text + "\" is not a flag; did you mean \"" + FLAG_WORDS[words[2]] + " " + words[2] + "\"?", statement);
+
+        this.setFlag(words[1], words[2], statement);
+    };
+
+    /*
+     * Parser.prototype.setFlag
+     * Records one file flag, rejecting a name that is both used and banned.
+     */
+    Parser.prototype.setFlag = function(word /*:string*/, name /*:string*/, at /*:object*/) /*:void*/ {
+        var other = word === 'use' ? 'ban' : 'use';
+
+        if(own(this.flags[other], name))
+            this.fail("Flag \"" + name + "\" is both used and banned", at);
+
+        this.flags[word][name] = true;
+
+        if(name === 'module' && !this.module)
+            throw { restartAsModule: true };
+
+        this.applyBans();
+        this.relex();
+    };
+
+    /*
+     * Parser.prototype.finishFlags
+     * At the end of the prologue: a caller option that contradicts a file flag is a
+     * TypeError naming both (CONTRACT.md §4).
+     */
+    Parser.prototype.finishFlags = function() /*:void*/ {
+        var words = ['use', 'ban'];
+
+        if(this.flagsDone)
+            return;
+
+        this.flagsDone = true;
+
+        for(var index = 0; index < 2; ++index) {
+            var word  = words[index]
+                , other = words[1 - index];
+
+            for(var name in this.caller[word])
+                if(own(this.caller[word], name) && own(this.flags[other], name))
+                    throw inputError(TypeError, ["The caller's '", word, " ", name, "' option contradicts the file's \"", other, " ", name, "\" flag"].join(''), null, null, null, null);
+        }
+    };
+
+    /*
+     * Parser.prototype.checkMisplacedFlag
+     * A flag after the first statement would be a silent no-op, so a string
+     * statement naming a known flag there is an error (GRAMMAR.md §4). "use strict"
+     * and unknown names are ordinary, harmless strings.
+     */
+    Parser.prototype.checkMisplacedFlag = function(statement /*:object*/) /*:void*/ {
+        var words;
+
+        if(statement.type !== 'ExpressionStatement' || statement.expression.type !== 'StringLiteral' || statement.expression.parenthesized)
+            return;
+
+        words = /^(use|ban) ([a-z][a-z0-9-]*)$/.exec(statement.expression.raw.slice(1, -1));
+
+        if(words != null && words[2] !== 'strict' && own(FLAG_WORDS, words[2]))
+            this.fail("Flags must come before the first statement (GRAMMAR.md §4)", statement);
+    };
+
+    // -- Statements --
+
+    /*
+     * Parser.prototype.parseStatementListItem
+     * A statement or a declaration (function, class, let, const, using; import and
+     * export at the top of a Module).
+     */
+    Parser.prototype.parseStatementListItem = function(topLevel /*:boolean*/) /*:object*/ {
+        var token = this.token(true)
+            , next;
+
+        if(token.type === 'name' && !token.escaped) {
+            switch(token.value) {
+                case 'function': {
+                    return this.parseFunction(true, false, false)
+                } break;
+
+                case 'class': {
+                    return this.parseClass(true)
+                } break;
+
+                case 'const': {
+                    return this.parseVariableStatement('const')
+                } break;
+
+                case 'let': {
+                    if(this.isLetDeclaration())
+                        return this.parseVariableStatement('let');
+                } break;
+
+                case 'async': {
+                    next = this.lookahead();
+
+                    if(next.type === 'name' && next.value === 'function' && !next.escaped && !next.nl)
+                        return this.parseAsyncFunctionStatement();
+                } break;
+
+                case 'using':
+                case 'await': {
+                    if(this.isUsingDeclaration())
+                        return this.parseUsingStatement();
+                } break;
+
+                case 'import': {
+                    next = this.lookahead();
+
+                    if(!(next.type === 'punct' && (next.value === '(' || next.value === '.'))) {
+                        if(!this.module || !topLevel)
+                            this.restartOrFail(token, "'import' declarations are only allowed at the top level of a module");
+
+                        return this.parseImport();
+                    }
+                } break;
+
+                case 'export': {
+                    if(!this.module || !topLevel)
+                        this.restartOrFail(token, "'export' declarations are only allowed at the top level of a module");
+
+                    return this.parseExport();
+                } break;
+            } // :switch token.value
+        }
+
+        return this.parseStatement('list');
+    };
+
+    /*
+     * Parser.prototype.restartOrFail
+     * An import/export declaration in Script code: if this is the top level of a
+     * Script parsed by goal detection, the file is a Module (GRAMMAR.md §3), so
+     * parsing restarts; otherwise it is a SyntaxError.
+     */
+    Parser.prototype.restartOrFail = function(token /*:object*/, message /*:string*/) /*:void*/ {
+        if(!this.module && this.detecting && this.fn.kind === 'script' && this.fn.outer == null)
+            throw { restartAsModule: true };
+
+        this.fail(message, token);
+    };
+
+    /*
+     * Parser.prototype.isLetDeclaration
+     * `let` starts a declaration when an identifier, '[' or '{' follows (§14.3.1);
+     * otherwise, in sloppy code, it is an identifier.
+     */
+    Parser.prototype.isLetDeclaration = function() /*:boolean*/ {
+        var next = this.lookahead();
+
+        if(next.type === 'punct')
+            return next.value === '[' || next.value === '{';
+
+        if(next.type !== 'name')
+            return false;
+
+        // `let` followed by a keyword on the next line is an identifier statement
+        // (`let \n if (x)`), except for the words a binding may use.
+        if(own(KEYWORDS, next.value) && !next.escaped)
+            return false;
+
+        return true;
+    };
+
+    /*
+     * Parser.prototype.isUsingDeclaration
+     * `using x` and `await using x`, with no line break between the words and the
+     * binding (GRAMMAR.md §6.2). Anything else is an ordinary use of the name.
+     */
+    Parser.prototype.isUsingDeclaration = function() /*:boolean*/ {
+        var token = this.peek()
+            , next  = this.lookahead()
+            , third;
+
+        if(token.value === 'using')
+            return next.type === 'name' && !next.nl && !(next.value === 'in' || next.value === 'of' && !next.escaped) && !own(KEYWORDS, next.value);
+
+        if(!this.inAsync() || next.type !== 'name' || next.value !== 'using' || next.escaped || next.nl)
+            return false;
+
+        third = this.lexer.next({ pos: next.end, line: next.endLine, lineStart: next.endLineStart }, false);
+
+        return third.type === 'name' && !third.nl && !own(KEYWORDS, third.value);
+    };
+
+    /*
+     * Parser.prototype.parseStatement
+     * One statement. `context` is 'list' in statement lists, 'body' for the body of
+     * if / loops / labels, where declarations are not allowed (Annex B lets a
+     * sloppy-mode `if` and label hold a plain function declaration).
+     */
+    Parser.prototype.parseStatement = function(context /*:string*/) /*:object*/ {
+        var token = this.token(true)
+            , next;
+
+        if(token.type === 'punct') {
+            if(token.value === '{')
+                return this.parseBlock();
+
+            if(token.value === ';') {
+                this.advance();
+
+                return this.finish(this.begin(token), 'EmptyStatement');
+            }
+        }
+
+        if(token.type === 'name' && !token.escaped) {
+            switch(token.value) {
+                case 'var': {
+                    return this.parseVariableStatement('var')
+                } break;
+
+                case 'if': {
+                    return this.parseIf()
+                } break;
+
+                case 'for': {
+                    return this.parseFor()
+                } break;
+
+                case 'while': {
+                    return this.parseWhile()
+                } break;
+
+                case 'do': {
+                    return this.parseDoWhile()
+                } break;
+
+                case 'return': {
+                    return this.parseReturn()
+                } break;
+
+                case 'break':
+                case 'continue': {
+                    return this.parseJump(token.value)
+                } break;
+
+                case 'throw': {
+                    return this.parseThrow()
+                } break;
+
+                case 'try': {
+                    return this.parseTry()
+                } break;
+
+                case 'switch': {
+                    return this.parseSwitch()
+                } break;
+
+                case 'with': {
+                    return this.parseWith()
+                } break;
+
+                case 'debugger': {
+                    this.advance();
+                    this.semicolon();
+
+                    return this.finish(this.begin(token), 'DebuggerStatement');
+                } break;
+
+                case 'function': {
+                    if(context !== 'list')
+                        this.fail("A function declaration is not allowed here", token);
+                } break;
+
+                case 'class': {
+                    this.fail("A class declaration is not allowed here", token)
+                } break;
+
+                case 'const': {
+                    this.fail("A lexical declaration is not allowed here", token)
+                } break;
+
+                case 'let': {
+                    next = this.lookahead();
+
+                    // ExpressionStatement lookahead ∉ { let [ } (§14.5).
+                    if(next.type === 'punct' && next.value === '[')
+                        this.fail("A lexical declaration is not allowed here", token);
+                } break;
+
+                case 'import': {
+                    next = this.lookahead();
+
+                    if(!(next.type === 'punct' && (next.value === '(' || next.value === '.')))
+                        this.fail("'import' declarations are only allowed at the top level of a module", token);
+                } break;
+
+                case 'export': {
+                    this.fail("'export' declarations are only allowed at the top level of a module", token)
+                } break;
+
+                case 'async': {
+                    next = this.lookahead();
+
+                    if(next.type === 'name' && next.value === 'function' && !next.nl)
+                        this.fail("An async function declaration is not allowed here", token);
+                } break;
+            } // :switch token.value
+
+            next = this.lookahead();
+
+            if(next.type === 'punct' && next.value === ':' && token.type === 'name')
+                return this.parseLabeled();
+        } else if(token.type === 'name') {
+            next = this.lookahead();
+
+            if(next.type === 'punct' && next.value === ':')
+                return this.parseLabeled();
+        }
+
+        return this.parseExpressionStatement();
+    };
+
+    /*
+     * Parser.prototype.parseExpressionStatement
+     */
+    Parser.prototype.parseExpressionStatement = function() /*:object*/ {
+        var token = this.token(true)
+            , node  = this.begin(token);
+
+        node.expression = this.parseExpression(false);
+        this.semicolon();
+
+        return this.finish(node, 'ExpressionStatement');
+    };
+
+    /*
+     * Parser.prototype.parseBlock
+     */
+    Parser.prototype.parseBlock = function() /*:object*/ {
+        var token = this.expect('{')
+            , node  = this.begin(token);
+
+        node.body = [];
+        ++this.blockLevel;
+
+        while(!this.eat('}'))
+            node.body.push(this.parseStatementListItem(false));
+
+        --this.blockLevel;
+
+        return this.finish(node, 'BlockStatement');
+    };
+
+    /*
+     * Parser.prototype.parseVariableStatement
+     * var / let / const declarations as a statement.
+     */
+    Parser.prototype.parseVariableStatement = function(kind /*:string*/) /*:object*/ {
+        var token = this.advance()
+            , node  = this.parseDeclarations(token, kind, false);
+
+        this.semicolon();
+
+        return this.finish(node, 'VariableDeclaration');
+    };
+
+    /*
+     * Parser.prototype.parseDeclarations
+     * The declarator list after var / let / const / using. `inFor` relaxes the
+     * initializer requirement, which the for-statement checks itself.
+     */
+    Parser.prototype.parseDeclarations = function(token /*:object*/, kind /*:string*/, inFor /*:boolean*/) /*:object*/ {
+        var node = this.begin(token)
+            , declarator, id;
+
+        if(kind !== 'var')
+            this.feature(kind === 'using' || kind === 'await using' ? 'using' : 'let-const', token);
+
+        node.kind = kind;
+        node.declarations = [];
+
+        declarators: while(true) {
+            declarator = this.begin(this.peek());
+
+            if(kind === 'using' || kind === 'await using') {
+                declarator.id = this.identifier(true);
+            } else {
+                declarator.id = this.parseBindingTarget();
+            }
+
+            id = declarator.id;
+
+            if((kind === 'let' || kind === 'const') && id.type === 'Identifier' && id.name === 'let')
+                this.fail("'let' cannot be the name of a lexical binding", id);
+
+            declarator.init = null;
+
+            if(this.eat('=')) {
+                declarator.init = this.parseAssign(inFor);
+            } else if(!inFor) {
+                if(kind === 'const' || kind === 'using' || kind === 'await using')
+                    this.fail("Missing initializer in " + kind + " declaration", id);
+
+                if(id.type !== 'Identifier')
+                    this.fail("Missing initializer in destructuring declaration", id);
+            }
+
+            node.declarations.push(this.finish(declarator, 'VariableDeclarator'));
+
+            if(!this.eat(','))
+                break declarators;
+        }
+
+        return node;
+    };
+
+    /*
+     * Parser.prototype.parseUsingStatement
+     * `using x = …;` and `await using x = …;` (GRAMMAR.md §6.2). Using declarations
+     * are not allowed at the top level of a Script.
+     */
+    Parser.prototype.parseUsingStatement = function() /*:object*/ {
+        var token = this.peek()
+            , kind  = 'using'
+            , node;
+
+        if(this.fn.kind === 'script' && this.fn.outer == null && this.blockLevel === 0)
+            this.fail("'using' declarations are not allowed at the top level of a script", token);
+
+        if(token.value === 'await') {
+            this.advance();
+            kind = 'await using';
+        }
+
+        this.advance();
+        node = this.parseDeclarations(token, kind, false);
+        this.semicolon();
+
+        return this.finish(node, 'VariableDeclaration');
+    };
+
+    /*
+     * Parser.prototype.parseIf
+     */
+    Parser.prototype.parseIf = function() /*:object*/ {
+        var token = this.advance()
+            , node  = this.begin(token);
+
+        this.expect('(');
+        node.test = this.parseExpression(false);
+        this.expect(')');
+        node.consequent = this.parseSubstatement(true);
+        node.alternate  = this.eatName('else') ? this.parseSubstatement(true) : null;
+
+        return this.finish(node, 'IfStatement');
+    };
+
+    /*
+     * Parser.prototype.parseSubstatement
+     * The body of an if, a loop or a label. Annex B (§B.3.3) allows a plain
+     * function declaration as the body of a sloppy-mode `if` or label.
+     */
+    Parser.prototype.parseSubstatement = function(annexFunction /*:boolean*/) /*:object*/ {
+        var token = this.token(true);
+
+        if(annexFunction && token.type === 'name' && token.value === 'function' && !token.escaped && !this.fn.strict) {
+            var declaration = this.parseFunction(true, false, false);
+
+            if(declaration.generator || declaration.async)
+                this.fail("A generator or async function declaration is not allowed here", declaration);
+
+            return declaration;
+        }
+
+        return this.parseStatement('body');
+    };
+
+    /*
+     * Parser.prototype.parseLoopBody
+     * A loop body, with the loop recorded so `continue` may target it.
+     */
+    Parser.prototype.parseLoopBody = function() /*:object*/ {
+        var body;
+
+        this.fn.labels.push({ name: null, kind: 'loop' });
+        body = this.parseStatement('body');
+        this.fn.labels.pop();
+
+        return body;
+    };
+
+    /*
+     * Parser.prototype.parseWhile / parseDoWhile
+     */
+    Parser.prototype.parseWhile = function() /*:object*/ {
+        var token = this.advance()
+            , node  = this.begin(token);
+
+        this.expect('(');
+        node.test = this.parseExpression(false);
+        this.expect(')');
+        node.body = this.parseLoopBody();
+
+        return this.finish(node, 'WhileStatement');
+    };
+
+    Parser.prototype.parseDoWhile = function() /*:object*/ {
+        var token = this.advance()
+            , node  = this.begin(token);
+
+        node.body = this.parseLoopBody();
+        this.expectName('while');
+        this.expect('(');
+        node.test = this.parseExpression(false);
+        this.expect(')');
+
+        // A semicolon is inserted after do-while even without a line break (§12.10.1).
+        this.eat(';');
+
+        return this.finish(node, 'DoWhileStatement');
+    };
+
+    /*
+     * Parser.prototype.parseFor
+     * for(;;), for-in, for-of and for-await-of, with var / let / const / using
+     * heads or an assignment target (§14.7.4, §14.7.5).
+     */
+    Parser.prototype.parseFor = function() /*:object*/ {
+        var token   = this.advance()
+            , node    = this.begin(token)
+            , isAwait = false
+            , init    = null
+            , head, kind, next, startToken, refs;
+
+        if(this.isName('await')) {
+            if(!this.inAsync())
+                this.unexpected(this.peek());
+
+            this.feature('async', this.peek());
+            this.advance();
+            isAwait = true;
+        }
+
+        this.expect('(');
+        head = this.token(true);
+
+        if(this.is(';')) {
+            if(isAwait)
+                this.unexpected(head);
+
+            return this.parseForRest(node, null);
+        }
+
+        if(head.type === 'name' && !head.escaped) {
+            kind = null;
+
+            if(head.value === 'var' || head.value === 'const') {
+                kind = head.value;
+            } else if(head.value === 'let') {
+                next = this.lookahead();
+
+                if((next.type === 'name' && !(next.value === 'in' || next.value === 'of') ) || (next.type === 'punct' && (next.value === '[' || next.value === '{')))
+                    kind = 'let';
+            } else if((head.value === 'using' || head.value === 'await') && this.isUsingDeclaration()) {
+                kind = head.value === 'await' ? 'await using' : 'using';
+            }
+
+            if(kind != null) {
+                if(kind === 'await using')
+                    this.advance();
+
+                this.advance();
+                init = this.parseDeclarations(head, kind, true);
+                this.finish(init, 'VariableDeclaration');
+
+                if((this.isName('of') || this.isName('in')) && init.declarations.length === 1) {
+                    var isOf        = this.isName('of')
+                        , declarator  = init.declarations[0];
+
+                    if(declarator.init != null) {
+                        // Annex B (§B.3.5): `for (var x = 1 in o)` in sloppy code with a plain name.
+                        if(isOf || kind !== 'var' || this.fn.strict || declarator.id.type !== 'Identifier')
+                            this.fail("A for-" + (isOf ? "of" : "in") + " loop variable cannot have an initializer", declarator);
+                    }
+
+                    if((kind === 'using' || kind === 'await using') && !isOf)
+                        this.fail("'using' declarations are not allowed in for-in heads", head);
+
+                    return this.parseForInOf(node, init, isOf, isAwait);
+                }
+
+                if(isAwait)
+                    this.unexpected(this.peek(), "Expected 'of'");
+
+                checks: for(var index = 0; index < init.declarations.length; ++index) {
+                    var item = init.declarations[index];
+
+                    if(item.init == null && (kind === 'const' || kind === 'using' || kind === 'await using' || item.id.type !== 'Identifier'))
+                        this.fail("Missing initializer in " + kind + " declaration", item);
+                }
+
+                return this.parseForRest(node, init);
+            }
+        }
+
+        // An expression or an assignment target.
+        startToken = head;
+        refs = { shorthandAssign: null, trailingComma: null, doubleProto: null };
+        init = this.parseExpression(true, refs);
+
+        if(this.isName('of') || this.isName('in')) {
+            var isOfLoop = this.isName('of');
+
+            if(isOfLoop && startToken.type === 'name' && !startToken.escaped && (startToken.value === 'let' || (startToken.value === 'async' && init.type === 'Identifier' && init.name === 'async' && !isAwait)))
+                this.fail("The left side of a for-of loop may not start with '" + startToken.value + "'", startToken);
+
+            init = this.toAssignable(init, false, true);
+            this.checkAssignTarget(init, false);
+
+            return this.parseForInOf(node, init, isOfLoop, isAwait);
+        }
+
+        this.checkCover(refs);
+
+        if(isAwait)
+            this.unexpected(this.peek(), "Expected 'of'");
+
+        return this.parseForRest(node, init);
+    };
+
+    /*
+     * Parser.prototype.parseForRest
+     * The `; test; update) body` part of a classic for statement.
+     */
+    Parser.prototype.parseForRest = function(node /*:object*/, init /*:?object*/) /*:object*/ {
+        node.init = init;
+        this.expect(';');
+        node.test = this.is(';') ? null : this.parseExpression(false);
+        this.expect(';');
+        node.update = this.is(')') ? null : this.parseExpression(false);
+        this.expect(')');
+        node.body = this.parseLoopBody();
+
+        return this.finish(node, 'ForStatement');
+    };
+
+    /*
+     * Parser.prototype.parseForInOf
+     * The rest of a for-in or for-of loop. A for-of right side is an
+     * AssignmentExpression; a for-in right side is an Expression.
+     */
+    Parser.prototype.parseForInOf = function(node /*:object*/, left /*:object*/, isOf /*:boolean*/, isAwait /*:boolean*/) /*:object*/ {
+        this.advance();
+        node.left  = left;
+        node.right = isOf ? this.parseAssign(false) : this.parseExpression(false);
+        this.expect(')');
+        node.body  = this.parseLoopBody();
+
+        if(isOf) {
+            this.feature('for-of', node);
+            node['await'] = isAwait;
+
+            return this.finish(node, 'ForOfStatement');
+        }
+
+        return this.finish(node, 'ForInStatement');
+    };
+
+    /*
+     * Parser.prototype.parseReturn
+     */
+    Parser.prototype.parseReturn = function() /*:object*/ {
+        var token = this.advance()
+            , node  = this.begin(token)
+            , next;
+
+        if(!this.fn.returnOK)
+            this.fail("'return' is only allowed inside a function", token);
+
+        next = this.token(true);
+        node.argument = (next.nl || next.type === 'eof' || (next.type === 'punct' && (next.value === ';' || next.value === '}')))
+            ? null
+            : this.parseExpression(false);
+        this.semicolon();
+
+        return this.finish(node, 'ReturnStatement');
+    };
+
+    /*
+     * Parser.prototype.parseThrow
+     * No line break is allowed between `throw` and its expression.
+     */
+    Parser.prototype.parseThrow = function() /*:object*/ {
+        var token = this.advance()
+            , node  = this.begin(token)
+            , next  = this.token(true);
+
+        if(next.nl)
+            this.fail("A line break is not allowed after 'throw'", next);
+
+        node.argument = this.parseExpression(false);
+        this.semicolon();
+
+        return this.finish(node, 'ThrowStatement');
+    };
+
+    /*
+     * Parser.prototype.parseJump
+     * break / continue, with an optional label on the same line. A label must name
+     * an enclosing statement; `continue` must target a loop (§14.8.1, §14.9.1).
+     */
+    Parser.prototype.parseJump = function(keyword /*:string*/) /*:object*/ {
+        var token  = this.advance()
+            , node   = this.begin(token)
+            , labels = this.fn.labels
+            , next   = this.peek()
+            , found  = false;
+
+        node.label = null;
+
+        if(next.type === 'name' && !next.nl && !(own(KEYWORDS, next.value) && !next.escaped))
+            node.label = this.identifier(false);
+
+        search: for(var index = labels.length - 1; index >= 0; --index) {
+            var entry = labels[index];
+
+            if(node.label == null) {
+                if(entry.kind === 'loop' || (keyword === 'break' && entry.kind === 'switch')) {
+                    found = true;
+
+                    break search;
+                }
+
+                continue search;
+            }
+
+            if(entry.name === node.label.name) {
+                if(keyword === 'continue' && entry.kind !== 'loop')
+                    this.fail("'continue' must target a loop label", node.label);
+
+                found = true;
+
+                break search;
+            }
+        }
+
+        if(!found)
+            this.fail(node.label != null ? "Undefined label '" + node.label.name + "'" : "'" + keyword + "' is not inside a " + (keyword === 'break' ? "loop or switch" : "loop"), token);
+
+        this.semicolon();
+
+        return this.finish(node, keyword === 'break' ? 'BreakStatement' : 'ContinueStatement');
+    };
+
+    /*
+     * Parser.prototype.parseLabeled
+     * `name: statement`. A label applied directly to a loop also lets `continue`
+     * target it.
+     */
+    Parser.prototype.parseLabeled = function() /*:object*/ {
+        var token  = this.peek()
+            , node   = this.begin(token)
+            , labels = this.fn.labels
+            , next, kind;
+
+        node.label = this.identifier(false);
+        this.expect(':');
+
+        for(var index = 0; index < labels.length; ++index)
+            if(labels[index].name === node.label.name)
+                this.fail("Label '" + node.label.name + "' is already declared", node.label);
+
+        next = this.token(true);
+        kind = (next.type === 'name' && !next.escaped && (next.value === 'for' || next.value === 'while' || next.value === 'do')) ? 'loop' : 'other';
+
+        labels.push({ name: node.label.name, kind: kind });
+
+        if(next.type === 'name' && next.value === 'function' && !next.escaped) {
+            if(this.fn.strict)
+                this.fail("A labeled function declaration is not allowed in strict mode", next);
+
+            node.body = this.parseSubstatement(true);
+        } else {
+            // A loop body pushes its own unlabeled entry; nested labels chain to it.
+            node.body = this.parseStatement('body');
+        }
+
+        labels.pop();
+
+        return this.finish(node, 'LabeledStatement');
+    };
+
+    /*
+     * Parser.prototype.parseTry
+     * try / catch (with an optional binding) / finally.
+     */
+    Parser.prototype.parseTry = function() /*:object*/ {
+        var token = this.advance()
+            , node  = this.begin(token)
+            , handler;
+
+        node.block     = this.parseBlock();
+        node.handler   = null;
+        node.finalizer = null;
+
+        if(this.isName('catch')) {
+            handler = this.begin(this.advance());
+            handler.param = null;
+
+            if(this.eat('(')) {
+                handler.param = this.parseBindingTarget();
+                this.expect(')');
+            } else {
+                this.feature('optional-catch', handler);
+            }
+
+            handler.body = this.parseBlock();
+            node.handler = this.finish(handler, 'CatchClause');
+        }
+
+        if(this.eatName('finally'))
+            node.finalizer = this.parseBlock();
+
+        if(node.handler == null && node.finalizer == null)
+            this.unexpected(this.peek(), "Expected 'catch' or 'finally'");
+
+        return this.finish(node, 'TryStatement');
+    };
+
+    /*
+     * Parser.prototype.parseSwitch
+     */
+    Parser.prototype.parseSwitch = function() /*:object*/ {
+        var token = this.advance()
+            , node  = this.begin(token)
+            , sawDefault = false
+            , clause, caseToken;
+
+        this.expect('(');
+        node.discriminant = this.parseExpression(false);
+        this.expect(')');
+        this.expect('{');
+        node.cases = [];
+        this.fn.labels.push({ name: null, kind: 'switch' });
+        ++this.blockLevel;
+
+        cases: while(!this.eat('}')) {
+            caseToken = this.peek();
+            clause    = this.begin(caseToken);
+
+            if(this.eatName('case')) {
+                clause.test = this.parseExpression(false);
+            } else if(this.eatName('default')) {
+                if(sawDefault)
+                    this.fail("More than one default clause in a switch", caseToken);
+
+                sawDefault  = true;
+                clause.test = null;
+            } else {
+                this.unexpected(caseToken, "Expected 'case' or 'default'");
+            }
+
+            this.expect(':');
+            clause.consequent = [];
+
+            consequent: while(!this.is('}') && !this.isName('case') && !this.isName('default')) {
+                var item = this.token(true);
+
+                if(item.type === 'name' && !item.escaped && (item.value === 'using' || item.value === 'await') && this.isUsingDeclaration())
+                    this.fail("'using' declarations are not allowed directly in a switch case", item);
+
+                clause.consequent.push(this.parseStatementListItem(false));
+            }
+
+            node.cases.push(this.finish(clause, 'SwitchCase'));
+        }
+
+        --this.blockLevel;
+        this.fn.labels.pop();
+
+        return this.finish(node, 'SwitchStatement');
+    };
+
+    /*
+     * Parser.prototype.parseWith
+     * Not allowed in strict code (§14.11.1).
+     */
+    Parser.prototype.parseWith = function() /*:object*/ {
+        var token = this.advance()
+            , node  = this.begin(token);
+
+        if(this.fn.strict)
+            this.fail("'with' is not allowed in strict mode", token);
+
+        this.expect('(');
+        node.object = this.parseExpression(false);
+        this.expect(')');
+        node.body = this.parseStatement('body');
+
+        return this.finish(node, 'WithStatement');
+    };
+
+    // -- Expressions --
+    // `noIn` disallows the `in` operator (for-statement heads). `refs` collects
+    // positions that are errors in an expression but fine in a destructuring
+    // pattern (`{ a = 1 }`, duplicate __proto__), checked once it is known which
+    // the text was (§13.2.5.1, §13.15.5.1).
+
+    /*
+     * Parser.prototype.newRefs / checkCover
+     * A fresh cover-grammar record; raise the first error it holds.
+     */
+    Parser.prototype.newRefs = function() /*:object*/ {
+        return { shorthandAssign: null, doubleProto: null };
+    };
+
+    Parser.prototype.checkCover = function(refs /*:object*/) /*:void*/ {
+        if(refs.shorthandAssign != null)
+            this.fail("Invalid shorthand property initializer", refs.shorthandAssign);
+
+        if(refs.doubleProto != null)
+            this.fail("Duplicate __proto__ property in an object literal", refs.doubleProto);
+    };
+
+    /*
+     * Parser.prototype.parseExpression
+     * Expression (§13.16): assignment expressions separated by commas.
+     */
+    Parser.prototype.parseExpression = function(noIn /*:boolean*/, refs /*:?object*/) /*:object*/ {
+        var first = this.parseAssign(noIn, refs)
+            , node;
+
+        if(!this.is(','))
+            return first;
+
+        node = this.beginAt(first);
+        node.expressions = [first];
+
+        while(this.eat(','))
+            node.expressions.push(this.parseAssign(noIn, refs));
+
+        return this.finish(node, 'SequenceExpression');
+    };
+
+    /*
+     * Parser.prototype.parseAssign
+     * AssignmentExpression (§13.15), plus yield, arrows (through the cover
+     * grammar), the pipe (GRAMMAR.md §6.1), '.=' and '~=' (§6.3, §6.4).
+     */
+    Parser.prototype.parseAssign = function(noIn /*:boolean*/, refs /*:?object*/) /*:object*/ {
+        var token = this.token(true)
+            , own_  = refs == null
+            , cover = own_ ? this.newRefs() : refs
+            , left, operator, node, mark;
+
+        if(this.isName('yield') && this.inGenerator())
+            return this.parseYield(noIn);
+
+        mark = { shorthandAssign: cover.shorthandAssign, doubleProto: cover.doubleProto };
+        left = this.parseConditional(noIn, cover);
+
+        if(left.type === 'ArrowFunctionExpression' && !left.parenthesized)
+            return left;
+
+        operator = this.peek();
+
+        if(operator.type === 'punct' && own(ASSIGNMENT_OPERATORS, operator.value)) {
+            if(operator.value === '=') {
+                left = this.toAssignable(left, false, true);
+
+                // The text was a pattern, so its cover-grammar positions were fine.
+                if(cover.shorthandAssign != null && cover.shorthandAssign.start >= left.start)
+                    cover.shorthandAssign = mark.shorthandAssign;
+
+                if(cover.doubleProto != null && cover.doubleProto.start >= left.start)
+                    cover.doubleProto = mark.doubleProto;
+            } else {
+                this.checkSimpleTarget(left, !(operator.value === '&&=' || operator.value === '||=' || operator.value === '??='));
+
+                if(operator.value === '&&=' || operator.value === '||=' || operator.value === '??=')
+                    this.feature('logical-assignment', operator);
+
+                if(operator.value === '**=')
+                    this.feature('exponent', operator);
+            }
+
+            if(own_)
+                this.checkCover(cover);
+
+            this.advance();
+            node = this.beginAt(left);
+            node.operator = operator.value;
+            node.left     = left;
+            node.right    = this.parseAssign(noIn);
+
+            return this.finish(node, 'AssignmentExpression');
+        }
+
+        if(own_)
+            this.checkCover(cover);
+
+        if(operator.type === 'punct' && operator.value === '.=')
+            return this.parseDotAssign(left, operator);
+
+        if(operator.type === 'punct' && operator.value === '~=')
+            return this.parseRawAssign(left, operator);
+
+        if(operator.type === 'punct' && operator.value === '|>')
+            return this.parsePipe(left, noIn);
+
+        return left;
+    };
+
+    /*
+     * Parser.prototype.parsePipe
+     * `head |> body |> body …` (GRAMMAR.md §6.1): left-associative, each body a
+     * ConditionalExpression that must use its own topic.
+     */
+    Parser.prototype.parsePipe = function(head /*:object*/, noIn /*:boolean*/) /*:object*/ {
+        var node, topic, operator;
+
+        pipes: while(this.is('|>')) {
+            operator = this.advance();
+            this.feature('pipeline', operator);
+
+            topic = { used: false, depth: this.depth };
+            this.topics.push(topic);
+            node = this.beginAt(head);
+            node.operator = '|>';
+            node.left     = head;
+            node.right    = this.parseConditional(noIn, null);
+            this.topics.pop();
+
+            if(!topic.used)
+                this.fail("A pipe body must use the topic '%'", node.right);
+
+            head = this.finish(node, 'BinaryExpression');
+        }
+
+        return head;
+    };
+
+    /*
+     * Parser.prototype.parseDotAssign
+     * `target .= tail` (GRAMMAR.md §6.3). The tail is a member/call chain whose
+     * innermost object is a DotAssignBase placeholder for the target's value.
+     */
+    Parser.prototype.parseDotAssign = function(left /*:object*/, operator /*:object*/) /*:object*/ {
+        var node = this.beginAt(left)
+            , base, first, name;
+
+        this.feature('dot-assign', operator);
+        this.checkSimpleTarget(left);
+        this.advance();
+
+        base = this.begin(this.peek());
+        this.finish(base, 'DotAssignBase');
+        base.end = base.start;
+
+        first = this.beginAt(base);
+        first.object   = base;
+        first.computed = false;
+        name = this.peek();
+
+        if(name.type === 'private')
+            first.property = this.privateName();
+        else if(name.type === 'name')
+            first.property = this.identifierName();
+        else
+            this.unexpected(name, "Expected a member name after '.='");
+
+        this.finish(first, 'MemberExpression');
+
+        node.operator = '.=';
+        node.left     = left;
+        node.right    = this.parseSubscripts(first, false);
+
+        return this.finish(node, 'AssignmentExpression');
+    };
+
+    /*
+     * Parser.prototype.parseRawAssign
+     * `target ~= "raw text"` (GRAMMAR.md §6.4): an ordinary assignment of a string
+     * whose text is exactly what was written.
+     */
+    Parser.prototype.parseRawAssign = function(left /*:object*/, operator /*:object*/) /*:object*/ {
+        var node = this.beginAt(left)
+            , token, literal;
+
+        this.feature('raw-assign', operator);
+        this.checkSimpleTarget(left);
+        this.advance();
+
+        token = this.lexer.readRawString(this.state);
+        this.prev  = token;
+        this.state = { pos: token.end, line: token.endLine, lineStart: token.endLineStart };
+        this.tok   = null;
+
+        literal = this.begin(token);
+        literal.value     = token.value;
+        literal.raw       = token.raw;
+        literal.rawString = true;
+        this.finish(literal, 'StringLiteral');
+
+        node.operator = '=';
+        node.left     = left;
+        node.right    = literal;
+
+        return this.finish(node, 'AssignmentExpression');
+    };
+
+    /*
+     * Parser.prototype.parseYield
+     * `yield`, `yield expr`, `yield* expr` (§15.5). Not allowed in parameters.
+     */
+    Parser.prototype.parseYield = function(noIn /*:boolean*/) /*:object*/ {
+        var token = this.advance()
+            , node  = this.begin(token)
+            , next;
+
+        if(this.yieldPos === 0)
+            this.yieldPos = token.start + 1;
+
+        if(this.fn.inParams)
+            this.fail("'yield' is not allowed in parameters", token);
+
+        node.delegate = false;
+        node.argument = null;
+        next = this.token(true);
+
+        if(!next.nl && next.type === 'punct' && next.value === '*') {
+            this.advance();
+            node.delegate = true;
+            node.argument = this.parseAssign(noIn);
+        } else if(!next.nl && this.startsExpression(next)) {
+            node.argument = this.parseAssign(noIn);
+        }
+
+        return this.finish(node, 'YieldExpression');
+    };
+
+    /*
+     * Parser.prototype.startsExpression
+     * Whether a token can begin an expression (so `yield` takes it as an argument).
+     */
+    Parser.prototype.startsExpression = function(token /*:object*/) /*:boolean*/ {
+        if(token.type === 'eof')
+            return false;
+
+        if(token.type !== 'punct')
+            return !(token.type === 'name' && !token.escaped && (token.value === 'in' || token.value === 'of' || token.value === 'instanceof'));
+
+        return own(wordSet('( [ { + - ! ~ ++ -- / /= ` % ...'), token.value);
+    };
+
+    /*
+     * Parser.prototype.parseConditional
+     * `test ? consequent : alternate` (§13.14).
+     */
+    Parser.prototype.parseConditional = function(noIn /*:boolean*/, refs /*:?object*/) /*:object*/ {
+        var test = this.parseBinary(noIn, refs)
+            , node;
+
+        if(test.type === 'ArrowFunctionExpression' && !test.parenthesized)
+            return test;
+
+        if(!this.is('?'))
+            return test;
+
+        this.advance();
+        node = this.beginAt(test);
+        node.test       = test;
+        node.consequent = this.parseAssign(false);
+        this.expect(':');
+        node.alternate  = this.parseAssign(noIn);
+
+        return this.finish(node, 'ConditionalExpression');
+    };
+
+    /*
+     * Parser.prototype.parseBinary
+     * Binary and logical operators by precedence climbing. `#x in o` (§13.10) is
+     * handled at the start of an operand.
+     */
+    Parser.prototype.parseBinary = function(noIn /*:boolean*/, refs /*:?object*/) /*:object*/ {
+        var left;
+
+        if(this.peek().type === 'private') {
+            left = this.privateName();
+
+            if(!this.isName('in'))
+                this.unexpected(this.peek(), "Expected 'in' after a private name");
+
+            return this.parseBinaryRest(left, -1, noIn);
+        }
+
+        left = this.parseUnary(refs);
+
+        if(left.type === 'ArrowFunctionExpression' && !left.parenthesized)
+            return left;
+
+        return this.parseBinaryRest(left, -1, noIn);
+    };
+
+    /*
+     * Parser.prototype.binaryOperator
+     * The current token as a binary operator, or null.
+     */
+    Parser.prototype.binaryOperator = function(noIn /*:boolean*/) /*:?string*/ {
+        var token = this.peek();
+
+        if(token.type === 'punct' && own(BINARY_PRECEDENCE, token.value))
+            return token.value;
+
+        if(token.type === 'name' && !token.escaped && (token.value === 'instanceof' || (token.value === 'in' && !noIn)))
+            return token.value;
+
+        return null;
+    };
+
+    /*
+     * Parser.prototype.parseBinaryRest
+     * Folds operators above `minimum` precedence onto `left`. `**` is right-
+     * associative and its left operand may not be an unparenthesized unary
+     * expression (§13.6); `??` may not be mixed with `||` or `&&` (§13.13).
+     */
+    Parser.prototype.parseBinaryRest = function(left /*:object*/, minimum /*:number*/, noIn /*:boolean*/) /*:object*/ {
+        var operator, precedence, token, right, node, rightStart;
+
+        operators: while(true) {
+            operator = this.binaryOperator(noIn);
+
+            if(operator == null)
+                break operators;
+
+            precedence = BINARY_PRECEDENCE[operator];
+
+            if(precedence <= minimum)
+                break operators;
+
+            token = this.advance();
+
+            if(operator === '**') {
+                this.feature('exponent', token);
+
+                if(!left.parenthesized && (left.type === 'UnaryExpression' || left.type === 'AwaitExpression'))
+                    this.fail("A unary expression cannot be the left operand of '**'; add parentheses", left);
+            }
+
+            if(operator === '??')
+                this.feature('nullish', token);
+
+            if(left.type === 'PrivateName' && operator !== 'in')
+                this.fail("A private name can only appear before 'in'", left);
+
+            rightStart = this.peek();
+
+            if(rightStart.type === 'private') {
+                right = this.privateName();
+
+                if(!this.isName('in'))
+                    this.unexpected(this.peek(), "Expected 'in' after a private name");
+            } else {
+                right = this.parseUnary(null);
+            }
+
+            right = this.parseBinaryRest(right, operator === '**' ? precedence - 1 : precedence, noIn);
+            node  = this.beginAt(left);
+            node.operator = operator;
+            node.left     = left;
+            node.right    = right;
+
+            if(operator === '||' || operator === '&&' || operator === '??') {
+                this.checkCoalesceMix(node);
+                left = this.finish(node, 'LogicalExpression');
+            } else {
+                left = this.finish(node, 'BinaryExpression');
+            }
+        }
+
+        return left;
+    };
+
+    /*
+     * Parser.prototype.checkCoalesceMix
+     * `a ?? b || c` and friends need parentheses (§13.13 early errors).
+     */
+    Parser.prototype.checkCoalesceMix = function(node /*:object*/) /*:void*/ {
+        var sides = [node.left, node.right];
+
+        for(var index = 0; index < 2; ++index) {
+            var side = sides[index];
+
+            if(side.type !== 'LogicalExpression' || side.parenthesized)
+                continue;
+
+            if((node.operator === '??') !== (side.operator === '??'))
+                this.fail("'??' cannot be mixed with '||' or '&&' without parentheses", side);
+        }
+    };
+
+    /*
+     * Parser.prototype.parseUnary
+     * Prefix operators, await, and postfix ++/-- (§13.4, §13.5, §15.8).
+     */
+    Parser.prototype.parseUnary = function(refs /*:?object*/) /*:object*/ {
+        var token = this.token(true)
+            , node, argument, next;
+
+        if(token.type === 'name' && token.value === 'await' && !token.escaped && (this.inAsync() || (this.module && this.fn.kind === 'module')))
+            return this.parseAwait();
+
+        if((token.type === 'punct' && own(wordSet('! ~ + - ++ --'), token.value)) || (token.type === 'name' && !token.escaped && own(wordSet('typeof void delete'), token.value))) {
+            this.advance();
+            node = this.begin(token);
+            argument = this.parseUnary(null);
+
+            if(token.value === '++' || token.value === '--') {
+                this.checkSimpleTarget(argument, true);
+                node.operator = token.value;
+                node.prefix   = true;
+                node.argument = argument;
+
+                return this.finish(node, 'UpdateExpression');
+            }
+
+            if(token.value === 'delete') {
+                if(this.fn.strict && argument.type === 'Identifier')
+                    this.fail("Deleting a plain name is not allowed in strict mode", argument);
+
+                if((argument.type === 'MemberExpression' || argument.type === 'OptionalMemberExpression') && argument.property.type === 'PrivateName')
+                    this.fail("Private fields cannot be deleted", argument);
+            }
+
+            node.operator = token.value;
+            node.prefix   = true;
+            node.argument = argument;
+
+            return this.finish(node, 'UnaryExpression');
+        }
+
+        argument = this.parseSubscriptExpression(refs);
+
+        if(argument.type === 'ArrowFunctionExpression' && !argument.parenthesized)
+            return argument;
+
+        next = this.peek();
+
+        if(next.type === 'punct' && (next.value === '++' || next.value === '--') && !next.nl) {
+            this.checkSimpleTarget(argument, true);
+            this.advance();
+            node = this.beginAt(argument);
+            node.operator = next.value;
+            node.prefix   = false;
+            node.argument = argument;
+
+            return this.finish(node, 'UpdateExpression');
+        }
+
+        return argument;
+    };
+
+    /*
+     * Parser.prototype.parseAwait
+     * `await expr` (§15.8). Not allowed in parameters; at the top of a Module it
+     * is top-level await.
+     */
+    Parser.prototype.parseAwait = function() /*:object*/ {
+        var token = this.advance()
+            , node  = this.begin(token);
+
+        if(this.awaitPos === 0)
+            this.awaitPos = token.start + 1;
+
+        if(this.fn.inParams)
+            this.fail("'await' is not allowed in parameters", token);
+
+        if(this.fn.kind === 'module')
+            this.feature('top-level-await', token);
+        else
+            this.feature('async', token);
+
+        node.argument = this.parseUnary(null);
+
+        return this.finish(node, 'AwaitExpression');
+    };
+
+    /*
+     * Parser.prototype.parseSubscriptExpression
+     * A primary expression followed by member accesses, calls, optional chains and
+     * tagged templates.
+     */
+    Parser.prototype.parseSubscriptExpression = function(refs /*:?object*/) /*:object*/ {
+        var base = this.parsePrimary(refs);
+
+        if(base.type === 'ArrowFunctionExpression' && !base.parenthesized)
+            return base;
+
+        return this.parseSubscripts(base, false);
+    };
+
+    /*
+     * Parser.prototype.parseSubscripts
+     * The member / call / optional-chain / tagged-template suffixes after `base`
+     * (§13.3). Inside an optional chain every link is an Optional* node; the
+     * chain ends at the end of the suffixes or at parentheses (GRAMMAR.md §8).
+     * `noCalls` stops at the first '(' (the callee of `new`).
+     */
+    Parser.prototype.parseSubscripts = function(base /*:object*/, noCalls /*:boolean*/) /*:object*/ {
+        var chain    = false
+            , canAsyncArrow = base.type === 'Identifier' && base.name === 'async' && !base.parenthesized && this.prev.end === base.end && !this.prevEscaped(base)
+            , token, node, optional;
+
+        subscripts: while(true) {
+            token    = this.peek();
+            optional = false;
+
+            if(token.type === 'punct' && token.value === '?.') {
+                if(noCalls)
+                    this.fail("An optional chain is not allowed in a 'new' callee", token);
+
+                this.feature('optional-chaining', token);
+                this.advance();
+                chain    = true;
+                optional = true;
+                token    = this.peek();
+
+                if(token.type === 'punct' && token.value === '(') {
+                    node = this.beginAt(base);
+                    node.callee    = base;
+                    node.arguments = this.parseArguments().list;
+                    node.optional  = true;
+                    base = this.finish(node, 'OptionalCallExpression');
+
+                    continue subscripts;
+                }
+
+                if(token.type === 'punct' && token.value === '[') {
+                    base = this.parseComputedMember(base, true, true);
+
+                    continue subscripts;
+                }
+
+                if(token.type === 'template')
+                    this.fail("A tagged template cannot be part of an optional chain", token);
+
+                base = this.parseDotMember(base, true, true);
+
+                continue subscripts;
+            }
+
+            if(token.type === 'punct' && token.value === '.') {
+                this.advance();
+                base = this.parseDotMember(base, false, chain);
+
+                continue subscripts;
+            }
+
+            if(token.type === 'punct' && token.value === '[') {
+                base = this.parseComputedMember(base, false, chain);
+
+                continue subscripts;
+            }
+
+            if(token.type === 'punct' && token.value === '(' && !noCalls) {
+                if(canAsyncArrow && !token.nl)
+                    return this.parseAsyncCallOrArrow(base);
+
+                node = this.beginAt(base);
+                node.callee    = base;
+                node.arguments = this.parseArguments().list;
+
+                if(chain)
+                    node.optional = false;
+
+                if(base.type === 'Import')
+                    this.fail("Invalid use of 'import'", base);
+
+                base = this.finish(node, chain ? 'OptionalCallExpression' : 'CallExpression');
+                canAsyncArrow = false;
+
+                continue subscripts;
+            }
+
+            if(token.type === 'template') {
+                if(chain)
+                    this.fail("A tagged template cannot be part of an optional chain", token);
+
+                node = this.beginAt(base);
+                node.tag   = base;
+                node.quasi = this.parseTemplate(true);
+                base = this.finish(node, 'TaggedTemplateExpression');
+
+                continue subscripts;
+            }
+
+            break subscripts;
+        } // :subscripts
+
+        return base;
+    };
+
+    /*
+     * Parser.prototype.prevEscaped
+     * Whether the token that produced an Identifier node was written with escapes
+     * (an escaped `async` is never the async keyword).
+     */
+    Parser.prototype.prevEscaped = function(node /*:object*/) /*:boolean*/ {
+        return this.source.slice(node.start, node.end) !== node.name;
+    };
+
+    /*
+     * Parser.prototype.parseDotMember / parseComputedMember
+     * `.name`, `.#name`, and `[expression]`.
+     */
+    Parser.prototype.parseDotMember = function(base /*:object*/, optional /*:boolean*/, chain /*:boolean*/) /*:object*/ {
+        var node  = this.beginAt(base)
+            , token = this.peek();
+
+        node.object   = base;
+        node.computed = false;
+
+        if(token.type === 'private') {
+            if(base.type === 'Super')
+                this.fail("'super' cannot access a private name", token);
+
+            node.property = this.privateName();
+        } else {
+            node.property = this.identifierName();
+        }
+
+        if(chain)
+            node.optional = optional;
+
+        return this.finish(node, chain ? 'OptionalMemberExpression' : 'MemberExpression');
+    };
+
+    Parser.prototype.parseComputedMember = function(base /*:object*/, optional /*:boolean*/, chain /*:boolean*/) /*:object*/ {
+        var node = this.beginAt(base);
+
+        this.expect('[');
+        node.object   = base;
+        node.property = this.parseExpression(false);
+        node.computed = true;
+        this.expect(']');
+
+        if(chain)
+            node.optional = optional;
+
+        return this.finish(node, chain ? 'OptionalMemberExpression' : 'MemberExpression');
+    };
+
+    /*
+     * Parser.prototype.parseArguments
+     * `(a, ...b, c,)` — spread and a trailing comma are allowed. Returns the list
+     * and, for the async-arrow cover grammar, where the trailing comma was.
+     */
+    Parser.prototype.parseArguments = function(refs /*:?object*/) /*:object*/ {
+        var list  = []
+            , trailing = null
+            , token, spread;
+
+        this.expect('(');
+
+        args: while(!this.is(')')) {
+            if(list.length) {
+                this.expect(',');
+
+                if(this.is(')')) {
+                    trailing = this.prev;
+                    this.feature('trailing-commas', this.prev);
+
+                    break args;
+                }
+            }
+
+            token = this.token(true);
+
+            if(token.type === 'punct' && token.value === '...') {
+                this.advance();
+                this.feature('spread', token);
+                spread = this.begin(token);
+                spread.argument = this.parseAssign(false, refs);
+                list.push(this.finish(spread, 'SpreadElement'));
+
+                continue args;
+            }
+
+            list.push(this.parseAssign(false, refs));
+        }
+
+        this.expect(')');
+
+        return { list: list, trailing: trailing };
+    };
+
+    /*
+     * Parser.prototype.parseAsyncCallOrArrow
+     * `async(…)` is either a call of a function named async or the parameters of
+     * an async arrow, decided by a following `=>` on the same line.
+     */
+    Parser.prototype.parseAsyncCallOrArrow = function(base /*:object*/) /*:object*/ {
+        var saved = { yieldPos: this.yieldPos, awaitPos: this.awaitPos, awaitIdentPos: this.awaitIdentPos }
+            , refs  = this.newRefs()
+            , args, arrow, node;
+
+        this.yieldPos = this.awaitPos = this.awaitIdentPos = 0;
+        args  = this.parseArguments(refs);
+        arrow = this.peek();
+
+        if(arrow.type === 'punct' && arrow.value === '=>' && !arrow.nl) {
+            if(this.awaitPos || this.awaitIdentPos)
+                this.fail("'await' is not allowed in async arrow parameters", base);
+
+            if(this.yieldPos && this.inGenerator())
+                this.fail("'yield' is not allowed in arrow parameters", base);
+
+            this.yieldPos      = saved.yieldPos;
+            this.awaitPos      = saved.awaitPos;
+            this.awaitIdentPos = saved.awaitIdentPos;
+
+            return this.parseArrowFunction(base, this.toParams(args.list), true);
+        }
+
+        this.checkCover(refs);
+        this.yieldPos      = this.yieldPos || saved.yieldPos;
+        this.awaitPos      = this.awaitPos || saved.awaitPos;
+        this.awaitIdentPos = this.awaitIdentPos || saved.awaitIdentPos;
+
+        node = this.beginAt(base);
+        node.callee    = base;
+        node.arguments = args.list;
+
+        return this.parseSubscripts(this.finish(node, 'CallExpression'), false);
+    };
+
+    /*
+     * Parser.prototype.parsePrimary
+     * PrimaryExpression (§13.2), plus `new`, `super`, `import`, function, class and
+     * arrow starts, and the pipe topic.
+     */
+    Parser.prototype.parsePrimary = function(refs /*:?object*/) /*:object*/ {
+        var token = this.token(true)
+            , node, next, third;
+
+        switch(token.type) {
+            case 'number': {
+                return this.parseNumber(token)
+            } break;
+
+            case 'bigint': {
+                this.advance();
+                this.feature('bigint', token);
+
+                if(token.raw.slice(0, 2) === '0_')
+                    this.feature('radix-36', token);
+                else if(/^0[bBoO]/.test(token.raw))
+                    this.feature('binary-octal', token);
+
+                if(token.raw.indexOf('_') >= 0 && token.raw.slice(0, 2) !== '0_')
+                    this.feature('numeric-separators', token);
+
+                node = this.begin(token);
+                node.value = token.value;
+                node.raw   = token.raw;
+
+                return this.finish(node, 'BigIntLiteral');
+            } break;
+
+            case 'string': {
+                return this.parseString(token)
+            } break;
+
+            case 'template': {
+                return this.parseTemplate(false)
+            } break;
+
+            case 'regex': {
+                return this.parseRegex(token)
+            } break;
+
+            case 'private': {
+                this.unexpected(token)
+            } break;
+
+            case 'eof': {
+                this.unexpected(token)
+            } break;
+
+            case 'punct': {
+                switch(token.value) {
+                    case '(': {
+                        return this.parseParenthesized(refs)
+                    } break;
+
+                    case '[': {
+                        return this.parseArrayLiteral(refs)
+                    } break;
+
+                    case '{': {
+                        return this.parseObjectLiteral(refs)
+                    } break;
+
+                    case '%': {
+                        return this.parseTopic(token)
+                    } break;
+                } // :switch token.value
+
+                this.unexpected(token);
+            } break;
+        } // :switch token.type
+
+        // A name.
+        if(!token.escaped) {
+            switch(token.value) {
+                case 'this': {
+                    this.advance();
+
+                    return this.finish(this.begin(token), 'ThisExpression');
+                } break;
+
+                case 'null': {
+                    this.advance();
+
+                    return this.finish(this.begin(token), 'NullLiteral');
+                } break;
+
+                case 'true':
+                case 'false': {
+                    this.advance();
+                    node = this.begin(token);
+                    node.value = token.value === 'true';
+
+                    return this.finish(node, 'BooleanLiteral');
+                } break;
+
+                case 'function': {
+                    return this.parseFunction(false, false, false)
+                } break;
+
+                case 'class': {
+                    return this.parseClass(false)
+                } break;
+
+                case 'new': {
+                    return this.parseNew()
+                } break;
+
+                case 'super': {
+                    return this.parseSuper()
+                } break;
+
+                case 'import': {
+                    return this.parseImportExpression()
+                } break;
+
+                case 'async': {
+                    next = this.lookahead();
+
+                    if(next.type === 'name' && next.value === 'function' && !next.escaped && !next.nl)
+                        return this.parseAsyncFunctionExpression();
+
+                    if(next.type === 'name' && !next.nl && !(own(KEYWORDS, next.value) && !next.escaped)) {
+                        third = this.lexer.next({ pos: next.end, line: next.endLine, lineStart: next.endLineStart }, false);
+
+                        if(third.type === 'punct' && third.value === '=>' && !third.nl) {
+                            this.advance();
+                            node = this.begin(token);
+                            this.finish(node, 'Identifier');
+
+                            var saved = this.awaitIdentPos;
+                            var param = this.identifierUnder(true, function(parser) {
+                                return parser.identifier(true);
+                            });
+
+                            return this.parseArrowFunction(node, [param], true);
+                        }
+                    }
+                } break;
+            } // :switch token.value
+        }
+
+        node = this.identifier(false);
+        next = this.peek();
+
+        if(next.type === 'punct' && next.value === '=>' && !next.nl) {
+            this.checkIdentifier(node.name, node, true);
+
+            return this.parseArrowFunction(node, [node], false);
+        }
+
+        return node;
+    };
+
+    /*
+     * Parser.prototype.identifierUnder
+     * Runs `read` as if inside an async function, so `await` is reserved while an
+     * async arrow's single parameter is read.
+     */
+    Parser.prototype.identifierUnder = function(isAsync /*:boolean*/, read /*:function*/) /*:object*/ {
+        var saved = this.fn.isAsync
+            , result;
+
+        this.fn.isAsync = isAsync || saved;
+        result = read(this);
+        this.fn.isAsync = saved;
+
+        return result;
+    };
+
+    /*
+     * Parser.prototype.parseNumber / parseString / parseRegex
+     * Literals, recording the feature tags their forms use.
+     */
+    Parser.prototype.parseNumber = function(token /*:object*/) /*:object*/ {
+        var node = this.begin(token);
+
+        this.advance();
+
+        if(token.form === 'radix36')
+            this.feature('radix-36', token);
+        else if(token.form === 'binary' || token.form === 'octal')
+            this.feature('binary-octal', token);
+
+        if(token.fraction)
+            this.feature('radix-fractions', token);
+
+        if(token.form !== 'radix36' && token.raw.indexOf('_') >= 0)
+            this.feature('numeric-separators', token);
+
+        node.value = token.value;
+        node.raw   = token.raw;
+        node.form  = token.form;
+
+        return this.finish(node, 'NumericLiteral');
+    };
+
+    Parser.prototype.parseString = function(token /*:object*/) /*:object*/ {
+        var node = this.begin(token);
+
+        this.advance();
+
+        if(token.braced)
+            this.feature('unicode-escapes', token);
+
+        node.value = token.value;
+        node.raw   = token.raw;
+        node.octal = token.octal;
+
+        return this.finish(node, 'StringLiteral');
+    };
+
+    Parser.prototype.parseRegex = function(token /*:object*/) /*:object*/ {
+        var node   = this.begin(token)
+            , parser = this
+            , flags  = token.flags
+            , info;
+
+        this.advance();
+        info = parsePattern(token.pattern, flags, function(message, offset) {
+            throw inputError(SyntaxError, "Invalid regular expression: " + message, parser.source, token.start + 1 + offset, token.line, token.column + 1 + offset);
+        });
+
+        if(/[uy]/.test(flags))
+            this.feature('regex-es2015', token);
+
+        if(flags.indexOf('s') >= 0 || info.features.namedGroups || info.features.lookbehind || info.features.properties)
+            this.feature('regex-es2018', token);
+
+        if(flags.indexOf('d') >= 0)
+            this.feature('regex-es2022', token);
+
+        if(flags.indexOf('v') >= 0)
+            this.feature('regex-es2024', token);
+
+        if(info.features.modifiers || this.hasDuplicateNames(info.names))
+            this.feature('regex-es2025', token);
+
+        node.pattern = token.pattern;
+        node.flags   = flags;
+        node.info    = info;
+
+        return this.finish(node, 'RegExpLiteral');
+    };
+
+    /*
+     * Parser.prototype.hasDuplicateNames
+     * Whether two named groups share a name (allowed since ES2025).
+     */
+    Parser.prototype.hasDuplicateNames = function(names /*:Array*/) /*:boolean*/ {
+        var seen = {};
+
+        for(var index = 0; index < names.length; ++index) {
+            if(own(seen, names[index].name))
+                return true;
+
+            seen[names[index].name] = true;
+        }
+
+        return false;
+    };
+
+    /*
+     * Parser.prototype.parseTopic
+     * The pipe topic `%`, valid only in a pipe body and not inside a function
+     * nested in it (GRAMMAR.md §6.1).
+     */
+    Parser.prototype.parseTopic = function(token /*:object*/) /*:object*/ {
+        var topic = this.topics.length ? this.topics[this.topics.length - 1] : null;
+
+        if(topic == null)
+            this.fail("The topic '%' is only valid inside a pipe body", token);
+
+        if(topic.depth !== this.depth)
+            this.fail("The topic '%' cannot be used inside a function within a pipe body", token);
+
+        topic.used = true;
+        this.advance();
+
+        return this.finish(this.begin(token), 'TopicReference');
+    };
+
+    /*
+     * Parser.prototype.parseTemplate
+     * A template literal, reading each continuation after the '}' that closes a
+     * substitution. Untagged templates may not contain invalid escapes (§13.2.8.1);
+     * in tagged ones the chunk's cooked value is null instead.
+     */
+    Parser.prototype.parseTemplate = function(tagged /*:boolean*/) /*:object*/ {
+        var token = this.token(true)
+            , node  = this.begin(token)
+            , quasi, brace;
+
+        this.feature('templates', token);
+        node.quasis      = [];
+        node.expressions = [];
+
+        chunks: while(true) {
+            if(token.type !== 'template')
+                this.unexpected(token, "Expected a template continuation");
+
+            if(token.braced)
+                this.feature('unicode-escapes', token);
+
+            if(!tagged && token.cooked == null)
+                throw inputError(SyntaxError, "Invalid escape sequence in a template literal", this.source, token.badEscape, token.line, token.column);
+
+            this.advance();
+            quasi = this.begin(token);
+            quasi.value = { raw: token.raw, cooked: token.cooked };
+            quasi.tail  = token.tail;
+            node.quasis.push(this.finish(quasi, 'TemplateElement'));
+
+            if(token.tail)
+                break chunks;
+
+            node.expressions.push(this.parseExpression(false));
+            brace = this.peek();
+
+            if(brace.type !== 'punct' || brace.value !== '}')
+                this.unexpected(brace, "Expected '}' to close a template substitution");
+
+            this.tok      = this.lexer.continueTemplate({ pos: brace.end, line: brace.endLine, lineStart: brace.endLineStart }, brace.start);
+            this.tokRegex = false;
+            token = this.tok;
+        }
+
+        return this.finish(node, 'TemplateLiteral');
+    };
+
+    /*
+     * Parser.prototype.parseParenthesized
+     * `( … )`: a parenthesized expression, or the parameters of an arrow function
+     * when `=>` follows on the same line (the cover grammar of §13.2.6).
+     */
+    Parser.prototype.parseParenthesized = function(refs /*:?object*/) /*:object*/ {
+        var open   = this.advance()
+            , saved  = { yieldPos: this.yieldPos, awaitPos: this.awaitPos, awaitIdentPos: this.awaitIdentPos }
+            , inner  = this.newRefs()
+            , items  = []
+            , rest   = null
+            , trailing = null
+            , token, arrow, expression, sequence, start;
+
+        this.yieldPos = this.awaitPos = this.awaitIdentPos = 0;
+
+        items: while(!this.is(')')) {
+            if(items.length || rest != null) {
+                this.expect(',');
+
+                if(this.is(')')) {
+                    trailing = this.prev;
+
+                    break items;
+                }
+            }
+
+            token = this.token(true);
+
+            if(token.type === 'punct' && token.value === '...') {
+                rest = this.parseRestElement(true);
+
+                if(this.is(','))
+                    this.fail("A rest parameter must be last", this.peek());
+
+                break items;
+            }
+
+            items.push(this.parseAssign(false, inner));
+        }
+
+        this.expect(')');
+        arrow = this.peek();
+
+        if(arrow.type === 'punct' && arrow.value === '=>' && !arrow.nl) {
+            if(this.yieldPos && this.inGenerator())
+                this.fail("'yield' is not allowed in arrow parameters", open);
+
+            if(this.awaitPos)
+                this.fail("'await' is not allowed in arrow parameters", open);
+
+            this.yieldPos      = saved.yieldPos;
+            this.awaitPos      = saved.awaitPos;
+            this.awaitIdentPos = saved.awaitIdentPos;
+
+            if(trailing != null)
+                this.feature('trailing-commas', trailing);
+
+            var params = this.toParams(items);
+
+            if(rest != null)
+                params.push(rest);
+
+            start = this.begin(open);
+
+            return this.parseArrowFunction(start, params, false);
+        }
+
+        if(!items.length || rest != null || trailing != null)
+            this.unexpected(rest != null ? rest : (trailing != null ? trailing : this.prev));
+
+        this.checkCover(inner);
+        this.yieldPos      = this.yieldPos || saved.yieldPos;
+        this.awaitPos      = this.awaitPos || saved.awaitPos;
+        this.awaitIdentPos = this.awaitIdentPos || saved.awaitIdentPos;
+
+        if(items.length > 1) {
+            sequence = this.beginAt(items[0]);
+            sequence.expressions = items;
+            expression = this.finish(sequence, 'SequenceExpression');
+            expression.end = items[items.length - 1].end;
+        } else {
+            expression = items[0];
+        }
+
+        expression.parenthesized = true;
+        expression.parenStart    = open.start;
+
+        return expression;
+    };
+
+    /*
+     * Parser.prototype.parseArrayLiteral
+     * `[a, , ...b]`. A trailing comma after a spread is remembered, because it
+     * forbids reading the literal as a pattern.
+     */
+    Parser.prototype.parseArrayLiteral = function(refs /*:?object*/) /*:object*/ {
+        var open = this.advance()
+            , node = this.begin(open)
+            , token, spread;
+
+        node.elements = [];
+
+        elements: while(!this.eat(']')) {
+            token = this.token(true);
+
+            if(token.type === 'punct' && token.value === ',') {
+                this.advance();
+                node.elements.push(null);
+
+                continue elements;
+            }
+
+            if(token.type === 'punct' && token.value === '...') {
+                this.advance();
+                this.feature('spread', token);
+                spread = this.begin(token);
+                spread.argument = this.parseAssign(false, refs);
+                node.elements.push(this.finish(spread, 'SpreadElement'));
+            } else {
+                node.elements.push(this.parseAssign(false, refs));
+            }
+
+            if(this.is(']'))
+                continue elements;
+
+            this.expect(',');
+
+            if(this.is(']')) {
+                this.feature('trailing-commas', this.prev);
+
+                if(node.elements[node.elements.length - 1].type === 'SpreadElement')
+                    node.spreadComma = this.prev;
+            }
+        }
+
+        // A trailing elision ("[a,,]") is also a JScript hazard (GRAMMAR.md §10).
+        if(node.elements.length && node.elements[node.elements.length - 1] === null)
+            this.feature('trailing-commas', open);
+
+        return this.finish(node, 'ArrayExpression');
+    };
+
+    /*
+     * Parser.prototype.parsePropertyName
+     * A property name: identifier name, string, number, BigInt, or `[computed]`.
+     * Returns { key, computed }.
+     */
+    Parser.prototype.parsePropertyName = function(allowPrivate /*:boolean*/) /*:object*/ {
+        var token = this.token(true)
+            , key;
+
+        if(token.type === 'punct' && token.value === '[') {
+            this.advance();
+            this.feature('object-shorthand', token);
+            key = this.parseAssign(false);
+            this.expect(']');
+
+            return { key: key, computed: true };
+        }
+
+        if(token.type === 'private') {
+            if(!allowPrivate)
+                this.unexpected(token);
+
+            return { key: this.privateNameDeclaration(), computed: false };
+        }
+
+        if(token.type === 'string')
+            return { key: this.parseString(token), computed: false };
+
+        if(token.type === 'number')
+            return { key: this.parseNumber(token), computed: false };
+
+        if(token.type === 'bigint')
+            return { key: this.parsePrimary(null), computed: false };
+
+        if(token.type === 'name')
+            return { key: this.identifierName(), computed: false };
+
+        this.unexpected(token, "Expected a property name");
+    };
+
+    /*
+     * Parser.prototype.privateNameDeclaration
+     * A #name being declared by a class element (not a use).
+     */
+    Parser.prototype.privateNameDeclaration = function() /*:object*/ {
+        var token = this.advance()
+            , node  = this.begin(token)
+            , id    = this.begin(token);
+
+        this.feature('class-fields', token);
+        id.name = token.value;
+        node.id = this.finish(id, 'Identifier');
+
+        return this.finish(node, 'PrivateName');
+    };
+
+    /*
+     * Parser.prototype.propertyKeyName
+     * The static name of a non-computed key (for constructor / __proto__ checks).
+     */
+    Parser.prototype.propertyKeyName = function(key /*:object*/) /*:?string*/ {
+        if(key.type === 'Identifier')
+            return key.name;
+
+        if(key.type === 'StringLiteral')
+            return key.value;
+
+        if(key.type === 'NumericLiteral')
+            return String(key.value);
+
+        return null;
+    };
+
+    /*
+     * Parser.prototype.isPropertyNameStart
+     * Whether a token can begin a property name (so `get` / `set` / `async` / `*`
+     * before it are modifiers rather than the name itself).
+     */
+    Parser.prototype.isPropertyNameStart = function(token /*:object*/) /*:boolean*/ {
+        return token.type === 'name' || token.type === 'string' || token.type === 'number' || token.type === 'bigint' || token.type === 'private' || (token.type === 'punct' && (token.value === '[' || token.value === '*'));
+    };
+
+    /*
+     * Parser.prototype.parseObjectLiteral
+     * `{ … }` with properties, shorthand, methods, accessors and spread (§13.2.5).
+     */
+    Parser.prototype.parseObjectLiteral = function(refs /*:?object*/) /*:object*/ {
+        var open      = this.advance()
+            , node      = this.begin(open)
+            , sawProto  = false
+            , property, token, spread;
+
+        node.properties = [];
+
+        properties: while(!this.eat('}')) {
+            if(node.properties.length) {
+                this.expect(',');
+
+                if(this.eat('}')) {
+                    this.feature('trailing-commas', this.prev);
+
+                    break properties;
+                }
+            }
+
+            token = this.token(true);
+
+            if(token.type === 'punct' && token.value === '...') {
+                this.advance();
+                this.feature('object-spread', token);
+                spread = this.begin(token);
+                spread.argument = this.parseAssign(false, refs);
+                node.properties.push(this.finish(spread, 'SpreadElement'));
+
+                continue properties;
+            }
+
+            property = this.parseObjectMember(refs);
+
+            if(property.type === 'ObjectProperty' && !property.computed && !property.shorthand && this.propertyKeyName(property.key) === '__proto__') {
+                if(sawProto && refs != null && refs.doubleProto == null)
+                    refs.doubleProto = property.key;
+                else if(sawProto && refs == null)
+                    this.fail("Duplicate __proto__ property in an object literal", property.key);
+
+                sawProto = true;
+            }
+
+            node.properties.push(property);
+        }
+
+        return this.finish(node, 'ObjectExpression');
+    };
+
+    /*
+     * Parser.prototype.parseObjectMember
+     * One property of an object literal.
+     */
+    Parser.prototype.parseObjectMember = function(refs /*:?object*/) /*:object*/ {
+        var token       = this.token(true)
+            , node        = this.begin(token)
+            , isAsync     = false
+            , isGenerator = false
+            , kind        = 'init'
+            , next, name;
+
+        if(token.type === 'name' && !token.escaped && (token.value === 'get' || token.value === 'set' || token.value === 'async')) {
+            next = this.lookahead();
+
+            if(this.isPropertyNameStart(next) && !(token.value === 'async' && next.nl)) {
+                this.advance();
+
+                if(token.value === 'async')
+                    isAsync = true;
+                else
+                    kind = token.value;
+            }
+        }
+
+        if(this.is('*')) {
+            if(kind !== 'init')
+                this.unexpected(this.peek());
+
+            this.advance();
+            isGenerator = true;
+        }
+
+        name = this.parsePropertyName(false);
+        node.key      = name.key;
+        node.computed = name.computed;
+
+        if(kind === 'get' || kind === 'set') {
+            this.feature('accessors', token);
+
+            return this.parseMethod(node, kind, false, false, 'ObjectMethod');
+        }
+
+        if(this.is('(') || isAsync || isGenerator) {
+            this.feature('object-shorthand', token);
+
+            if(isAsync)
+                this.feature('async', token);
+
+            if(isGenerator)
+                this.feature('generators', token);
+
+            return this.parseMethod(node, 'method', isAsync, isGenerator, 'ObjectMethod');
+        }
+
+        node.shorthand = false;
+
+        if(this.eat(':')) {
+            node.value = this.parseAssign(false, refs);
+
+            return this.finish(node, 'ObjectProperty');
+        }
+
+        // Shorthand `{ a }` and the pattern-only `{ a = 1 }`.
+        if(name.computed || name.key.type !== 'Identifier' || this.source.charCodeAt(name.key.start) === 92 && own(KEYWORDS, name.key.name))
+            this.unexpected(this.peek());
+
+        this.feature('object-shorthand', token);
+        this.checkIdentifier(name.key.name, name.key, false);
+        node.shorthand = true;
+        node.value     = { type: 'Identifier', name: name.key.name, start: name.key.start, end: name.key.end, line: name.key.line, column: name.key.column };
+
+        if(this.is('=')) {
+            var assign = this.advance()
+                , pattern = this.beginAt(name.key);
+
+            if(refs != null && refs.shorthandAssign == null)
+                refs.shorthandAssign = assign;
+            else if(refs == null)
+                this.fail("Invalid shorthand property initializer", assign);
+
+            pattern.left  = node.value;
+            pattern.right = this.parseAssign(false);
+            node.value    = this.finish(pattern, 'AssignmentPattern');
+        }
+
+        return this.finish(node, 'ObjectProperty');
+    };
+
+    // -- Patterns and assignment targets --
+
+    /*
+     * Parser.prototype.toAssignable
+     * Reinterprets an expression as an assignment pattern (§13.15.5) or, with
+     * `binding`, as a binding pattern (arrow parameters). Parenthesized patterns
+     * are never valid; a parenthesized name or member is valid only as an
+     * assignment target. With `top`, a plain call is accepted as the whole target
+     * and marked `callTarget`: like Node, baseline then throws a ReferenceError
+     * after the call runs, instead of rejecting the program.
+     */
+    Parser.prototype.toAssignable = function(node /*:object*/, binding /*:boolean*/, top /*:?boolean*/) /*:object*/ {
+        var index, item;
+
+        if(top && !binding && node.type === 'CallExpression') {
+            node.callTarget = true;
+
+            return node;
+        }
+
+        switch(node.type) {
+            case 'Identifier': {
+                if(binding && node.parenthesized)
+                    this.fail("Invalid parenthesized binding", node);
+
+                if(this.fn.strict && (node.name === 'eval' || node.name === 'arguments'))
+                    this.fail("Cannot assign to '" + node.name + "' in strict mode", node);
+
+                if(binding)
+                    this.checkIdentifier(node.name, node, true);
+
+                return node;
+            } break;
+
+            case 'MemberExpression': {
+                if(binding)
+                    this.fail("Invalid binding target", node);
+
+                return node;
+            } break;
+
+            // A pattern converted earlier (by an `=` inside arrow parameters) is
+            // checked again, now possibly as a binding.
+            case 'ObjectPattern':
+            case 'ObjectExpression': {
+                if(node.parenthesized)
+                    this.fail("Invalid parenthesized pattern", node);
+
+                this.feature('destructuring', node);
+                node.type = 'ObjectPattern';
+
+                properties: for(index = 0; index < node.properties.length; ++index) {
+                    item = node.properties[index];
+
+                    if(item.type === 'SpreadElement' || item.type === 'RestElement') {
+                        if(index !== node.properties.length - 1)
+                            this.fail("A rest element must be last", item);
+
+                        if(item.argument.type !== 'Identifier' && (binding || item.argument.type !== 'MemberExpression'))
+                            this.fail("Invalid rest element", item.argument);
+
+                        item.type = 'RestElement';
+                        item.argument = this.toAssignable(item.argument, binding);
+
+                        continue properties;
+                    }
+
+                    if(item.type !== 'ObjectProperty')
+                        this.fail("Invalid destructuring target", item);
+
+                    item.value = this.toAssignable(item.value, binding);
+                }
+
+                return node;
+            } break;
+
+            case 'ArrayPattern':
+            case 'ArrayExpression': {
+                if(node.parenthesized)
+                    this.fail("Invalid parenthesized pattern", node);
+
+                this.feature('destructuring', node);
+                node.type = 'ArrayPattern';
+
+                elements: for(index = 0; index < node.elements.length; ++index) {
+                    item = node.elements[index];
+
+                    if(item == null)
+                        continue elements;
+
+                    if(item.type === 'SpreadElement' || item.type === 'RestElement') {
+                        if(index !== node.elements.length - 1 || node.spreadComma != null)
+                            this.fail("A rest element must be last", item);
+
+                        item.type = 'RestElement';
+                        item.argument = this.toAssignable(item.argument, binding);
+                        this.feature('rest', item);
+
+                        continue elements;
+                    }
+
+                    node.elements[index] = this.toAssignable(item, binding);
+                }
+
+                return node;
+            } break;
+
+            case 'AssignmentExpression': {
+                if(node.operator !== '=' || node.parenthesized)
+                    this.fail("Invalid destructuring default", node);
+
+                node.type = 'AssignmentPattern';
+                delete node.operator;
+                node.left = this.toAssignable(node.left, binding);
+                this.feature('defaults', node);
+
+                return node;
+            } break;
+
+            case 'AssignmentPattern': {
+                node.left = this.toAssignable(node.left, binding);
+                this.feature('defaults', node);
+
+                return node;
+            } break;
+
+            case 'OptionalMemberExpression':
+            case 'OptionalCallExpression': {
+                this.fail("An optional chain cannot be an assignment target", node)
+            } break;
+        } // :switch node.type
+
+        this.fail("Invalid assignment target", node);
+    };
+
+    /*
+     * Parser.prototype.toParams
+     * Arrow parameters from the cover grammar's expressions.
+     */
+    Parser.prototype.toParams = function(items /*:Array*/) /*:Array*/ {
+        var params = [];
+
+        for(var index = 0; index < items.length; ++index) {
+            var item = items[index];
+
+            if(item.type === 'SpreadElement') {
+                if(index !== items.length - 1)
+                    this.fail("A rest parameter must be last", item);
+
+                item.type = 'RestElement';
+                item.argument = this.toAssignable(item.argument, true);
+                this.feature('rest', item);
+                params.push(item);
+            } else {
+                params.push(this.toAssignable(item, true));
+            }
+        }
+
+        return params;
+    };
+
+    /*
+     * Parser.prototype.checkSimpleTarget
+     * The target of a compound assignment or ++/--: a name or a member expression
+     * (§13.15.1, §13.4.1). Strict code may not assign to eval or arguments.
+     */
+    Parser.prototype.checkSimpleTarget = function(node /*:object*/, allowCall /*:?boolean*/) /*:void*/ {
+        if(node.type === 'Identifier') {
+            if(this.fn.strict && (node.name === 'eval' || node.name === 'arguments'))
+                this.fail("Cannot assign to '" + node.name + "' in strict mode", node);
+
+            return;
+        }
+
+        if(node.type === 'MemberExpression')
+            return;
+
+        if(allowCall && node.type === 'CallExpression') {
+            node.callTarget = true;
+
+            return;
+        }
+
+        if(node.type === 'OptionalMemberExpression' || node.type === 'OptionalCallExpression')
+            this.fail("An optional chain cannot be an assignment target", node);
+
+        this.fail("Invalid assignment target", node);
+    };
+
+    /*
+     * Parser.prototype.checkAssignTarget
+     * Validates a pattern produced by toAssignable for a for-in / for-of head.
+     */
+    Parser.prototype.checkAssignTarget = function(node /*:object*/, binding /*:boolean*/) /*:void*/ {
+        if(node.type === 'Identifier' || node.type === 'MemberExpression' || node.type === 'ObjectPattern' || node.type === 'ArrayPattern' || (node.type === 'CallExpression' && node.callTarget))
+            return;
+
+        this.fail("Invalid assignment target", node);
+    };
+
+    /*
+     * Parser.prototype.parseBindingTarget
+     * BindingIdentifier or BindingPattern (§14.3.3).
+     */
+    Parser.prototype.parseBindingTarget = function() /*:object*/ {
+        var token = this.peek()
+            , node, item, key, value;
+
+        if(token.type === 'punct' && token.value === '[') {
+            this.advance();
+            this.feature('destructuring', token);
+            node = this.begin(token);
+            node.elements = [];
+
+            elements: while(!this.eat(']')) {
+                if(this.is(',')) {
+                    this.advance();
+                    node.elements.push(null);
+
+                    continue elements;
+                }
+
+                if(this.is('...')) {
+                    node.elements.push(this.parseRestElement(false));
+                    this.expect(']');
+
+                    break elements;
+                }
+
+                node.elements.push(this.parseBindingElement());
+
+                if(!this.is(']'))
+                    this.expect(',');
+            }
+
+            return this.finish(node, 'ArrayPattern');
+        }
+
+        if(token.type === 'punct' && token.value === '{') {
+            this.advance();
+            this.feature('destructuring', token);
+            node = this.begin(token);
+            node.properties = [];
+
+            properties: while(!this.eat('}')) {
+                if(this.is('...')) {
+                    var restToken = this.advance();
+
+                    this.feature('object-spread', restToken);
+                    item = this.begin(restToken);
+                    item.argument = this.identifier(true);
+                    node.properties.push(this.finish(item, 'RestElement'));
+                    this.expect('}');
+
+                    break properties;
+                }
+
+                item = this.begin(this.peek());
+                key  = this.parsePropertyName(false);
+                item.key      = key.key;
+                item.computed = key.computed;
+
+                if(this.eat(':')) {
+                    item.value     = this.parseBindingElement();
+                    item.shorthand = false;
+                } else {
+                    if(key.computed || key.key.type !== 'Identifier')
+                        this.unexpected(this.peek(), "Expected ':'");
+
+                    this.checkIdentifier(key.key.name, key.key, true);
+                    value = { type: 'Identifier', name: key.key.name, start: key.key.start, end: key.key.end, line: key.key.line, column: key.key.column };
+
+                    if(this.is('=')) {
+                        this.advance();
+                        this.feature('defaults', this.prev);
+
+                        var pattern = this.beginAt(key.key);
+
+                        pattern.left  = value;
+                        pattern.right = this.parseAssign(false);
+                        value = this.finish(pattern, 'AssignmentPattern');
+                    }
+
+                    item.value     = value;
+                    item.shorthand = true;
+                }
+
+                node.properties.push(this.finish(item, 'ObjectProperty'));
+
+                if(!this.is('}'))
+                    this.expect(',');
+            }
+
+            return this.finish(node, 'ObjectPattern');
+        }
+
+        return this.identifier(true);
+    };
+
+    /*
+     * Parser.prototype.parseBindingElement
+     * A binding target with an optional default value.
+     */
+    Parser.prototype.parseBindingElement = function() /*:object*/ {
+        var target = this.parseBindingTarget()
+            , node;
+
+        if(!this.is('='))
+            return target;
+
+        this.advance();
+        this.feature('defaults', this.prev);
+        node = this.beginAt(target);
+        node.left  = target;
+        node.right = this.parseAssign(false);
+
+        return this.finish(node, 'AssignmentPattern');
+    };
+
+    /*
+     * Parser.prototype.parseRestElement
+     * `...target` in parameters or an array pattern. With `cover`, the element is
+     * read inside a parenthesized cover, before it is known to be a parameter.
+     */
+    Parser.prototype.parseRestElement = function(cover /*:boolean*/) /*:object*/ {
+        var token = this.advance()
+            , node  = this.begin(token);
+
+        this.feature('rest', token);
+        node.argument = this.parseBindingTarget();
+
+        if(this.is('='))
+            this.fail("A rest element cannot have a default value", this.peek());
+
+        return this.finish(node, 'RestElement');
+    };
+
+    // -- Functions --
+
+    /*
+     * Parser.prototype.parseFunction
+     * `function name(params) { body }` as a declaration or expression, plain or
+     * generator. `isAsync` is set by the async entry points; `anonymousOK` allows
+     * a nameless declaration (`export default function () {}`).
+     */
+    Parser.prototype.parseFunction = function(isStatement /*:boolean*/, isAsync /*:boolean*/, anonymousOK /*:boolean*/, start /*:?object*/) /*:object*/ {
+        var keyword     = this.advance()
+            , node        = this.begin(start || keyword)
+            , isGenerator = false
+            , outerStrict = this.fn.strict
+            , id          = null
+            , token;
+
+        if(this.eat('*')) {
+            isGenerator = true;
+            this.feature('generators', this.prev);
+        }
+
+        token = this.peek();
+
+        if(token.type === 'name' && !(token.value === '(' )) {
+            if(isStatement) {
+                // A declaration's name is checked in the enclosing context (§15.2.1).
+                id = this.identifier(true);
+            } else {
+                // An expression's name is checked in the function's own context.
+                this.enterFunction('function', isAsync, isGenerator);
+                id = this.identifier(true);
+                this.exitFunction();
+            }
+        } else if(isStatement && !anonymousOK) {
+            this.unexpected(token, "Expected a function name");
+        }
+
+        this.enterFunction('function', isAsync, isGenerator);
+        node.id        = id;
+        node.generator = isGenerator;
+        node.async     = isAsync;
+        node.params    = this.parseParams();
+        node.body      = this.parseFunctionBody();
+        this.validateFunction(node, outerStrict, false);
+        this.exitFunction();
+
+        return this.finish(node, isStatement ? 'FunctionDeclaration' : 'FunctionExpression');
+    };
+
+    /*
+     * Parser.prototype.parseAsyncFunctionStatement / parseAsyncFunctionExpression
+     * `async function …`, with no line break after `async`.
+     */
+    Parser.prototype.parseAsyncFunctionStatement = function() /*:object*/ {
+        var start = this.advance();
+
+        this.feature('async', start);
+
+        return this.parseFunction(true, true, false, start);
+    };
+
+    Parser.prototype.parseAsyncFunctionExpression = function() /*:object*/ {
+        var start = this.advance();
+
+        this.feature('async', start);
+
+        return this.parseFunction(false, true, false, start);
+    };
+
+    /*
+     * Parser.prototype.parseParams
+     * FormalParameters (§15.1): binding elements with defaults, a final rest
+     * element, and an optional trailing comma. Records whether they are simple.
+     */
+    Parser.prototype.parseParams = function() /*:Array*/ {
+        var params = []
+            , simple = true
+            , param;
+
+        this.expect('(');
+        this.fn.inParams = true;
+
+        params: while(!this.is(')')) {
+            if(this.is('...')) {
+                params.push(this.parseRestElement(false));
+                simple = false;
+
+                if(this.is(','))
+                    this.fail("A rest parameter must be last", this.peek());
+
+                break params;
+            }
+
+            param = this.parseBindingElement();
+
+            if(param.type !== 'Identifier')
+                simple = false;
+
+            params.push(param);
+
+            if(this.is(')'))
+                break params;
+
+            this.expect(',');
+
+            if(this.is(')'))
+                this.feature('trailing-commas', this.prev);
+        }
+
+        this.expect(')');
+        this.fn.inParams     = false;
+        this.fn.simpleParams = simple;
+
+        return params;
+    };
+
+    /*
+     * Parser.prototype.parseFunctionBody
+     * `{ FunctionBody }` with its own directive prologue.
+     */
+    Parser.prototype.parseFunctionBody = function() /*:object*/ {
+        var open = this.expect('{')
+            , node = this.begin(open);
+
+        node.body = this.parseBody(false, function(parser) {
+            return parser.is('}');
+        });
+        this.expect('}');
+
+        return this.finish(node, 'BlockStatement');
+    };
+
+    /*
+     * Parser.prototype.validateFunction
+     * Early errors that depend on the whole function (§15.1.1, §15.2.1): once the
+     * body is known to be strict, its name and parameters must be valid in strict
+     * code; duplicate parameter names are allowed only in sloppy functions with
+     * simple parameter lists that are not arrows or methods.
+     */
+    Parser.prototype.validateFunction = function(node /*:object*/, outerStrict /*:boolean*/, unique /*:boolean*/) /*:void*/ {
+        var names  = {}
+            , strict = this.fn.strict
+            , list   = [];
+
+        if(strict && !outerStrict && node.id != null) {
+            if(node.id.name === 'eval' || node.id.name === 'arguments' || own(STRICT_RESERVED, node.id.name))
+                this.fail("'" + node.id.name + "' is not a valid function name in strict mode", node.id);
+        }
+
+        for(var index = 0; index < node.params.length; ++index)
+            this.boundNames(node.params[index], list);
+
+        names: for(index = 0; index < list.length; ++index) {
+            var id = list[index];
+
+            if(strict) {
+                if(id.name === 'eval' || id.name === 'arguments' || own(STRICT_RESERVED, id.name))
+                    this.fail("'" + id.name + "' is not a valid parameter name in strict mode", id);
+            }
+
+            if(own(names, '$' + id.name) && (strict || unique || !this.fn.simpleParams))
+                this.fail("Duplicate parameter name '" + id.name + "'", id);
+
+            names['$' + id.name] = true;
+        }
+    };
+
+    /*
+     * Parser.prototype.boundNames
+     * The identifiers a binding pattern declares (§8.2.1 BoundNames).
+     */
+    Parser.prototype.boundNames = function(node /*:object*/, out /*:Array*/) /*:Array*/ {
+        var index;
+
+        if(node == null)
+            return out;
+
+        switch(node.type) {
+            case 'Identifier': {
+                out.push(node)
+            } break;
+
+            case 'AssignmentPattern': {
+                this.boundNames(node.left, out)
+            } break;
+
+            case 'RestElement': {
+                this.boundNames(node.argument, out)
+            } break;
+
+            case 'ArrayPattern': {
+                for(index = 0; index < node.elements.length; ++index)
+                    this.boundNames(node.elements[index], out);
+            } break;
+
+            case 'ObjectPattern': {
+                for(index = 0; index < node.properties.length; ++index)
+                    this.boundNames(node.properties[index].type === 'RestElement' ? node.properties[index] : node.properties[index].value, out);
+            } break;
+        } // :switch node.type
+
+        return out;
+    };
+
+    /*
+     * Parser.prototype.parseArrowFunction
+     * The `=> body` after parameters. Arrow parameters are always unique, and an
+     * expression body takes the enclosing `in` restriction.
+     */
+    Parser.prototype.parseArrowFunction = function(node /*:object*/, params /*:Array*/, isAsync /*:boolean*/) /*:object*/ {
+        var outerStrict = this.fn.strict
+            , simple      = true
+            , arrow;
+
+        this.feature('arrows', node);
+
+        if(isAsync)
+            this.feature('async', node);
+
+        arrow = this.expect('=>');
+
+        if(arrow.nl)
+            this.fail("A line break is not allowed before '=>'", arrow);
+
+        for(var index = 0; index < params.length; ++index)
+            if(params[index].type !== 'Identifier')
+                simple = false;
+
+        this.enterFunction('arrow', isAsync, false);
+        this.fn.simpleParams = simple;
+        node.id        = null;
+        node.params    = params;
+        node.async     = isAsync;
+        node.generator = false;
+
+        if(this.is('{')) {
+            node.body       = this.parseFunctionBody();
+            node.expression = false;
+        } else {
+            node.body       = this.parseAssign(false);
+            node.expression = true;
+        }
+
+        this.validateFunction(node, outerStrict, true);
+        this.exitFunction();
+
+        return this.finish(node, 'ArrowFunctionExpression');
+    };
+
+    /*
+     * Parser.prototype.parseMethod
+     * The parameters and body of an object or class method. Getters take no
+     * parameters and setters exactly one, never a rest (§15.4.1). `kind` is
+     * method / get / set / constructor.
+     */
+    Parser.prototype.parseMethod = function(node /*:object*/, kind /*:string*/, isAsync /*:boolean*/, isGenerator /*:boolean*/, type /*:string*/) /*:object*/ {
+        var outerStrict = this.fn.strict
+            , fnKind      = kind === 'get' ? 'getter' : kind === 'set' ? 'setter' : kind === 'constructor' ? 'constructor' : 'method';
+
+        this.enterFunction(fnKind, isAsync, isGenerator);
+
+        if(kind === 'constructor' && this.classDerived)
+            this.fn.superCall = true;
+
+        node.kind      = kind;
+        node.async     = isAsync;
+        node.generator = isGenerator;
+        node.id        = null;
+        node.params    = this.parseParams();
+
+        if(kind === 'get' && node.params.length)
+            this.fail("A getter cannot have parameters", node);
+
+        if(kind === 'set' && (node.params.length !== 1 || node.params[0].type === 'RestElement'))
+            this.fail("A setter must have exactly one parameter", node);
+
+        node.body = this.parseFunctionBody();
+        this.validateFunction(node, outerStrict, true);
+        this.exitFunction();
+
+        return this.finish(node, type);
+    };
+
+    // -- Classes --
+
+    /*
+     * Parser.prototype.parseClass
+     * A class declaration or expression (§15.7). All class code is strict.
+     */
+    Parser.prototype.parseClass = function(isStatement /*:boolean*/, anonymousOK /*:boolean*/) /*:object*/ {
+        var keyword     = this.advance()
+            , node        = this.begin(keyword)
+            , outerStrict = this.fn.strict
+            , token;
+
+        this.feature('classes', keyword);
+        this.fn.strict    = true;
+        this.lexer.strict = true;
+        this.relex();
+        token = this.peek();
+        node.id = null;
+
+        if(token.type === 'name' && !(token.value === 'extends' && !token.escaped)) {
+            node.id = this.identifier(true);
+        } else if(isStatement && !anonymousOK) {
+            this.unexpected(token, "Expected a class name");
+        }
+
+        node.superClass = null;
+
+        if(this.eatName('extends'))
+            node.superClass = this.parseSubscriptExpression(null);
+
+        node.body = this.parseClassBody(node.superClass != null);
+        this.fn.strict    = outerStrict;
+        this.lexer.strict = outerStrict;
+
+        return this.finish(node, isStatement ? 'ClassDeclaration' : 'ClassExpression');
+    };
+
+    /*
+     * Parser.prototype.parseClassBody
+     * The members of a class. Private names used inside must be declared by this
+     * class or an enclosing one (§15.7.1 AllPrivateIdentifiersValid).
+     */
+    Parser.prototype.parseClassBody = function(derived /*:boolean*/) /*:object*/ {
+        var open        = this.expect('{')
+            , node        = this.begin(open)
+            , scope       = { declared: {}, used: [] }
+            , savedDerived = this.classDerived
+            , sawConstructor = false
+            , member, outer;
+
+        this.privates.push(scope);
+        this.classDerived = derived;
+        node.body = [];
+
+        members: while(!this.eat('}')) {
+            if(this.eat(';'))
+                continue members;
+
+            member = this.parseClassMember(scope);
+
+            if(member.type === 'ClassMethod' && member.kind === 'constructor') {
+                if(sawConstructor)
+                    this.fail("A class may only have one constructor", member);
+
+                sawConstructor = true;
+            }
+
+            node.body.push(member);
+        }
+
+        this.classDerived = savedDerived;
+        this.privates.pop();
+        outer = this.privates.length ? this.privates[this.privates.length - 1] : null;
+
+        uses: for(var index = 0; index < scope.used.length; ++index) {
+            var use = scope.used[index];
+
+            if(own(scope.declared, '#' + use.value))
+                continue uses;
+
+            if(outer == null)
+                this.fail("Private name #" + use.value + " is not declared in an enclosing class", use);
+
+            outer.used.push(use);
+        }
+
+        return this.finish(node, 'ClassBody');
+    };
+
+    /*
+     * Parser.prototype.parseClassMember
+     * A method, accessor, field, or static block, with its modifiers. Records the
+     * private names it declares; a getter and a setter may share a name.
+     */
+    Parser.prototype.parseClassMember = function(scope /*:object*/) /*:object*/ {
+        var token       = this.token(true)
+            , node        = this.begin(token)
+            , isStatic    = false
+            , isAsync     = false
+            , isGenerator = false
+            , kind        = 'method'
+            , next, key, name, type;
+
+        if(token.type === 'name' && token.value === 'static' && !token.escaped) {
+            next = this.lookahead();
+
+            if(next.type === 'punct' && next.value === '{') {
+                this.advance();
+
+                return this.parseStaticBlock(node);
+            }
+
+            if(this.isPropertyNameStart(next)) {
+                this.advance();
+                isStatic = true;
+                token    = this.peek();
+            }
+        }
+
+        if(token.type === 'name' && !token.escaped && (token.value === 'get' || token.value === 'set' || token.value === 'async')) {
+            next = this.lookahead();
+
+            if(this.isPropertyNameStart(next) && !(token.value === 'async' && next.nl)) {
+                this.advance();
+
+                if(token.value === 'async') {
+                    isAsync = true;
+                    this.feature('async', token);
+                } else {
+                    kind = token.value;
+                    this.feature('accessors', token);
+                }
+            }
+        }
+
+        if(this.is('*')) {
+            if(kind !== 'method')
+                this.unexpected(this.peek());
+
+            this.advance();
+            isGenerator = true;
+            this.feature('generators', this.prev);
+        }
+
+        key = this.parsePropertyName(true);
+        node.key      = key.key;
+        node.computed = key.computed;
+        node.isStatic = isStatic;
+        name = key.computed ? null : (key.key.type === 'PrivateName' ? null : this.propertyKeyName(key.key));
+
+        if(key.key.type === 'PrivateName' && key.key.id.name === 'constructor')
+            this.fail("'#constructor' is not a valid private name", key.key);
+
+        if(this.is('(')) {
+            if(!isStatic && name === 'constructor') {
+                if(kind !== 'method' || isAsync || isGenerator)
+                    this.fail("A class constructor cannot be a getter, setter, async, or generator", key.key);
+
+                kind = 'constructor';
+            }
+
+            if(isStatic && name === 'prototype')
+                this.fail("A static method cannot be named 'prototype'", key.key);
+
+            type = key.key.type === 'PrivateName' ? 'ClassPrivateMethod' : 'ClassMethod';
+
+            if(type === 'ClassPrivateMethod')
+                this.declarePrivate(scope, key.key, kind, isStatic);
+
+            return this.parseMethod(node, kind, isAsync, isGenerator, type);
+        }
+
+        // A field.
+        if(kind !== 'method' || isAsync || isGenerator)
+            this.unexpected(this.peek(), "Expected '('");
+
+        this.feature('class-fields', token);
+
+        if(name === 'constructor' || (isStatic && name === 'prototype'))
+            this.fail("A class field cannot be named '" + name + "'", key.key);
+
+        if(key.key.type === 'PrivateName')
+            this.declarePrivate(scope, key.key, 'field', isStatic);
+
+        node.value = null;
+
+        if(this.eat('=')) {
+            this.enterFunction('field', false, false);
+            node.value = this.parseAssign(false);
+            this.exitFunction();
+        }
+
+        this.semicolon();
+
+        return this.finish(node, key.key.type === 'PrivateName' ? 'ClassPrivateProperty' : 'ClassProperty');
+    };
+
+    /*
+     * Parser.prototype.declarePrivate
+     * Records a private name; a duplicate is an error unless it completes a
+     * getter / setter pair of the same staticness.
+     */
+    Parser.prototype.declarePrivate = function(scope /*:object*/, key /*:object*/, kind /*:string*/, isStatic /*:boolean*/) /*:void*/ {
+        var slot     = '#' + key.id.name
+            , previous = own(scope.declared, slot) ? scope.declared[slot] : null;
+
+        if(previous != null) {
+            if(!((previous.kind === 'get' && kind === 'set') || (previous.kind === 'set' && kind === 'get')) || previous.isStatic !== isStatic || previous.paired)
+                this.fail("Private name #" + key.id.name + " is already declared", key);
+
+            previous.paired = true;
+
+            return;
+        }
+
+        scope.declared[slot] = { kind: kind, isStatic: isStatic, paired: false };
+    };
+
+    /*
+     * Parser.prototype.parseStaticBlock
+     * `static { … }` (§15.7.1): its own function-like context where `await`,
+     * `arguments` and `return` are not allowed.
+     */
+    Parser.prototype.parseStaticBlock = function(node /*:object*/) /*:object*/ {
+        this.feature('class-fields', node);
+        this.expect('{');
+        this.enterFunction('static', false, false);
+        node.body = [];
+
+        while(!this.eat('}'))
+            node.body.push(this.parseStatementListItem(false));
+
+        this.exitFunction();
+
+        return this.finish(node, 'StaticBlock');
+    };
+
+    // -- new, super, import --
+
+    /*
+     * Parser.prototype.parseNew
+     * `new Callee(args)`, `new Callee`, and `new.target` (§13.3.5, §13.3.12).
+     */
+    Parser.prototype.parseNew = function() /*:object*/ {
+        var keyword = this.advance()
+            , node    = this.begin(keyword)
+            , meta, token, callee;
+
+        if(this.eat('.')) {
+            token = this.peek();
+
+            if(token.type !== 'name' || token.value !== 'target' || token.escaped)
+                this.unexpected(token, "Expected 'target'");
+
+            if(!this.fn.newTarget)
+                this.fail("'new.target' is only allowed inside functions", keyword);
+
+            this.advance();
+            meta = this.begin(keyword);
+            meta.name = 'new';
+            node.meta = this.finish(meta, 'Identifier');
+            node.property = this.finish(this.begin(token), 'Identifier');
+            node.property.name = 'target';
+
+            return this.finish(node, 'MetaProperty');
+        }
+
+        token = this.token(true);
+
+        if(token.type === 'name' && token.value === 'import' && !token.escaped)
+            this.fail("Cannot use 'new' with import()", token);
+
+        callee = this.parseSubscripts(this.parsePrimary(null), true);
+
+        if(callee.type === 'ArrowFunctionExpression' && !callee.parenthesized)
+            this.fail("An arrow function cannot be the callee of 'new'", callee);
+
+        node.callee    = callee;
+        node.arguments = this.is('(') ? this.parseArguments().list : [];
+
+        return this.finish(node, 'NewExpression');
+    };
+
+    /*
+     * Parser.prototype.parseSuper
+     * `super(…)` in derived constructors, `super.x` / `super[x]` in methods (§13.3.7).
+     */
+    Parser.prototype.parseSuper = function() /*:object*/ {
+        var token = this.advance()
+            , node  = this.begin(token)
+            , next  = this.peek();
+
+        if(next.type === 'punct' && next.value === '(') {
+            if(!this.fn.superCall)
+                this.fail("'super()' is only allowed in a derived class constructor", token);
+        } else if(next.type === 'punct' && (next.value === '.' || next.value === '[')) {
+            if(!this.fn.superProp)
+                this.fail("'super' property access is only allowed in methods", token);
+        } else {
+            this.unexpected(next, "Expected '(', '.' or '[' after 'super'");
+        }
+
+        return this.finish(node, 'Super');
+    };
+
+    /*
+     * Parser.prototype.parseImportExpression
+     * `import(specifier, options?)` and `import.meta` (§13.3.10, §13.3.12).
+     */
+    Parser.prototype.parseImportExpression = function() /*:object*/ {
+        var keyword = this.advance()
+            , node    = this.begin(keyword)
+            , token;
+
+        this.feature('modules', keyword);
+
+        if(this.eat('.')) {
+            token = this.peek();
+
+            if(token.type !== 'name' || token.value !== 'meta' || token.escaped)
+                this.unexpected(token, "Expected 'meta'");
+
+            if(!this.module)
+                this.fail("'import.meta' is only allowed in a module", keyword);
+
+            this.advance();
+            node.meta = this.finish(this.begin(keyword), 'Identifier');
+            node.meta.name = 'import';
+            node.property = this.finish(this.begin(token), 'Identifier');
+            node.property.name = 'meta';
+
+            return this.finish(node, 'MetaProperty');
+        }
+
+        this.expect('(');
+        node.source  = this.parseAssign(false);
+        node.options = null;
+
+        if(this.eat(',') && !this.is(')')) {
+            node.options = this.parseAssign(false);
+            this.feature('import-attributes', node.options);
+            this.eat(',');
+        }
+
+        this.expect(')');
+
+        return this.finish(node, 'ImportExpression');
+    };
+
+    // -- Modules --
+
+    /*
+     * Parser.prototype.parseModuleSource
+     * The `from "specifier"` string and optional `with { … }` attributes.
+     */
+    Parser.prototype.parseModuleSource = function(node /*:object*/) /*:void*/ {
+        var token = this.peek()
+            , seen  = {}
+            , key, value, attribute;
+
+        if(token.type !== 'string')
+            this.unexpected(token, "Expected a module specifier string");
+
+        node.source     = this.parseString(token);
+        node.attributes = [];
+
+        if(this.isName('with') && !this.peek().nl) {
+            this.feature('import-attributes', this.advance());
+            this.expect('{');
+
+            attributes: while(!this.eat('}')) {
+                attribute = this.begin(this.peek());
+                key = this.peek().type === 'string' ? this.parseString(this.peek()) : this.identifierName();
+                this.expect(':');
+                token = this.peek();
+
+                if(token.type !== 'string')
+                    this.unexpected(token, "Expected a string attribute value");
+
+                value = this.parseString(token);
+
+                if(own(seen, '$' + this.propertyKeyName(key)))
+                    this.fail("Duplicate import attribute", key);
+
+                seen['$' + this.propertyKeyName(key)] = true;
+                attribute.key   = key;
+                attribute.value = value;
+                node.attributes.push(this.finish(attribute, 'ImportAttribute'));
+
+                if(!this.is('}'))
+                    this.expect(',');
+            }
+        }
+    };
+
+    /*
+     * Parser.prototype.parseModuleExportName
+     * An IdentifierName or a string (§16.2.2 ModuleExportName).
+     */
+    Parser.prototype.parseModuleExportName = function() /*:object*/ {
+        var token = this.peek();
+
+        if(token.type === 'string')
+            return this.parseString(token);
+
+        return this.identifierName();
+    };
+
+    /*
+     * Parser.prototype.parseImport
+     * ImportDeclaration (§16.2.2).
+     */
+    Parser.prototype.parseImport = function() /*:object*/ {
+        var keyword = this.advance()
+            , node    = this.begin(keyword)
+            , token, specifier;
+
+        this.feature('modules', keyword);
+        this.moduleSyntax = true;
+        node.specifiers = [];
+        token = this.peek();
+
+        if(token.type !== 'string') {
+            if(token.type === 'name' && !(token.value === 'from' && this.lookahead().type === 'string')) {
+                specifier = this.begin(token);
+                specifier.local = this.identifier(true);
+                node.specifiers.push(this.finish(specifier, 'ImportDefaultSpecifier'));
+
+                if(!this.eat(','))
+                    token = null;
+            }
+
+            if(token != null && this.is('*')) {
+                specifier = this.begin(this.advance());
+                this.expectName('as');
+                specifier.local = this.identifier(true);
+                node.specifiers.push(this.finish(specifier, 'ImportNamespaceSpecifier'));
+            } else if(token != null && this.is('{')) {
+                this.advance();
+
+                named: while(!this.eat('}')) {
+                    specifier = this.begin(this.peek());
+                    specifier.imported = this.parseModuleExportName();
+
+                    if(this.eatName('as')) {
+                        specifier.local = this.identifier(true);
+                    } else {
+                        if(specifier.imported.type !== 'Identifier')
+                            this.fail("A string import name needs 'as'", specifier.imported);
+
+                        this.checkIdentifier(specifier.imported.name, specifier.imported, true);
+                        specifier.local = { type: 'Identifier', name: specifier.imported.name, start: specifier.imported.start, end: specifier.imported.end, line: specifier.imported.line, column: specifier.imported.column };
+                    }
+
+                    node.specifiers.push(this.finish(specifier, 'ImportSpecifier'));
+
+                    if(!this.is('}'))
+                        this.expect(',');
+                }
+            } else if(token != null) {
+                this.unexpected(this.peek());
+            }
+
+            this.expectName('from');
+        }
+
+        this.parseModuleSource(node);
+        this.semicolon();
+
+        return this.finish(node, 'ImportDeclaration');
+    };
+
+    /*
+     * Parser.prototype.recordExport
+     * Exported names must be unique (§16.2.1.1).
+     */
+    Parser.prototype.recordExport = function(name /*:string*/, at /*:object*/) /*:void*/ {
+        if(own(this.exported, '$' + name))
+            this.fail("Duplicate export '" + name + "'", at);
+
+        this.exported['$' + name] = true;
+    };
+
+    /*
+     * Parser.prototype.parseExport
+     * ExportDeclaration (§16.2.3): default, star, named lists, and declarations.
+     */
+    Parser.prototype.parseExport = function() /*:object*/ {
+        var keyword = this.advance()
+            , node    = this.begin(keyword)
+            , token, next, specifier, declaration;
+
+        this.feature('modules', keyword);
+        this.moduleSyntax = true;
+
+        if(this.eatName('default')) {
+            this.recordExport('default', keyword);
+            token = this.token(true);
+
+            if(token.type === 'name' && token.value === 'function' && !token.escaped) {
+                declaration = this.parseFunction(true, false, true);
+            } else if(token.type === 'name' && token.value === 'class' && !token.escaped) {
+                declaration = this.parseClass(true, true);
+            } else if(token.type === 'name' && token.value === 'async' && !token.escaped && (next = this.lookahead()).type === 'name' && next.value === 'function' && !next.nl) {
+                var start = this.advance();
+
+                declaration = this.parseFunction(true, true, true, start);
+            } else {
+                declaration = this.parseAssign(false);
+                this.semicolon();
+            }
+
+            node.declaration = declaration;
+
+            return this.finish(node, 'ExportDefaultDeclaration');
+        }
+
+        if(this.is('*')) {
+            this.advance();
+            node.exported = null;
+
+            if(this.eatName('as')) {
+                node.exported = this.parseModuleExportName();
+                this.recordExport(this.propertyKeyName(node.exported), node.exported);
+            }
+
+            this.expectName('from');
+            this.parseModuleSource(node);
+            this.semicolon();
+
+            return this.finish(node, 'ExportAllDeclaration');
+        }
+
+        if(this.is('{')) {
+            this.advance();
+            node.specifiers  = [];
+            node.declaration = null;
+
+            named: while(!this.eat('}')) {
+                specifier = this.begin(this.peek());
+                specifier.local    = this.parseModuleExportName();
+                specifier.exported = this.eatName('as') ? this.parseModuleExportName() : specifier.local;
+                this.recordExport(this.propertyKeyName(specifier.exported), specifier.exported);
+                node.specifiers.push(this.finish(specifier, 'ExportSpecifier'));
+
+                if(!this.is('}'))
+                    this.expect(',');
+            }
+
+            node.source = null;
+
+            if(this.isName('from')) {
+                this.advance();
+                this.parseModuleSource(node);
+            } else {
+                // Without `from`, each local name must be a plain identifier reference.
+                for(var index = 0; index < node.specifiers.length; ++index) {
+                    var local = node.specifiers[index].local;
+
+                    if(local.type !== 'Identifier')
+                        this.fail("A string export name needs 'from'", local);
+
+                    this.checkIdentifier(local.name, local, false);
+                }
+            }
+
+            this.semicolon();
+
+            return this.finish(node, 'ExportNamedDeclaration');
+        }
+
+        node.specifiers = [];
+        node.source     = null;
+        token = this.token(true);
+        declaration = this.parseStatementListItem(false);
+
+        if(!(declaration.type === 'VariableDeclaration' || declaration.type === 'FunctionDeclaration' || declaration.type === 'ClassDeclaration'))
+            this.unexpected(token, "Expected a declaration after 'export'");
+
+        if(declaration.type === 'VariableDeclaration' && (declaration.kind === 'using' || declaration.kind === 'await using'))
+            this.fail("'using' declarations cannot be exported", declaration);
+
+        var names = declaration.type === 'VariableDeclaration' ? [] : [declaration.id];
+
+        if(declaration.type === 'VariableDeclaration')
+            for(var item = 0; item < declaration.declarations.length; ++item)
+                this.boundNames(declaration.declarations[item].id, names);
+
+        for(var position = 0; position < names.length; ++position)
+            this.recordExport(names[position].name, names[position]);
+
+        node.declaration = declaration;
+
+        return this.finish(node, 'ExportNamedDeclaration');
+    };
+
+    /*
+     * parse
+     * Parses a whole program. Unless the caller chose the Module goal, the file is
+     * read as a Script; if that meets a top-level import or export declaration (or
+     * a "use module" flag), it is read again as a Module (GRAMMAR.md §3).
+     *
+     * Input:  source  — the program text
+     *         options — { module: bool, use: object, ban: object }
+     * Output: Program node
+     */
+    function parse(source /*:string*/, options /*:object*/) /*:object*/ {
+        var parser;
+
+        if(!options.module) {
+            parser = new Parser(source, options);
+            parser.detecting = true;
+
+            try {
+                return parser.parseProgram();
+            } catch(error) {
+                if(error == null || error.restartAsModule !== true)
+                    throw error;
+            }
+        }
+
+        parser = new Parser(source, { module: true, use: options.use, ban: options.ban });
+
+        return parser.parseProgram();
+    }
+
+    // :sections-end
+
+    // ================================================================
+    // 10. Orchestration (development exports; completed in later phases)
+    // ================================================================
+    var baseline = function() {
+        throw internalError("baseline() is not implemented yet");
+    };
+
+    baseline.version   = VERSION;
+    baseline.internals = {
+        Lexer: Lexer
+        , parse: parse
+        , parsePattern: parsePattern
+        , isIdentifierStart: isIdentifierStart
+        , isIdentifierPart: isIdentifierPart
+    };
+
+    global.baseline = baseline;
+})(this);

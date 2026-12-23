@@ -115,6 +115,17 @@ probe('toFixed-half', "1", function() {
 probe('toFixed-small', "0.01", function() {
     return (0.007).toFixed(2);
 });
+probe('regex-unmatched-group', "undefined", function() {
+    return typeof /a(b)?/.exec("a")[1];
+});
+probe('regex-unmatched-group-replace', "[]", function() {
+    return "a".replace(/a(b)?/, function($0, $1, $$, $_) {
+        return "[" + ($1 === void null ? "" : "<" + $1 + ">") + "]";
+    });
+});
+probe('regex-quantified-group-reset', "undefined", function() {
+    return typeof /(?:(a)|b)+/.exec("ab")[1];
+});
 probe('regex-empty-lastIndex', "0", function() {
     var pattern = /a*/g;
 

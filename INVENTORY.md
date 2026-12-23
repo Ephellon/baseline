@@ -58,7 +58,7 @@ Tags are from `GRAMMAR.md` §9.
 | strict mode | no | `regressions/strict-mode` | `this` in a plain call is the global object |
 | string indexing | no | `regressions/string-index` | `s[i]` is `undefined` (JScript's own behavior) |
 
-**Tokenized but not part of ESX:** `.=`, `~=` and `@` (decorators). The Nov 26 build gave them no meaning; the rewrite rejects them (`GRAMMAR.md` §5.2, §6.3).
+**Tokenized with no meaning:** `.=`, `~=` and `@` (decorators). The rewrite defines `.=` and `~=` (`GRAMMAR.md` §6.3, §6.4) and rejects `@` (§6.5).
 
 **Early errors:** none of the 7 error fixtures is rejected. `a ?? b || c`, `-x ** 2`, `1__0`, a pipe without a topic, an unknown flag, a flag after code, and top-level `using` all compile.
 

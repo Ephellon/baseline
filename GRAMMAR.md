@@ -29,7 +29,7 @@ A file is parsed with one of the spec's two goal symbols:
 | `Module` | the caller passes `use: ['module']`, the file has a `"use module"` flag, or the file contains a top-level `import` or `export` declaration | strict mode throughout; top-level `this` is `undefined`; top-level `await` allowed; HTML-like comments and legacy octal rejected |
 | `Script` | otherwise | sloppy unless `"use strict"`; Annex B in force |
 
-The "contains `import` or `export`" rule is applied without guessing: a top-level `import` followed by `(` or `.` is an expression, not a declaration, and does not choose `Module`.
+The rule is applied without guessing. The file is read as a Script first; reaching a top-level `import` or `export` declaration, or a `"use module"` flag, restarts the read with the `Module` goal. A top-level `import` followed by `(` or `.` is an expression, not a declaration, and does not choose `Module`; nor does `import.meta`, which is an error in a Script.
 
 ---
 
@@ -38,9 +38,9 @@ The "contains `import` or `export`" rule is applied without guessing: a top-leve
 Flags are ordinary `Directive`s (ECMA-262 §11.2.1 *Directive Prologues*), so a flagged file is still valid ES3 that JScript runs unchanged.
 
 - A directive is a **flag** when its raw text is `use NAME` or `ban NAME`, where `NAME` matches `[a-z][a-z0-9-]*`. As with `"use strict"`, a directive written with an escape sequence or a line continuation is never a flag.
-- Flags are read only from the **file's** directive prologue. Inside a function body, only `"use strict"` keeps its spec meaning. Any other flag-shaped directive there is a `SyntaxError`.
-- A flag-shaped string statement **after** the prologue is a `SyntaxError` ("flags must come before the first statement"), because it would otherwise be a silent no-op.
-- An unknown `NAME`, the wrong word for a name (`"ban strict"`), or the same name both used and banned is a `SyntaxError`. The directives `"use asm"`, `"use client"` and `"use server"` belong to other tools and are left alone.
+- Flags are read only from the **file's** directive prologue. Inside a function body, only `"use strict"` keeps its spec meaning, and a directive naming a known flag is a `SyntaxError`.
+- A string statement naming a known flag **after** the prologue is a `SyntaxError` ("flags must come before the first statement"), because it would otherwise be a silent no-op. `"use strict"` and strings with unknown names stay ordinary statements there, as in standard code.
+- In the file's prologue, an unknown `NAME`, the wrong word for a name (`"ban strict"`), or the same name both used and banned is a `SyntaxError`. The directives `"use asm"`, `"use client"` and `"use server"` belong to other tools and are left alone.
 - The full list of flag names, and how flags combine with caller options, is in `CONTRACT.md`.
 
 ---
@@ -52,15 +52,15 @@ Flags are ordinary `Directive`s (ECMA-262 §11.2.1 *Directive Prologues*), so a 
 - A leading U+FEFF is skipped. A leading `#!` line (Hashbang, §12.5) is accepted and is not part of the output.
 
 ### 5.2 Punctuators
-ESX adds one punctuator to §12.8:
+ESX adds three punctuators to §12.8:
 
 ```
-OtherPunctuator :: … | |>
+OtherPunctuator :: … | |> | .= | ~=
 ```
+
+None of the three can appear in valid standard code, so adding them changes the meaning of no existing program. A number's own `.` is read first: `1.=2` is `1.` followed by `=`.
 
 `%` serves both as the modulo operator and as the pipe topic (§6.1). The lexer always emits `%`; the parser decides from position. Where an operator is expected, `%` is modulo and `%=` is compound assignment. Where an operand is expected, `%` is a `TopicReference`.
-
-`.=` and `~=` are **not** ESX punctuators. The Nov 26 build tokenized them but gave them no meaning. They lex as `.` `=` and `~` `=`, which is a `SyntaxError` in every position.
 
 ### 5.3 Numeric literals
 All of §12.9.3 applies unchanged, including the numeric-separator rules: a `_` must sit between two digits, so `1__0`, `1_`, `_1` (an identifier) and `0_1` (under `ban proposals`) are not separated numbers. ESX adds two literal forms, tagged `proposals`.
@@ -157,7 +157,50 @@ for(using x = expression; condition; update) …
 - `using` stays an ordinary identifier everywhere else: `using(x)`, `using.x`, `var using`, and a `using` followed by a line break.
 - **Meaning:** dispose each binding in reverse order when its block exits, normally or abruptly, as the Explicit Resource Management proposal specifies (`DisposeResources`, with `SuppressedError` when disposal throws).
 
-### 6.3 Not in ESX
+### 6.3 Member assignment `.=` (`dot-assign`, tagged `proposals`)
+
+```
+AssignmentExpression[In, Yield, Await] :
+    …
+    LeftHandSideExpression[?Yield, ?Await] .= DotAssignTail[?Yield, ?Await]
+
+DotAssignTail[Yield, Await] :
+    IdentifierName
+    PrivateIdentifier
+    DotAssignTail[?Yield, ?Await] Arguments[?Yield, ?Await]
+    DotAssignTail[?Yield, ?Await] [ Expression[+In, ?Yield, ?Await] ]
+    DotAssignTail[?Yield, ?Await] . IdentifierName
+    DotAssignTail[?Yield, ?Await] . PrivateIdentifier
+    DotAssignTail[?Yield, ?Await] OptionalChain[?Yield, ?Await]
+```
+
+- **Meaning:** `target .= tail` evaluates the target reference once, reads its value `v`, evaluates `v.tail` as a member and call chain starting from `v`, and stores the result back into the target. The expression's value is the stored result.
+  - `firstName .= toLowerCase()` is `firstName = firstName.toLowerCase()`; the call's `this` is the old value.
+  - `o[k()] .= trim().length` calls `k()` once.
+- The target must be a simple assignment target: an identifier or a member expression, not a pattern or an optional chain.
+- The tail ends where the chain ends. `a .= b + 1` is a `SyntaxError`, because an assignment cannot be the left operand of `+`; write `a = a.b + 1`.
+
+### 6.4 Raw-string assignment `~=` (`raw-assign`, tagged `proposals`)
+
+```
+AssignmentExpression[In, Yield, Await] :
+    …
+    LeftHandSideExpression[?Yield, ?Await] ~= RawStringLiteral
+
+RawStringLiteral ::
+    " RawDoubleStringCharacters? "
+    ' RawSingleStringCharacters? '
+
+RawDoubleStringCharacter :: SourceCharacter but not one of " or LineTerminator
+RawSingleStringCharacter :: SourceCharacter but not one of ' or LineTerminator
+```
+
+- **Meaning:** `target ~= "…"` assigns exactly the characters written between the quotes. A backslash is an ordinary character there, so `path ~= "C:\Users\ephel"` stores `C:\Users\ephel`, and `a ~= "hello\nworld"` stores a backslash followed by `n`.
+- The literal ends at the first matching quote, so a path may end in `\`. To include the quote character, use the other quote style.
+- The right side must be a raw string literal; `a ~= b` is a `SyntaxError`. The target follows the same rules as `.=`.
+- Only the `~=` punctuator makes a string raw. `path = ~"…"` is the ordinary `~` operator applied to an ordinary string, and baseline leaves it alone.
+
+### 6.5 Not in ESX
 - Decorators (`@dec`). The Nov 26 build tokenized `@` and gave it no meaning. It is a `SyntaxError` until it is added here.
 - Any other proposal not listed in this section.
 
@@ -178,7 +221,7 @@ The parser implements every *Static Semantics: Early Errors* clause of the pinne
 | `yield` / `await` in the wrong context | `await x` in a non-async function in a Module | §15.5.1, §15.8.1 |
 | Class rules | two constructors, `super()` outside a derived constructor, duplicate private names, `#x` undeclared | §15.7.1 |
 | Regular-expression pattern errors | `/(?<a>.)\k<b>/`, `/[z-a]/` | §22.2.1.1 |
-| ESX additions | pipe topic rules, `using` placement, numeric-literal forms, misplaced or unknown flags | §4, §5.3, §6 above |
+| ESX additions | pipe topic rules, `using` placement, numeric-literal forms, `.=` / `~=` targets and right sides, misplaced or unknown flags | §4, §5.3, §6 above |
 
 Automatic semicolon insertion follows §12.10 exactly, including every `[no LineTerminator here]` restriction (`return`, `throw`, postfix `++`/`--`, `=>`, `async`, `yield`, `using`).
 
@@ -189,12 +232,18 @@ Automatic semicolon insertion follows §12.10 exactly, including every `[no Line
 Nodes follow `babel-parser-spec.md` (the `@babel/parser` AST), with these differences:
 
 - **Positions:** every node carries `start` and `end` offsets plus `line` and `column` (1-based), counted by §5.1's rules. There is no `loc` object.
-- **No `extra` bag:** raw literal text is stored as `raw` on literal nodes.
+- **No `extra` bag:** raw literal text is stored as `raw` on literal nodes, and a parenthesized expression has `parenthesized: true`.
+- **Directives:** prologue strings stay `ExpressionStatement`s, with a `directive` field holding the raw text (ESTree style).
+- **Static members:** `isStatic` instead of `static`, which ES3 reserves.
+- **`import()`:** an `ImportExpression { source, options }` node.
 - **Pipe:** `BinaryExpression` with `operator: '|>'`, and `TopicReference` nodes, as Babel models Hack pipes.
+- **`.=`:** `AssignmentExpression` with `operator: '.='`. Its `right` is the member/call chain, whose innermost object is a `DotAssignBase` placeholder for the target's value.
+- **`~=`:** read straight into `AssignmentExpression` with `operator: '='` and a `StringLiteral` marked `rawString: true`.
+- **Call targets:** like Node, `f() = 1`, `f()++` and `for (f() in o)` parse. The call node is marked `callTarget: true`, and evaluating the assignment calls `f` and then throws a `ReferenceError`.
 - **`using`:** `VariableDeclaration` with `kind: 'using'` or `kind: 'await using'`.
 - **Radix literals:** `NumericLiteral` / `BigIntLiteral`, with `value` already computed. A `BigIntLiteral`'s value is its decimal digit string.
-- **Flags:** the `Program` node carries `flags: { use: {…}, ban: {…} }` from §4.
-- **Feature tags:** every node records the feature tag that introduced it (§9), so the feature check and `ban` flags never re-derive them.
+- **Regular expressions:** a `RegExpLiteral` carries `info`, the pattern's tree and the features it uses (`PatternParser` in `baseline.js`).
+- **Flags and features:** the `Program` node carries `flags: { use: {…}, ban: {…} }` from §4, and `features`, the set of tags the file uses. The parser checks each ban at the token that introduces the feature, so a banned feature is rejected at its own position.
 
 ---
 
@@ -242,6 +291,8 @@ Each syntax feature has a tag. `"ban TAG"` makes that syntax a `SyntaxError` in 
 | `using` | *proposal* | `using`, `await using` (§6.2) |
 | `radix-36` | *proposal* | `0_…` literals (§5.3) |
 | `radix-fractions` | *proposal* | fractional `0x` / `0o` / `0b` / `0_` literals (§5.3) |
+| `dot-assign` | *proposal* | `.=` (§6.3) |
+| `raw-assign` | *proposal* | `~=` (§6.4) |
 
 ---
 

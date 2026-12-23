@@ -117,6 +117,8 @@ The only ways in which compiled code, `baseline.eval`, or `"use es3"` files may 
 | D8 | Built-ins the runtime does not yet replace keep JScript's behavior. The runtime's coverage list (Phase 4) names every replaced built-in. | Built-ins are replaced one spec section at a time. |
 | D9 | In `"use es3"` files, `s[i]` on a string gives `undefined`. | `string-index` in `jscript-quirks.js`. It is native syntax, so no polyfill can repair it, and it cannot be detected statically. |
 | D10 | `for`-`in` key order in native code is JScript's. | Compiled `for`-`in` goes through the runtime, which uses the spec's order. JScript's own order has not been measured yet. |
+| D12 | Regular expressions run on JScript's engine: a capture group that did not take part in a match is `""` instead of `undefined`, and a group inside a repeated part keeps its capture from an earlier repetition. | `regex-unmatched-group` and `regex-quantified-group-reset` in `jscript-quirks.js`. To be closed by a spec-correct matcher in the runtime for the patterns where the native engine can differ (any capture group under `?`, `*`, `{0,…}`, an alternative, or a negative lookaround). |
+| D11 | Converting a number to a string can give a different last digit than the spec's shortest form (`1.8210604786872863` where the spec says `…864`). The value always reads back identically. | JScript's own number-to-string conversion, measured by `tests/probes/numbers.js` (110 of 425 cases differ in text, none in value). Implicit conversions (`"" + n`) are native and cannot be replaced. |
 
 These are **not** deviations, because the spec allows them: weak collections (`WeakMap`, `WeakSet`, `WeakRef`, `FinalizationRegistry`) never release their targets, since the spec never requires garbage collection.
 

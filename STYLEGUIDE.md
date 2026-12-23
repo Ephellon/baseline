@@ -26,6 +26,7 @@ Unless a rule says otherwise, it governs the **source** of `baseline.js`. The ru
   - `substr` ignores a negative start. Use `slice`.
   - `parseInt("08")` is `0`. Always pass the radix.
   - After a zero-length match, a global regex's `lastIndex` is one past where the spec puts it. Loops over `exec` must advance the cursor themselves.
+  - A capture group that did not take part in a match is `''`, not `undefined`, both in `exec` results and in `replace` callbacks. Never test a group against `null`; look at the matched text instead.
   - `Object.prototype.toString.call(null)` is `"[object Object]"`. Test for `null` directly.
 
 ### Null & Undefined
@@ -247,8 +248,8 @@ Unless a rule says otherwise, it governs the **source** of `baseline.js`. The ru
 ### Regex Callbacks
 - All positional parameters are always included, even unused ones (`$0, $1, $$, $_`):
   ```javascript
-  text = text.replace(/[  ]/g, function($0, $$, $_) {
-      return $0 === ' '
+  text = text.replace(/[\u2028\u2029]/g, function($0, $$, $_) {
+      return $0 === '\u2028'
           ? '\\u2028'
           : '\\u2029';
   });
