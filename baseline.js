@@ -12,9 +12,12 @@
 
     // Built-ins captured once, so user code that replaces them later cannot change
     // how baseline compiles (CONTRACT.md §7, assumption 3).
+    // NativeFunction is JScript's Function, which the runtime keeps using for its
+    // own generated helpers after it installs the compiling Function (section 9).
     var hasOwnProperty = Object.prototype.hasOwnProperty
         , objectToString = Object.prototype.toString
         , fromCharCode   = String.fromCharCode
+        , NativeFunction = Function
         , MAX_SAFE       = 9007199254740991;
 
     /*
@@ -12880,6 +12883,14 @@
         if(fn === nativeEval)
             return this.indirectEval(args[0]);
 
+        // Function(…) makes an interpreted function, reached directly or through
+        // .call / .apply.
+        if(fn === FunctionFunction)
+            return this.dynamicFunction(args);
+
+        if((fn === functionCall || fn === functionApply) && self === FunctionFunction)
+            return this.dynamicFunction(fn === functionCall ? args.slice(1) : listFromArrayLike(args[1]));
+
         return functionApply.call(fn, self, args);
     };
 
@@ -12917,6 +12928,9 @@
 
         if(typeof F !== 'function' || F[NOT_CONSTRUCTOR] === true)
             throw new TypeError(this.describe(callee) + " is not a constructor");
+
+        if(F === FunctionFunction)
+            return this.dynamicFunction(args);
 
         if(!own(F, CODE))
             return nativeConstruct(F, args);
@@ -16935,7 +16949,7 @@
      * only name is `arguments`. The code's own var and function declarations
      * stay in that function (CONTRACT.md D21).
      */
-    runtime.globalEval = new Function('return eval(arguments[0]);');
+    runtime.globalEval = new NativeFunction('return eval(arguments[0]);');
 
     /*
      * runtime.tdz / constWrite / invalidTarget / setGlobal
@@ -17400,7 +17414,7 @@
         var count = args.length;
 
         if(hostCallers[count] == null)
-            hostCallers[count] = new Function('o', 'k', 'a', 'return o[k](' + argumentNames(count) + ');');
+            hostCallers[count] = new NativeFunction('o', 'k', 'a', 'return o[k](' + argumentNames(count) + ');');
 
         return hostCallers[count](object, name, args);
     }
@@ -17409,7 +17423,7 @@
         var count = args.length;
 
         if(constructors[count] == null)
-            constructors[count] = new Function('F', 'a', 'return new F(' + argumentNames(count) + ');');
+            constructors[count] = new NativeFunction('F', 'a', 'return new F(' + argumentNames(count) + ');');
 
         return constructors[count](F, args);
     }
@@ -21690,7 +21704,7 @@
             for(var index = 0; index < count; ++index)
                 names.push('a' + index);
 
-            arityFactories[count] = new Function('impl', 'return function(' + names.join(', ') + ') { return impl.apply(this, arguments); };');
+            arityFactories[count] = new NativeFunction('impl', 'return function(' + names.join(', ') + ') { return impl.apply(this, arguments); };');
         }
 
         return arityFactories[count](impl);
@@ -22457,9 +22471,7 @@
         if(useFlags.use.es3) {
             output = source;
         } else {
-            checkSupported(program.body, source, true, false);
-            lowered = new Lowerer(analysis, source, useFlags).lowerProgram();
-            lowered = lowerCoroutines(lowered, source);
+            lowered = lowerProgram(program, analysis, source, useFlags);
             output  = printProgram(lowered, source);
 
             if(!useFlags.ban.headers)
@@ -22487,6 +22499,108 @@
             , stoppedTransform: new Date
             , transformingTook: new Date - started
         });
+    };
+
+    /*
+     * lowerProgram
+     * The compiling half of baseline(): the feature check, then the lowering
+     * passes (section 6), giving the ES3 tree the printer writes.
+     */
+    function lowerProgram(program /*:object*/, analysis /*:object*/, source /*:string*/, useFlags /*:object*/) /*:object*/ {
+        checkSupported(program.body, source, true, false);
+
+        return lowerCoroutines(new Lowerer(analysis, source, useFlags).lowerProgram(), source);
+    }
+
+    /*
+     * dynamicSource
+     * The source text CreateDynamicFunction (§20.2.1.1.1 steps 6-24) builds from
+     * Function's arguments: each parameter argument through ToString, joined by
+     * commas, then the body between line feeds. The result is parsed once, as an
+     * anonymous function expression in Script code. Parsing the parameters and
+     * the body apart (steps 17-21) is checked by where their parts lie: the
+     * body's `{` must be the one placed after the parameters, and the function
+     * must end with the `}` placed after the body, so neither part can close the
+     * other early or run on into it. Returns { source, program, analysis }.
+     */
+    function dynamicSource(args /*:object*/) /*:object*/ {
+        var parameters = []
+            , body       = ''
+            , source, open, program, expression;
+
+        for(var index = 0; index + 1 < args.length; ++index)
+            parameters.push(runtime.toString(args[index]));
+
+        if(args.length)
+            body = runtime.toString(args[args.length - 1]);
+
+        parameters = parameters.join(',');
+        source     = '(function(' + parameters + '\n) {\n' + body + '\n})';
+        open       = '(function('.length + parameters.length + '\n) '.length;
+        program    = new Parser(source, { module: false, use: {}, ban: {} }).parseProgram();
+        expression = program.body.length === 1 && program.body[0].type === 'ExpressionStatement' ? program.body[0].expression : null;
+
+        if(expression == null || expression.type !== 'FunctionExpression' || expression.start !== 1 || expression.end !== source.length - 1 || expression.body.start !== open)
+            throw inputError(SyntaxError, "Function's parameters and body must each be valid on their own", source, 0, 1, 0);
+
+        return { source: source, program: program, analysis: analyze(program, source) };
+    }
+
+    /*
+     * FunctionFunction
+     * The global Function (§20.2.1.1), which compiles its source: the function
+     * closes over the global scope and is named "anonymous" (steps 26-29).
+     * The compiled program's last statement, the function expression, becomes
+     * a `return`, and the program the body of a native function, which runs in
+     * the global scope; JScript's eval cannot give the value back, since it
+     * completes a parenthesized function expression with undefined. That
+     * native factory is kept by source text, so each text is compiled once.
+     * baseline.eval's interpreter makes an interpreted function instead
+     * (Interpreter.prototype.call). An input error in the text is thrown when
+     * Function is called (CONTRACT.md §3).
+     */
+    var dynamicCache  = {}
+        , dynamicCount  = 0
+        , DYNAMIC_LIMIT = 256;
+
+    var FunctionFunction = function(body /*:string*/) /*:function*/ {
+        var parts = dynamicSource(arguments)
+            , key   = '$' + parts.source
+            , lowered, last;
+
+        if(!own(dynamicCache, key)) {
+            lowered = lowerProgram(parts.program, parts.analysis, parts.source, { use: {}, ban: { headers: true } });
+            last    = lowered.body[lowered.body.length - 1];
+
+            if(last == null || last.type !== 'ExpressionStatement')
+                throw internalError("a dynamic function's program does not end with its function expression");
+
+            lowered.body[lowered.body.length - 1] = esReturn(last.expression);
+
+            if(++dynamicCount > DYNAMIC_LIMIT) {
+                dynamicCache = {};
+                dynamicCount = 1;
+            }
+
+            dynamicCache[key] = new NativeFunction(printProgram(lowered, parts.source));
+        }
+
+        return runtime.named(dynamicCache[key](), 'anonymous', null);
+    };
+
+    runtime.named(FunctionFunction, 'Function', null);
+    FunctionFunction.prototype = NativeFunction.prototype;
+    install(NativeFunction.prototype, 'constructor', FunctionFunction);
+    install(global, 'Function', FunctionFunction);
+
+    /*
+     * Interpreter.prototype.dynamicFunction
+     * Function(…) called from interpreted code: the checked source is run as
+     * indirect eval code, whose function expression closes over the global
+     * environment as CreateDynamicFunction's does.
+     */
+    Interpreter.prototype.dynamicFunction = function(args /*:Array*/) /*:function*/ {
+        return runtime.named(this.indirectEval(dynamicSource(args).source), 'anonymous', null);
     };
 
     /*

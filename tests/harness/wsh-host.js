@@ -76,6 +76,10 @@ var log = makeLog(function(line /*:string*/) {
 for(var hostIndex = 0; hostIndex < hostPreloads.length; ++hostIndex)
     eval(readText(hostPreloads[hostIndex]));
 
+// JScript's own Function, which checks that compiled output parses; baseline
+// replaces the global with one that compiles ESX.
+var hostNativeFunction = Function;
+
 eval(readText(hostBaseline));
 
 hostCode = readText(hostFixture);
@@ -123,7 +127,7 @@ if(hostMode === 'eval') {
 
     // Output JScript cannot parse is a compiler fault, not a runtime error of the program.
     try {
-        new Function(hostCode);
+        new hostNativeFunction(hostCode);
     } catch(hostError) {
         WScript.Echo('@@parse-error ' + ascii(hostError.message || hostError.description));
         WScript.Quit(0);

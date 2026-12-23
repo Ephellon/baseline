@@ -154,6 +154,16 @@ probe('function-constructor-scope', "global", function() {
     return new Function('return evalScopeName')();
 });
 
+// eval completes a parenthesized function expression with undefined, as if it
+// were a declaration; the compiling Function (section 10) returns it instead.
+probe('eval-function-expression', "function", function() {
+    return typeof eval('(function() {})');
+});
+
+probe('error-to-string', "TypeError: t", function() {
+    return String(new TypeError('t'));
+});
+
 // ---- What already exists ----
 probe('has-JSON', "object", function() { return typeof JSON; });
 probe('has-Array.isArray', "function", function() { return typeof Array.isArray; });

@@ -52,7 +52,9 @@ For every call, exactly one of these happens:
 | `baseline.UnsupportedError` | the input is valid ESX but asks for something the ES3 target cannot express (§5) | feature check, before lowering |
 | `baseline.InternalError` | a compiler invariant failed — always a bug in baseline | any stage |
 
-The first three are **input errors**: each carries `line`, `column`, and `source` (the offending text) where a position applies. No input error is ever raised after lowering or evaluation starts: the feature check (§5) runs first. The one exception is a module that a running program imports. That module is parsed and checked when the import runs, so its input error arrives then, at the import.
+The first three are **input errors**: each carries `line`, `column`, and `source` (the offending text) where a position applies. No input error is ever raised after lowering or evaluation starts: the feature check (§5) runs first. There are two exceptions, both source text that a running program supplies:
+- a module that a running program imports, which is parsed and checked when the import runs, so its input error arrives then, at the import;
+- the text given to `Function`, which is parsed and checked when `Function` is called, so its input error is thrown by that call, as the spec's SyntaxError is.
 
 Errors thrown **by the user's program** while it runs are not baseline errors. They are part of the program's observable behavior and must match ESX semantics like any other result.
 
@@ -130,7 +132,7 @@ The only ways in which compiled code (**C**), `baseline.eval` (**E**), or native
 | D20 | C E | When native code calls a function with a `this` that is an instance of that function, the call is taken for `new`: compiled `new.target` reads the function, and an interpreted class constructor runs instead of throwing. | ES3 cannot tell a `new` call from a plain one; a fresh instance is the sign both engines use (`runtime.newTarget`, `callFromHost`). Calls the interpreter makes itself always know which they are. |
 | D21 | E | A `"use es3"` file that `baseline.eval` runs natively keeps its top-level `var` and function declarations to itself: they do not become properties of the global object. | JScript's eval runs in its caller's scope even when called indirectly (`eval-scope` in `jscript-quirks.js`), so native code can only be run inside a function made by `new Function` (`runtime.globalEval`). Compiled modules run there too, which suits them, since a module's declarations are its own. |
 | D22 | C | A Script's top-level `let`, `const` and `class` bindings are variables of the global code, so other scripts and native code see them as global properties. | They are lowered to `var` (R-BLOCK-1). The interpreter keeps them in the realm's declarative environment (§9.1.1.4), shared by the Scripts it runs, as the spec does. |
-| D23 | C | Indirect `eval` and `new Function` in compiled code are JScript's: they accept ES3 source only, and `eval` runs in the calling function's scope. | The runtime does not replace the global `eval` and `Function` (D8): native code relies on JScript's eval, for example to load scripts into the global scope. Under `baseline.eval`, an indirect eval is interpreted as eval code (§19.2.1.1). |
+| D23 | C | Indirect `eval` in compiled code is JScript's: it accepts ES3 source only, and runs in the calling function's scope. | The runtime does not replace the global `eval`: native code relies on JScript's eval, for example to load scripts into the global scope. Under `baseline.eval`, an indirect eval is interpreted as eval code (§19.2.1.1). `Function` is replaced (§8): it compiles its text, and under `baseline.eval` interprets it. |
 | D24 | E | A sloppy direct eval may declare a `var` with the name of a `let` or `const` in a block between it and its function; the spec makes that a SyntaxError (§19.2.1.3 step 3). | Not implemented yet. |
 | D25 | C E | A function whose parameters have default values or patterns keeps its parameters and its body's `var`s in one environment. The spec uses two (§10.2.11 step 28), which a closure in a default value can tell apart only by naming a body `var` that shadows a parameter. | Both engines use one environment per function call. |
 | D26 | C E | Each `Map` and `Set` has an own, non-enumerable `size` data property, kept in step with its contents, besides the `size` getter on its prototype. So `hasOwnProperty('size')` is true, and assigning to `size` changes what it reads. | Native code reads a getter as its marker (D1), and Ghetto95's native code reads `.size`. |
@@ -157,15 +159,17 @@ These are **not** deviations, because the spec allows them: weak collections (`W
 - **Spec'd globals** are installed unconditionally when `baseline.js` loads, replacing any earlier versions from `polyfills.js` or `symbol.js`:
   - `Symbol` and the well-known symbols
   - `Promise` and its job queue
-  - the iterator protocol for arrays, strings, `arguments`, `Map` and `Set`
-  - `Map`, `Set` and the weak collections
+  - `Iterator` and its helpers, with every built-in iterator (arrays, strings, `arguments`, `Map`, `Set`, generators) inheriting `Iterator.prototype`
+  - `Map`, `Set` (with the set methods), the weak collections, `WeakRef` and `FinalizationRegistry`
+  - `DisposableStack` and `AsyncDisposableStack`
   - property-descriptor functions backed by the property layer
-  - `Error` subclasses, including `AggregateError` and `SuppressedError`
+  - `Error` subclasses, including `AggregateError` and `SuppressedError`, and the spec's `Error.prototype.toString`
+  - `Function`, which compiles ESX text (CreateDynamicFunction, §20.2.1.1.1). The runtime keeps JScript's own `Function` for itself; native code that needs JScript's should capture it before `baseline.js` loads.
   - `globalThis`
   - repairs for the JScript built-in bugs measured by `jscript-quirks.js`
   - BigInt values, and timers (HTML spec)
 
-  Everything else stays in `polyfills.js` until its own rewrite. Planned, not yet installed: `DisposableStack` / `AsyncDisposableStack`, `WeakRef`, `FinalizationRegistry`, and a `Function` constructor that compiles its body (until then, D23).
+  Built-in functions are named by the key they are installed under, as the spec names them; JScript functions have no `name` of their own. Everything else stays in `polyfills.js` until its own rewrite.
 - **`baseline.*` helpers** cover what has no spec'd name: `getter`, `setter`, `generator`, `async`, and helpers for iteration, classes, private names and disposal.
 - **The property layer** is always on. Compiled code reads and writes properties through an inline check that skips host objects and primitives. Computed reads on strings (`s[i]`) are the one exception: they go through `charAt`, because JScript's own `s[i]` gives `undefined` (`string-index`). Measured on a tight loop with `tests/probes/com-guard.js`, it costs about 2.4–3.4× per property read and 2.0–2.2× per method call. Real programs spend only part of their time on property access, so the cost to a whole program is lower; Phase 5 measures that on real modules.
 - **JScript's global object is a host object:** it is not `instanceof Object` (`com-guard.js`). That is the reason for D3.
