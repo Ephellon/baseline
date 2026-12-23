@@ -6761,10 +6761,17 @@
                 scope = scope.parent;
             }
 
-            node.annexB = own(fnScope.bindings, key) ? fnScope.bindings[key] : new Binding(node.id.name, 'var', fnScope, node.id);
+            // A var binding only Annex B functions make records them, so eval code
+            // can leave them unhoisted (§B.3.2.3, Interpreter.prototype.evalCode).
+            if(!own(fnScope.bindings, key)) {
+                fnScope.bindings[key] = new Binding(node.id.name, 'var', fnScope, node.id);
+                fnScope.bindings[key].annexBNodes = [];
+            }
 
-            if(!own(fnScope.bindings, key))
-                fnScope.bindings[key] = node.annexB;
+            node.annexB = fnScope.bindings[key];
+
+            if(node.annexB.annexBNodes != null)
+                node.annexB.annexBNodes.push(node);
         }
     };
 
@@ -9833,11 +9840,16 @@
             return this.named(this.functionValue(node, binding), node.id.name);
         }
 
-        // An anonymous function is named only where NamedEvaluation applies
-        // (CONTRACT.md D19 for the rest).
+        // An anonymous function is named where NamedEvaluation applies, and has
+        // the own name "" elsewhere (§15.2.5 InstantiateOrdinaryFunctionExpression
+        // step 1). Arrows, generators and async functions get "" from the
+        // runtime wrapper that makes them; only a plain function needs a call.
         value = this.functionValue(node, null);
 
-        return name != null ? this.named(value, name) : value;
+        if(name != null)
+            return this.named(value, name);
+
+        return value.type === 'FunctionExpression' ? this.named(value, '') : value;
     };
 
     /*
@@ -10584,12 +10596,14 @@
                 continue members;
             }
 
-            // A field: its initializer runs later, with `this` the instance (or the class).
-            var initializer = this.fieldInitializer(member);
-            var record = { type: 'ArrayExpression', elements: [key, initializer, esBoolean(member.key.type === 'PrivateName')] };
+            // A field: its initializer runs later, with `this` the instance (or the
+            // class). A computed key names the anonymous function it holds then.
+            var initializer = this.fieldInitializer(member)
+                , fieldNamed  = esBoolean(member.computed && member.value != null && isAnonymousFunction(member.value))
+                , record      = { type: 'ArrayExpression', elements: [key, initializer, esBoolean(member.key.type === 'PrivateName'), fieldNamed] };
 
             if(member.isStatic)
-                statics.push(esStatement(this.call('defineField', [esId(ctorName), key, initializer, esBoolean(member.key.type === 'PrivateName')])));
+                statics.push(esStatement(this.call('defineField', [esId(ctorName), key, initializer, esBoolean(member.key.type === 'PrivateName'), fieldNamed])));
             else
                 body.push(esStatement(esCall(esMember(esId(fieldsName), 'push'), [record])));
         }
@@ -10652,7 +10666,8 @@
         fn.strict = true;
         fn.kind = 'field';
         // A field's key names an anonymous function it holds (§15.7.10); a
-        // computed key's value is not known here (CONTRACT.md D19).
+        // computed key's value is known only when the class is defined, so
+        // runtime.defineField names that one (fieldNamed).
         if(member.computed)
             value = this.expression(member.value, true);
         else
@@ -12118,6 +12133,8 @@
         this.disposables  = null;
         this.owner        = null;
         this.mapped       = null;
+        this.isCatch      = false;
+        this.lexical      = null;
     }
 
     Env.prototype.declare = function(name /*:string*/, value /*:any*/, immutable /*:any*/) /*:void*/ {
@@ -13317,10 +13334,18 @@
                 if(binding.kind === 'param' || binding.kind === 'import' || binding.kind === 'catch')
                     continue bindings;
 
-                if(binding.isLexical())
+                if(binding.isLexical()) {
                     env.declare(binding.name, runtime.UNINIT, binding.kind === 'const' || binding.kind === 'using' || binding.kind === 'class-name');
-                else if(varScoped && !own(env.values, key))
+
+                    // A function keeps its lexical names beside its vars (D25), so
+                    // they are marked for direct eval's hoisting check.
+                    if(varScoped) {
+                        env.lexical = env.lexical || {};
+                        env.lexical[key] = true;
+                    }
+                } else if(varScoped && !own(env.values, key)) {
                     env.declare(binding.name, void null, false);
+                }
             } // :bindings
         }
 
@@ -14778,6 +14803,7 @@
         // CatchClauseEvaluation (§14.15.2): the parameter in its own environment.
         frame.state    = 2;
         frame.catchEnv = new Env(frame.env);
+        frame.catchEnv.isCatch = true;
         param          = node.handler.param;
 
         if(param != null) {
@@ -16540,6 +16566,28 @@
     };
 
     /*
+     * evalVarClash
+     * Whether a var of sloppy eval code would hoist over a lexical binding of
+     * the same name (EvalDeclarationInstantiation step 3): one in an environment
+     * between the eval and its var environment, other than a `with` object or a
+     * catch parameter (§B.3.4), or a global lexical one when the vars go to the
+     * global object.
+     */
+    function evalVarClash(name /*:string*/, lexEnv /*:Env*/, varEnv /*:Env*/) /*:boolean*/ {
+        var key = '$' + name;
+
+        for(var env = lexEnv; env != null; env = env.parent) {
+            if(env === varEnv)
+                return (env.lexical != null && own(env.lexical, key)) || (!!varEnv.globalVars && own(realmEnv().values, key));
+
+            if(env.object == null && !env.isCatch && own(env.values, key))
+                return true;
+        }
+
+        return false;
+    }
+
+    /*
      * Interpreter.prototype.evalCode
      * The shared work of both evals: parse and check the code, declare its
      * names, and run it to its completion value.
@@ -16565,6 +16613,19 @@
                 continue bindings;
 
             binding = program.scope.bindings[key];
+
+            // A sloppy eval's var may not hoist over a like-named lexical binding
+            // (§19.2.1.3 step 3); a name only Annex B functions declare is left
+            // unhoisted instead (§B.3.2.3), the functions staying in their blocks.
+            if(!lexEnv.strict && !binding.isLexical() && evalVarClash(binding.name, lexEnv, varEnv)) {
+                if(binding.annexBNodes == null)
+                    throw inputError(SyntaxError, "Identifier '" + binding.name + "' has already been declared", source, binding.node.start, binding.node.line, binding.node.column);
+
+                for(var item = 0; item < binding.annexBNodes.length; ++item)
+                    binding.annexBNodes[item].annexB = null;
+
+                continue bindings;
+            }
 
             if(binding.isLexical())
                 lexEnv.declare(binding.name, runtime.UNINIT, binding.kind === 'const' || binding.kind === 'class-name');
@@ -17430,6 +17491,11 @@
     runtime.arrow = function(fn /*:function*/) /*:function*/ {
         fn[NOT_CONSTRUCTOR] = true;
 
+        // An anonymous function's own name is "" until NamedEvaluation names it
+        // (§15.3.4 InstantiateArrowFunctionExpression step 1).
+        if(!own(fn, 'name'))
+            runtime.named(fn, '', null);
+
         return fn;
     };
 
@@ -17668,8 +17734,12 @@
         return runtime.defineData(object, key, runtime.named(fn, key, null));
     };
 
-    runtime.defineField = function(target /*:object*/, key /*:any*/, initializer /*:?function*/, isPrivate /*:boolean*/) /*:void*/ {
+    runtime.defineField = function(target /*:object*/, key /*:any*/, initializer /*:?function*/, isPrivate /*:boolean*/, named /*:?boolean*/) /*:void*/ {
         var value = initializer == null ? void null : initializer.call(target);
+
+        // NamedEvaluation by a computed key (§15.7.10 step 1.b).
+        if(named)
+            runtime.named(value, key, null);
 
         if(isPrivate) {
             if(own(target, key.key))
@@ -17704,7 +17774,7 @@
         }
 
         for(index = 0; index < fields.length; ++index)
-            runtime.defineField(instance, fields[index][0], fields[index][1], fields[index][2]);
+            runtime.defineField(instance, fields[index][0], fields[index][1], fields[index][2], fields[index][3]);
 
         return instance;
     };
@@ -21937,6 +22007,7 @@
 
         fn.prototype = prototype;
         fn[NOT_CONSTRUCTOR] = true;
+        runtime.named(fn, '', null);
 
         return fn;
     };
@@ -21964,6 +22035,7 @@
         });
 
         fn[NOT_CONSTRUCTOR] = true;
+        runtime.named(fn, '', null);
 
         return fn;
     };
@@ -22061,6 +22133,7 @@
 
         fn.prototype = prototype;
         fn[NOT_CONSTRUCTOR] = true;
+        runtime.named(fn, '', null);
 
         return fn;
     };
