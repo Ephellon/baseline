@@ -849,13 +849,13 @@ Before this document was written, it found one reachable `InternalError`: top-le
 
 - **Fixtures** (`node tests/run.js`):
   - `corpus/`: one per feature, plus combinations, control flow, advanced generators, async iteration, advanced classes, modules across files, function names, the eval-only features, `"use global-scope"`, throw expressions and decorators;
-  - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels, `JSON`, `Reflect` and the smaller members, `normalize`;
+  - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels, `JSON`, `Reflect` and the smaller members, `normalize`, `BigInt.asIntN` / `asUintN`;
   - `regressions/`, one per defect found;
   - `errors/`.
-- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **153/153 PASS**.
+- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **155/155 PASS**.
 - **Parser checks:** `parse-check` 369/0 (33 skipped), `pattern-check` 79/0, `lex-check` over `baseline.js` and every fixture.
 - **Printer:** `roundtrip-check` re-prints ES3 sources.
-- **Internal errors:** `internal-check` 488/0.
+- **Internal errors:** `internal-check` 489/0.
 - **Normalization:** `normalize-check.js`, every code point in all four forms and 200 000 random sequences against Node, 0 failures.
 - **Probes:** `jscript-quirks.js` (43 checks, including `eval-scope`, `eval-function-expression` and `error-to-string`), `reserved-words.js`, `numbers.js`, `com-guard.js`, `accessor-cost.js`.
 

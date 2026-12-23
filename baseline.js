@@ -20383,6 +20383,118 @@
     BigIntFunction.prototype = BigIntValue.prototype;
     install(global, 'BigInt', BigIntFunction);
 
+    // BigInt.asIntN / asUintN (§21.2.2.1-2): a BigInt modulo 2^bits, as a
+    // signed or unsigned value, worked on binary digit strings.
+    var MAX_BIGINT_BITS = 0x100000;
+
+    /*
+     * toBigInt
+     * ToBigInt (§7.1.13): objects convert with hint "number" (valueOf first);
+     * a Number, Symbol, undefined or null refuses.
+     */
+    function toBigInt(value /*:any*/) /*:BigIntValue*/ {
+        var primitive = value;
+
+        if(isObject(value)) {
+            primitive = value.valueOf();
+
+            if(isObject(primitive))
+                primitive = value.toString();
+        }
+
+        if(primitive instanceof BigIntValue)
+            return primitive;
+
+        if(typeof primitive === 'boolean')
+            return runtime.bigint(primitive ? '1' : '0');
+
+        if(typeof primitive === 'string')
+            return BigIntFunction(primitive);
+
+        throw new TypeError("Cannot convert " + (primitive instanceof SymbolValue ? 'a Symbol value' : String(primitive)) + " to a BigInt");
+    }
+
+    /*
+     * toIndex
+     * ToIndex (§7.1.22): an integer in [0, 2^53 - 1], or a RangeError.
+     */
+    function toIndex(value /*:any*/) /*:number*/ {
+        var integer = value === undefined ? 0 : toNumber(value);
+
+        integer = integer !== integer ? 0 : integer < 0 ? Math.ceil(integer) : Math.floor(integer);
+
+        if(integer < 0 || integer > MAX_SAFE)
+            throw new RangeError("Invalid value: not (convertible to) a safe integer");
+
+        return integer;
+    }
+
+    /*
+     * twosComplement
+     * 2^width minus a binary digit string of that width, modulo 2^width: every
+     * digit left of the last 1 flipped.
+     */
+    function twosComplement(binary /*:string*/) /*:string*/ {
+        var last = binary.lastIndexOf('1')
+            , out  = '';
+
+        if(last < 0)
+            return binary;
+
+        for(var index = 0; index < last; ++index)
+            out += binary.charAt(index) === '1' ? '0' : '1';
+
+        return out + binary.slice(last);
+    }
+
+    /*
+     * bigintModulo
+     * BigInt.asIntN (`signed`) or asUintN of `value` at `bits` bits.
+     */
+    function bigintModulo(bits /*:any*/, value /*:any*/, signed /*:boolean*/) /*:BigIntValue*/ {
+        var width     = toIndex(bits)
+            , bigint    = toBigInt(value)
+            , binary    = bigToRadix(bigint.digits, 2)
+            , negative  = binary.charAt(0) === '-'
+            , magnitude = negative ? binary.slice(1) : binary
+            , residue, digits;
+
+        if(width === 0 || magnitude === '0')
+            return runtime.bigint('0');
+
+        // A value already in range is its own result: below 2^(bits - 1) in
+        // magnitude for asIntN, or down to -2^(bits - 1); below 2^bits for asUintN.
+        if(signed ? magnitude.length < width || (negative && magnitude.length === width && magnitude.lastIndexOf('1') === 0) : !negative && magnitude.length <= width)
+            return bigint;
+
+        // Only a negative value under asUintN can need more digits than it has.
+        if(width > MAX_BIGINT_BITS && width > magnitude.length)
+            throw new RangeError("Maximum BigInt size exceeded");
+
+        residue = magnitude.length > width ? magnitude.slice(magnitude.length - width) : new Array(width - magnitude.length + 1).join('0') + magnitude;
+
+        if(negative)
+            residue = twosComplement(residue);
+
+        // At or above 2^(bits - 1), asIntN's result is the residue minus 2^bits.
+        negative = signed && residue.charAt(0) === '1';
+
+        if(negative)
+            residue = twosComplement(residue);
+
+        digits = natToDecimal(natFromDigits(residue, 2));
+
+        return runtime.bigint(negative && digits !== '0' ? '-' + digits : digits);
+    }
+
+    install(BigIntFunction, 'asIntN', function(bits /*:any*/, value /*:any*/) /*:BigIntValue*/ {
+        return bigintModulo(bits, value, true);
+    });
+
+    install(BigIntFunction, 'asUintN', function(bits /*:any*/, value /*:any*/) /*:BigIntValue*/ {
+        return bigintModulo(bits, value, false);
+    });
+
     /*
      * exactInteger
      * The exact decimal digits of an integral Number above 2^53.
