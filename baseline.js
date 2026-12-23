@@ -11944,6 +11944,214 @@
     // :sections-end
 
     // ================================================================
+    // 8. Interpreter
+    // ================================================================
+    // baseline.eval runs the ESX tree directly, without lowering (CONTRACT.md §2,
+    // T1): an independent implementation of the same semantics, so compiled code
+    // can be checked against it. Each function activation runs on its own
+    // explicit-stack Machine, so a generator or async body can suspend at
+    // `yield` / `await` and resume later; calls between functions use the host
+    // stack. Objects, property access and built-ins are the runtime's (section 9),
+    // shared with compiled code.
+
+    /*
+     * Env
+     * A declarative environment record (§9.1.1.1): name → value, with
+     * runtime.UNINIT marking a lexical binding in its TDZ, and the set of
+     * immutable (const) names.
+     */
+    function Env(parent /*:?Env*/) {
+        this.parent = parent;
+        this.values = {};
+        this.consts = {};
+    }
+
+    Env.prototype.declare = function(name /*:string*/, value /*:any*/, immutable /*:boolean*/) /*:void*/ {
+        this.values['$' + name] = value;
+
+        if(immutable)
+            this.consts['$' + name] = true;
+    };
+
+    Env.prototype.find = function(name /*:string*/) /*:?Env*/ {
+        for(var env = this; env != null; env = env.parent)
+            if(own(env.values, '$' + name))
+                return env;
+
+        return null;
+    };
+
+    /*
+     * Env.prototype.lookup / assign
+     * GetBindingValue / SetMutableBinding (§9.1.1.1.6, §9.1.1.1.5); unresolved
+     * names fall back to the global object (§9.1.1.4).
+     */
+    Env.prototype.lookup = function(name /*:string*/) /*:any*/ {
+        var env = this.find(name)
+            , value;
+
+        if(env == null) {
+            if(!(name in global))
+                throw new ReferenceError(name + " is not defined");
+
+            return global[name];
+        }
+
+        value = env.values['$' + name];
+
+        if(value === runtime.UNINIT)
+            runtime.tdz(name);
+
+        return value;
+    };
+
+    Env.prototype.assign = function(name /*:string*/, value /*:any*/, strict /*:boolean*/) /*:any*/ {
+        var env = this.find(name);
+
+        if(env == null) {
+            if(strict && !(name in global))
+                throw new ReferenceError(name + " is not defined");
+
+            global[name] = value;
+
+            return value;
+        }
+
+        if(env.values['$' + name] === runtime.UNINIT)
+            runtime.tdz(name);
+
+        if(own(env.consts, '$' + name))
+            runtime.constWrite(name);
+
+        env.values['$' + name] = value;
+
+        return value;
+    };
+
+    /*
+     * Completion
+     * A statement's completion record (§6.2.4): normal, return, break, continue
+     * (with a label), or throw.
+     */
+    function Completion(type /*:string*/, value /*:any*/, label /*:?string*/) {
+        this.type  = type;
+        this.value = value;
+        this.label = label;
+    }
+
+    var NORMAL = new Completion('normal', void null, null);
+
+    /*
+     * Machine
+     * Runs one activation: the body of a script, module or function. `run`
+     * returns a Completion, or a suspension { suspend: 'yield' | 'await', value }
+     * when the body is a coroutine; `resume` continues it.
+     *
+     * Frames are { node, env, state, values } and each node type has a step
+     * function that pushes child frames and reads their results from `this.value`
+     * (an expression's value) or `this.completion` (a statement's).
+     */
+    function Machine(interpreter /*:Interpreter*/, fn /*:object*/) {
+        this.interpreter = interpreter;
+        this.fn          = fn;
+        this.stack       = [];
+        this.value       = void null;
+        this.completion  = NORMAL;
+        this.pending     = null;
+    }
+
+    /*
+     * Machine.prototype.push / pop
+     * Start evaluating a node; finish the top frame with a value or completion.
+     */
+    Machine.prototype.push = function(node /*:object*/, env /*:Env*/) /*:object*/ {
+        var frame = { node: node, env: env, state: 0, values: [] };
+
+        this.stack.push(frame);
+
+        return frame;
+    };
+
+    Machine.prototype.yieldValue = function(value /*:any*/) /*:void*/ {
+        this.stack.pop();
+        this.value = value;
+    };
+
+    Machine.prototype.complete = function(completion /*:Completion*/) /*:void*/ {
+        this.stack.pop();
+        this.completion = completion;
+    };
+
+    /*
+     * Machine.prototype.run
+     * The evaluation loop. A host exception becomes a throw completion that
+     * unwinds frames to the nearest try frame (§14.15.3).
+     */
+    Machine.prototype.run = function() /*:object*/ {
+        var frame, step, suspension;
+
+        loop: while(this.stack.length) {
+            frame = this.stack[this.stack.length - 1];
+
+            if(this.pending != null) {
+                // A throw (or other abrupt completion) is unwinding.
+                if(frame.node.type === 'TryStatement' && frame.state < 3) {
+                    step = this.interpreter.steps.TryStatement;
+                } else if(frame.unwind != null) {
+                    step = frame.unwind;
+                } else {
+                    this.stack.pop();
+
+                    continue loop;
+                }
+            } else {
+                step = this.interpreter.steps[frame.node.type];
+
+                if(step == null)
+                    throw internalError("the interpreter has no step for " + frame.node.type);
+            }
+
+            try {
+                suspension = step.call(this.interpreter, this, frame);
+            } catch(error) {
+                this.pending = new Completion('throw', error, null);
+
+                continue loop;
+            }
+
+            if(suspension != null)
+                return suspension;
+        }
+
+        if(this.pending != null) {
+            var pending = this.pending;
+
+            this.pending = null;
+
+            return pending;
+        }
+
+        return this.completion;
+    };
+
+    /*
+     * Machine.prototype.resume
+     * Continues a suspended coroutine with the value sent in (or a throw).
+     */
+    Machine.prototype.resume = function(kind /*:string*/, value /*:any*/) /*:object*/ {
+        if(kind === 'throw')
+            this.pending = new Completion('throw', value, null);
+        else if(kind === 'return')
+            this.pending = new Completion('return', value, null);
+        else
+            this.value = value;
+
+        return this.run();
+    };
+
+    // :interpreter-end
+
+    // ================================================================
     // 9. Runtime
     // ================================================================
     // What compiled code calls through `bl$` (section 6). Every helper follows
