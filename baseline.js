@@ -18,6 +18,7 @@
         , objectToString = Object.prototype.toString
         , fromCharCode   = String.fromCharCode
         , NativeFunction = Function
+        , NativeRegExp   = RegExp
         , MAX_SAFE       = 9007199254740991;
 
     /*
@@ -9369,10 +9370,16 @@
      * string goes through bl$.stringIndex (JScript's s[i] is undefined).
      */
     Lowerer.prototype.memberRead = function(object /*:object*/, key /*:any*/, computed /*:boolean*/) /*:object*/ {
-        var target = this.temp()
-            , value  = this.temp()
-            , keyTemp = null
-            , access, native, result;
+        var target, value, keyTemp = null, access, native, result;
+
+        // R-PROP-3: JScript's RegExp.prototype holds global, ignoreCase,
+        // multiline and source read-only, so an engine RegExp cannot have them
+        // as properties; a read of those names asks the runtime.
+        if(!computed && own(REGEX_FIELDS, key))
+            return this.call('regexField', [object, esString(key)]);
+
+        target = this.temp();
+        value  = this.temp();
 
         if(computed && !this.isSimpleKey(key)) {
             keyTemp = this.temp();
@@ -9854,27 +9861,33 @@
 
     /*
      * Lowerer.prototype.regexLiteral
-     * R-REGEX-1: a pattern whose flags and features ES3 has is emitted as written.
-     * Other features raise UnsupportedError until their lowering exists
-     * (CONTRACT.md §5).
+     * R-REGEX-1: a pattern JScript runs as the spec does (regexNative) is emitted
+     * as written. R-REGEX-2: any other becomes runtime.regex(pattern, flags),
+     * an engine RegExp, made anew at each evaluation as a literal is.
      */
     Lowerer.prototype.regexLiteral = function(node /*:object*/) /*:object*/ {
-        if(!regexSupported(node))
-            throw internalError("an unsupported regular expression reached lowering; checkSupported refuses it");
+        if(regexProgram(node.pattern, node.flags).native)
+            return { type: 'RegExpLiteral', pattern: node.pattern, flags: node.flags };
 
-        return { type: 'RegExpLiteral', pattern: node.pattern, flags: node.flags };
+        return this.call('regex', [esString(node.pattern), esString(node.flags)]);
     };
 
     /*
-     * regexSupported
-     * Whether JScript's RegExp runs a pattern as written: flags g, i and m only,
-     * and none of the ES2018+ pattern features (R-REGEX-1, CONTRACT.md §5).
-     * baseline.eval checks the same before it runs a program.
+     * checkRegexLiteral
+     * The feature check of a regular expression literal: its program is built
+     * now, so what the matcher cannot run yet (property escapes, strings in
+     * v-flag classes) is an UnsupportedError, and a v-flag class's syntax error a
+     * SyntaxError, at the literal (CONTRACT.md §5). baseline.eval checks the same.
      */
-    function regexSupported(node /*:object*/) /*:boolean*/ {
-        var features = node.info.features;
+    function checkRegexLiteral(node /*:object*/, source /*:string*/) /*:void*/ {
+        try {
+            regexProgram(node.pattern, node.flags);
+        } catch(error) {
+            if(error instanceof UnsupportedError || error instanceof SyntaxError)
+                throw inputError(error instanceof UnsupportedError ? UnsupportedError : SyntaxError, error.message, source, node.start, node.line, node.column);
 
-        return !(/[^gim]/.test(node.flags) || features.namedGroups || features.lookbehind || features.properties || features.modifiers || features.unicodeSets);
+            throw error;
+        }
     }
 
     /*
@@ -12607,6 +12620,10 @@
         if(base == null)
             throw new TypeError("Cannot read properties of " + base + " (reading '" + key + "')");
 
+        // An engine RegExp's flags and source (R-PROP-3, runtime.regexField).
+        if(own(REGEX_FIELDS, key))
+            return runtime.regexField(base, key);
+
         return layerGet(base, key);
     }
 
@@ -15067,9 +15084,9 @@
     };
 
     INTERPRETER_STEPS.RegExpLiteral = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
-        // A new object each evaluation (§13.2.7.3); the flags were checked before
-        // the program ran (regexSupported).
-        machine.yieldValue(new RegExp(frame.node.pattern, frame.node.flags));
+        // A new object each evaluation (§13.2.7.3); the pattern was checked before
+        // the program ran (checkRegexLiteral).
+        machine.yieldValue(createRegExp(frame.node.pattern, frame.node.flags, null));
 
         return null;
     };
@@ -18560,7 +18577,12 @@
         , SymbolHasInstance   = new SymbolValue('Symbol.hasInstance')
         , SymbolToStringTag   = new SymbolValue('Symbol.toStringTag')
         , SymbolDispose       = new SymbolValue('Symbol.dispose')
-        , SymbolAsyncDispose  = new SymbolValue('Symbol.asyncDispose');
+        , SymbolAsyncDispose  = new SymbolValue('Symbol.asyncDispose')
+        , SymbolMatch         = new SymbolValue('Symbol.match')
+        , SymbolMatchAll      = new SymbolValue('Symbol.matchAll')
+        , SymbolReplace       = new SymbolValue('Symbol.replace')
+        , SymbolSearch        = new SymbolValue('Symbol.search')
+        , SymbolSplit         = new SymbolValue('Symbol.split');
 
     /*
      * BigIntValue
@@ -19384,6 +19406,11 @@
     SymbolFunction.toStringTag   = SymbolToStringTag;
     SymbolFunction.dispose       = SymbolDispose;
     SymbolFunction.asyncDispose  = SymbolAsyncDispose;
+    SymbolFunction.match         = SymbolMatch;
+    SymbolFunction.matchAll      = SymbolMatchAll;
+    SymbolFunction.replace       = SymbolReplace;
+    SymbolFunction.search        = SymbolSearch;
+    SymbolFunction.split         = SymbolSplit;
     SymbolFunction.prototype     = SymbolValue.prototype;
     install(global, 'Symbol', SymbolFunction);
 
@@ -19883,11 +19910,19 @@
         return out;
     });
 
-    install(Object, 'is', function(a /*:any*/, b /*:any*/) /*:boolean*/ {
+    /*
+     * sameValue
+     * SameValue (§7.2.9), for Object.is and the RegExp methods.
+     */
+    function sameValue(a /*:any*/, b /*:any*/) /*:boolean*/ {
         if(a === b)
             return a !== 0 || 1 / a === 1 / b;
 
         return a !== a && b !== b;
+    }
+
+    install(Object, 'is', function(a /*:any*/, b /*:any*/) /*:boolean*/ {
+        return sameValue(a, b);
     });
 
     install(Object, 'hasOwn', function(object /*:any*/, key /*:any*/) /*:boolean*/ {
@@ -20061,6 +20096,10 @@
                 return '[object ' + tag + ']';
         }
 
+        // An engine RegExp has [[RegExpMatcher]] (builtinTag "RegExp").
+        if(this instanceof Object && own(this, '\x01bl\x01regex'))
+            return '[object RegExp]';
+
         return nativeObjectToString.call(this);
     });
 
@@ -20078,8 +20117,8 @@
     }
 
     var WHITESPACE = '[\\x09\\x0A\\x0B\\x0C\\x0D\\x20\\xA0\\u1680\\u2000-\\u200A\\u202F\\u205F\\u3000\\uFEFF' + fromCharCode(0x2028) + fromCharCode(0x2029) + ']';
-    var LEADING    = new RegExp('^' + WHITESPACE + '+')
-        , TRAILING   = new RegExp(WHITESPACE + '+$');
+    var LEADING    = new NativeRegExp('^' + WHITESPACE + '+')
+        , TRAILING   = new NativeRegExp(WHITESPACE + '+$');
 
     install(StringProto, 'trim', function() /*:string*/ {
         return thisString(this, 'trim').replace(LEADING, '').replace(TRAILING, '');
@@ -20121,7 +20160,7 @@
             , what  = String(search)
             , start = Math.min(Math.max(toInteger(position), 0), text.length);
 
-        if(search instanceof RegExp)
+        if(isRegExp(search))
             throw new TypeError("startsWith does not accept a regular expression");
 
         return text.slice(start, start + what.length) === what;
@@ -20132,14 +20171,14 @@
             , what = String(search)
             , end  = position === void null ? text.length : Math.min(Math.max(toInteger(position), 0), text.length);
 
-        if(search instanceof RegExp)
+        if(isRegExp(search))
             throw new TypeError("endsWith does not accept a regular expression");
 
         return end - what.length >= 0 && text.slice(end - what.length, end) === what;
     });
 
     install(StringProto, 'includes', function(search /*:any*/, position /*:any*/) /*:boolean*/ {
-        if(search instanceof RegExp)
+        if(isRegExp(search))
             throw new TypeError("includes does not accept a regular expression");
 
         return thisString(this, 'includes').indexOf(String(search), toInteger(position)) >= 0;
@@ -20170,32 +20209,6 @@
         return index < 0 || index >= text.length ? void null : codePointAt(text, index);
     });
 
-    install(StringProto, 'replaceAll', function(search /*:any*/, replacement /*:any*/) /*:string*/ {
-        var text = thisString(this, 'replaceAll')
-            , what, out, position, last;
-
-        if(search instanceof RegExp) {
-            if(!search.global)
-                throw new TypeError("replaceAll with a non-global regular expression");
-
-            return text.replace(search, replacement);
-        }
-
-        what = String(search);
-        out  = '';
-        last = 0;
-
-        for(position = text.indexOf(what, 0); position >= 0; position = text.indexOf(what, position + Math.max(what.length, 1))) {
-            out += text.slice(last, position) + (typeof replacement === 'function' ? String(replacement(what, position, text)) : String(replacement).replace(/\$\$/g, '$'));
-            last = position + what.length;
-
-            if(position >= text.length)
-                break;
-        }
-
-        return out + text.slice(last);
-    });
-
     // Repair: substr with a negative start (substr-negative, §B.2.2.1).
     var nativeSubstr = StringProto.substr;
 
@@ -20209,23 +20222,22 @@
         return length === void null ? nativeSubstr.call(text, begin) : nativeSubstr.call(text, begin, length);
     });
 
-    // Repair: split with a regular expression keeps empty pieces and captures
-    // (split-captures, split-empty-match, §22.2.6.14).
+    /*
+     * nativeRegExpSplit
+     * RegExp.prototype[Symbol.split] for a native RegExp (§22.2.6.14), on
+     * JScript's matcher: it keeps the empty pieces and captures JScript's own
+     * split drops (split-captures, split-empty-match).
+     */
     var nativeSplit = StringProto.split;
 
-    install(StringProto, 'split', function(separator /*:any*/, limit /*:any*/) /*:Array*/ {
-        var text = thisString(this, 'split')
-            , max  = limit === void null ? 4294967295 : (+limit >>> 0)
-            , out  = []
+    function nativeRegExpSplit(text /*:string*/, separator /*:RegExp*/, max /*:number*/) /*:Array*/ {
+        var out = []
             , pattern, last, match, position;
-
-        if(!(separator instanceof RegExp))
-            return nativeSplit.call(text, separator === void null ? void null : String(separator), max);
 
         if(max === 0)
             return out;
 
-        pattern = new RegExp(separator.source, 'g' + (separator.ignoreCase ? 'i' : '') + (separator.multiline ? 'm' : ''));
+        pattern = new NativeRegExp(separator.source, 'g' + (separator.ignoreCase ? 'i' : '') + (separator.multiline ? 'm' : ''));
 
         if(!text.length)
             return pattern.test(text) ? out : [text];
@@ -20272,6 +20284,1878 @@
         out.push(text.slice(last));
 
         return out;
+    }
+
+    // -- Regular expressions (§22.2) --
+    // A pattern JScript runs as the spec does stays a native RegExp. Any other —
+    // the flags d, s, u, v and y, named groups, lookbehind, modifiers, and capture
+    // groups whose results JScript gets wrong (CONTRACT.md D12) — runs on the
+    // matcher below: the spec's pattern semantics (§22.2.2) as continuation-
+    // passing closures over the PatternParser tree (section 4a). A matcher is
+    // m(x, c): x is the state { e: end index, c: captures }, c the continuation;
+    // it returns the final state or null. Indices are code units; in unicode mode
+    // a character is read as a whole code point.
+
+    var REGEX_STATE = '\x01bl\x01regex';
+
+    /*
+     * isLineTerminator / isRegexSpace / isBasicWord
+     * The character sets of §22.2.2.9: LineTerminator, WhiteSpace plus
+     * LineTerminator (\s), and the basic word characters (\w).
+     */
+    function isLineTerminator(cp /*:number*/) /*:boolean*/ {
+        return cp === 10 || cp === 13 || cp === 0x2028 || cp === 0x2029;
+    }
+
+    function isRegexSpace(cp /*:number*/) /*:boolean*/ {
+        return (cp >= 9 && cp <= 13) || cp === 32 || cp === 0xA0 || cp === 0x1680 || (cp >= 0x2000 && cp <= 0x200A) || cp === 0x2028 || cp === 0x2029 || cp === 0x202F || cp === 0x205F || cp === 0x3000 || cp === 0xFEFF;
+    }
+
+    function isBasicWord(cp /*:number*/) /*:boolean*/ {
+        return (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp === 95;
+    }
+
+    /*
+     * codePointBefore
+     * The code point that ends at `index`, for matching backwards.
+     */
+    function codePointBefore(text /*:string*/, index /*:number*/) /*:number*/ {
+        var low = text.charCodeAt(index - 1)
+            , high;
+
+        if(low >= 0xDC00 && low <= 0xDFFF && index >= 2) {
+            high = text.charCodeAt(index - 2);
+
+            if(high >= 0xD800 && high <= 0xDBFF)
+                return (high - 0xD800) * 0x400 + (low - 0xDC00) + 0x10000;
+        }
+
+        return low;
+    }
+
+    /*
+     * canonicalizer
+     * Canonicalize(rer, ch) (§22.2.2.7.3). Without ignoreCase a character is
+     * itself. With unicode, simple case folding; without, toUppercase, keeping a
+     * character that maps to several, or from outside ASCII into it. Both use
+     * JScript's case mapping of single code units (CONTRACT.md D12); results are
+     * kept per character.
+     */
+    var foldCache  = {}
+        , upperCache = {};
+
+    function canonicalizer(rer /*:object*/) /*:function*/ {
+        if(!rer.ignoreCase)
+            return function(cp) { return cp; };
+
+        return rer.unicode ? simpleFold : legacyUpper;
+    }
+
+    function legacyUpper(cp /*:number*/) /*:number*/ {
+        var key = '$' + cp
+            , upper, result;
+
+        if(own(upperCache, key))
+            return upperCache[key];
+
+        result = cp;
+
+        if(cp <= 0xFFFF) {
+            upper = fromCharCode(cp).toUpperCase();
+
+            if(upper.length === 1 && !(cp >= 128 && upper.charCodeAt(0) < 128))
+                result = upper.charCodeAt(0);
+        }
+
+        upperCache[key] = result;
+
+        return result;
+    }
+
+    // CaseFolding.txt simple (C and S) entries that are not lower(upper(c)):
+    // symbols that fold into letters, and Greek and Cyrillic variant forms.
+    // Cherokee folds to its capitals, which compare the same either way.
+    var FOLD_EXTRA = {
+        '$8486': 0x3C9, '$8490': 0x6B, '$8491': 0xE5, '$7838': 0xDF, '$962': 0x3C3, '$976': 0x3B2, '$977': 0x3B8
+        , '$981': 0x3C6, '$982': 0x3C0, '$1008': 0x3BA, '$1009': 0x3C1, '$1013': 0x3B5, '$7835': 0x1E61, '$8126': 0x3B9
+        , '$837': 0x3B9, '$383': 0x73, '$7296': 0x432, '$7297': 0x434, '$7298': 0x43E, '$7299': 0x441, '$7300': 0x442
+        , '$7301': 0x442, '$7302': 0x44A, '$7303': 0x463, '$7304': 0xA64B
+    };
+
+    function simpleFold(cp /*:number*/) /*:number*/ {
+        var key = '$' + cp
+            , upper, lower, result;
+
+        if(own(foldCache, key))
+            return foldCache[key];
+
+        if(own(FOLD_EXTRA, key))
+            return foldCache[key] = simpleFold(FOLD_EXTRA[key]);
+
+        result = cp;
+
+        if(cp <= 0xFFFF) {
+            upper = fromCharCode(cp).toUpperCase();
+            lower = (upper.length === 1 ? upper : fromCharCode(cp)).toLowerCase();
+
+            if(lower.length === 1)
+                result = lower.charCodeAt(0);
+        }
+
+        foldCache[key] = result;
+
+        return result;
+    }
+
+    /*
+     * wordTest
+     * WordCharacters(rer) (§22.2.2.9.4): with unicode and ignoreCase it adds the
+     * two characters that fold into the basic set (U+017F, U+212A).
+     */
+    function wordTest(rer /*:object*/) /*:function*/ {
+        var extra = rer.unicode && rer.ignoreCase;
+
+        return function(cp) {
+            return isBasicWord(cp) || (extra && (cp === 0x17F || cp === 0x212A));
+        };
+    }
+
+    function regexIdentity(state /*:object*/) /*:object*/ {
+        return state;
+    }
+
+    /*
+     * RegexCompiler
+     * Builds the matcher of one pattern. `program.text` holds the input while a
+     * match runs; no callback can start another match of the same program
+     * meanwhile, so the program can be shared by every RegExp with its source.
+     */
+    function RegexCompiler(program /*:object*/) {
+        this.program = program;
+    }
+
+    RegexCompiler.prototype.compile = function(node /*:object*/, rer /*:object*/, forward /*:boolean*/) /*:function*/ {
+        var compiler = this
+            , program  = this.program
+            , list, index;
+
+        switch(node.kind) {
+            case 'disjunction': {
+                list = [];
+
+                for(index = 0; index < node.alternatives.length; ++index)
+                    list.push(this.compile(node.alternatives[index], rer, forward));
+
+                if(list.length === 1)
+                    return list[0];
+
+                return function(x, c) {
+                    for(var alternative = 0; alternative < list.length; ++alternative) {
+                        var result = list[alternative](x, c);
+
+                        if(result != null)
+                            return result;
+                    }
+
+                    return null;
+                };
+            } break;
+
+            case 'alternative': {
+                list = [];
+
+                for(index = 0; index < node.terms.length; ++index)
+                    list.push(this.compile(node.terms[index], rer, forward));
+
+                // A backward match (lookbehind) runs its terms right to left (§22.2.2.3).
+                if(!forward)
+                    list.reverse();
+
+                return regexSequence(list);
+            } break;
+
+            case 'anchor': {
+                return node.value === '^' ? function(x, c) {
+                    var e = x.e;
+
+                    return e === 0 || (rer.multiline && isLineTerminator(program.text.charCodeAt(e - 1))) ? c(x) : null;
+                } : function(x, c) {
+                    var e = x.e;
+
+                    return e === program.text.length || (rer.multiline && isLineTerminator(program.text.charCodeAt(e))) ? c(x) : null;
+                };
+            } break;
+
+            case 'escape': {
+                if(node.letter === 'b' || node.letter === 'B')
+                    return this.boundary(node.letter === 'b', rer);
+
+                return this.characterMatcher(this.escapeTest(node.letter, rer), rer, forward);
+            } break;
+
+            case 'char':
+            case 'dot':
+            case 'class':
+            case 'set': {
+                return this.characterMatcher(this.setTest(node, rer), rer, forward);
+            } break;
+
+            case 'property': {
+                throw inputError(UnsupportedError, "Unicode property escapes (\\" + (node.negated ? 'P' : 'p') + "{" + node.name + "}) need Unicode tables the runtime does not carry yet (CONTRACT.md §5)", null, null, null, null);
+            } break;
+
+            case 'group': {
+                return this.group(node, rer, forward);
+            } break;
+
+            case 'look': {
+                var body = this.compile(node.body, rer, !node.behind);
+
+                if(node.negated) {
+                    return function(x, c) {
+                        return body(x, regexIdentity) != null ? null : c(x);
+                    };
+                }
+
+                return function(x, c) {
+                    var result = body(x, regexIdentity);
+
+                    return result == null ? null : c({ e: x.e, c: result.c });
+                };
+            } break;
+
+            case 'backref': {
+                return this.backreference(node, rer, forward);
+            } break;
+
+            case 'quantifier': {
+                return this.quantifier(node, rer, forward);
+            } break;
+        } // :switch kind
+
+        throw internalError("the regex compiler received a " + node.kind + " node");
+    };
+
+    /*
+     * regexSequence
+     * Terms one after another: each continues into the rest.
+     */
+    function regexSequence(list /*:Array*/) /*:function*/ {
+        var first, rest;
+
+        if(!list.length)
+            return function(x, c) { return c(x); };
+
+        if(list.length === 1)
+            return list[0];
+
+        first = list[0];
+        rest  = regexSequence(list.slice(1));
+
+        return function(x, c) {
+            return first(x, function(y) {
+                return rest(y, c);
+            });
+        };
+    }
+
+    /*
+     * RegexCompiler.prototype.characterMatcher
+     * CharacterSetMatcher (§22.2.2.7.1): one character in the match direction,
+     * accepted when test(cp) holds.
+     */
+    RegexCompiler.prototype.characterMatcher = function(test /*:function*/, rer /*:object*/, forward /*:boolean*/) /*:function*/ {
+        var program = this.program
+            , unicode = rer.unicode;
+
+        var matcher = function(x, c) {
+            var text = program.text
+                , e    = x.e
+                , cp;
+
+            if(forward) {
+                if(e >= text.length)
+                    return null;
+
+                cp = unicode ? codePointAt(text, e) : text.charCodeAt(e);
+
+                return test(cp) ? c({ e: e + (cp > 0xFFFF ? 2 : 1), c: x.c }) : null;
+            }
+
+            if(e <= 0)
+                return null;
+
+            cp = unicode ? codePointBefore(text, e) : text.charCodeAt(e - 1);
+
+            return test(cp) ? c({ e: e - (cp > 0xFFFF ? 2 : 1), c: x.c }) : null;
+        };
+
+        matcher.single = true;
+
+        return matcher;
+    };
+
+    /*
+     * RegexCompiler.prototype.escapeTest
+     * CharacterClassEscape (§22.2.2.9.3): \d \D \s \S \w \W.
+     */
+    RegexCompiler.prototype.escapeTest = function(letter /*:string*/, rer /*:object*/) /*:function*/ {
+        var lower = letter.toLowerCase()
+            , test  = lower === 'd' ? function(cp) { return cp >= 48 && cp <= 57; } : lower === 's' ? isRegexSpace : wordTest(rer);
+
+        return letter === lower ? test : function(cp) { return !test(cp); };
+    };
+
+    /*
+     * RegexCompiler.prototype.setTest
+     * The membership test of a character, '.', a class or a v-flag set. With
+     * ignoreCase a character matches when some member canonicalizes as it does
+     * (§22.2.2.7.1 step 1.c): members are canonicalized ahead of time, and a
+     * class escape or a wide range is tried on the character's case variants.
+     */
+    RegexCompiler.prototype.setTest = function(node /*:object*/, rer /*:object*/) /*:function*/ {
+        var canon = canonicalizer(rer)
+            , set, wanted;
+
+        if(node.kind === 'dot')
+            return function(cp) { return rer.dotAll || !isLineTerminator(cp); };
+
+        if(node.kind === 'char') {
+            wanted = canon(node.cp);
+
+            return rer.ignoreCase ? function(cp) { return canon(cp) === wanted; } : function(cp) { return cp === node.cp; };
+        }
+
+        set = node.kind === 'set' ? this.unicodeSet(node.raw, rer) : this.classSet(node.items, rer);
+
+        if(rer.ignoreCase)
+            set = caseClosedSet(set, canon);
+
+        return node.negated ? function(cp) { return !set.has(cp); } : function(cp) { return set.has(cp); };
+    };
+
+    /*
+     * CharSet
+     * A set of code points: single points, ranges, and tests (class escapes).
+     */
+    function CharSet() {
+        this.points = {};
+        this.ranges = [];
+        this.tests  = [];
+    }
+
+    CharSet.prototype.has = function(cp /*:number*/) /*:boolean*/ {
+        var index;
+
+        if(own(this.points, '$' + cp))
+            return true;
+
+        for(index = 0; index < this.ranges.length; ++index)
+            if(cp >= this.ranges[index][0] && cp <= this.ranges[index][1])
+                return true;
+
+        for(index = 0; index < this.tests.length; ++index)
+            if(this.tests[index](cp))
+                return true;
+
+        return false;
+    };
+
+    CharSet.prototype.addRange = function(from /*:number*/, to /*:number*/) /*:void*/ {
+        if(to - from < 64) {
+            for(var cp = from; cp <= to; ++cp)
+                this.points['$' + cp] = true;
+        } else {
+            this.ranges.push([from, to]);
+        }
+    };
+
+    /*
+     * caseClosedSet
+     * The set of characters that canonicalize as some member does: points and
+     * narrow ranges by their canonical forms, wide ranges and tests through the
+     * case variants of the character being matched.
+     */
+    function caseClosedSet(set /*:CharSet*/, canon /*:function*/) /*:object*/ {
+        var canonical = {};
+
+        for(var key in set.points)
+            if(own(set.points, key))
+                canonical['$' + canon(+key.slice(1))] = true;
+
+        for(var index = 0; index < set.ranges.length; ++index)
+            if(set.ranges[index][1] - set.ranges[index][0] <= 0x4000)
+                for(var cp = set.ranges[index][0]; cp <= set.ranges[index][1]; ++cp)
+                    canonical['$' + canon(cp)] = true;
+
+        return {
+            has: function(cp /*:number*/) /*:boolean*/ {
+                var wanted = canon(cp)
+                    , variants, variant;
+
+                if(own(canonical, '$' + wanted))
+                    return true;
+
+                if(cp > 0xFFFF)
+                    return set.has(cp);
+
+                variants = [cp, wanted, fromCharCode(cp).toLowerCase(), fromCharCode(cp).toUpperCase(), fromCharCode(wanted).toUpperCase()];
+
+                for(var position = 0; position < variants.length; ++position) {
+                    variant = variants[position];
+
+                    if(typeof variant === 'string') {
+                        if(variant.length !== 1)
+                            continue;
+
+                        variant = variant.charCodeAt(0);
+                    }
+
+                    if(canon(variant) === wanted && set.has(variant))
+                        return true;
+                }
+
+                return false;
+            }
+        };
+    }
+
+    /*
+     * RegexCompiler.prototype.classSet
+     * The members of a '[…]' class (§22.2.2.9 CompileToCharSet).
+     */
+    RegexCompiler.prototype.classSet = function(items /*:Array*/, rer /*:object*/) /*:CharSet*/ {
+        var set = new CharSet();
+
+        for(var index = 0; index < items.length; ++index) {
+            var item = items[index];
+
+            if(item.kind === 'char')
+                set.points['$' + item.cp] = true;
+            else if(item.kind === 'range')
+                set.addRange(item.from, item.to);
+            else if(item.kind === 'escape')
+                set.tests.push(this.escapeTest(item.letter, rer));
+            else
+                this.compile(item, rer, true);
+        }
+
+        return set;
+    };
+
+    /*
+     * RegexCompiler.prototype.unicodeSet
+     * A v-flag class (§22.2.1 ClassSetExpression): a union, an intersection
+     * (&&) or a difference (--) of operands, where an operand may be a nested
+     * class. Strings in classes (\q{…}) and property escapes are refused with
+     * UnsupportedError; the syntax errors are the spec's early errors.
+     */
+    RegexCompiler.prototype.unicodeSet = function(raw /*:string*/, rer /*:object*/) /*:object*/ {
+        var compiler = this
+            , pos      = 0;
+
+        function fail(message /*:string*/) /*:void*/ {
+            throw new SyntaxError("Invalid regular expression: /" + raw + "/v: " + message);
+        }
+
+        function peek(length /*:number*/) /*:string*/ {
+            return raw.slice(pos, pos + length);
+        }
+
+        // One ClassSetCharacter (§22.2.1), as a code point.
+        function character() /*:number*/ {
+            var char = raw.charAt(pos)
+                , cp, parser;
+
+            if(char === '\\') {
+                if(/^\\[dDsSwW]/.test(peek(2)) || /^\\[pPq]/.test(peek(2)))
+                    return -1;
+
+                if(raw.charAt(pos + 1) === 'b') {
+                    pos += 2;
+
+                    return 8;
+                }
+
+                if(/[&\-!#%,:;<=>@`~]/.test(raw.charAt(pos + 1))) {
+                    pos += 2;
+
+                    return raw.charCodeAt(pos - 1);
+                }
+
+                parser = new PatternParser(raw.slice(pos), 'u', false, function(message) { fail(message); });
+                cp = parser.characterEscape(true);
+                pos += parser.pos;
+
+                return cp;
+            }
+
+            if(/[()\[\]{}\/\-|]/.test(char) || /^(&&|!!|##|\$\$|%%|\*\*|\+\+|,,|\.\.|::|;;|<<|==|>>|\?\?|@@|\^\^|``|~~)/.test(peek(2)))
+                fail("Invalid set operation in character class");
+
+            cp = codePointAt(raw, pos);
+            pos += cp > 0xFFFF ? 2 : 1;
+
+            return cp;
+        }
+
+        // A ClassSetOperand: a nested class, a class escape, or a character.
+        function operand() /*:object*/ {
+            var set, cp;
+
+            if(raw.charAt(pos) === '[')
+                return nested();
+
+            if(raw.charAt(pos) === '\\' && /[dDsSwW]/.test(raw.charAt(pos + 1))) {
+                set = new CharSet();
+                set.tests.push(compiler.escapeTest(raw.charAt(pos + 1), rer));
+                pos += 2;
+
+                return set;
+            }
+
+            if(raw.charAt(pos) === '\\' && /[pPq]/.test(raw.charAt(pos + 1)))
+                throw inputError(UnsupportedError, "Strings and property escapes in v-flag classes are not supported yet (CONTRACT.md §5)", null, null, null, null);
+
+            set = new CharSet();
+            cp  = character();
+            set.points['$' + cp] = true;
+            set.single = cp;
+
+            return set;
+        }
+
+        // A bracketed class: its contents, maybe negated.
+        function nested() /*:object*/ {
+            var negated, contents, result;
+
+            ++pos;
+            negated  = raw.charAt(pos) === '^';
+
+            if(negated)
+                ++pos;
+
+            contents = expression();
+
+            if(raw.charAt(pos) !== ']')
+                fail("Unterminated character class");
+
+            ++pos;
+            result = new CharSet();
+            result.tests.push(negated ? function(cp) { return !contents.has(cp); } : function(cp) { return contents.has(cp); });
+
+            return result;
+        }
+
+        // ClassSetExpression: the first operand decides whether it is a union,
+        // an intersection or a difference; the operators cannot be mixed.
+        function expression() /*:object*/ {
+            var first, operator, operands, union, item, to;
+
+            if(raw.charAt(pos) === ']')
+                return new CharSet();
+
+            first    = operand();
+            operator = peek(2) === '&&' || peek(2) === '--' ? peek(2) : null;
+
+            if(operator != null) {
+                operands = [first];
+
+                while(peek(2) === operator) {
+                    pos += 2;
+
+                    if(raw.charAt(pos) === '&' && operator === '&&')
+                        fail("Invalid set operation in character class");
+
+                    operands.push(operand());
+                }
+
+                if(raw.charAt(pos) !== ']')
+                    fail("Invalid set operation in character class");
+
+                item = new CharSet();
+                item.tests.push(operator === '&&' ? function(cp) {
+                    for(var index = 0; index < operands.length; ++index)
+                        if(!operands[index].has(cp))
+                            return false;
+
+                    return true;
+                } : function(cp) {
+                    if(!operands[0].has(cp))
+                        return false;
+
+                    for(var index = 1; index < operands.length; ++index)
+                        if(operands[index].has(cp))
+                            return false;
+
+                    return true;
+                });
+
+                return item;
+            }
+
+            union = new CharSet();
+            item  = first;
+
+            items: while(true) {
+                // A range: two single characters around '-'.
+                if(item.single != null && raw.charAt(pos) === '-' && raw.charAt(pos + 1) !== '-') {
+                    ++pos;
+                    to = operand();
+
+                    if(to.single == null || to.single < item.single)
+                        fail("Invalid character class range");
+
+                    union.addRange(item.single, to.single);
+                } else {
+                    for(var key in item.points)
+                        if(own(item.points, key))
+                            union.points[key] = true;
+
+                    union.ranges = union.ranges.concat(item.ranges);
+                    union.tests  = union.tests.concat(item.tests);
+                }
+
+                if(raw.charAt(pos) === ']' || pos >= raw.length)
+                    break items;
+
+                if(peek(2) === '&&' || peek(2) === '--')
+                    fail("Invalid set operation in character class");
+
+                item = operand();
+            }
+
+            return union;
+        }
+
+        var result = nested();
+
+        if(pos !== raw.length)
+            fail("Unterminated character class");
+
+        return result;
+    };
+
+    /*
+     * RegexCompiler.prototype.boundary
+     * \b and \B (§22.2.2.6): whether a word character sits on exactly one side.
+     */
+    RegexCompiler.prototype.boundary = function(wanted /*:boolean*/, rer /*:object*/) /*:function*/ {
+        var program = this.program
+            , isWord  = wordTest(rer);
+
+        return function(x, c) {
+            var text   = program.text
+                , e      = x.e
+                , before = e > 0 && isWord(text.charCodeAt(e - 1))
+                , after  = e < text.length && isWord(text.charCodeAt(e));
+
+            return (before !== after) === wanted ? c(x) : null;
+        };
+    };
+
+    /*
+     * RegexCompiler.prototype.group
+     * A group: modifiers change the flags of its body (§22.2.2.8 UpdateModifiers);
+     * a capturing one records where its body matched (§22.2.2.8).
+     */
+    RegexCompiler.prototype.group = function(node /*:object*/, rer /*:object*/, forward /*:boolean*/) /*:function*/ {
+        var inner = rer
+            , index = node.index
+            , body;
+
+        if(node.add || node.remove) {
+            inner = { ignoreCase: rer.ignoreCase, multiline: rer.multiline, dotAll: rer.dotAll, unicode: rer.unicode };
+
+            if(node.add.indexOf('i') >= 0) inner.ignoreCase = true;
+            if(node.add.indexOf('m') >= 0) inner.multiline = true;
+            if(node.add.indexOf('s') >= 0) inner.dotAll = true;
+            if(node.remove.indexOf('i') >= 0) inner.ignoreCase = false;
+            if(node.remove.indexOf('m') >= 0) inner.multiline = false;
+            if(node.remove.indexOf('s') >= 0) inner.dotAll = false;
+        }
+
+        body = this.compile(node.body, inner, forward);
+
+        if(!node.capturing)
+            return body;
+
+        return function(x, c) {
+            return body(x, function(y) {
+                var captures = y.c.slice(0);
+
+                captures[index] = forward ? [x.e, y.e] : [y.e, x.e];
+
+                return c({ e: y.e, c: captures });
+            });
+        };
+    };
+
+    /*
+     * RegexCompiler.prototype.backreference
+     * BackreferenceMatcher (§22.2.2.7.2): the text a group captured, again. A
+     * name may belong to several groups (in different alternatives); at most one
+     * of them has taken part. One that has not matches the empty string.
+     */
+    RegexCompiler.prototype.backreference = function(node /*:object*/, rer /*:object*/, forward /*:boolean*/) /*:function*/ {
+        var program = this.program
+            , canon   = canonicalizer(rer)
+            , indices = node.name != null ? this.program.names['$' + node.name] : [node.index];
+
+        return function(x, c) {
+            var text  = program.text
+                , range = null
+                , start, length, e, f, g;
+
+            for(var index = 0; index < indices.length; ++index)
+                if(x.c[indices[index]] != null)
+                    range = x.c[indices[index]];
+
+            if(range == null)
+                return c(x);
+
+            start  = range[0];
+            length = range[1] - range[0];
+            e      = x.e;
+            f      = forward ? e + length : e - length;
+
+            if(f < 0 || f > text.length)
+                return null;
+
+            g = forward ? e : f;
+
+            for(var offset = 0; offset < length; ++offset)
+                if(canon(text.charCodeAt(start + offset)) !== canon(text.charCodeAt(g + offset)))
+                    return null;
+
+            return c({ e: f, c: x.c });
+        };
+    };
+
+    /*
+     * RegexCompiler.prototype.quantifier
+     * RepeatMatcher (§22.2.2.3.1): each iteration first clears the captures
+     * inside the atom; an iteration that matches the empty string past the
+     * minimum fails. A single-character atom without groups is repeated in a
+     * loop instead, which is the same search without nested continuations.
+     */
+    RegexCompiler.prototype.quantifier = function(node /*:object*/, rer /*:object*/, forward /*:boolean*/) /*:function*/ {
+        var body   = this.compile(node.body, rer, forward)
+            , min    = node.min
+            , max    = node.max < 0 ? Infinity : node.max
+            , greedy = node.greedy
+            , groups = groupRange(node.body);
+
+        if(body.single && groups.count === 0)
+            return function(x, c) {
+                var positions = [x.e]
+                    , state     = x
+                    , result, count;
+
+                if(greedy) {
+                    while(positions.length - 1 < max && (state = body(state, regexIdentity)) != null)
+                        positions.push(state.e);
+
+                    for(count = positions.length - 1; count >= min; --count)
+                        if((result = c({ e: positions[count], c: x.c })) != null)
+                            return result;
+
+                    return null;
+                }
+
+                for(count = 0; count <= max; ++count) {
+                    if(count >= min && (result = c(state)) != null)
+                        return result;
+
+                    if(count === max || (state = body(state, regexIdentity)) == null)
+                        return null;
+                }
+
+                return null;
+            };
+
+        function repeat(x /*:object*/, c /*:function*/, low /*:number*/, high /*:number*/) /*:?object*/ {
+            var captures, start, result;
+
+            if(high === 0)
+                return c(x);
+
+            function next(y /*:object*/) /*:?object*/ {
+                if(low === 0 && y.e === x.e)
+                    return null;
+
+                return repeat(y, c, low === 0 ? 0 : low - 1, high === Infinity ? Infinity : high - 1);
+            }
+
+            captures = x.c;
+
+            if(groups.count) {
+                captures = captures.slice(0);
+
+                for(var index = groups.first; index < groups.first + groups.count; ++index)
+                    captures[index] = void null;
+            }
+
+            start = { e: x.e, c: captures };
+
+            if(low !== 0)
+                return body(start, next);
+
+            if(!greedy) {
+                result = c(x);
+
+                return result != null ? result : body(start, next);
+            }
+
+            result = body(start, next);
+
+            return result != null ? result : c(x);
+        }
+
+        return function(x, c) {
+            return repeat(x, c, min, max);
+        };
+    };
+
+    /*
+     * groupRange
+     * The capturing groups inside a node: the first index and how many (they
+     * are numbered consecutively, by their opening parentheses).
+     */
+    function groupRange(node /*:object*/) /*:object*/ {
+        var range = { first: 0, count: 0 };
+
+        regexWalk(node, function(inner) {
+            if(inner.kind === 'group' && inner.capturing) {
+                if(range.count === 0 || inner.index < range.first)
+                    range.first = inner.index;
+
+                ++range.count;
+            }
+        });
+
+        return range;
+    }
+
+    /*
+     * regexWalk
+     * Visits a pattern tree.
+     */
+    function regexWalk(node /*:object*/, visit /*:function*/) /*:void*/ {
+        var index;
+
+        visit(node);
+
+        if(node.alternatives != null)
+            for(index = 0; index < node.alternatives.length; ++index)
+                regexWalk(node.alternatives[index], visit);
+
+        if(node.terms != null)
+            for(index = 0; index < node.terms.length; ++index)
+                regexWalk(node.terms[index], visit);
+
+        if(node.body != null)
+            regexWalk(node.body, visit);
+
+        if(node.items != null)
+            for(index = 0; index < node.items.length; ++index)
+                regexWalk(node.items[index], visit);
+    }
+
+    /*
+     * regexNative
+     * Whether JScript's own RegExp runs a pattern exactly as the spec does: flags
+     * g, i and m only; none of the ES2018+ syntax; and every capture group in a
+     * place where it takes part in any successful match, so JScript's '' for a
+     * group that did not take part, and its kept captures across repetitions,
+     * cannot show (regex-unmatched-group, regex-quantified-group-reset, D12).
+     * A group under an alternative, a quantifier that may skip it, or a negative
+     * lookaround is such a place.
+     */
+    function regexNative(parsed /*:object*/, flags /*:string*/) /*:boolean*/ {
+        var features = parsed.features;
+
+        if(/[^gim]/.test(flags) || features.namedGroups || features.lookbehind || features.properties || features.modifiers || features.unicodeSets)
+            return false;
+
+        return !riskyGroup(parsed.tree, false);
+    }
+
+    function riskyGroup(node /*:object*/, optional /*:boolean*/) /*:boolean*/ {
+        var index;
+
+        if(node.kind === 'group' && node.capturing && optional)
+            return true;
+
+        if(node.kind === 'disjunction') {
+            for(index = 0; index < node.alternatives.length; ++index)
+                if(riskyGroup(node.alternatives[index], optional || node.alternatives.length > 1))
+                    return true;
+
+            return false;
+        }
+
+        if(node.kind === 'alternative') {
+            for(index = 0; index < node.terms.length; ++index)
+                if(riskyGroup(node.terms[index], optional))
+                    return true;
+
+            return false;
+        }
+
+        if(node.body != null)
+            return riskyGroup(node.body, optional || (node.kind === 'quantifier' && node.min === 0) || (node.kind === 'look' && node.negated));
+
+        return false;
+    }
+
+    /*
+     * regexProgram
+     * The compiled form of a pattern and its flags, kept by both: the matcher,
+     * the group count, each group name's indices, and whether JScript's RegExp
+     * can run it instead. A bad pattern is a SyntaxError; a property escape an
+     * UnsupportedError.
+     */
+    var regexPrograms = {}
+        , regexProgramCount = 0;
+
+    function regexProgram(source /*:string*/, flags /*:string*/) /*:object*/ {
+        var key = flags + '/' + source
+            , parsed, program, rer;
+
+        if(own(regexPrograms, key))
+            return regexPrograms[key];
+
+        parsed = parsePattern(source, flags, function(message, offset) {
+            throw new SyntaxError("Invalid regular expression: /" + source + "/" + flags + ": " + message);
+        });
+
+        program = { text: '', groups: parsed.groups, names: {}, nameList: [], native: regexNative(parsed, flags) && escapePattern(source) === source, matcher: null, tree: parsed.tree, rer: null };
+
+        regexWalk(parsed.tree, function(node) {
+            if(node.kind === 'group' && node.name != null) {
+                if(!own(program.names, '$' + node.name)) {
+                    program.names['$' + node.name] = [];
+                    program.nameList.push(node.name);
+                }
+
+                program.names['$' + node.name].push(node.index);
+            }
+        });
+
+        program.rer = { ignoreCase: flags.indexOf('i') >= 0, multiline: flags.indexOf('m') >= 0, dotAll: flags.indexOf('s') >= 0, unicode: /[uv]/.test(flags) };
+
+        if(!program.native)
+            regexMatcher(program);
+
+        if(++regexProgramCount > 512) {
+            regexPrograms     = {};
+            regexProgramCount = 1;
+        }
+
+        regexPrograms[key] = program;
+
+        return program;
+    }
+
+    /*
+     * regexMatcher
+     * A program's matcher, compiled on first need: at once for a pattern only
+     * the matcher can run, later for one a RegExp subclass runs.
+     */
+    function regexMatcher(program /*:object*/) /*:function*/ {
+        if(program.matcher == null)
+            program.matcher = new RegexCompiler(program).compile(program.tree, program.rer, true);
+
+        return program.matcher;
+    }
+
+    /*
+     * checkRegexFlags
+     * The flags RegExpInitialize accepts (§22.2.3.1 step 6): d g i m s u v y,
+     * each at most once, and not both u and v.
+     */
+    function checkRegexFlags(flags /*:string*/) /*:void*/ {
+        for(var index = 0; index < flags.length; ++index)
+            if('dgimsuvy'.indexOf(flags.charAt(index)) < 0 || flags.indexOf(flags.charAt(index)) !== index)
+                throw new SyntaxError("Invalid regular expression flags '" + flags + "'");
+
+        if(flags.indexOf('u') >= 0 && flags.indexOf('v') >= 0)
+            throw new SyntaxError("Invalid regular expression flags '" + flags + "'");
+    }
+
+    /*
+     * escapePattern
+     * EscapeRegExpPattern (§22.2.6.13.1): the source as a literal would write it.
+     */
+    function escapePattern(source /*:string*/) /*:string*/ {
+        var out     = ''
+            , inClass = false;
+
+        if(!source.length)
+            return '(?:)';
+
+        for(var index = 0; index < source.length; ++index) {
+            var char = source.charAt(index);
+
+            if(char === '\\') {
+                out += char + source.charAt(++index);
+            } else if(char === '/' && !inClass) {
+                out += '\\/';
+            } else if(char === '\n' || char === '\r' || char === ' ' || char === ' ') {
+                out += char === '\n' ? '\\n' : char === '\r' ? '\\r' : char === ' ' ? '\\u2028' : '\\u2029';
+            } else {
+                if(char === '[')
+                    inClass = true;
+                else if(char === ']')
+                    inClass = false;
+
+                out += char;
+            }
+        }
+
+        return out;
+    }
+
+    /*
+     * EngineRegExp / createRegExp
+     * RegExpCreate (§22.2.3.1): a native RegExp when JScript runs the pattern as
+     * the spec does, otherwise an object of RegExp.prototype run by the matcher,
+     * with the own properties a native RegExp has (source, global, ignoreCase,
+     * multiline, lastIndex) and the newer flags beside them. `self` is a
+     * subclass instance to initialize instead.
+     */
+    function EngineRegExp() {}
+
+    EngineRegExp.prototype = NativeRegExp.prototype;
+
+    function createRegExp(source /*:string*/, flags /*:string*/, self /*:?object*/) /*:object*/ {
+        var program, regex;
+
+        checkRegexFlags(flags);
+        program = regexProgram(source, flags);
+
+        if(program.native && self == null)
+            return new NativeRegExp(source, flags);
+
+        // A subclass instance cannot become a native RegExp, so it runs on the
+        // matcher even when the pattern would not need it.
+        regexMatcher(program);
+        regex = self != null ? self : new EngineRegExp();
+        regex[REGEX_STATE] = { source: source, flags: flags, program: program };
+        hide(regex, REGEX_STATE);
+
+        regex.lastIndex = 0;
+        hide(regex, 'lastIndex');
+
+        return regex;
+    }
+
+    /*
+     * runtime.regexField
+     * R-PROP-3: global, ignoreCase, multiline or source of any value. JScript's
+     * RegExp.prototype has them as read-only properties, which no object that
+     * inherits it can shadow, so an engine RegExp answers from its state; any
+     * other value is read through the property layer. (Native code reading them
+     * on an engine RegExp sees RegExp.prototype's: CONTRACT.md D12.)
+     */
+    var REGEX_FIELDS = { global: 'g', ignoreCase: 'i', multiline: 'm', source: '' };
+
+    runtime.regexField = function(object /*:any*/, key /*:string*/) /*:any*/ {
+        var state = regexState(object);
+
+        if(state == null)
+            return layerGet(object, key);
+
+        return key === 'source' ? escapePattern(state.source) : state.flags.indexOf(REGEX_FIELDS[key]) >= 0;
+    };
+
+    /*
+     * runtime.regex
+     * R-REGEX-2: a regular expression literal JScript cannot run as written. A
+     * literal makes a new RegExp each time it is evaluated (§13.2.7.3).
+     */
+    runtime.regex = function(source /*:string*/, flags /*:string*/) /*:object*/ {
+        return createRegExp(source, flags, null);
+    };
+
+    /*
+     * regexState / isNativeRegExp
+     * The matcher state of an engine RegExp (or null), and whether a value is one
+     * of JScript's own RegExp objects.
+     */
+    function regexState(value /*:any*/) /*:?object*/ {
+        return value instanceof Object && own(value, REGEX_STATE) ? value[REGEX_STATE] : null;
+    }
+
+    function isNativeRegExp(value /*:any*/) /*:boolean*/ {
+        return value instanceof Object && objectToString.call(value) === '[object RegExp]';
+    }
+
+    /*
+     * advanceStringIndex
+     * AdvanceStringIndex (§22.2.7.3): past a whole code point in unicode mode.
+     */
+    function advanceStringIndex(text /*:string*/, index /*:number*/, unicode /*:boolean*/) /*:number*/ {
+        if(!unicode || index + 1 >= text.length)
+            return index + 1;
+
+        return index + (codePointAt(text, index) > 0xFFFF ? 2 : 1);
+    }
+
+    /*
+     * engineExec
+     * RegExpBuiltinExec (§22.2.7.2) on the matcher: the match from lastIndex
+     * (only there when sticky), its captures, groups and, with d, indices.
+     */
+    function engineExec(regex /*:object*/, state /*:object*/, text /*:string*/) /*:?Array*/ {
+        var flags     = state.flags
+            , program   = state.program
+            , global    = flags.indexOf('g') >= 0
+            , sticky    = flags.indexOf('y') >= 0
+            , unicode   = /[uv]/.test(flags)
+            , lastIndex = global || sticky ? toLength(layerGet(regex, 'lastIndex')) : 0
+            , result, match, groups, indices, value;
+
+        searching: while(true) {
+            if(lastIndex > text.length) {
+                if(global || sticky)
+                    regex.lastIndex = 0;
+
+                return null;
+            }
+
+            program.text = text;
+            result = program.matcher({ e: lastIndex, c: [] }, regexIdentity);
+            program.text = '';
+
+            if(result != null)
+                break searching;
+
+            if(sticky) {
+                regex.lastIndex = 0;
+
+                return null;
+            }
+
+            lastIndex = advanceStringIndex(text, lastIndex, unicode);
+        }
+
+        if(global || sticky)
+            regex.lastIndex = result.e;
+
+        match = [text.slice(lastIndex, result.e)];
+        match.index = lastIndex;
+        match.input = text;
+        indices = flags.indexOf('d') >= 0 ? [[lastIndex, result.e]] : null;
+
+        for(var index = 1; index <= program.groups; ++index) {
+            value = result.c[index];
+            match[index] = value == null ? void null : text.slice(value[0], value[1]);
+
+            if(indices != null)
+                indices[index] = value == null ? void null : [value[0], value[1]];
+        }
+
+        groups = void null;
+
+        if(program.nameList.length) {
+            groups = runtime.withPrototype({}, null);
+
+            if(indices != null)
+                indices.groups = runtime.withPrototype({}, null);
+
+            for(index = 0; index < program.nameList.length; ++index) {
+                var name    = program.nameList[index]
+                    , numbers = program.names['$' + name]
+                    , found   = numbers[0];
+
+                for(var position = 0; position < numbers.length; ++position)
+                    if(result.c[numbers[position]] != null)
+                        found = numbers[position];
+
+                groups[name] = match[found];
+
+                if(indices != null)
+                    indices.groups[name] = indices[found];
+            }
+        } else if(indices != null) {
+            indices.groups = void null;
+        }
+
+        match.groups = groups;
+
+        if(indices != null)
+            match.indices = indices;
+
+        return match;
+    }
+
+    /*
+     * regexpExec
+     * RegExp.prototype.exec (§22.2.6.2): the matcher for an engine RegExp,
+     * JScript's for a native one — whose lastIndex after an empty global match
+     * is put back where the spec leaves it (regex-empty-lastIndex), and whose
+     * result gets the `groups` the spec gives every match.
+     */
+    var nativeExec    = NativeRegExp.prototype.exec
+        , nativeReplace = StringProto.replace
+        , nativeMatch   = StringProto.match
+        , nativeSearch  = StringProto.search;
+
+    function regexpExec(text /*:any*/) /*:?Array*/ {
+        var state = regexState(this)
+            , string, match;
+
+        if(state == null && !isNativeRegExp(this))
+            throw new TypeError("RegExp.prototype.exec called on an incompatible receiver");
+
+        string = runtime.toString(text);
+
+        if(state != null)
+            return engineExec(this, state, string);
+
+        match = nativeExec.call(this, string);
+
+        if(match != null) {
+            if(this.global && !match[0].length)
+                this.lastIndex = match.index;
+
+            match.groups = void null;
+        }
+
+        return match;
+    }
+
+    /*
+     * regExpExec
+     * RegExpExec (§22.2.7.1): a user exec method wins over the built-in one.
+     */
+    function regExpExec(regex /*:object*/, text /*:string*/) /*:?object*/ {
+        var exec = layerGet(regex, 'exec')
+            , result;
+
+        if(typeof exec === 'function' && exec !== regexpExec) {
+            result = exec.call(regex, text);
+
+            if(result !== null && !isObject(result))
+                throw new TypeError("The result of a RegExp exec method must be an object or null");
+
+            return result;
+        }
+
+        return regexpExec.call(regex, text);
+    }
+
+    /*
+     * plainNative
+     * Whether a RegExp is native with the built-in exec, so the String methods
+     * may hand it to JScript's own, which give the spec's results for the
+     * patterns regexNative lets stay native.
+     */
+    function plainNative(regex /*:any*/) /*:boolean*/ {
+        return isNativeRegExp(regex) && !own(regex, 'exec') && NativeRegExp.prototype.exec === regexpExec;
+    }
+
+    /*
+     * regexFlags
+     * The flags getter (§22.2.6.4): each flag property read in this order.
+     */
+    function regexFlags(regex /*:any*/) /*:string*/ {
+        var out  = ''
+            , keys = [['hasIndices', 'd'], ['global', 'g'], ['ignoreCase', 'i'], ['multiline', 'm'], ['dotAll', 's'], ['unicode', 'u'], ['unicodeSets', 'v'], ['sticky', 'y']];
+
+        if(!isObject(regex))
+            throw new TypeError("RegExp.prototype.flags getter called on a non-object");
+
+        for(var index = 0; index < keys.length; ++index)
+            if(own(REGEX_FIELDS, keys[index][0]) ? runtime.regexField(regex, keys[index][0]) : layerGet(regex, keys[index][0]))
+                out += keys[index][1];
+
+        return out;
+    }
+
+    /*
+     * getSubstitution
+     * GetSubstitution (§22.1.3.19.1): $$, $&, $`, $', $n / $nn and $<name>.
+     */
+    function getSubstitution(matched /*:string*/, text /*:string*/, position /*:number*/, captures /*:Array*/, named /*:any*/, template /*:string*/) /*:string*/ {
+        var out    = ''
+            , index  = 0
+            , tail   = Math.min(position + matched.length, text.length)
+            , char, digits, number, close, value;
+
+        while(index < template.length) {
+            char = template.charAt(index);
+
+            if(char !== '$' || index + 1 >= template.length) {
+                out += char;
+                ++index;
+
+                continue;
+            }
+
+            char = template.charAt(index + 1);
+
+            if(char === '$') {
+                out += '$';
+                index += 2;
+            } else if(char === '&') {
+                out += matched;
+                index += 2;
+            } else if(char === '`') {
+                out += text.slice(0, position);
+                index += 2;
+            } else if(char === "'") {
+                out += text.slice(tail);
+                index += 2;
+            } else if(char >= '0' && char <= '9') {
+                digits = /^\d\d?/.exec(template.slice(index + 1))[0];
+                number = +digits;
+
+                if(digits.length === 2 && number > captures.length) {
+                    digits = digits.charAt(0);
+                    number = +digits;
+                }
+
+                if(number >= 1 && number <= captures.length) {
+                    value = captures[number - 1];
+                    out  += value === void null ? '' : value;
+                } else {
+                    out += '$' + digits;
+                }
+
+                index += 1 + digits.length;
+            } else if(char === '<') {
+                close = template.indexOf('>', index);
+
+                if(close < 0 || named === void null) {
+                    out += '$<';
+                    index += 2;
+                } else {
+                    value = layerGet(named, template.slice(index + 2, close));
+                    out  += value === void null ? '' : runtime.toString(value);
+                    index = close + 1;
+                }
+            } else {
+                out += '$';
+                ++index;
+            }
+        }
+
+        return out;
+    }
+
+    var RegExpPrototype = NativeRegExp.prototype;
+
+    install(RegExpPrototype, 'exec', regexpExec);
+
+    install(RegExpPrototype, 'test', function(text /*:any*/) /*:boolean*/ {
+        if(!isObject(this))
+            throw new TypeError("RegExp.prototype.test called on a non-object");
+
+        return regExpExec(this, runtime.toString(text)) !== null;
+    });
+
+    install(RegExpPrototype, 'toString', function() /*:string*/ {
+        if(!isObject(this))
+            throw new TypeError("RegExp.prototype.toString called on a non-object");
+
+        return '/' + runtime.toString(runtime.regexField(this, 'source')) + '/' + runtime.toString(layerGet(this, 'flags'));
+    });
+
+    runtime.defineAccessor(RegExpPrototype, 'flags', function() { return regexFlags(this); }, null, false);
+
+    (function() {
+        var flags = [['hasIndices', 'd'], ['dotAll', 's'], ['unicode', 'u'], ['unicodeSets', 'v'], ['sticky', 'y']];
+
+        for(var index = 0; index < flags.length; ++index)
+            runtime.defineAccessor(RegExpPrototype, flags[index][0], flagGetter(flags[index][1]), null, false);
+
+        // The newer flags (§22.2.6.3 and the others): false on a native RegExp,
+        // undefined on RegExp.prototype itself.
+        function flagGetter(letter /*:string*/) /*:function*/ {
+            return function() {
+                var state = regexState(this);
+
+                if(state != null)
+                    return state.flags.indexOf(letter) >= 0;
+
+                // JScript's RegExp.prototype is itself a RegExp, so it is tested first.
+                if(this === RegExpPrototype)
+                    return void null;
+
+                if(isNativeRegExp(this))
+                    return false;
+
+                throw new TypeError("RegExp flag getter called on an incompatible receiver");
+            };
+        }
+    })();
+
+    // RegExp.prototype[Symbol.match] (§22.2.6.8)
+    install(RegExpPrototype, SymbolMatch.key, function(text /*:any*/) /*:any*/ {
+        var string = runtime.toString(text)
+            , flags, unicode, out, result, matched;
+
+        if(!isObject(this))
+            throw new TypeError("RegExp.prototype[Symbol.match] called on a non-object");
+
+        if(plainNative(this))
+            return nativeMatch.call(string, this);
+
+        flags = runtime.toString(layerGet(this, 'flags'));
+
+        if(flags.indexOf('g') < 0)
+            return regExpExec(this, string);
+
+        unicode = /[uv]/.test(flags);
+        this.lastIndex = 0;
+        out = [];
+
+        while((result = regExpExec(this, string)) !== null) {
+            matched = runtime.toString(layerGet(result, '0'));
+            out.push(matched);
+
+            if(!matched.length)
+                this.lastIndex = advanceStringIndex(string, toLength(layerGet(this, 'lastIndex')), unicode);
+        }
+
+        return out.length ? out : null;
+    });
+
+    // RegExp.prototype[Symbol.replace] (§22.2.6.11)
+    install(RegExpPrototype, SymbolReplace.key, function(text /*:any*/, replaceValue /*:any*/) /*:string*/ {
+        var string     = runtime.toString(text)
+            , functional = typeof replaceValue === 'function'
+            , results    = []
+            , out        = ''
+            , next       = 0
+            , flags, global, unicode, result, matched, position, captures, named, replacement, args, count;
+
+        if(!isObject(this))
+            throw new TypeError("RegExp.prototype[Symbol.replace] called on a non-object");
+
+        if(!functional)
+            replaceValue = runtime.toString(replaceValue);
+
+        // JScript's replace matches as the spec does for a native pattern, but
+        // reads "$0" as the match, so a template is expanded here (GetSubstitution).
+        if(plainNative(this)) {
+            return nativeReplace.call(string, this, functional ? replaceValue : function(matched) {
+                var count = arguments.length - 3;
+
+                return getSubstitution(matched, string, arguments[count + 1], ArrayProto.slice.call(arguments, 1, count + 1), void null, replaceValue);
+            });
+        }
+
+        flags   = runtime.toString(layerGet(this, 'flags'));
+        global  = flags.indexOf('g') >= 0;
+        unicode = /[uv]/.test(flags);
+
+        if(global)
+            this.lastIndex = 0;
+
+        collect: while((result = regExpExec(this, string)) !== null) {
+            results.push(result);
+
+            if(!global)
+                break collect;
+
+            if(!runtime.toString(layerGet(result, '0')).length)
+                this.lastIndex = advanceStringIndex(string, toLength(layerGet(this, 'lastIndex')), unicode);
+        }
+
+        for(var index = 0; index < results.length; ++index) {
+            result   = results[index];
+            count    = Math.max(lengthOf(result) - 1, 0);
+            matched  = runtime.toString(layerGet(result, '0'));
+            position = Math.max(Math.min(toInteger(layerGet(result, 'index')), string.length), 0);
+            captures = [];
+
+            for(var group = 1; group <= count; ++group) {
+                var capture = layerGet(result, String(group));
+
+                captures.push(capture === void null ? capture : runtime.toString(capture));
+            }
+
+            named = layerGet(result, 'groups');
+
+            if(functional) {
+                args = [matched].concat(captures, [position, string]);
+
+                if(named !== void null)
+                    args.push(named);
+
+                replacement = runtime.toString(functionApply.call(replaceValue, void null, args));
+            } else {
+                replacement = getSubstitution(matched, string, position, captures, named === void null ? named : toObject(named, "groups"), replaceValue);
+            }
+
+            if(position >= next) {
+                out += string.slice(next, position) + replacement;
+                next = position + matched.length;
+            }
+        }
+
+        return next >= string.length ? out : out + string.slice(next);
+    });
+
+    // RegExp.prototype[Symbol.search] (§22.2.6.12)
+    install(RegExpPrototype, SymbolSearch.key, function(text /*:any*/) /*:number*/ {
+        var string = runtime.toString(text)
+            , previous, result;
+
+        if(!isObject(this))
+            throw new TypeError("RegExp.prototype[Symbol.search] called on a non-object");
+
+        if(plainNative(this))
+            return nativeSearch.call(string, this);
+
+        previous = layerGet(this, 'lastIndex');
+
+        if(!sameValue(previous, 0))
+            this.lastIndex = 0;
+
+        result = regExpExec(this, string);
+
+        if(!sameValue(layerGet(this, 'lastIndex'), previous))
+            this.lastIndex = previous;
+
+        return result === null ? -1 : layerGet(result, 'index');
+    });
+
+    // RegExp.prototype[Symbol.split] (§22.2.6.14), with the splitter made from
+    // %RegExp% (the runtime has no Symbol.species, CONTRACT.md D8).
+    install(RegExpPrototype, SymbolSplit.key, function(text /*:any*/, limit /*:any*/) /*:Array*/ {
+        var string = runtime.toString(text)
+            , max    = limit === void null ? 4294967295 : (toNumber(limit) >>> 0)
+            , out    = []
+            , flags, unicode, splitter, size, p, q, z, e;
+
+        if(!isObject(this))
+            throw new TypeError("RegExp.prototype[Symbol.split] called on a non-object");
+
+        if(plainNative(this))
+            return nativeRegExpSplit(string, this, max);
+
+        flags    = runtime.toString(layerGet(this, 'flags'));
+        unicode  = /[uv]/.test(flags);
+        splitter = new RegExpFunction(this, flags.indexOf('y') >= 0 ? flags : flags + 'y');
+        size     = string.length;
+
+        if(max === 0)
+            return out;
+
+        if(size === 0)
+            return regExpExec(splitter, string) !== null ? out : [string];
+
+        p = 0;
+        q = 0;
+
+        while(q < size) {
+            splitter.lastIndex = q;
+            z = regExpExec(splitter, string);
+
+            if(z === null) {
+                q = advanceStringIndex(string, q, unicode);
+
+                continue;
+            }
+
+            e = Math.min(toLength(layerGet(splitter, 'lastIndex')), size);
+
+            if(e === p) {
+                q = advanceStringIndex(string, q, unicode);
+
+                continue;
+            }
+
+            out.push(string.slice(p, q));
+
+            if(out.length === max)
+                return out;
+
+            p = e;
+
+            for(var index = 1, count = Math.max(lengthOf(z) - 1, 0); index <= count; ++index) {
+                out.push(layerGet(z, String(index)));
+
+                if(out.length === max)
+                    return out;
+            }
+
+            q = p;
+        }
+
+        out.push(string.slice(p, size));
+
+        return out;
+    });
+
+    /*
+     * RegExpStringIterator
+     * %RegExpStringIteratorPrototype% (§22.2.9): the matches matchAll yields.
+     */
+    var RegExpStringIterator = iteratorKind('RegExp String Iterator');
+
+    // RegExp.prototype[Symbol.matchAll] (§22.2.6.9)
+    install(RegExpPrototype, SymbolMatchAll.key, function(text /*:any*/) /*:object*/ {
+        var string = runtime.toString(text)
+            , flags, matcher, global, unicode, done = false;
+
+        if(!isObject(this))
+            throw new TypeError("RegExp.prototype[Symbol.matchAll] called on a non-object");
+
+        flags   = runtime.toString(layerGet(this, 'flags'));
+        matcher = new RegExpFunction(this, flags);
+        matcher.lastIndex = toLength(layerGet(this, 'lastIndex'));
+        global  = flags.indexOf('g') >= 0;
+        unicode = /[uv]/.test(flags);
+
+        return new RegExpStringIterator(function() /*:object*/ {
+            var match;
+
+            if(done)
+                return { value: void null, done: true };
+
+            match = regExpExec(matcher, string);
+
+            if(match === null || !global) {
+                done = true;
+
+                return match === null ? { value: void null, done: true } : { value: match, done: false };
+            }
+
+            if(!runtime.toString(layerGet(match, '0')).length)
+                matcher.lastIndex = advanceStringIndex(string, toLength(layerGet(matcher, 'lastIndex')), unicode);
+
+            return { value: match, done: false };
+        });
+    });
+
+    /*
+     * isRegExp
+     * IsRegExp (§7.2.6): Symbol.match decides when an object has it.
+     */
+    function isRegExp(value /*:any*/) /*:boolean*/ {
+        var matcher;
+
+        if(!isObject(value))
+            return false;
+
+        matcher = layerGet(value, SymbolMatch.key);
+
+        if(matcher !== void null)
+            return !!matcher;
+
+        return regexState(value) != null || isNativeRegExp(value);
+    }
+
+    /*
+     * RegExpFunction
+     * The global RegExp (§22.2.4.1). A subclass instance is initialized in
+     * place, as an engine RegExp.
+     */
+    var RegExpFunction = function(pattern /*:any*/, flags /*:any*/) {
+        var subclass = this instanceof RegExpFunction && this !== RegExpPrototype && !own(this, REGEX_STATE) && this.constructor !== RegExpFunction && !isNativeRegExp(this)
+            , called   = !(this instanceof RegExpFunction)
+            , patternIsRegExp = isRegExp(pattern)
+            , state    = regexState(pattern)
+            , source, text;
+
+        if(called && patternIsRegExp && flags === void null && layerGet(pattern, 'constructor') === RegExpFunction)
+            return pattern;
+
+        if(state != null) {
+            source = state.source;
+            text   = flags === void null ? state.flags : flags;
+        } else if(isNativeRegExp(pattern)) {
+            source = pattern.source;
+            text   = flags === void null ? (pattern.global ? 'g' : '') + (pattern.ignoreCase ? 'i' : '') + (pattern.multiline ? 'm' : '') : flags;
+        } else if(patternIsRegExp) {
+            source = layerGet(pattern, 'source');
+            text   = flags === void null ? layerGet(pattern, 'flags') : flags;
+        } else {
+            source = pattern;
+            text   = flags;
+        }
+
+        return createRegExp(source === void null ? '' : runtime.toString(source), text === void null ? '' : runtime.toString(text), subclass ? this : null);
+    };
+
+    runtime.named(RegExpFunction, 'RegExp', null);
+    RegExpFunction.prototype = RegExpPrototype;
+    install(RegExpPrototype, 'constructor', RegExpFunction);
+
+    // RegExp.escape (ES2025 §22.2.5.1)
+    install(RegExpFunction, 'escape', function(text /*:any*/) /*:string*/ {
+        var out = ''
+            , cp, char, hex;
+
+        if(typeof text !== 'string')
+            throw new TypeError("RegExp.escape requires a string");
+
+        for(var index = 0; index < text.length; index += cp > 0xFFFF ? 2 : 1) {
+            cp   = codePointAt(text, index);
+            char = fromCodePoint(cp);
+
+            if(!out.length && isBasicWord(cp) && cp !== 95) {
+                out += '\\x' + cp.toString(16);
+            } else if('^$\\.*+?()[]{}|/'.indexOf(char) >= 0) {
+                out += '\\' + char;
+            } else if(cp >= 9 && cp <= 13) {
+                out += '\\' + 'tnvfr'.charAt(cp - 9);
+            } else if(",-=<>#&!%:;@~'`\"".indexOf(char) >= 0 || isRegexSpace(cp) || (cp >= 0xD800 && cp <= 0xDFFF)) {
+                hex = cp.toString(16);
+                out += cp <= 0xFF ? '\\x' + ('00' + hex).slice(-2) : '\\u' + ('0000' + hex).slice(-4);
+            } else {
+                out += char;
+            }
+        }
+
+        return out;
+    });
+
+    install(global, 'RegExp', RegExpFunction);
+
+    // The String methods that take a pattern (§22.1.3) hand it to its Symbol
+    // method (§22.2.6), so an engine RegExp, or any object with one, works.
+
+    /*
+     * patternMethod
+     * GetMethod(value, key) for a pattern argument that is neither undefined
+     * nor null.
+     */
+    function patternMethod(value /*:any*/, key /*:string*/) /*:?function*/ {
+        return value == null ? null : getMethod(value, key);
+    }
+
+    install(StringProto, 'match', function(regexp /*:any*/) /*:any*/ {
+        var method = patternMethod(regexp, SymbolMatch.key)
+            , string, rx;
+
+        if(method != null)
+            return method.call(regexp, this);
+
+        string = thisString(this, 'match');
+        rx     = createRegExp(regexp === void null ? '' : runtime.toString(regexp), '', null);
+
+        return layerGet(rx, SymbolMatch.key).call(rx, string);
+    });
+
+    install(StringProto, 'matchAll', function(regexp /*:any*/) /*:object*/ {
+        var method, string, flags, rx;
+
+        if(this == null)
+            throw new TypeError("String.prototype.matchAll called on null or undefined");
+
+        if(regexp != null) {
+            if(isRegExp(regexp)) {
+                flags = layerGet(regexp, 'flags');
+
+                if(flags == null || runtime.toString(flags).indexOf('g') < 0)
+                    throw new TypeError("String.prototype.matchAll called with a non-global RegExp");
+            }
+
+            method = patternMethod(regexp, SymbolMatchAll.key);
+
+            if(method != null)
+                return method.call(regexp, this);
+        }
+
+        string = thisString(this, 'matchAll');
+        rx     = createRegExp(regexp === void null ? '' : runtime.toString(regexp), 'g', null);
+
+        return layerGet(rx, SymbolMatchAll.key).call(rx, string);
+    });
+
+    install(StringProto, 'search', function(regexp /*:any*/) /*:number*/ {
+        var method = patternMethod(regexp, SymbolSearch.key)
+            , string, rx;
+
+        if(method != null)
+            return method.call(regexp, this);
+
+        string = thisString(this, 'search');
+        rx     = createRegExp(regexp === void null ? '' : runtime.toString(regexp), '', null);
+
+        return layerGet(rx, SymbolSearch.key).call(rx, string);
+    });
+
+    /*
+     * replaceString
+     * The string search of replace and replaceAll (§22.1.3.19 steps 3-14,
+     * §22.1.3.20 steps 3-16): the first occurrence, or every one.
+     */
+    function replaceString(string /*:string*/, search /*:string*/, replaceValue /*:any*/, all /*:boolean*/) /*:string*/ {
+        var functional = typeof replaceValue === 'function'
+            , positions  = []
+            , out        = ''
+            , last       = 0
+            , position, replacement;
+
+        if(!functional)
+            replaceValue = runtime.toString(replaceValue);
+
+        // StringIndexOf (§6.1.4.1) finds nothing past the end, where JScript's
+        // indexOf would find an empty string at the end again.
+        for(position = string.indexOf(search, 0); position >= 0; position = all && position + Math.max(search.length, 1) <= string.length ? string.indexOf(search, position + Math.max(search.length, 1)) : -1)
+            positions.push(position);
+
+        for(var index = 0; index < positions.length; ++index) {
+            position    = positions[index];
+            replacement = functional ? runtime.toString(replaceValue.call(void null, search, position, string)) : getSubstitution(search, string, position, [], void null, replaceValue);
+            out        += string.slice(last, position) + replacement;
+            last        = position + search.length;
+        }
+
+        return out + string.slice(last);
+    }
+
+    install(StringProto, 'replace', function(searchValue /*:any*/, replaceValue /*:any*/) /*:string*/ {
+        var method = patternMethod(searchValue, SymbolReplace.key);
+
+        if(method != null)
+            return method.call(searchValue, this, replaceValue);
+
+        return replaceString(thisString(this, 'replace'), runtime.toString(searchValue), replaceValue, false);
+    });
+
+    install(StringProto, 'replaceAll', function(searchValue /*:any*/, replaceValue /*:any*/) /*:string*/ {
+        var method, flags;
+
+        if(this == null)
+            throw new TypeError("String.prototype.replaceAll called on null or undefined");
+
+        if(searchValue != null) {
+            if(isRegExp(searchValue)) {
+                flags = layerGet(searchValue, 'flags');
+
+                if(flags == null || runtime.toString(flags).indexOf('g') < 0)
+                    throw new TypeError("String.prototype.replaceAll called with a non-global RegExp");
+            }
+
+            method = patternMethod(searchValue, SymbolReplace.key);
+
+            if(method != null)
+                return method.call(searchValue, this, replaceValue);
+        }
+
+        return replaceString(thisString(this, 'replaceAll'), runtime.toString(searchValue), replaceValue, true);
+    });
+
+    install(StringProto, 'split', function(separator /*:any*/, limit /*:any*/) /*:Array*/ {
+        var method = patternMethod(separator, SymbolSplit.key)
+            , string, max;
+
+        if(method != null)
+            return method.call(separator, this, limit);
+
+        string = thisString(this, 'split');
+        max    = limit === void null ? 4294967295 : (toNumber(limit) >>> 0);
+
+        return nativeSplit.call(string, separator === void null ? void null : runtime.toString(separator), max);
     });
 
     install(String, 'fromCodePoint', function() /*:string*/ {
@@ -22790,9 +24674,10 @@
             return;
         }
 
-        if(node.type === 'RegExpLiteral' && !regexSupported(node))
-            problem = "This regular expression uses a feature ES3 cannot express yet (flags '" + node.flags + "')";
-        else if(compiling && node.type === 'WithStatement')
+        if(node.type === 'RegExpLiteral')
+            checkRegexLiteral(node, source);
+
+        if(compiling && node.type === 'WithStatement')
             problem = "'with' is not supported: name lookup through it would bypass the property layer (CONTRACT.md §5)";
         else if(compiling && node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'eval' && node.callee.binding == null)
             problem = "Direct eval is not supported in compiled code (CONTRACT.md §5); use (0, eval)(…), new Function, or baseline.eval";
