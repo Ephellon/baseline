@@ -45,7 +45,7 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 ## Probes
 
 `probes/` measures JScript itself rather than baseline:
-- `jscript-quirks.js` — where JScript differs from the spec (34 checks; Node confirms the expected column);
+- `jscript-quirks.js` — where JScript differs from the spec (41 checks, among them `eval-scope`: eval runs in its caller's scope even when called indirectly; Node confirms the expected column);
 - `accessor-cost.js`, `com-guard.js` — how COM objects react to the property layer's check, and what the check costs.
 
 Run each with `cscript //nologo tests\probes\NAME.js`. `CONTRACT.md` and `GRAMMAR.md` cite them by check name.
