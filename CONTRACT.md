@@ -139,7 +139,7 @@ The only ways in which compiled code (**C**), `baseline.eval` (**E**), or native
 | D28 | C E | `typeof` of a host value that JScript types `'unknown'` (a COM method) is `'unknown'`, where the spec's table gives `'function'` for a callable object (§13.5.3.1). | Scripts written for WSH test for `'unknown'`, and JScript's own `typeof` answers it (`typeof-unknown`), so baseline keeps it. Compiled `typeof object.member` asks the runtime (`typeOfMember`), since a COM method may only be the direct operand of `typeof`. |
 | D27 | C E | The `writable` and `configurable` attributes are not enforced. Properties the spec makes read-only (a built-in prototype's `Symbol.toStringTag`, a function's `name`, a class's `prototype`) can be assigned and deleted, and `Object.getOwnPropertyDescriptor` reports every data property as writable and configurable. `Object.freeze`, `seal` and `preventExtensions` record the level asked for, which `isFrozen`, `isSealed` and `isExtensible` report, but writes, additions and deletions still succeed. | ES3 has no attributes on user properties. Enforcing them would need a check on every property write and delete, which the property layer keeps off the fast path. |
 
-These are **not** deviations, because the spec allows them: weak collections (`WeakMap`, `WeakSet`) never release their targets, since the spec never requires garbage collection.
+These are **not** deviations, because the spec allows them: weak collections (`WeakMap`, `WeakSet`) never release their targets, since the spec never requires garbage collection. JScript's decimal Number-to-String sometimes ends in a different last digit than Node's (`15.807400226593017` where V8 writes `…018`; 5 of 86 random doubles in one sample). Both round-trip to the same Number, and §6.1.6.1.20 step 5 leaves that digit open; choosing the closest is only the recommendation of its NOTE 2, which V8 follows. Conversions in operators are native, so `toString(10)` stays native too.
 
 ---
 
@@ -170,6 +170,7 @@ These are **not** deviations, because the spec allows them: weak collections (`W
   - the well-known symbols `match`, `matchAll`, `replace`, `search`, `split` and `metadata`
   - `JSON` (§25.5), with `Date.prototype.toISOString` and `toJSON`, which JScript lacks
   - `Reflect` (§28.1), `Object.getOwnPropertyDescriptors`, `Function.prototype[Symbol.hasInstance]`, `Array.prototype.copyWithin` / `toSpliced` / `[Symbol.unscopables]`, `String.prototype.isWellFormed` / `toWellFormed` / `trimLeft` / `trimRight`, `Math.acosh` / `asinh` / `atanh` / `fround` / `f16round`, `Symbol.prototype.description`, the `Symbol.species` getters, `Iterator.prototype[Symbol.dispose]`
+  - `Number.prototype.toString` for a radix other than 10 (§21.1.3.6), with V8's digits, since JScript writes large values with a parenthesized exponent (`5.v1j4f4ds7at(e+13)`)
   - `BigInt.asIntN` / `asUintN` (§21.2.2.1-2)
   - `String.prototype.normalize` (§22.1.3.15): the four forms of UAX #15, from tables of the pinned Unicode version
   - JScript's legacy `RegExp.$1` … `$9`, `lastMatch` and the other statics, copied onto the replaced `RegExp` after each match JScript's engine makes, for WSH scripts that read them

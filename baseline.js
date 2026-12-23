@@ -26381,6 +26381,113 @@
         return out;
     });
 
+    // Number.prototype.toString (§21.1.3.6). For a radix other than 10 the
+    // spec leaves the digits to the implementation, and JScript writes large
+    // values with a parenthesized exponent ("5.v1j4f4ds7at(e+13)"), which is
+    // no number at all. This is V8's algorithm, so results match Node: the
+    // fraction's digits stop within half an ULP of the value, rounding half
+    // to even, and integer digits past 2^53 are zeros.
+    var NumberToString = Number.prototype.toString
+        , NumberValueOf  = Number.prototype.valueOf
+        , RADIX_DIGITS   = '0123456789abcdefghijklmnopqrstuvwxyz'
+        , MIN_NORMAL     = 2.2250738585072014e-308
+        , MIN_SUBNORMAL  = Math.pow(2, -1074);
+
+    /*
+     * ulp
+     * The gap between a non-negative Number and the next larger one.
+     */
+    function ulp(value /*:number*/) /*:number*/ {
+        var exponent;
+
+        if(value < MIN_NORMAL)
+            return MIN_SUBNORMAL;
+
+        exponent = Math.floor(Math.log(value) / Math.LN2);
+
+        while(Math.pow(2, exponent) > value)
+            --exponent;
+
+        while(Math.pow(2, exponent + 1) <= value)
+            ++exponent;
+
+        return Math.pow(2, exponent - 52);
+    }
+
+    /*
+     * radixString
+     * A finite Number's digits in `radix` (2-36, not 10).
+     */
+    function radixString(value /*:number*/, radix /*:number*/) /*:string*/ {
+        var negative = value < 0
+            , whole    = ''
+            , part     = ''
+            , integer, fraction, delta, digit, remainder;
+
+        if(negative)
+            value = -value;
+
+        integer  = Math.floor(value);
+        fraction = value - integer;
+        delta    = Math.max(MIN_SUBNORMAL, 0.5 * ulp(value));
+
+        if(fraction >= delta) {
+            do {
+                fraction *= radix;
+                delta    *= radix;
+                digit     = Math.floor(fraction);
+                part     += RADIX_DIGITS.charAt(digit);
+                fraction -= digit;
+
+                // Rounding up carries through the digits already written,
+                // dropping each that overflows, and into the integer part.
+                if((fraction > 0.5 || (fraction === 0.5 && (digit & 1) === 1)) && fraction + delta > 1) {
+                    while(part.length > 0) {
+                        digit = RADIX_DIGITS.indexOf(part.charAt(part.length - 1));
+                        part  = part.slice(0, -1);
+
+                        if(digit + 1 < radix) {
+                            part += RADIX_DIGITS.charAt(digit + 1);
+                            break;
+                        }
+                    }
+
+                    if(part.length === 0)
+                        integer += 1;
+
+                    break;
+                }
+            } while(fraction >= delta);
+        }
+
+        while(integer / radix >= 9007199254740992) {
+            integer /= radix;
+            whole    = '0' + whole;
+        }
+
+        do {
+            remainder = integer % radix;
+            whole     = RADIX_DIGITS.charAt(remainder) + whole;
+            integer   = (integer - remainder) / radix;
+        } while(integer > 0);
+
+        return (negative ? '-' : '') + whole + (part.length > 0 ? '.' + part : '');
+    }
+
+    install(Number.prototype, 'toString', function(radix /*:any*/) /*:string*/ {
+        var value = NumberValueOf.call(this);
+
+        radix = radix === undefined ? 10 : toInteger(toNumber(radix));
+
+        if(radix < 2 || radix > 36)
+            throw new RangeError("toString() radix must be between 2 and 36");
+
+        if(radix === 10 || value !== value || value === Infinity || value === -Infinity)
+            return NumberToString.call(value);
+
+        return radixString(value, radix);
+    });
+
     // Math.acosh / asinh / atanh (§21.3.2.3, .6, .8), and fround / f16round
     // (§21.3.2.17, .16): the nearest binary32 / binary16 value, ties to even.
     install(Math, 'acosh', function(x) {
