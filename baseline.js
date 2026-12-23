@@ -18312,32 +18312,109 @@
             hide(object, key);
     }
 
+    // -- Iterators (§27.1) --
+
     /*
-     * arrayValues
-     * The values iterator of an array-like (§23.1.5.1 CreateArrayIterator).
+     * isObject
+     * Whether a value is an Object in the spec's sense. Symbols and BigInts are
+     * runtime objects natively (CONTRACT.md D6); host objects are not instances
+     * of Object but are objects.
      */
-    function arrayValues() /*:object*/ {
-        var target = this
-            , index  = 0
-            , iterator = {};
+    function isObject(value /*:any*/) /*:boolean*/ {
+        var type = runtime.typeOf(value);
 
-        iterator.next = function() /*:object*/ {
-            var length = target == null ? 0 : (typeof target === 'string' ? target.length : layerGet(target, 'length'));
+        return (type === 'object' && value !== null) || type === 'function';
+    }
 
-            if(target == null || index >= length) {
+    /*
+     * toNumber
+     * ToNumber (§7.1.4), which refuses a Symbol; a BigInt refuses through valueOf.
+     */
+    function toNumber(value /*:any*/) /*:number*/ {
+        if(value instanceof SymbolValue)
+            throw new TypeError("Cannot convert a Symbol value to a number");
+
+        return +value;
+    }
+
+    /*
+     * IteratorPrototype
+     * %Iterator.prototype% (§27.1.4). Every built-in iterator inherits it, so its
+     * helpers work on array, string, Map, Set and generator iterators alike.
+     */
+    var IteratorPrototype = {}
+        , ITERATOR_STATE    = '\x01bl\x01iter';
+
+    install(IteratorPrototype, SymbolIterator.key, function() {
+        return this;
+    });
+
+    /*
+     * iteratorKind
+     * The constructor of one kind of built-in iterator (%ArrayIteratorPrototype%
+     * and the others, §23.1.5.2): an instance keeps its step function hidden, and
+     * the kind's prototype holds the one shared next().
+     */
+    function iteratorKind(tag /*:string*/) /*:function*/ {
+        var Kind = function(step /*:function*/) {
+            this[ITERATOR_STATE] = step;
+            hide(this, ITERATOR_STATE);
+        };
+
+        Kind.prototype = runtime.withPrototype({}, IteratorPrototype);
+
+        install(Kind.prototype, 'next', function() /*:object*/ {
+            if(!(this instanceof Kind) || !own(this, ITERATOR_STATE))
+                throw new TypeError(tag + " next method called on an incompatible receiver");
+
+            return this[ITERATOR_STATE]();
+        });
+
+        install(Kind.prototype, SymbolToStringTag.key, tag);
+
+        return Kind;
+    }
+
+    var ArrayIterator    = iteratorKind('Array Iterator')
+        , StringIterator = iteratorKind('String Iterator')
+        , MapIterator    = iteratorKind('Map Iterator')
+        , SetIterator    = iteratorKind('Set Iterator');
+
+    /*
+     * indexable
+     * ToObject for the array methods, except that a String object reads as its
+     * string: JScript does not index String objects, and methods always receive
+     * strings boxed.
+     */
+    function indexable(value /*:any*/, what /*:string*/) /*:any*/ {
+        var object = toObject(value, what);
+
+        return objectToString.call(object) === '[object String]' ? String(object) : object;
+    }
+
+    /*
+     * listIterator
+     * CreateArrayIterator (§23.1.5.1): the keys, values or entries of an
+     * array-like, reading its length again at every step.
+     */
+    function listIterator(target /*:any*/, kind /*:string*/) /*:object*/ {
+        var index = 0;
+
+        return new ArrayIterator(function() /*:object*/ {
+            if(target == null || index >= lengthOf(target)) {
                 target = null;
 
                 return { value: void null, done: true };
             }
 
-            return { value: typeof target === 'string' ? target.charAt(index++) : layerGet(target, String(index++)), done: false };
-        };
+            var position = index++;
 
-        iterator[SymbolIterator.key] = function() {
-            return this;
-        };
+            return { value: kind === 'keys' ? position : kind === 'values' ? elementAt(target, position) : [position, elementAt(target, position)], done: false };
+        });
+    }
 
-        return iterator;
+    function arrayValues() /*:object*/ {
+        return listIterator(indexable(this, "Array.prototype.values"), 'values');
     }
 
     /*
@@ -18345,11 +18422,10 @@
      * The string iterator, by code point (§22.1.5.1).
      */
     function stringValues() /*:object*/ {
-        var text  = String(this)
-            , index = 0
-            , iterator = {};
+        var text  = thisString(this, "[Symbol.iterator]")
+            , index = 0;
 
-        iterator.next = function() /*:object*/ {
+        return new StringIterator(function() /*:object*/ {
             var cp;
 
             if(text == null || index >= text.length) {
@@ -18362,17 +18438,468 @@
             index += cp > 0xFFFF ? 2 : 1;
 
             return { value: fromCodePoint(cp), done: false };
-        };
-
-        iterator[SymbolIterator.key] = function() {
-            return this;
-        };
-
-        return iterator;
+        });
     }
 
     install(Array.prototype, SymbolIterator.key, arrayValues);
     install(String.prototype, SymbolIterator.key, stringValues);
+
+    /*
+     * getIteratorDirect
+     * GetIteratorDirect (§7.4.2): an object as its own iterator, its next method
+     * read once.
+     */
+    function getIteratorDirect(object /*:any*/) /*:IteratorRecord*/ {
+        if(!isObject(object))
+            throw new TypeError("Iterator helper called on a non-object");
+
+        return new IteratorRecord(object, layerGet(object, 'next'));
+    }
+
+    /*
+     * getIteratorFlattenable
+     * GetIteratorFlattenable (§7.4.6): an iterable's iterator, or the object itself
+     * when it has no Symbol.iterator method. Strings are iterated only when
+     * `strings` is true (Iterator.from); flatMap rejects every primitive.
+     */
+    function getIteratorFlattenable(value /*:any*/, strings /*:boolean*/) /*:IteratorRecord*/ {
+        var method, iterator;
+
+        if(!isObject(value) && !(strings && typeof value === 'string'))
+            throw new TypeError(runtime.typeOf(value) + " is not an iterator or iterable");
+
+        method   = layerGet(value, SymbolIterator.key);
+        iterator = method == null ? value : callable(method, "Symbol.iterator").call(value);
+
+        if(!isObject(iterator))
+            throw new TypeError("Result of the Symbol.iterator method is not an object");
+
+        return getIteratorDirect(iterator);
+    }
+
+    /*
+     * thisIterator / closeOnError
+     * The receiver checks the helpers make (§27.1.4 step 1-4): `this` must be an
+     * object, and when an argument is invalid the receiver is closed before the
+     * error is thrown (IteratorClose with a throw completion).
+     */
+    function thisIterator(object /*:any*/, what /*:string*/) /*:object*/ {
+        if(!isObject(object))
+            throw new TypeError("Iterator.prototype." + what + " called on a non-object");
+
+        return object;
+    }
+
+    function closeOnError(object /*:object*/, error /*:Error*/) /*:void*/ {
+        new IteratorRecord(object, null).abort();
+
+        throw error;
+    }
+
+    function helperFunction(object /*:object*/, fn /*:any*/, what /*:string*/) /*:function*/ {
+        if(typeof fn !== 'function')
+            closeOnError(object, new TypeError("Iterator.prototype." + what + ": " + runtime.typeOf(fn) + " is not a function"));
+
+        return fn;
+    }
+
+    /*
+     * helperLimit
+     * The take / drop argument (§27.1.4.11 steps 3-7): a number that is not NaN,
+     * as an integer at least 0 (or Infinity).
+     */
+    function helperLimit(object /*:object*/, limit /*:any*/, what /*:string*/) /*:number*/ {
+        var number;
+
+        try {
+            number = toNumber(limit);
+        } catch(error) {
+            closeOnError(object, error);
+        }
+
+        if(number !== number)
+            closeOnError(object, new RangeError("Iterator.prototype." + what + ": " + String(limit) + " must be a number"));
+
+        number = toInteger(number);
+
+        if(number < 0)
+            closeOnError(object, new RangeError("Iterator.prototype." + what + ": " + number + " must be positive"));
+
+        return number;
+    }
+
+    var DONE = { toString: function() { return '[baseline done]'; } };
+
+    /*
+     * IteratorHelper
+     * An object of %IteratorHelperPrototype% (§27.1.2.1), written as the generator
+     * the spec describes: step(helper) runs the closure up to its next Yield and
+     * returns the value or DONE. `inner` is flatMap's current inner iterator,
+     * which return() closes before the underlying one.
+     */
+    function IteratorHelper(record /*:IteratorRecord*/, step /*:function*/) {
+        this[ITERATOR_STATE] = { record: record, step: step, inner: null, state: 'start', counter: 0 };
+        hide(this, ITERATOR_STATE);
+    }
+
+    IteratorHelper.prototype = runtime.withPrototype({}, IteratorPrototype);
+
+    function helperState(object /*:any*/, what /*:string*/) /*:object*/ {
+        if(!(object instanceof IteratorHelper) || !own(object, ITERATOR_STATE))
+            throw new TypeError("Iterator Helper " + what + " method called on an incompatible receiver");
+
+        return object[ITERATOR_STATE];
+    }
+
+    install(IteratorHelper.prototype, 'next', function() /*:object*/ {
+        var helper = helperState(this, 'next')
+            , value;
+
+        if(helper.state === 'running')
+            throw new TypeError("Generator is already running");
+
+        if(helper.state === 'done')
+            return { value: void null, done: true };
+
+        helper.state = 'running';
+
+        try {
+            value = helper.step(helper);
+        } catch(error) {
+            helper.state = 'done';
+
+            throw error;
+        }
+
+        helper.state = value === DONE ? 'done' : 'suspended';
+
+        return value === DONE ? { value: void null, done: true } : { value: value, done: false };
+    });
+
+    // return() (§27.1.2.1.2): before the first next() it closes the underlying
+    // iterator; at a Yield it is a return completion there, which closes flatMap's
+    // inner iterator and then the underlying one (IfAbruptCloseIterator).
+    install(IteratorHelper.prototype, 'return', function() /*:object*/ {
+        var helper = helperState(this, 'return')
+            , inner;
+
+        if(helper.state === 'running')
+            throw new TypeError("Generator is already running");
+
+        if(helper.state === 'done')
+            return { value: void null, done: true };
+
+        if(helper.state === 'start') {
+            helper.state = 'done';
+            helper.record.close();
+
+            return { value: void null, done: true };
+        }
+
+        helper.state = 'running';
+        inner        = helper.inner;
+        helper.inner = null;
+
+        try {
+            if(inner != null) {
+                try {
+                    inner.close();
+                } catch(error) {
+                    helper.record.abort();
+
+                    throw error;
+                }
+            }
+
+            helper.record.close();
+        } finally {
+            helper.state = 'done';
+        }
+
+        return { value: void null, done: true };
+    });
+
+    install(IteratorHelper.prototype, SymbolToStringTag.key, 'Iterator Helper');
+
+    /*
+     * helperCall
+     * Calls a helper's function with `this` undefined; a throw closes the
+     * iterator first (IfAbruptCloseIterator).
+     */
+    function helperCall(record /*:IteratorRecord*/, fn /*:function*/, args /*:Array*/) /*:any*/ {
+        try {
+            return functionApply.call(fn, void null, args);
+        } catch(error) {
+            record.abort();
+
+            throw error;
+        }
+    }
+
+    /*
+     * IteratorFunction
+     * The global Iterator (§27.1.3.1): an abstract class, constructible only as the
+     * parent of a subclass. A direct `new Iterator()` gives an object whose
+     * constructor is Iterator.prototype's own, so that tells the two apart.
+     */
+    var IteratorFunction = function() {
+        var ctor = this instanceof IteratorFunction ? this.constructor : null;
+
+        if(ctor == null || ctor === IteratorFunction || ctor instanceof Accessor)
+            throw new TypeError("Abstract class Iterator not directly constructable");
+    };
+
+    IteratorFunction.prototype = IteratorPrototype;
+
+    /*
+     * ignorePrototypeSetter
+     * SetterThatIgnoresPrototypeProperties (§27.1.4.1, §27.1.4.14): the setter of
+     * Iterator.prototype's constructor and Symbol.toStringTag, which refuses to
+     * change Iterator.prototype itself but lets an iterator shadow the property.
+     */
+    function ignorePrototypeSetter(key /*:string*/) /*:function*/ {
+        return function(value /*:any*/) /*:void*/ {
+            var current;
+
+            if(!isObject(this))
+                throw new TypeError("Cannot set " + key + " on a non-object");
+
+            if(this === IteratorPrototype)
+                throw new TypeError("Cannot assign to read only property of Iterator.prototype");
+
+            current = own(this, key) ? this[key] : null;
+
+            if(current instanceof Accessor)
+                current.write(this, value, true);
+            else
+                this[key] = value;
+        };
+    }
+
+    runtime.defineAccessor(IteratorPrototype, 'constructor', function() { return IteratorFunction; }, ignorePrototypeSetter('constructor'), false);
+    runtime.defineAccessor(IteratorPrototype, SymbolToStringTag.key, function() { return 'Iterator'; }, ignorePrototypeSetter(SymbolToStringTag.key), false);
+
+    // The lazy helpers (§27.1.4.2-.12): each returns an Iterator Helper whose step
+    // is the spec's closure.
+
+    install(IteratorPrototype, 'map', function(mapper /*:function*/) /*:object*/ {
+        var object = thisIterator(this, 'map');
+
+        helperFunction(object, mapper, 'map');
+
+        return new IteratorHelper(getIteratorDirect(object), function(helper) {
+            if(!helper.record.step())
+                return DONE;
+
+            return helperCall(helper.record, mapper, [helper.record.value, helper.counter++]);
+        });
+    });
+
+    install(IteratorPrototype, 'filter', function(predicate /*:function*/) /*:object*/ {
+        var object = thisIterator(this, 'filter');
+
+        helperFunction(object, predicate, 'filter');
+
+        return new IteratorHelper(getIteratorDirect(object), function(helper) {
+            while(helper.record.step()) {
+                var value = helper.record.value;
+
+                if(helperCall(helper.record, predicate, [value, helper.counter++]))
+                    return value;
+            }
+
+            return DONE;
+        });
+    });
+
+    install(IteratorPrototype, 'take', function(limit /*:number*/) /*:object*/ {
+        var object    = thisIterator(this, 'take')
+            , remaining = helperLimit(object, limit, 'take');
+
+        return new IteratorHelper(getIteratorDirect(object), function(helper) {
+            if(remaining === 0) {
+                helper.record.close();
+
+                return DONE;
+            }
+
+            if(remaining !== Infinity)
+                --remaining;
+
+            return helper.record.step() ? helper.record.value : DONE;
+        });
+    });
+
+    install(IteratorPrototype, 'drop', function(limit /*:number*/) /*:object*/ {
+        var object    = thisIterator(this, 'drop')
+            , remaining = helperLimit(object, limit, 'drop');
+
+        return new IteratorHelper(getIteratorDirect(object), function(helper) {
+            while(remaining > 0) {
+                if(remaining !== Infinity)
+                    --remaining;
+
+                if(!helper.record.step())
+                    return DONE;
+            }
+
+            return helper.record.step() ? helper.record.value : DONE;
+        });
+    });
+
+    install(IteratorPrototype, 'flatMap', function(mapper /*:function*/) /*:object*/ {
+        var object = thisIterator(this, 'flatMap');
+
+        helperFunction(object, mapper, 'flatMap');
+
+        return new IteratorHelper(getIteratorDirect(object), function(helper) {
+            while(true) {
+                if(helper.inner == null) {
+                    if(!helper.record.step())
+                        return DONE;
+
+                    var mapped = helperCall(helper.record, mapper, [helper.record.value, helper.counter++]);
+
+                    try {
+                        helper.inner = getIteratorFlattenable(mapped, false);
+                    } catch(error) {
+                        helper.record.abort();
+
+                        throw error;
+                    }
+                }
+
+                try {
+                    if(helper.inner.step())
+                        return helper.inner.value;
+                } catch(error) {
+                    helper.inner = null;
+                    helper.record.abort();
+
+                    throw error;
+                }
+
+                helper.inner = null;
+            }
+        });
+    });
+
+    // The eager helpers (§27.1.4.3-.13).
+
+    install(IteratorPrototype, 'reduce', function(reducer /*:function*/) /*:any*/ {
+        var object = thisIterator(this, 'reduce')
+            , record, accumulator, counter;
+
+        helperFunction(object, reducer, 'reduce');
+        record = getIteratorDirect(object);
+
+        if(arguments.length > 1) {
+            accumulator = arguments[1];
+            counter     = 0;
+        } else {
+            if(!record.step())
+                throw new TypeError("Reduce of empty iterator with no initial value");
+
+            accumulator = record.value;
+            counter     = 1;
+        }
+
+        while(record.step())
+            accumulator = helperCall(record, reducer, [accumulator, record.value, counter++]);
+
+        return accumulator;
+    });
+
+    install(IteratorPrototype, 'toArray', function() /*:Array*/ {
+        return getIteratorDirect(thisIterator(this, 'toArray')).rest();
+    });
+
+    install(IteratorPrototype, 'forEach', function(fn /*:function*/) /*:void*/ {
+        var object = thisIterator(this, 'forEach')
+            , record, counter = 0;
+
+        helperFunction(object, fn, 'forEach');
+        record = getIteratorDirect(object);
+
+        while(record.step())
+            helperCall(record, fn, [record.value, counter++]);
+    });
+
+    /*
+     * searchBy
+     * some / every / find (§27.1.4.4, .6, .12): stop at the first value the
+     * predicate decides on, closing the iterator normally.
+     */
+    function searchBy(object /*:any*/, predicate /*:any*/, kind /*:string*/) /*:any*/ {
+        var record, counter = 0, value;
+
+        thisIterator(object, kind);
+        helperFunction(object, predicate, kind);
+        record = getIteratorDirect(object);
+
+        // `some` and `find` stop at a true answer, `every` at a false one.
+        while(record.step()) {
+            value = record.value;
+
+            if(!!helperCall(record, predicate, [value, counter++]) !== (kind === 'every')) {
+                record.close();
+
+                return kind === 'some' ? true : kind === 'every' ? false : value;
+            }
+        }
+
+        return kind === 'some' ? false : kind === 'every' ? true : void null;
+    }
+
+    install(IteratorPrototype, 'some', function(predicate) { return searchBy(this, predicate, 'some'); });
+    install(IteratorPrototype, 'every', function(predicate) { return searchBy(this, predicate, 'every'); });
+    install(IteratorPrototype, 'find', function(predicate) { return searchBy(this, predicate, 'find'); });
+
+    /*
+     * WrapForValidIterator
+     * %WrapForValidIteratorPrototype% (§27.1.3.2.1.1): what Iterator.from returns
+     * for an iterator that does not inherit Iterator.prototype.
+     */
+    function WrapForValidIterator(record /*:IteratorRecord*/) {
+        this[ITERATOR_STATE] = record;
+        hide(this, ITERATOR_STATE);
+    }
+
+    WrapForValidIterator.prototype = runtime.withPrototype({}, IteratorPrototype);
+
+    function wrappedRecord(object /*:any*/) /*:IteratorRecord*/ {
+        if(!(object instanceof WrapForValidIterator) || !own(object, ITERATOR_STATE))
+            throw new TypeError("next method called on an incompatible receiver");
+
+        return object[ITERATOR_STATE];
+    }
+
+    install(WrapForValidIterator.prototype, 'next', function() /*:any*/ {
+        var record = wrappedRecord(this);
+
+        return callable(record.next, "next").call(record.iterator);
+    });
+
+    install(WrapForValidIterator.prototype, 'return', function() /*:any*/ {
+        var iterator = wrappedRecord(this).iterator
+            , closer   = layerGet(iterator, 'return');
+
+        if(closer == null)
+            return { value: void null, done: true };
+
+        return callable(closer, "return").call(iterator);
+    });
+
+    install(IteratorFunction, 'from', function(value /*:any*/) /*:object*/ {
+        var record = getIteratorFlattenable(value, true);
+
+        if(record.iterator instanceof IteratorFunction)
+            return record.iterator;
+
+        return new WrapForValidIterator(record);
+    });
+
+    install(global, 'Iterator', IteratorFunction);
 
     /*
      * SymbolFunction
@@ -18743,36 +19270,9 @@
         return flatten([], toObject(this, "Array.prototype.flatMap"), 1, callable(fn, "Array.prototype.flatMap"), self);
     });
 
-    /*
-     * listIterator
-     * keys / values / entries iterators of an array-like (§23.1.5.1).
-     */
-    function listIterator(target /*:any*/, kind /*:string*/) /*:object*/ {
-        var index    = 0
-            , iterator = {};
-
-        iterator.next = function() /*:object*/ {
-            if(target == null || index >= lengthOf(target)) {
-                target = null;
-
-                return { value: void null, done: true };
-            }
-
-            var position = index++;
-
-            return { value: kind === 'keys' ? position : kind === 'values' ? elementAt(target, position) : [position, elementAt(target, position)], done: false };
-        };
-
-        iterator[SymbolIterator.key] = function() {
-            return this;
-        };
-
-        return iterator;
-    }
-
-    install(ArrayProto, 'keys', function() { return listIterator(toObject(this, "keys"), 'keys'); });
+    install(ArrayProto, 'keys', function() { return listIterator(indexable(this, "Array.prototype.keys"), 'keys'); });
     install(ArrayProto, 'values', arrayValues);
-    install(ArrayProto, 'entries', function() { return listIterator(toObject(this, "entries"), 'entries'); });
+    install(ArrayProto, 'entries', function() { return listIterator(indexable(this, "Array.prototype.entries"), 'entries'); });
 
     // ES2023 copying methods.
     install(ArrayProto, 'toReversed', function() /*:Array*/ {
@@ -19035,36 +19535,49 @@
         return target === Object.prototype ? null : Object.prototype;
     });
 
-    install(Object, 'freeze', function(object /*:any*/) /*:any*/ {
-        if(object instanceof Object)
-            object['\x01bl\x01frozen'] = true;
+    /*
+     * integrity
+     * The integrity level Object.freeze / seal / preventExtensions recorded on an
+     * object: 3 frozen, 2 sealed, 1 not extensible, 0 none. The levels are
+     * reported, not enforced (CONTRACT.md D27).
+     */
+    var INTEGRITY = '\x01bl\x01integrity';
+
+    function integrity(object /*:any*/) /*:number*/ {
+        if(!isObject(object))
+            return 3;
+
+        if(!(object instanceof Object) && typeof object !== 'function')
+            return 0;
+
+        return own(object, INTEGRITY) ? object[INTEGRITY] : 0;
+    }
+
+    function setIntegrity(object /*:any*/, level /*:number*/) /*:any*/ {
+        if((object instanceof Object || typeof object === 'function') && integrity(object) < level) {
+            object[INTEGRITY] = level;
+            hide(object, INTEGRITY);
+        }
 
         return object;
-    });
+    }
 
-    install(Object, 'isFrozen', function(object /*:any*/) /*:boolean*/ {
-        return !(object instanceof Object) || object['\x01bl\x01frozen'] === true;
-    });
-
-    install(Object, 'seal', function(object /*:any*/) /*:any*/ { return object; });
-    install(Object, 'preventExtensions', function(object /*:any*/) /*:any*/ { return object; });
-    install(Object, 'isSealed', function(object /*:any*/) /*:boolean*/ { return !(object instanceof Object); });
-    install(Object, 'isExtensible', function(object /*:any*/) /*:boolean*/ { return object instanceof Object; });
+    install(Object, 'freeze', function(object) { return setIntegrity(object, 3); });
+    install(Object, 'seal', function(object) { return setIntegrity(object, 2); });
+    install(Object, 'preventExtensions', function(object) { return setIntegrity(object, 1); });
+    install(Object, 'isFrozen', function(object) { return integrity(object) >= 3; });
+    install(Object, 'isSealed', function(object) { return integrity(object) >= 2; });
+    install(Object, 'isExtensible', function(object) { return integrity(object) < 1; });
 
     install(Object, 'groupBy', function(items /*:any*/, fn /*:function*/) /*:object*/ {
-        var out    = runtime.withPrototype({}, null)
-            , record = runtime.iterator(items);
+        var out = runtime.withPrototype({}, null);
 
-        callable(fn, "Object.groupBy");
-
-        for(var index = 0; record.step(); ++index) {
-            var key = runtime.toKey(fn(record.value, index));
-
+        groupBy(items, fn, "Object.groupBy", runtime.toKey, function(key, value) {
             if(!own(out, key))
                 out[key] = [];
 
-            out[key].push(record.value);
-        }
+            out[key].push(value);
+        });
 
         return out;
     });
@@ -19521,13 +20034,14 @@
 
     /*
      * collectionIterator
-     * Iterates live entries, skipping deleted ones and seeing added ones.
+     * Iterates live entries, skipping deleted ones and seeing added ones; a Map
+     * Iterator or a Set Iterator by the store's kind (§24.1.5.1, §24.2.6.1).
      */
     function collectionIterator(store /*:Collection*/, kind /*:string*/) /*:object*/ {
         var position = 0
-            , iterator = {};
+            , Kind     = store.owner != null && store.owner['\x01bl\x01kind'] === 'Set' ? SetIterator : MapIterator;
 
-        iterator.next = function() /*:object*/ {
+        return new Kind(function() /*:object*/ {
             while(store != null && position < store.entries.length) {
                 var entry = store.entries[position++];
 
@@ -19538,13 +20052,7 @@
             store = null;
 
             return { value: void null, done: true };
-        };
-
-        iterator[SymbolIterator.key] = function() {
-            return this;
-        };
-
-        return iterator;
+        });
     }
 
     /*
@@ -19625,6 +20133,91 @@
     };
 
     /*
+     * getSetRecord
+     * GetSetRecord (§24.2.1.2): the size, has and keys an argument of the Set
+     * methods must have, each read once and in this order.
+     */
+    function getSetRecord(object /*:any*/) /*:object*/ {
+        var size, has, keys;
+
+        if(!isObject(object))
+            throw new TypeError("The argument of a Set method must be a set-like object");
+
+        size = toNumber(layerGet(object, 'size'));
+
+        if(size !== size)
+            throw new TypeError("The 'size' of a set-like object is not a number");
+
+        size = toInteger(size);
+
+        if(size < 0)
+            throw new RangeError("The 'size' of a set-like object is negative");
+
+        has = layerGet(object, 'has');
+
+        if(typeof has !== 'function')
+            throw new TypeError("The 'has' of a set-like object is not a function");
+
+        keys = layerGet(object, 'keys');
+
+        if(typeof keys !== 'function')
+            throw new TypeError("The 'keys' of a set-like object is not a function");
+
+        return { set: object, size: size, has: has, keys: keys };
+    }
+
+    /*
+     * setLikeKeys / setLikeHas
+     * GetIteratorFromMethod (§7.4.4) on a set record's keys, and a call of its has.
+     */
+    function setLikeKeys(record /*:object*/) /*:IteratorRecord*/ {
+        var iterator = record.keys.call(record.set);
+
+        if(!isObject(iterator))
+            throw new TypeError("The 'keys' of a set-like object returned a non-object");
+
+        return new IteratorRecord(iterator, layerGet(iterator, 'next'));
+    }
+
+    function setLikeHas(record /*:object*/, value /*:any*/) /*:boolean*/ {
+        return !!record.has.call(record.set, value);
+    }
+
+    /*
+     * copySet
+     * A new Set (OrdinaryObjectCreate(%Set.prototype%), not through a subclass)
+     * holding a store's values, in order.
+     */
+    function copySet(store /*:?Collection*/) /*:object*/ {
+        var result = new SetFunction()
+            , copy   = storeOf(result, 'Set');
+
+        for(var position = 0; store != null && position < store.entries.length; ++position)
+            if(store.entries[position] != null)
+                copy.set(store.entries[position][0], store.entries[position][0]);
+
+        return result;
+    }
+
+    /*
+     * groupBy
+     * GroupBy (§7.3.35) for Object.groupBy (property keys) and Map.groupBy (any
+     * key, -0 as +0); `add(key, value)` adds to the key's group.
+     */
+    function groupBy(items /*:any*/, fn /*:any*/, what /*:string*/, toKey /*:function*/, add /*:function*/) /*:void*/ {
+        var record;
+
+        if(items == null)
+            throw new TypeError(what + " called on null or undefined");
+
+        callable(fn, what);
+        record = runtime.iterator(items);
+
+        for(var index = 0; record.step(); ++index)
+            add(helperCall(record, function(value, position) { return toKey(fn(value, position)); }, [record.value, index]), record.value);
+    }
+
+    /*
      * weakKey
      * WeakMap / WeakSet keys must be objects (§24.3.3.5 CanBeHeldWeakly).
      */
@@ -19665,6 +20258,165 @@
         install(set, SymbolIterator.key, set.values);
         runtime.defineAccessor(set, 'size', function() { return storeOf(this, 'Set').size; }, null, false);
         install(set, SymbolToStringTag.key, 'Set');
+
+        // The set methods (§24.2.4): a side whose size allows it is walked by its
+        // store, re-reading the length after each call of the other's has(), as
+        // has() may add to this set.
+        install(set, 'union', function(other /*:any*/) /*:object*/ {
+            var store  = storeOf(this, 'Set')
+                , record = getSetRecord(other)
+                , keys   = setLikeKeys(record)
+                , result = copySet(store)
+                , out    = storeOf(result, 'Set');
+
+            while(keys.step())
+                out.set(keys.value, keys.value);
+
+            return result;
+        });
+
+        install(set, 'intersection', function(other /*:any*/) /*:object*/ {
+            var store  = storeOf(this, 'Set')
+                , record = getSetRecord(other)
+                , result = copySet(null)
+                , out    = storeOf(result, 'Set')
+                , keys;
+
+            if(store.size <= record.size) {
+                for(var position = 0; position < store.entries.length; ++position) {
+                    var entry = store.entries[position];
+
+                    if(entry != null && setLikeHas(record, entry[0]))
+                        out.set(entry[0], entry[0]);
+                }
+            } else {
+                keys = setLikeKeys(record);
+
+                while(keys.step())
+                    if(store.find(keys.value) >= 0)
+                        out.set(keys.value, keys.value);
+            }
+
+            return result;
+        });
+
+        install(set, 'difference', function(other /*:any*/) /*:object*/ {
+            var store  = storeOf(this, 'Set')
+                , record = getSetRecord(other)
+                , result = copySet(store)
+                , out    = storeOf(result, 'Set')
+                , keys;
+
+            if(store.size <= record.size) {
+                for(var position = 0; position < out.entries.length; ++position) {
+                    var entry = out.entries[position];
+
+                    if(entry != null && setLikeHas(record, entry[0]))
+                        out.remove(entry[0]);
+                }
+            } else {
+                keys = setLikeKeys(record);
+
+                while(keys.step())
+                    out.remove(keys.value);
+            }
+
+            return result;
+        });
+
+        install(set, 'symmetricDifference', function(other /*:any*/) /*:object*/ {
+            var store  = storeOf(this, 'Set')
+                , record = getSetRecord(other)
+                , keys   = setLikeKeys(record)
+                , result = copySet(store)
+                , out    = storeOf(result, 'Set');
+
+            while(keys.step()) {
+                if(store.find(keys.value) >= 0)
+                    out.remove(keys.value);
+                else
+                    out.set(keys.value, keys.value);
+            }
+
+            return result;
+        });
+
+        install(set, 'isSubsetOf', function(other /*:any*/) /*:boolean*/ {
+            var store  = storeOf(this, 'Set')
+                , record = getSetRecord(other);
+
+            if(store.size > record.size)
+                return false;
+
+            for(var position = 0; position < store.entries.length; ++position)
+                if(store.entries[position] != null && !setLikeHas(record, store.entries[position][0]))
+                    return false;
+
+            return true;
+        });
+
+        install(set, 'isSupersetOf', function(other /*:any*/) /*:boolean*/ {
+            var store  = storeOf(this, 'Set')
+                , record = getSetRecord(other)
+                , keys;
+
+            if(store.size < record.size)
+                return false;
+
+            keys = setLikeKeys(record);
+
+            while(keys.step()) {
+                if(store.find(keys.value) < 0) {
+                    keys.close();
+
+                    return false;
+                }
+            }
+
+            return true;
+        });
+
+        install(set, 'isDisjointFrom', function(other /*:any*/) /*:boolean*/ {
+            var store  = storeOf(this, 'Set')
+                , record = getSetRecord(other)
+                , keys;
+
+            if(store.size <= record.size) {
+                for(var position = 0; position < store.entries.length; ++position)
+                    if(store.entries[position] != null && setLikeHas(record, store.entries[position][0]))
+                        return false;
+
+                return true;
+            }
+
+            keys = setLikeKeys(record);
+
+            while(keys.step()) {
+                if(store.find(keys.value) >= 0) {
+                    keys.close();
+
+                    return false;
+                }
+            }
+
+            return true;
+        });
+
+        install(MapFunction, 'groupBy', function(items /*:any*/, fn /*:function*/) /*:object*/ {
+            var result = new MapFunction()
+                , out    = storeOf(result, 'Map');
+
+            groupBy(items, fn, "Map.groupBy", function(key) { return key; }, function(key, value) {
+                var position = out.find(key);
+
+                if(position < 0)
+                    out.set(key, [value]);
+                else
+                    out.entries[position][1].push(value);
+            });
+
+            return result;
+        });
 
         install(weakMap, 'get', function(key) { var store = storeOf(this, 'WeakMap'), position = store.find(key); return position < 0 ? void null : store.entries[position][1]; });
         install(weakMap, 'set', function(key, value) { storeOf(this, 'WeakMap').set(weakKey(key), value); return this; });
@@ -20519,11 +21271,9 @@
         return arityFactories[count](impl);
     }
 
-    var GeneratorPrototype = {};
-
-    install(GeneratorPrototype, SymbolIterator.key, function() {
-        return this;
-    });
+    // %GeneratorPrototype% (§27.5.1) inherits Symbol.iterator and the iterator
+    // helpers from %Iterator.prototype%.
+    var GeneratorPrototype = runtime.withPrototype({}, IteratorPrototype);
 
     install(GeneratorPrototype, SymbolToStringTag.key, 'Generator');
 
@@ -20775,11 +21525,17 @@
         return capability.promise;
     }
 
-    var AsyncGeneratorPrototype = {};
+    // %AsyncIteratorPrototype% (§27.1.5) and %AsyncGeneratorPrototype% (§27.6.1),
+    // which inherits it.
+    var AsyncIteratorPrototype = {};
 
-    install(AsyncGeneratorPrototype, SymbolAsyncIterator.key, function() {
+    install(AsyncIteratorPrototype, SymbolAsyncIterator.key, function() {
         return this;
     });
+
+    var AsyncGeneratorPrototype = runtime.withPrototype({}, AsyncIteratorPrototype);
+
+    install(AsyncGeneratorPrototype, SymbolToStringTag.key, 'AsyncGenerator');
 
     /*
      * newAsyncGenerator
