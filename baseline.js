@@ -7654,6 +7654,8 @@
             , thisName: null
             , argumentsName: null
             , newTargetName: null
+            , home: isArrow ? null : this.home
+            , ctorInfo: null
         };
 
         this.fn = fn;
@@ -7725,8 +7727,8 @@
         for(index = 0; index < fn.temps.length; ++index)
             declarations.push(esDeclarator(fn.temps[index], null));
 
-        if(fn.thisName != null)
-            declarations.push(esDeclarator(fn.thisName, fn.strict && fn.scope != null && fn.scope.node.type !== 'Program' ? this.strictThis() : { type: 'ThisExpression' }));
+        if(fn.thisName != null && !(fn.ctorInfo != null && fn.ctorInfo.derived))
+            declarations.push(esDeclarator(fn.thisName, fn.strict && !fn.thisPlain && fn.scope != null && fn.scope.node.type !== 'Program' ? this.strictThis() : { type: 'ThisExpression' }));
 
         if(fn.argumentsName != null)
             declarations.push(esDeclarator(fn.argumentsName, fn.strict ? this.call('unlinkedArguments', [esId('arguments')]) : esId('arguments')));
@@ -8054,7 +8056,18 @@
      * functions R-STRICT-1 applies.
      */
     Lowerer.prototype.thisValue = function() /*:object*/ {
-        var fn = this.nonArrow();
+        var fn = this.nonArrow()
+            , temp;
+
+        // In a derived constructor, `this` is uninitialized until super() (R-CLASS-3).
+        if(fn.ctorInfo != null && fn.ctorInfo.derived) {
+            temp = this.temp();
+
+            return esConditional(esBinary('===', esAssign(esId(temp), esId(fn.ctorInfo.thisName)), this.runtime('UNINIT')), this.call('thisTDZ', []), esId(temp));
+        }
+
+        if(fn.kind === 'field' || fn.kind === 'static' || fn.kind === 'method' || fn.kind === 'getter' || fn.kind === 'setter' || fn.kind === 'constructor')
+            return fn === this.fn ? { type: 'ThisExpression' } : this.aliasThis(fn);
 
         if(fn !== this.fn || (fn.strict && fn.scope != null && fn.scope.node.type !== 'Program')) {
             if(fn.thisName == null)
@@ -8064,6 +8077,19 @@
         }
 
         return { type: 'ThisExpression' };
+    };
+
+    /*
+     * Lowerer.prototype.aliasThis
+     * An arrow's alias for the `this` of an enclosing method or class body.
+     */
+    Lowerer.prototype.aliasThis = function(fn /*:object*/) /*:object*/ {
+        if(fn.thisName == null)
+            fn.thisName = this.fresh('this');
+
+        fn.thisPlain = true;
+
+        return esId(fn.thisName);
     };
 
     /*
@@ -8167,7 +8193,14 @@
             } break;
 
             case 'ReturnStatement': {
-                out.push(esReturn(node.argument != null ? this.expression(node.argument, true) : null, node))
+                lowered = node.argument != null ? this.expression(node.argument, true) : null;
+
+                // R-CLASS-3: a derived constructor returns its `this` unless it
+                // returns an object (§10.2.2 [[Construct]] steps 10-12).
+                if(this.fn.ctorInfo != null && this.fn.ctorInfo.derived)
+                    lowered = this.call('derivedReturn', [lowered != null ? lowered : esUndefined(), esId(this.fn.ctorInfo.thisName)]);
+
+                out.push(esReturn(lowered, node));
             } break;
 
             case 'ThrowStatement': {
@@ -8835,6 +8868,18 @@
 
         fn.node = node;
         fn.kind = kind || (isArrow ? 'arrow' : 'function');
+
+        if(kind === 'constructor' && this.ctorInfo != null) {
+            fn.ctorInfo = this.ctorInfo;
+            fn.strict   = true;
+
+            if(fn.ctorInfo.derived)
+                fn.thisName = null;
+        }
+
+        if(kind === 'method' || kind === 'getter' || kind === 'setter' || kind === 'constructor')
+            fn.strict = true;
+
         this.prepareScope(scope);
 
         params: for(index = 0; index < node.params.length; ++index) {
@@ -8877,6 +8922,23 @@
             this.statements(this.withoutHoisted(node.body.body), body);
         } else {
             body.push(esReturn(this.expression(node.body, true), node.body));
+        }
+
+        // R-CLASS-3: a class constructor checks `new`, then (base class) adds its
+        // fields; a derived constructor starts with `this` uninitialized and ends
+        // by returning it, which throws if super() never ran.
+        if(fn.ctorInfo != null) {
+            var info = fn.ctorInfo
+                , check = esStatement(this.call('classCheck', [{ type: 'ThisExpression' }, esId(info.ctorName)]));
+
+            if(info.derived) {
+                prologue.unshift(esVar([esDeclarator(info.thisName, this.runtime('UNINIT'))]));
+                body.push(esReturn(this.call('derivedReturn', [esUndefined(), esId(info.thisName)])));
+            } else {
+                prologue.unshift(esStatement(this.call('initFields', [{ type: 'ThisExpression' }, esId(info.fieldsName)])));
+            }
+
+            prologue.unshift(check);
         }
 
         result = esFunction(params, this.functionPrologue(fn).concat(prologue, body));
@@ -9407,7 +9469,7 @@
      */
     Lowerer.prototype.hasSpread = function(args /*:Array*/) /*:boolean*/ {
         for(var index = 0; index < args.length; ++index)
-            if(args[index].type === 'SpreadElement')
+            if(args[index] != null && args[index].type === 'SpreadElement')
                 return true;
 
         return false;
@@ -10276,28 +10338,290 @@
         throw inputError(UnsupportedError, what + " is not supported by this build yet", this.source, node.start, node.line, node.column);
     };
 
-    Lowerer.prototype.classValue = function(node /*:object*/) /*:object*/ {
-        this.notYet(node, "A class");
+    // ---- 6l. Classes (§15.7) ----
+
+    /*
+     * Lowerer.prototype.classDeclaration
+     * R-CLASS-1: `class C …` binds C (a lexical binding) to the class value where
+     * the declaration runs.
+     */
+    Lowerer.prototype.classDeclaration = function(node /*:object*/, out /*:Array*/) /*:void*/ {
+        var binding = node.id.binding;
+
+        binding.declarationNode = node;
+        out.push(esStatement(esAssign(this.bindingTarget(binding), this.classValue(node, node.id.name)), node));
     };
 
-    Lowerer.prototype.classDeclaration = function(node /*:object*/) /*:void*/ {
-        this.notYet(node, "A class");
+    /*
+     * Lowerer.prototype.classValue
+     * R-CLASS-2: a class as an ES3 value, built inside a function that receives
+     * the evaluated superclass (§15.7.14 ClassDefinitionEvaluation):
+     *   1. the constructor function, which checks it was called with `new`;
+     *   2. prototype and static setup from the superclass;
+     *   3. each element in order: computed keys evaluated, methods and
+     *      accessors defined non-enumerable, fields collected;
+     *   4. static fields and static blocks, in order, with `this` = the class.
+     * Instance fields (and private-method brands) are added by the constructor:
+     * first thing in a base class, right after super() in a derived class.
+     */
+    Lowerer.prototype.classValue = function(node /*:object*/, name /*:?string*/) /*:object*/ {
+        var scope       = node.scope
+            , fn          = this.enterFunction(scope, false)
+            , className   = node.id != null ? node.id.name : (name || 'anonymous')
+            , ctorName    = this.fresh('class')
+            , superName   = this.fresh('super')
+            , fieldsName  = this.fresh('fields')
+            , body        = []
+            , statics     = []
+            , privates    = {}
+            , derived     = node.superClass != null
+            , members     = node.body.body
+            , constructorNode = null
+            , index, member, key, target, value, result;
+
+        fn.strict = true;
+        this.prepareScope(scope);
+
+        // The class's own name inside the class body is the constructor itself.
+        if(node.id != null)
+            for(var bindingKey in scope.bindings)
+                if(own(scope.bindings, bindingKey) && scope.bindings[bindingKey].kind === 'class-name')
+                    scope.bindings[bindingKey].output = ctorName;
+
+        // Private names: one key object per class evaluation (§15.7.14 step 6).
+        for(index = 0; index < members.length; ++index) {
+            member = members[index];
+
+            if(member.key != null && member.key.type === 'PrivateName' && !own(privates, '#' + member.key.id.name)) {
+                var privateVar = this.fresh('private');
+
+                privates['#' + member.key.id.name] = privateVar;
+                this.hoistVar(privateVar);
+                body.push(esStatement(esAssign(esId(privateVar), this.call('privateName', [esString(member.key.id.name)]))));
+            }
+        }
+
+        this.privateScopes = this.privateScopes || [];
+        this.privateScopes.push(privates);
+
+        for(index = 0; index < members.length; ++index)
+            if(members[index].type === 'ClassMethod' && members[index].kind === 'constructor')
+                constructorNode = members[index];
+
+        body.unshift(esVar([esDeclarator(ctorName, this.constructorFunction(node, constructorNode, ctorName, superName, fieldsName, derived)), esDeclarator(fieldsName, { type: 'ArrayExpression', elements: [] })]));
+        body.push(esStatement(this.call('classSetup', [esId(ctorName), derived ? esId(superName) : this.call('noSuper', []), esString(className)])));
+
+        members: for(index = 0; index < members.length; ++index) {
+            member = members[index];
+
+            if(member.type === 'ClassMethod' && member.kind === 'constructor')
+                continue members;
+
+            if(member.type === 'StaticBlock') {
+                statics.push(esStatement(esCall(esMember(this.staticBlock(member, ctorName, superName), 'call'), [esId(ctorName)])));
+
+                continue members;
+            }
+
+            this.home = { constructor: ctorName, superName: superName, isStatic: member.isStatic, derived: derived };
+            target = member.isStatic ? esId(ctorName) : esMember(esId(ctorName), 'prototype');
+
+            if(member.key.type === 'PrivateName') {
+                key = esId(privates['#' + member.key.id.name]);
+            } else if(member.computed) {
+                var keyVar = this.temp();
+
+                body.push(esStatement(esAssign(esId(keyVar), this.call('toKey', [this.expression(member.key, true)]))));
+                key = esId(keyVar);
+            } else {
+                key = esString(this.propertyName(member.key));
+            }
+
+            if(member.type === 'ClassMethod' || member.type === 'ClassPrivateMethod') {
+                value = this.functionValue(member, null, member.kind === 'get' ? 'getter' : member.kind === 'set' ? 'setter' : 'method');
+
+                if(member.type === 'ClassPrivateMethod')
+                    body.push(esStatement(this.call('privateMethod', [key, esString(member.kind), value, esBoolean(member.isStatic), member.isStatic ? esId(ctorName) : esId(fieldsName)])));
+                else if(member.kind === 'get' || member.kind === 'set')
+                    body.push(esStatement(this.call('defineAccessor', [target, key, member.kind === 'get' ? value : esNull(), member.kind === 'set' ? value : esNull(), esBoolean(false)])));
+                else
+                    body.push(esStatement(this.call('defineMethod', [target, key, value])));
+
+                continue members;
+            }
+
+            // A field: its initializer runs later, with `this` the instance (or the class).
+            var initializer = this.fieldInitializer(member);
+            var record = { type: 'ArrayExpression', elements: [key, initializer, esBoolean(member.key.type === 'PrivateName')] };
+
+            if(member.isStatic)
+                statics.push(esStatement(this.call('defineField', [esId(ctorName), key, initializer, esBoolean(member.key.type === 'PrivateName')])));
+            else
+                body.push(esStatement(esCall(esMember(esId(fieldsName), 'push'), [record])));
+        }
+
+        this.home = null;
+        this.privateScopes.pop();
+        body.push.apply(body, statics);
+        body.push(esReturn(esId(ctorName)));
+
+        result = esFunction([superName], this.functionPrologue(fn).concat(body));
+        this.exitFunction();
+
+        return esCall(result, [derived ? this.expression(node.superClass, true) : esUndefined()]);
     };
 
+    /*
+     * Lowerer.prototype.constructorFunction
+     * The class constructor (§10.2.1, §15.7.14). A derived constructor's `this`
+     * is uninitialized until super() returns (R-CLASS-3); its implicit form
+     * forwards its arguments to super (§15.7.14 step 10).
+     */
+    Lowerer.prototype.constructorFunction = function(node /*:object*/, ctor /*:?object*/, ctorName /*:string*/, superName /*:string*/, fieldsName /*:string*/, derived /*:boolean*/) /*:object*/ {
+        var fn, body, value, params, thisName;
+
+        if(ctor == null) {
+            fn = this.enterFunction(null, false);
+            fn.strict = true;
+            body = [esStatement(this.call('classCheck', [{ type: 'ThisExpression' }, esId(ctorName)]))];
+
+            if(derived)
+                body.push(esReturn(this.call('initFields', [this.call('superConstruct', [esId(superName), { type: 'ThisExpression' }, this.call('rest', [esId('arguments'), esNumber(0)])]), esId(fieldsName)])));
+            else
+                body.push(esStatement(this.call('initFields', [{ type: 'ThisExpression' }, esId(fieldsName)])));
+
+            value = esFunction([], body);
+            this.exitFunction();
+
+            return value;
+        }
+
+        this.ctorInfo = { derived: derived, superName: superName, fieldsName: fieldsName, ctorName: ctorName, thisName: derived ? this.fresh('this') : null };
+        value = this.functionValue(ctor, null, 'constructor');
+        this.ctorInfo = null;
+
+        return value;
+    };
+
+    /*
+     * Lowerer.prototype.fieldInitializer
+     * A field's initializer as a function called with the instance (or class) as
+     * `this`; a field without one initializes to undefined.
+     */
+    Lowerer.prototype.fieldInitializer = function(member /*:object*/) /*:object*/ {
+        var fn, value, result;
+
+        if(member.value == null)
+            return esNull();
+
+        fn = this.enterFunction(member.scope, false);
+        fn.strict = true;
+        fn.kind = 'field';
+        value = this.namedValue(member.value, member.key.type === 'Identifier' ? member.key : { type: 'Other' });
+        result = esFunction([], this.functionPrologue(fn).concat([esReturn(value)]));
+        this.exitFunction();
+
+        return result;
+    };
+
+    /*
+     * Lowerer.prototype.staticBlock
+     * `static { … }` as a function called with the class as `this`.
+     */
+    Lowerer.prototype.staticBlock = function(member /*:object*/, ctorName /*:string*/, superName /*:string*/) /*:object*/ {
+        var fn  = this.enterFunction(member.scope, false)
+            , out = []
+            , result;
+
+        fn.strict = true;
+        fn.kind = 'static';
+        this.home = { constructor: ctorName, superName: superName, isStatic: true };
+        this.prepareScope(member.scope);
+        this.enterFunctionBody(member.scope, out, member.body);
+        this.statements(this.withoutHoisted(member.body), out);
+        result = esFunction([], this.functionPrologue(fn).concat(out));
+        this.exitFunction();
+        this.home = null;
+
+        return result;
+    };
+
+    /*
+     * Lowerer.prototype.superParent
+     * Where `super.x` starts looking (§13.3.7.1 MakeSuperPropertyReference): the
+     * superclass prototype for instance members, the superclass itself for
+     * static ones, the prototype of the object literal for its methods.
+     */
+    Lowerer.prototype.superParent = function() /*:object*/ {
+        var home = this.homeOf();
+
+        if(home == null)
+            throw internalError("'super' outside a method");
+
+        if(home.literal)
+            return this.call('protoOf', [home.object]);
+
+        if(home.superName == null || !home.derived)
+            return home.isStatic ? esMember(esId('Function'), 'prototype') : esMember(esId('Object'), 'prototype');
+
+        return home.isStatic ? esId(home.superName) : esMember(esId(home.superName), 'prototype');
+    };
+
+    /*
+     * Lowerer.prototype.homeOf
+     * The home object of the method being lowered.
+     */
+    Lowerer.prototype.homeOf = function() /*:?object*/ {
+        var fn = this.nonArrow();
+
+        return fn.home != null ? fn.home : this.home;
+    };
+
+    /*
+     * Lowerer.prototype.superRead / superWrite
+     * R-CLASS-4: `super.x` reads from the parent with `this` as the receiver;
+     * `super.x = v` writes through a setter found there, or onto `this`.
+     */
     Lowerer.prototype.superRead = function(node /*:object*/) /*:object*/ {
-        this.notYet(node, "'super'");
+        var key = node.computed ? this.call('toKey', [this.expression(node.property, true)]) : esString(node.property.name);
+
+        return this.call('superGet', [this.superParent(), key, this.thisValue()]);
     };
 
-    Lowerer.prototype.superWrite = function(node /*:object*/) /*:object*/ {
-        this.notYet(node, "'super'");
+    Lowerer.prototype.superWrite = function(node /*:object*/, value /*:object*/) /*:object*/ {
+        var key = node.computed ? this.call('toKey', [this.expression(node.property, true)]) : esString(node.property.name);
+
+        return this.call('superSet', [this.superParent(), key, value, this.thisValue(), esBoolean(true)]);
     };
 
+    /*
+     * Lowerer.prototype.superCall
+     * R-CLASS-3: super(args) constructs the superclass part of `this`, binds
+     * `this` (a second call throws), then adds this class's fields.
+     */
     Lowerer.prototype.superCall = function(node /*:object*/) /*:object*/ {
-        this.notYet(node, "'super()'");
+        var fn   = this.nonArrow()
+            , info = fn.ctorInfo
+            , args = this.hasSpread(node.arguments) ? this.spreadArray(node.arguments) : { type: 'ArrayExpression', elements: this.argumentList(node.arguments) };
+
+        if(info == null)
+            throw internalError("super() outside a derived constructor");
+
+        return esAssign(esId(info.thisName), this.call('superCalled', [esId(info.thisName), this.call('initFields', [this.call('superConstruct', [esId(info.superName), { type: 'ThisExpression' }, args]), esId(info.fieldsName)])]));
     };
 
+    /*
+     * Lowerer.prototype.privateKey
+     * The key object of a private name, from the innermost class declaring it.
+     */
     Lowerer.prototype.privateKey = function(node /*:object*/) /*:object*/ {
-        this.notYet(node, "A private name");
+        var name = '#' + node.id.name;
+
+        for(var index = (this.privateScopes || []).length - 1; index >= 0; --index)
+            if(own(this.privateScopes[index], name))
+                return esId(this.privateScopes[index][name]);
+
+        throw internalError("undeclared private name " + name);
     };
 
     Lowerer.prototype.moduleStatement = function(node /*:object*/) /*:void*/ {
@@ -11608,24 +11932,20 @@
      * Object.keys (CONTRACT.md D2).
      */
     function hide(object /*:object*/, key /*:string*/) /*:void*/ {
-        if(!own(object, HIDDEN))
-            object[HIDDEN] = {};
-
-        object[HIDDEN]['$' + key] = true;
+        object[HIDDEN + key] = true;
     }
 
     /*
      * isEnumerable
-     * Whether an own key is enumerable.
+     * Whether an own key is enumerable. Each hidden key has a flag property beside
+     * it, so for an inherited key native lookup finds the flag along the
+     * prototype chain too (CONTRACT.md D2).
      */
     function isEnumerable(object /*:object*/, key /*:string*/) /*:boolean*/ {
         if(isHiddenKey(key))
             return false;
 
-        if(own(object, HIDDEN) && own(object[HIDDEN], '$' + key))
-            return false;
-
-        return true;
+        return own(object, key) ? !own(object, HIDDEN + key) : object[HIDDEN + key] !== true;
     }
 
     /*
@@ -11697,7 +12017,7 @@
         }
 
         inherited: for(index = 0; index < all.length; ++index) {
-            if(own(seen, '$' + all[index]) || own(object, all[index]) || isHiddenKey(all[index]))
+            if(own(seen, '$' + all[index]) || own(object, all[index]) || !isEnumerable(object, all[index]))
                 continue inherited;
 
             seen['$' + all[index]] = true;
@@ -11923,6 +12243,302 @@
         return self instanceof Object && self instanceof callee && self.constructor === callee ? callee : void null;
     };
 
+    // -- Classes (§15.7) --
+
+    var CLASS_CTOR = '\x01bl\x01class';
+
+    /*
+     * runtime.noSuper / classSetup
+     * The prototype and static links of a new class (§15.7.14 steps 5-8): with a
+     * superclass, C.prototype inherits from its prototype and C copies its static
+     * properties (ES3 cannot link constructors; CONTRACT.md D17).
+     */
+    runtime.noSuper = function() /*:object*/ {
+        return NO_SUPER;
+    };
+
+    var NO_SUPER = {};
+
+    runtime.classSetup = function(Class /*:function*/, Super /*:any*/, name /*:string*/) /*:void*/ {
+        var proto;
+
+        Class[CLASS_CTOR] = true;
+        hide(Class, CLASS_CTOR);
+
+        if(Super === NO_SUPER) {
+            proto = Class.prototype;
+        } else {
+            if(Super === null) {
+                proto = runtime.withPrototype({}, null);
+            } else {
+                if(typeof Super !== 'function' || Super[NOT_CONSTRUCTOR] === true)
+                    throw new TypeError("Class extends value " + Super + " is not a constructor or null");
+
+                if(Super.prototype !== null && !(Super.prototype instanceof Object))
+                    throw new TypeError("Class extends value does not have a valid prototype");
+
+                proto = runtime.withPrototype({}, Super.prototype);
+
+                for(var key in Super)
+                    if(own(Super, key) && key !== 'prototype' && key !== CLASS_CTOR)
+                        Class[key] = Super[key];
+            }
+
+            Class.prototype = proto;
+        }
+
+        proto.constructor = Class;
+        hide(proto, 'constructor');
+        Class.displayName = name;
+        hide(Class, 'displayName');
+    };
+
+    /*
+     * runtime.classCheck
+     * A class constructor called without `new` throws (§10.2.1 [[Call]] step 2).
+     */
+    runtime.classCheck = function(self /*:any*/, Class /*:function*/) /*:void*/ {
+        if(!(self instanceof Class) || self === Class.prototype)
+            throw new TypeError("Class constructor " + (Class.displayName || '') + " cannot be invoked without 'new'");
+    };
+
+    /*
+     * runtime.defineMethod / defineField
+     * Class members: methods are non-enumerable data properties; fields are
+     * enumerable data properties (or private fields) defined on the instance or
+     * the class (§10.2.8 DefineMethodProperty, §7.3.33 DefineField).
+     */
+    runtime.defineMethod = function(target /*:object*/, key /*:string*/, fn /*:function*/) /*:void*/ {
+        target[key] = fn;
+        hide(target, key);
+    };
+
+    runtime.defineField = function(target /*:object*/, key /*:any*/, initializer /*:?function*/, isPrivate /*:boolean*/) /*:void*/ {
+        var value = initializer == null ? void null : initializer.call(target);
+
+        if(isPrivate) {
+            if(own(target, key.key))
+                throw new TypeError("Cannot initialize #" + key.name + " twice on the same object");
+
+            target[key.key] = value;
+            hide(target, key.key);
+
+            return;
+        }
+
+        if(own(target, key) && target[key] instanceof Accessor)
+            delete target[key];
+
+        target[key] = value;
+    };
+
+    /*
+     * runtime.initFields
+     * Adds a class's private-method brands, then its fields in order, to a new
+     * instance (§7.3.34 InitializeInstanceElements). Returns the instance.
+     */
+    runtime.initFields = function(instance /*:object*/, fields /*:Array*/) /*:object*/ {
+        var brands = fields.brands || [];
+
+        for(var index = 0; index < brands.length; ++index) {
+            if(own(instance, brands[index].key))
+                throw new TypeError("Cannot initialize private methods of a class twice on the same object");
+
+            instance[brands[index].key] = brands[index];
+            hide(instance, brands[index].key);
+        }
+
+        for(index = 0; index < fields.length; ++index)
+            runtime.defineField(instance, fields[index][0], fields[index][1], fields[index][2]);
+
+        return instance;
+    };
+
+    /*
+     * runtime.superConstruct
+     * super(args) (§13.3.7.1 SuperCall): the superclass initializes the new
+     * instance. JScript's Error constructors return a new object instead of
+     * initializing `this`, so their message is set directly; arrays cannot be
+     * subclassed in ES3 (CONTRACT.md §5).
+     */
+    runtime.superConstruct = function(Super /*:any*/, self /*:object*/, args /*:Array*/) /*:object*/ {
+        var result;
+
+        if(Super === null)
+            throw new TypeError("Super constructor null of anonymous class is not a constructor");
+
+        if(Super === Array)
+            throw new TypeError("Subclassing Array is not supported in ES3 (CONTRACT.md §5)");
+
+        if(Super === Error || Super.prototype instanceof Error || Super === TypeError || Super === RangeError || Super === SyntaxError || Super === ReferenceError || Super === EvalError || Super === URIError) {
+            if(args.length && args[0] !== void null)
+                self.message = String(args[0]);
+
+            if(args.length > 1 && args[1] instanceof Object && 'cause' in args[1])
+                self.cause = layerGet(args[1], 'cause');
+
+            return self;
+        }
+
+        result = functionApply.call(Super, self, args);
+
+        return (result instanceof Object) ? result : self;
+    };
+
+    /*
+     * runtime.superCalled / thisTDZ / derivedReturn
+     * `this` in a derived constructor: bound once by super(), a ReferenceError
+     * before that, and what the constructor finally returns.
+     */
+    runtime.superCalled = function(current /*:any*/, value /*:object*/) /*:object*/ {
+        if(current !== runtime.UNINIT)
+            throw new ReferenceError("Super constructor may only be called once");
+
+        return value;
+    };
+
+    runtime.thisTDZ = function() /*:void*/ {
+        throw new ReferenceError("Must call super constructor in derived class before accessing 'this'");
+    };
+
+    runtime.derivedReturn = function(value /*:any*/, self /*:any*/) /*:any*/ {
+        if(value instanceof Object || (typeof value === 'function'))
+            return value;
+
+        if(value !== void null)
+            throw new TypeError("Derived constructors may only return object or undefined");
+
+        if(self === runtime.UNINIT)
+            runtime.thisTDZ();
+
+        return self;
+    };
+
+    /*
+     * runtime.superGet / superSet / protoOf
+     * super property access (§10.1.8.1 OrdinaryGet / §10.1.9.2 OrdinarySet with a
+     * receiver): found from `parent`, getters and setters called on `receiver`.
+     */
+    runtime.superGet = function(parent /*:any*/, key /*:string*/, receiver /*:any*/) /*:any*/ {
+        var value = parent == null ? void null : parent[key];
+
+        return value instanceof Accessor ? value.read(receiver) : value;
+    };
+
+    runtime.superSet = function(parent /*:any*/, key /*:string*/, value /*:any*/, receiver /*:any*/, strict /*:boolean*/) /*:any*/ {
+        var found = parent == null ? void null : parent[key];
+
+        if(found instanceof Accessor)
+            return found.write(receiver, value, strict);
+
+        receiver[key] = value;
+
+        return value;
+    };
+
+    runtime.protoOf = function(object /*:any*/) /*:any*/ {
+        return Object.getPrototypeOf(object);
+    };
+
+    // -- Private names (§6.2.12) --
+
+    var privateCounter = 0;
+
+    /*
+     * PrivateName
+     * One class's private name: a hidden key for fields, or a method / accessor
+     * kept on the name itself, with the instance carrying a brand.
+     */
+    function PrivateName(name /*:string*/) {
+        this.name   = name;
+        this.key    = '\x01priv\x01' + (++privateCounter) + '\x01' + name;
+        this.kind   = 'field';
+        this.method = null;
+        this.getter = null;
+        this.setter = null;
+    }
+
+    runtime.privateName = function(name /*:string*/) /*:PrivateName*/ {
+        return new PrivateName(name);
+    };
+
+    /*
+     * runtime.privateMethod
+     * Records a private method or accessor on its name. Instance members brand
+     * instances through the class's field list; static ones brand the class now.
+     */
+    runtime.privateMethod = function(key /*:PrivateName*/, kind /*:string*/, fn /*:function*/, isStatic /*:boolean*/, Class /*:?function*/) /*:void*/ {
+        if(kind === 'get') {
+            key.kind = 'accessor';
+            key.getter = fn;
+        } else if(kind === 'set') {
+            key.kind = 'accessor';
+            key.setter = fn;
+        } else {
+            key.kind = 'method';
+            key.method = fn;
+        }
+
+        if(isStatic) {
+            Class[key.key] = key;
+            hide(Class, key.key);
+
+            return;
+        }
+
+        // `Class` is the class's field list here: instances get the brand there.
+        if(Class.brands == null)
+            Class.brands = [];
+
+        if(indexOf(Class.brands, key) < 0)
+            Class.brands.push(key);
+    };
+
+    /*
+     * runtime.privGet / privSet / privHas
+     * PrivateGet / PrivateSet (§7.3.31, §7.3.32) and `#x in o` (§13.10.1): the
+     * object must carry the name, or a TypeError follows.
+     */
+    runtime.privGet = function(object /*:any*/, key /*:PrivateName*/) /*:any*/ {
+        if(!(object instanceof Object || typeof object === 'function') || !own(object, key.key))
+            throw new TypeError("Cannot read private member #" + key.name + " from an object whose class did not declare it");
+
+        if(key.kind === 'field')
+            return object[key.key];
+
+        if(key.kind === 'method')
+            return key.method;
+
+        if(key.getter == null)
+            throw new TypeError("'#" + key.name + "' was defined without a getter");
+
+        return key.getter.call(object);
+    };
+
+    runtime.privSet = function(object /*:any*/, key /*:PrivateName*/, value /*:any*/) /*:any*/ {
+        if(!(object instanceof Object || typeof object === 'function') || !own(object, key.key))
+            throw new TypeError("Cannot write private member #" + key.name + " to an object whose class did not declare it");
+
+        if(key.kind === 'field') {
+            object[key.key] = value;
+        } else if(key.kind === 'method') {
+            throw new TypeError("Private method #" + key.name + " is not writable");
+        } else if(key.setter == null) {
+            throw new TypeError("'#" + key.name + "' was defined without a setter");
+        } else {
+            key.setter.call(object, value);
+        }
+
+        return value;
+    };
+
+    runtime.privHas = function(object /*:any*/, key /*:PrivateName*/) /*:boolean*/ {
+        if(!(object instanceof Object) && typeof object !== 'function')
+            throw new TypeError("Cannot use 'in' operator to search for a private field in a non-object");
+
+        return own(object, key.key);
+    };
+
     // -- Templates --
 
     /*
@@ -12083,7 +12699,7 @@
      * Symbol-keyed properties are enumerable unless defined otherwise.
      */
     function isSymbolEnumerable(object /*:object*/, key /*:string*/) /*:boolean*/ {
-        return !(own(object, HIDDEN) && own(object[HIDDEN], '$' + key));
+        return !own(object, HIDDEN + key);
     }
 
     var SymbolIterator      = new SymbolValue('Symbol.iterator')
@@ -12797,10 +13413,9 @@
         var target = toObject(object, "Object.getOwnPropertyNames")
             , out    = ownKeys(target);
 
-        if(own(target, HIDDEN))
-            for(var key in target[HIDDEN])
-                if(own(target[HIDDEN], key) && own(target, key.slice(1)) && !isHiddenKey(key.slice(1)))
-                    out.push(key.slice(1));
+        for(var key in target)
+            if(own(target, key) && key.slice(0, HIDDEN.length) === HIDDEN && own(target, key.slice(HIDDEN.length)) && !isHiddenKey(key.slice(HIDDEN.length)))
+                out.push(key.slice(HIDDEN.length));
 
         if(isArray(target) || typeof object === 'string')
             out.push('length');
