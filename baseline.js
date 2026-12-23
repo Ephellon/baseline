@@ -10880,14 +10880,18 @@
     /*
      * Lowerer.prototype.usingBlock
      * R-USING-2: a statement list with `using` declarations runs inside
-     *   try { … } catch(e) { stack.fail(e) } finally { [await] stack.dispose() }
+     *   try { … } catch(e) { stack.fail(e) } finally { stack.dispose() }
      * so its resources are disposed in reverse order when the block exits, and a
-     * disposal error is combined with the block's own in a SuppressedError.
+     * disposal error is combined with the block's own in a SuppressedError. With
+     * `await using`, the finally block awaits exactly where DisposeResources does
+     * (§9.5.8), starting synchronously:
+     *   while(stack.next()) try { await stack.value } catch(e) { stack.fail(e) }
+     *   stack.end()
      */
     Lowerer.prototype.usingBlock = function(list /*:Array*/, lower /*:function*/) /*:Array*/ {
         var hasUsing = false
             , isAsync  = false
-            , stack, saved, inner, error;
+            , stack, saved, inner, error, finalizer;
 
         for(var index = 0; index < list.length; ++index) {
             if(list[index].type === 'VariableDeclaration' && (list[index].kind === 'using' || list[index].kind === 'await using')) {
@@ -10909,7 +10913,26 @@
         inner = lower();
         this.usingStack = saved;
 
-        var dispose = esCall(esMember(esId(stack), isAsync ? 'disposeAsync' : 'dispose'), []);
+        if(isAsync) {
+            var rejected = this.fresh('error');
+
+            finalizer = [
+                {
+                    type: 'WhileStatement'
+                    , test: esCall(esMember(esId(stack), 'next'), [])
+                    , body: {
+                        type: 'TryStatement'
+                        , block: esBlock([esStatement({ type: 'AwaitExpression', argument: esMember(esId(stack), 'value') })])
+                        , handler: { type: 'CatchClause', param: esId(rejected), body: esBlock([esStatement(esCall(esMember(esId(stack), 'fail'), [esId(rejected)]))]) }
+                        , finalizer: null
+                        , synthetic: true
+                    }
+                }
+                , esStatement(esCall(esMember(esId(stack), 'end'), []))
+            ];
+        } else {
+            finalizer = [esStatement(esCall(esMember(esId(stack), 'dispose'), []))];
+        }
 
         return [
             esStatement(esAssign(esId(stack), this.call('disposalStack', [])))
@@ -10917,7 +10940,7 @@
                 type: 'TryStatement'
                 , block: esBlock(inner)
                 , handler: { type: 'CatchClause', param: esId(error), body: esBlock([esStatement(esCall(esMember(esId(stack), 'fail'), [esId(error)]))]) }
-                , finalizer: esBlock([esStatement(isAsync ? { type: 'AwaitExpression', argument: dispose } : dispose)])
+                , finalizer: esBlock(finalizer)
                 , synthetic: true
             }
         ];
@@ -13594,7 +13617,7 @@
     function finishScope(machine /*:Machine*/, frame /*:object*/, completion /*:Completion*/) /*:?object*/ {
         var env = frame.env;
 
-        if(env.owner === frame && env.disposables != null && env.disposables.length)
+        if(env.owner === frame && env.disposables != null && env.disposables.resources.length)
             return beginDisposal(machine, frame, completion, false);
 
         machine.complete(completion);
@@ -13609,41 +13632,22 @@
      * `await using` of them still awaits at exit.
      */
     function addDisposable(env /*:Env*/, value /*:any*/, isAsync /*:boolean*/) /*:void*/ {
-        var method = null;
-
-        if(value == null) {
-            if(!isAsync)
-                return;
-        } else {
-            if(!(value instanceof Object) && typeof value !== 'function')
-                throw new TypeError("A 'using' value must be an object, null, or undefined");
-
-            if(isAsync)
-                method = layerGet(value, SymbolAsyncDispose.key);
-
-            if(method == null)
-                method = layerGet(value, SymbolDispose.key);
-
-            if(typeof method !== 'function')
-                throw new TypeError("The value of a 'using' declaration has no [Symbol.dispose] method");
-        }
-
         if(env.owner == null)
             throw internalError("a 'using' declaration outside a scope that disposes");
 
         if(env.disposables == null)
-            env.disposables = [];
+            env.disposables = new DisposeCapability();
 
-        env.disposables.push({ value: value, method: method, isAsync: isAsync });
+        env.disposables.add(value, isAsync ? 'async' : 'sync', null);
         env.owner.handler = disposalHandler;
     }
 
     /*
      * disposalHandler / beginDisposal / disposeStep / disposeRejected
      * Disposal when the scope exits: abruptly (the handler takes the pending
-     * completion) or normally. Resources are disposed in reverse order; an
-     * `await using` one is awaited; each error joins the completion as a
-     * SuppressedError over the earlier one.
+     * completion) or normally. The scope's DisposeCapability runs
+     * DisposeResources (§9.5.8), the machine awaiting wherever it says to; each
+     * error joins the completion as a SuppressedError over the earlier one.
      */
     function disposalHandler(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var completion = machine.pending;
@@ -13657,38 +13661,35 @@
         frame.handler     = null;
         frame.exit        = completion;
         frame.exitPending = fromPending;
-        frame.failed      = completion.type === 'throw';
-        frame.error       = frame.failed ? completion.value : void null;
         frame.step        = disposeStep;
+
+        if(completion.type === 'throw')
+            frame.env.disposables.fail(completion.value);
 
         return disposeStep.call(machine.interpreter, machine, frame);
     }
 
     function disposeStep(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
-        var list = frame.env.disposables
-            , resource, result, completion;
+        var capability = frame.env.disposables
+            , completion;
 
         frame.handler = null;
 
-        resources: while(list.length) {
-            resource = list.pop();
+        if(capability.next()) {
+            frame.handler = disposeRejected;
 
-            try {
-                result = resource.method == null ? void null : this.call(resource.method, resource.value, [], null);
-            } catch(error) {
-                recordDisposal(frame, error);
+            return { suspend: 'await', value: capability.value };
+        }
 
-                continue resources;
-            }
+        // A throw exit was recorded with fail(), so end() throws it (or what
+        // suppressed it); otherwise the scope's own completion stands.
+        try {
+            capability.end();
+            completion = frame.exit;
+        } catch(error) {
+            completion = new Completion('throw', error, null);
+        }
 
-            if(resource.isAsync) {
-                frame.handler = disposeRejected;
-
-                return { suspend: 'await', value: result };
-            }
-        } // :resources
-
-        completion = frame.failed ? new Completion('throw', frame.error, null) : frame.exit;
         machine.stack.pop();
 
         if(completion.type === 'throw' || frame.exitPending)
@@ -13700,16 +13701,11 @@
     }
 
     function disposeRejected(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
-        recordDisposal(frame, machine.pending.value);
+        frame.env.disposables.fail(machine.pending.value);
         machine.pending = null;
         frame.handler   = null;
 
         return null;
-    }
-
-    function recordDisposal(frame /*:object*/, error /*:any*/) /*:void*/ {
-        frame.error  = frame.failed ? new SuppressedErrorFunction(error, frame.error) : error;
-        frame.failed = true;
     }
 
     // ---- 8h. Statements ----
@@ -17648,9 +17644,11 @@
     /*
      * runtime.superConstruct
      * super(args) (§13.3.7.1 SuperCall): the superclass initializes the new
-     * instance. JScript's Error constructors return a new object instead of
-     * initializing `this`, so their message is set directly; arrays cannot be
-     * subclassed in ES3 (CONTRACT.md §5).
+     * instance. JScript's own Error constructors return a new object instead of
+     * initializing `this`, so their message and cause are set directly; every
+     * other superclass, including a class that extends Error and the runtime's
+     * AggregateError, runs on the instance. Arrays cannot be subclassed in ES3
+     * (CONTRACT.md §5).
      */
     runtime.superConstruct = function(Super /*:any*/, self /*:object*/, args /*:Array*/) /*:object*/ {
         var result;
@@ -17661,15 +17659,8 @@
         if(Super === Array)
             throw new TypeError("Subclassing Array is not supported in ES3 (CONTRACT.md §5)");
 
-        if(Super === Error || Super.prototype instanceof Error || Super === TypeError || Super === RangeError || Super === SyntaxError || Super === ReferenceError || Super === EvalError || Super === URIError) {
-            if(args.length && args[0] !== void null)
-                self.message = String(args[0]);
-
-            if(args.length > 1 && args[1] instanceof Object && 'cause' in args[1])
-                self.cause = layerGet(args[1], 'cause');
-
-            return self;
-        }
+        if(Super === Error || Super === TypeError || Super === RangeError || Super === SyntaxError || Super === ReferenceError || Super === EvalError || Super === URIError)
+            return initError(self, args[0], args[1]);
 
         result = functionApply.call(Super, self, args);
 
@@ -17731,113 +17722,318 @@
         return Object.getPrototypeOf(object);
     };
 
+    // -- Errors (§20.5) --
+
+    /*
+     * initError
+     * The own properties an Error constructor gives its object (§20.5.1.1 steps
+     * 3-4): a non-enumerable message unless it is undefined, and the cause that
+     * InstallErrorCause (§20.5.8.1) copies from the options.
+     */
+    function initError(self /*:object*/, message /*:any*/, options /*:any*/) /*:object*/ {
+        if(message !== void null) {
+            self.message = runtime.toString(message);
+            hide(self, 'message');
+        }
+
+        if(isObject(options) && 'cause' in options) {
+            self.cause = layerGet(options, 'cause');
+            hide(self, 'cause');
+        }
+
+        return self;
+    }
+
+    /*
+     * errorPrototype / errorSelf
+     * The prototype of an Error subclass the runtime defines (§20.5.6.3): it
+     * inherits Error.prototype and carries the name and an empty message. The
+     * constructor works with or without `new`; without, it makes the object.
+     */
+    function errorPrototype(Constructor /*:function*/, name /*:string*/) /*:void*/ {
+        runtime.named(Constructor, name, null);
+        Constructor.prototype = runtime.withPrototype({}, Error.prototype);
+        install(Constructor.prototype, 'constructor', Constructor);
+        install(Constructor.prototype, 'name', name);
+        install(Constructor.prototype, 'message', '');
+    }
+
+    function errorSelf(self /*:any*/, Constructor /*:function*/) /*:object*/ {
+        return self instanceof Constructor ? self : runtime.withPrototype({}, Constructor.prototype);
+    }
+
+    // Repair: JScript's Error.prototype.toString gives "[object Error]" (§20.5.3.4),
+    // and each NativeError prototype has its own copy, which the spec does not;
+    // deleting them lets them inherit the repaired one.
+    delete TypeError.prototype.toString;
+    delete RangeError.prototype.toString;
+    delete SyntaxError.prototype.toString;
+    delete ReferenceError.prototype.toString;
+    delete EvalError.prototype.toString;
+    delete URIError.prototype.toString;
+
+    install(Error.prototype, 'toString', function() /*:string*/ {
+        var name, message;
+
+        if(!isObject(this))
+            throw new TypeError("Error.prototype.toString called on a non-object");
+
+        name    = layerGet(this, 'name');
+        name    = name === void null ? 'Error' : runtime.toString(name);
+        message = layerGet(this, 'message');
+        message = message === void null ? '' : runtime.toString(message);
+
+        return !name.length ? message : !message.length ? name : name + ': ' + message;
+    });
+
     // -- using (Explicit Resource Management) --
 
     /*
      * SuppressedErrorFunction
-     * SuppressedError: a disposal error that hides an earlier one.
+     * SuppressedError (§20.5.8): a disposal error that hides an earlier one.
      */
     var SuppressedErrorFunction = function(error /*:any*/, suppressed /*:any*/, message /*:any*/) {
-        var result = new Error(message === void null ? "An error was suppressed during disposal" : String(message));
+        var self = initError(errorSelf(this, SuppressedErrorFunction), message, void null);
 
-        result.name = 'SuppressedError';
-        result.error = error;
-        result.suppressed = suppressed;
+        self.error = error;
+        hide(self, 'error');
+        self.suppressed = suppressed;
+        hide(self, 'suppressed');
 
-        return result;
+        return self;
     };
 
+    errorPrototype(SuppressedErrorFunction, 'SuppressedError');
     install(global, 'SuppressedError', SuppressedErrorFunction);
 
     /*
-     * runtime.disposalStack
-     * The resources of one block (DisposeCapability): use() registers a value's
-     * dispose method; fail() records the block's error; dispose() runs the
-     * methods in reverse order and throws what remains (DisposeResources).
+     * DisposeCapability
+     * A DisposeCapability Record (§9.5.4): the resources a scope or a disposable
+     * stack holds, and the completion their disposal builds. Each resource is
+     * { value, hint, method }, with hint 'sync' or 'async'.
      */
-    runtime.disposalStack = function() /*:object*/ {
-        var resources = []
-            , failed    = false
-            , error     = void null;
+    function DisposeCapability() {
+        this.resources  = [];
+        this.failed     = false;
+        this.error      = void null;
+        this.needsAwait = false;
+        this.hasAwaited = false;
+        this.value      = void null;
+    }
 
-        /*
-         * record
-         * Combines a new error with the pending one (a SuppressedError).
-         */
-        function record(next /*:any*/) /*:void*/ {
-            error  = failed ? new SuppressedErrorFunction(next, error) : next;
-            failed = true;
+    /*
+     * DisposeCapability.prototype.add
+     * AddDisposableResource (§9.5.5) and CreateDisposableResource (§9.5.6): a
+     * value whose dispose method is looked up, or a method given directly (with
+     * no value: DisposableStack's adopt and defer). A null or undefined value is
+     * skipped under 'sync' and kept under 'async', where it still costs an await.
+     */
+    DisposeCapability.prototype.add = function(value /*:any*/, hint /*:string*/, method /*:?function*/) /*:void*/ {
+        if(method != null) {
+            this.resources.push({ value: void null, hint: hint, method: callable(method, "A disposal callback") });
+
+            return;
         }
 
-        return {
-            use: function(value /*:any*/, isAsync /*:boolean*/) /*:any*/ {
-                var method;
+        if(value == null) {
+            if(hint === 'async')
+                this.resources.push({ value: void null, hint: hint, method: null });
 
-                if(value == null)
-                    return value;
+            return;
+        }
 
-                if(!(value instanceof Object) && typeof value !== 'function')
-                    throw new TypeError("A 'using' value must be an object, null, or undefined");
+        if(!isObject(value))
+            throw new TypeError("A disposable resource must be an object, null, or undefined");
 
-                method = isAsync ? layerGet(value, SymbolAsyncDispose.key) : null;
+        method = disposeMethod(value, hint);
 
-                if(method == null)
-                    method = layerGet(value, SymbolDispose.key);
+        if(method == null)
+            throw new TypeError("The resource has no [Symbol." + (hint === 'async' ? "asyncDispose" : "dispose") + "] method");
 
-                if(typeof method !== 'function')
-                    throw new TypeError("The value of a 'using' declaration has no [Symbol.dispose] method");
+        this.resources.push({ value: value, hint: hint, method: method });
+    };
 
-                resources.push({ value: value, method: method, isAsync: isAsync });
+    /*
+     * disposeMethod
+     * GetDisposeMethod (§9.5.7). Under 'async', a value with only a sync dispose
+     * method gets a wrapper: the method's result is not awaited, and its throw
+     * becomes a rejection, so it is still awaited once.
+     */
+    function disposeMethod(value /*:object*/, hint /*:string*/) /*:?function*/ {
+        var method = hint === 'async' ? getMethod(value, SymbolAsyncDispose.key) : null
+            , sync;
 
-                return value;
+        if(method != null || hint !== 'async')
+            return method != null ? method : getMethod(value, SymbolDispose.key);
+
+        sync = getMethod(value, SymbolDispose.key);
+
+        if(sync == null)
+            return null;
+
+        return function() /*:object*/ {
+            var capability = newCapability();
+
+            try {
+                sync.call(this);
+                capability.resolve(void null);
+            } catch(error) {
+                capability.reject(error);
             }
-            , fail: function(next /*:any*/) /*:void*/ {
-                record(next);
-            }
-            , dispose: function() /*:void*/ {
-                while(resources.length) {
-                    var resource = resources.pop();
 
-                    try {
-                        resource.method.call(resource.value);
-                    } catch(next) {
-                        record(next);
-                    }
-                }
-
-                if(failed)
-                    throw error;
-            }
-            , disposeAsync: function() /*:object*/ {
-                var step = function() {
-                    if(!resources.length) {
-                        if(failed)
-                            throw error;
-
-                        return void null;
-                    }
-
-                    var resource = resources.pop()
-                        , outcome;
-
-                    try {
-                        outcome = resource.method.call(resource.value);
-                    } catch(next) {
-                        record(next);
-
-                        return step();
-                    }
-
-                    return promiseResolve(resource.isAsync ? outcome : void null).then(step, function(next) {
-                        record(next);
-
-                        return step();
-                    });
-                };
-
-                return promiseResolve(void null).then(step);
-            }
+            return capability.promise;
         };
+    }
+
+    /*
+     * getMethod
+     * GetMethod (§7.3.10): undefined and null mean none; anything else must be
+     * callable.
+     */
+    function getMethod(object /*:any*/, key /*:string*/) /*:?function*/ {
+        var method = layerGet(object, key);
+
+        return method == null ? null : callable(method, "GetMethod");
+    }
+
+    /*
+     * DisposeCapability.prototype.fail
+     * A throw completion joins the pending one: the new error suppresses the
+     * earlier one (DisposeResources step 3.e.iii).
+     */
+    DisposeCapability.prototype.fail = function(error /*:any*/) /*:void*/ {
+        this.error  = this.failed ? new SuppressedErrorFunction(error, this.error) : error;
+        this.failed = true;
+    };
+
+    /*
+     * DisposeCapability.prototype.next
+     * DisposeResources (§9.5.8) up to its next Await: disposes resources in
+     * reverse order and returns true when the caller must await this.value (a
+     * rejection goes back through fail()), or false when every resource is done.
+     * Null 'async' resources set needsAwait; one Await(undefined) covers them,
+     * unless an awaited dispose call has already given the async boundary.
+     */
+    DisposeCapability.prototype.next = function() /*:boolean*/ {
+        var resource, result;
+
+        while(this.resources.length) {
+            resource = this.resources.pop();
+
+            if(resource.hint === 'sync' && this.needsAwait && !this.hasAwaited) {
+                this.resources.push(resource);
+                this.needsAwait = false;
+                this.value      = void null;
+
+                return true;
+            }
+
+            if(resource.method == null) {
+                this.needsAwait = true;
+
+                continue;
+            }
+
+            try {
+                result = resource.method.call(resource.value);
+            } catch(error) {
+                this.fail(error);
+
+                continue;
+            }
+
+            if(resource.hint === 'async') {
+                this.hasAwaited = true;
+                this.value      = result;
+
+                return true;
+            }
+        }
+
+        if(this.needsAwait && !this.hasAwaited) {
+            this.needsAwait = false;
+            this.value      = void null;
+
+            return true;
+        }
+
+        return false;
+    };
+
+    /*
+     * DisposeCapability.prototype.end
+     * The end of DisposeResources: the completion is thrown if it is a throw.
+     */
+    DisposeCapability.prototype.end = function() /*:void*/ {
+        var error = this.error;
+
+        if(this.failed) {
+            this.failed = false;
+            this.error  = void null;
+
+            throw error;
+        }
+    };
+
+    /*
+     * DisposeCapability.prototype.dispose
+     * DisposeResources for 'sync' resources only, which never await.
+     */
+    DisposeCapability.prototype.dispose = function() /*:void*/ {
+        if(this.next())
+            throw internalError("a synchronous disposal reached an await");
+
+        this.end();
+    };
+
+    /*
+     * DisposeCapability.prototype.disposeAsync
+     * DisposeResources driven by promise jobs, for AsyncDisposableStack: each
+     * Await is one PerformPromiseThen, as in an async function, and `capability`
+     * settles when disposal ends.
+     */
+    DisposeCapability.prototype.disposeAsync = function(capability /*:object*/) /*:void*/ {
+        var self = this;
+
+        function advance() /*:void*/ {
+            if(self.next()) {
+                performThen(promiseResolve(self.value), advance, function(error) {
+                    self.fail(error);
+                    advance();
+                }, null);
+
+                return;
+            }
+
+            try {
+                self.end();
+            } catch(error) {
+                capability.reject(error);
+
+                return;
+            }
+
+            capability.resolve(void null);
+        }
+
+        advance();
+    };
+
+    /*
+     * runtime.disposalStack
+     * R-USING-2: the capability of one block, which compiled code drives —
+     * use(value, isAsync) adds a resource, fail(e) records the block's error,
+     * and dispose() (sync), or next() / value / end() around an await, runs
+     * DisposeResources.
+     */
+    runtime.disposalStack = function() /*:DisposeCapability*/ {
+        return new DisposeCapability();
+    };
+
+    DisposeCapability.prototype.use = function(value /*:any*/, isAsync /*:boolean*/) /*:any*/ {
+        this.add(value, isAsync ? 'async' : 'sync', null);
+
+        return value;
     };
 
     // -- Modules (§16.2) --
@@ -18303,10 +18499,16 @@
 
     /*
      * install
-     * Sets a global or built-in property, hidden from compiled for-in.
+     * Sets a global or built-in property, hidden from compiled for-in. A function
+     * is named by the key it is first installed under, as the spec names its
+     * built-in functions (§10.3.4 CreateBuiltinFunction); JScript functions have
+     * no name of their own.
      */
     function install(object /*:object*/, key /*:string*/, value /*:any*/) /*:void*/ {
         object[key] = value;
+
+        if(typeof value === 'function' && !own(value, 'name'))
+            runtime.named(value, key, null);
 
         if(object instanceof Object)
             hide(object, key);
@@ -18441,6 +18643,8 @@
         });
     }
 
+    // Array.prototype[Symbol.iterator] is the same function as values (§23.1.3.40).
+    runtime.named(arrayValues, 'values', null);
     install(Array.prototype, SymbolIterator.key, arrayValues);
     install(String.prototype, SymbolIterator.key, stringValues);
 
@@ -18900,6 +19104,130 @@
     });
 
     install(global, 'Iterator', IteratorFunction);
+
+    /*
+     * DisposableStackFunction / AsyncDisposableStackFunction
+     * DisposableStack (§27.3) and AsyncDisposableStack (§27.4): a capability
+     * the program adds to by hand and disposes once; afterwards every method
+     * but dispose throws a ReferenceError.
+     */
+    var STACK_STATE = '\x01bl\x01stack';
+
+    var DisposableStackFunction = function() {
+        return newStack(this, DisposableStackFunction, "DisposableStack");
+    };
+
+    var AsyncDisposableStackFunction = function() {
+        return newStack(this, AsyncDisposableStackFunction, "AsyncDisposableStack");
+    };
+
+    function newStack(self /*:any*/, Constructor /*:function*/, name /*:string*/) /*:object*/ {
+        if(!(self instanceof Constructor) || own(self, STACK_STATE))
+            throw new TypeError("Constructor " + name + " requires 'new'");
+
+        self[STACK_STATE] = { kind: Constructor, disposed: false, capability: new DisposeCapability() };
+        hide(self, STACK_STATE);
+
+        return self;
+    }
+
+    /*
+     * stackState
+     * The receiver's state: it must be a stack of the given kind, and, unless
+     * `disposedOk`, not yet disposed.
+     */
+    function stackState(object /*:any*/, Constructor /*:function*/, what /*:string*/, disposedOk /*:boolean*/) /*:object*/ {
+        var state = isObject(object) && own(object, STACK_STATE) ? object[STACK_STATE] : null;
+
+        if(state == null || state.kind !== Constructor)
+            throw new TypeError(what + " called on an incompatible receiver");
+
+        if(state.disposed && !disposedOk)
+            throw new ReferenceError(what + ": the stack has already been disposed");
+
+        return state;
+    }
+
+    (function() {
+        var kinds = [[DisposableStackFunction, 'DisposableStack', 'sync', 'dispose', SymbolDispose], [AsyncDisposableStackFunction, 'AsyncDisposableStack', 'async', 'disposeAsync', SymbolAsyncDispose]];
+
+        for(var index = 0; index < kinds.length; ++index)
+            stackMethods(kinds[index][0], kinds[index][1], kinds[index][2], kinds[index][3], kinds[index][4]);
+
+        function stackMethods(Constructor /*:function*/, name /*:string*/, hint /*:string*/, disposer /*:string*/, symbol /*:SymbolValue*/) /*:void*/ {
+            var proto = Constructor.prototype;
+
+            install(proto, 'use', function(value /*:any*/) /*:any*/ {
+                stackState(this, Constructor, name + ".prototype.use", false).capability.add(value, hint, null);
+
+                return value;
+            });
+
+            install(proto, 'adopt', function(value /*:any*/, onDispose /*:function*/) /*:any*/ {
+                var capability = stackState(this, Constructor, name + ".prototype.adopt", false).capability;
+
+                callable(onDispose, name + ".prototype.adopt");
+                capability.add(void null, hint, function() {
+                    return onDispose.call(void null, value);
+                });
+
+                return value;
+            });
+
+            install(proto, 'defer', function(onDispose /*:function*/) /*:void*/ {
+                stackState(this, Constructor, name + ".prototype.defer", false).capability.add(void null, hint, callable(onDispose, name + ".prototype.defer"));
+            });
+
+            install(proto, 'move', function() /*:object*/ {
+                var state  = stackState(this, Constructor, name + ".prototype.move", false)
+                    , result = new Constructor();
+
+                result[STACK_STATE].capability = state.capability;
+                state.capability = new DisposeCapability();
+                state.disposed   = true;
+
+                return result;
+            });
+
+            runtime.defineAccessor(proto, 'disposed', function() {
+                return stackState(this, Constructor, "get " + name + ".prototype.disposed", true).disposed;
+            }, null, false);
+
+            install(proto, SymbolToStringTag.key, name);
+            install(proto, disposer, hint === 'sync' ? function() /*:void*/ {
+                var state = stackState(this, Constructor, name + ".prototype.dispose", true);
+
+                if(state.disposed)
+                    return;
+
+                state.disposed = true;
+                state.capability.dispose();
+            } : function() /*:object*/ {
+                var capability = newCapability()
+                    , state;
+
+                try {
+                    state = stackState(this, Constructor, name + ".prototype.disposeAsync", true);
+                } catch(error) {
+                    capability.reject(error);
+
+                    return capability.promise;
+                }
+
+                if(state.disposed) {
+                    capability.resolve(void null);
+                } else {
+                    state.disposed = true;
+                    state.capability.disposeAsync(capability);
+                }
+
+                return capability.promise;
+            });
+
+            install(proto, symbol.key, proto[disposer]);
+            install(global, name, Constructor);
+        }
+    })();
 
     /*
      * SymbolFunction
@@ -20222,7 +20550,7 @@
      * WeakMap / WeakSet keys must be objects (§24.3.3.5 CanBeHeldWeakly).
      */
     function weakKey(key /*:any*/) /*:any*/ {
-        if(!(key instanceof Object) && typeof key !== 'function' && !(key instanceof SymbolValue))
+        if(!canBeHeldWeakly(key))
             throw new TypeError("Invalid value used as weak collection key");
 
         return key;
@@ -20433,6 +20761,100 @@
     install(global, 'WeakMap', WeakMapFunction);
     install(global, 'WeakSet', WeakSetFunction);
     install(global, 'globalThis', global);
+
+    /*
+     * canBeHeldWeakly
+     * CanBeHeldWeakly (§9.13): an object, or a Symbol that Symbol.for did not
+     * register.
+     */
+    function canBeHeldWeakly(value /*:any*/) /*:boolean*/ {
+        if(value instanceof SymbolValue)
+            return !(own(registry, '$' + value.description) && registry['$' + value.description] === value);
+
+        return isObject(value);
+    }
+
+    /*
+     * WeakRefFunction / FinalizationRegistryFunction
+     * WeakRef (§26.1) and FinalizationRegistry (§26.2). The runtime never
+     * collects a target, which the spec allows (§9.9.3): deref() always returns
+     * it, and a cleanup callback never runs. A registry keeps only each cell's
+     * held value and token, not its target.
+     */
+    var WEAK_STATE = '\x01bl\x01weak';
+
+    var WeakRefFunction = function(target /*:any*/) {
+        if(!(this instanceof WeakRefFunction) || own(this, WEAK_STATE))
+            throw new TypeError("Constructor WeakRef requires 'new'");
+
+        if(!canBeHeldWeakly(target))
+            throw new TypeError("WeakRef: invalid target");
+
+        this[WEAK_STATE] = { kind: WeakRefFunction, target: target };
+        hide(this, WEAK_STATE);
+    };
+
+    var FinalizationRegistryFunction = function(cleanup /*:function*/) {
+        if(!(this instanceof FinalizationRegistryFunction) || own(this, WEAK_STATE))
+            throw new TypeError("Constructor FinalizationRegistry requires 'new'");
+
+        this[WEAK_STATE] = { kind: FinalizationRegistryFunction, cleanup: callable(cleanup, "FinalizationRegistry"), cells: [] };
+        hide(this, WEAK_STATE);
+    };
+
+    function weakState(object /*:any*/, kind /*:function*/, what /*:string*/) /*:object*/ {
+        var state = isObject(object) && own(object, WEAK_STATE) ? object[WEAK_STATE] : null;
+
+        if(state == null || state.kind !== kind)
+            throw new TypeError(what + " called on an incompatible receiver");
+
+        return state;
+    }
+
+    install(WeakRefFunction.prototype, 'deref', function() /*:any*/ {
+        return weakState(this, WeakRefFunction, "WeakRef.prototype.deref").target;
+    });
+
+    install(WeakRefFunction.prototype, SymbolToStringTag.key, 'WeakRef');
+
+    install(FinalizationRegistryFunction.prototype, 'register', function(target /*:any*/, held /*:any*/, token /*:any*/) /*:void*/ {
+        var state = weakState(this, FinalizationRegistryFunction, "FinalizationRegistry.prototype.register");
+
+        if(!canBeHeldWeakly(target))
+            throw new TypeError("FinalizationRegistry.prototype.register: invalid target");
+
+        if(target === held)
+            throw new TypeError("FinalizationRegistry.prototype.register: the target and the held value are the same");
+
+        if(!canBeHeldWeakly(token) && token !== void null)
+            throw new TypeError("FinalizationRegistry.prototype.register: invalid unregister token");
+
+        state.cells.push({ held: held, token: canBeHeldWeakly(token) ? token : null });
+    });
+
+    install(FinalizationRegistryFunction.prototype, 'unregister', function(token /*:any*/) /*:boolean*/ {
+        var state   = weakState(this, FinalizationRegistryFunction, "FinalizationRegistry.prototype.unregister")
+            , removed = false
+            , kept    = [];
+
+        if(!canBeHeldWeakly(token))
+            throw new TypeError("FinalizationRegistry.prototype.unregister: invalid unregister token");
+
+        for(var index = 0; index < state.cells.length; ++index) {
+            if(state.cells[index].token === token)
+                removed = true;
+            else
+                kept.push(state.cells[index]);
+        }
+
+        state.cells = kept;
+
+        return removed;
+    });
+
+    install(FinalizationRegistryFunction.prototype, SymbolToStringTag.key, 'FinalizationRegistry');
+    install(global, 'WeakRef', WeakRefFunction);
+    install(global, 'FinalizationRegistry', FinalizationRegistryFunction);
 
     // Symbol.for / keyFor (§20.4.2.2, §20.4.2.6) and well-known symbol lookup.
     SymbolFunction['for'] = function(name /*:any*/) /*:SymbolValue*/ {
@@ -20974,16 +21396,19 @@
 
     /*
      * AggregateErrorFunction / aggregateError
-     * AggregateError (§20.5.7): an Error with an `errors` list.
+     * AggregateError (§20.5.7): an Error with an `errors` list. The options
+     * argument is read from `arguments`, so the function's length is 2.
      */
     var AggregateErrorFunction = function(errors /*:any*/, message /*:any*/) {
-        var error = new Error(message === void null ? '' : String(message));
+        var self = initError(errorSelf(this, AggregateErrorFunction), message, arguments[2]);
 
-        error.name   = 'AggregateError';
-        error.errors = runtime.spreadInto([], errors);
+        self.errors = runtime.spreadInto([], errors);
+        hide(self, 'errors');
 
-        return error;
+        return self;
     };
+
+    errorPrototype(AggregateErrorFunction, 'AggregateError');
 
     function aggregateError(errors /*:Array*/, message /*:string*/) /*:Error*/ {
         return new AggregateErrorFunction(errors, message);
