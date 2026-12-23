@@ -4511,7 +4511,7 @@
         if(next.type === 'punct' && next.value === '=>' && !next.nl) {
             this.checkIdentifier(node.name, node, true);
 
-            return this.parseArrowFunction(node, [node], false);
+            return this.parseArrowFunction(this.beginAt(node), [node], false);
         }
 
         return node;
@@ -6305,6 +6305,2177 @@
         return parser.parseProgram();
     }
 
+    // ================================================================
+    // 5. Scope Analysis
+    // ================================================================
+    // Resolves every identifier to the binding it names (ECMA-262 §9.1
+    // Environment Records), raises the early errors that need whole scopes
+    // (duplicate declarations, §14.2.1.1 and §15.2.1), and records what lowering
+    // needs: which names each function sees, which bindings closures capture, and
+    // which lexical bindings live inside loops.
+
+    /*
+     * Scope
+     * kind: program, function, block, catch, class, for, switch, with.
+     * `fn` is the nearest program or function scope: where `var` lands in ES3.
+     */
+    function Scope(kind /*:string*/, node /*:object*/, parent /*:?Scope*/) {
+        this.kind     = kind;
+        this.node     = node;
+        this.parent   = parent;
+        this.fn       = (kind === 'function' || kind === 'program') ? this : parent.fn;
+        this.bindings = {};
+        this.loop     = parent != null && (parent.loop || (kind === 'for'));
+        this.loopNode = kind === 'for' ? node : (parent != null ? parent.loopNode : null);
+    }
+
+    /*
+     * Binding
+     * One declared name. `kind` is var, function, param, let, const, class,
+     * class-name (the inner, immutable name of a class), catch, import, using.
+     */
+    function Binding(name /*:string*/, kind /*:string*/, scope /*:Scope*/, node /*:object*/) {
+        this.name       = name;
+        this.kind       = kind;
+        this.scope      = scope;
+        this.node       = node;
+        this.references = [];
+        this.writes     = 0;
+        this.captured   = false;
+        this.loopCaptured = false;
+        this.output     = name;
+    }
+
+    Binding.prototype.isLexical = function() /*:boolean*/ {
+        return this.kind === 'let' || this.kind === 'const' || this.kind === 'class' || this.kind === 'class-name' || this.kind === 'using';
+    };
+
+    // The fields of each node type that hold child nodes, in evaluation order.
+    // Fields named here are walked; everything else is data.
+    var CHILDREN = {
+        'Program': ['body']
+        , 'ExpressionStatement': ['expression']
+        , 'BlockStatement': ['body']
+        , 'StaticBlock': ['body']
+        , 'EmptyStatement': []
+        , 'DebuggerStatement': []
+        , 'WithStatement': ['object', 'body']
+        , 'ReturnStatement': ['argument']
+        , 'LabeledStatement': ['body']
+        , 'BreakStatement': []
+        , 'ContinueStatement': []
+        , 'IfStatement': ['test', 'consequent', 'alternate']
+        , 'SwitchStatement': ['discriminant', 'cases']
+        , 'SwitchCase': ['test', 'consequent']
+        , 'ThrowStatement': ['argument']
+        , 'TryStatement': ['block', 'handler', 'finalizer']
+        , 'CatchClause': ['param', 'body']
+        , 'WhileStatement': ['test', 'body']
+        , 'DoWhileStatement': ['body', 'test']
+        , 'ForStatement': ['init', 'test', 'update', 'body']
+        , 'ForInStatement': ['left', 'right', 'body']
+        , 'ForOfStatement': ['left', 'right', 'body']
+        , 'FunctionDeclaration': ['id', 'params', 'body']
+        , 'FunctionExpression': ['id', 'params', 'body']
+        , 'ArrowFunctionExpression': ['params', 'body']
+        , 'VariableDeclaration': ['declarations']
+        , 'VariableDeclarator': ['id', 'init']
+        , 'ClassDeclaration': ['id', 'superClass', 'body']
+        , 'ClassExpression': ['id', 'superClass', 'body']
+        , 'ClassBody': ['body']
+        , 'ClassMethod': ['key', 'params', 'body']
+        , 'ClassPrivateMethod': ['key', 'params', 'body']
+        , 'ClassProperty': ['key', 'value']
+        , 'ClassPrivateProperty': ['key', 'value']
+        , 'ImportDeclaration': ['specifiers', 'source']
+        , 'ImportSpecifier': ['imported', 'local']
+        , 'ImportDefaultSpecifier': ['local']
+        , 'ImportNamespaceSpecifier': ['local']
+        , 'ExportNamedDeclaration': ['declaration', 'specifiers', 'source']
+        , 'ExportSpecifier': ['local', 'exported']
+        , 'ExportDefaultDeclaration': ['declaration']
+        , 'ExportAllDeclaration': ['exported', 'source']
+        , 'Identifier': []
+        , 'PrivateName': []
+        , 'ThisExpression': []
+        , 'Super': []
+        , 'NullLiteral': []
+        , 'BooleanLiteral': []
+        , 'NumericLiteral': []
+        , 'BigIntLiteral': []
+        , 'StringLiteral': []
+        , 'RegExpLiteral': []
+        , 'TemplateLiteral': ['quasis', 'expressions']
+        , 'TemplateElement': []
+        , 'TaggedTemplateExpression': ['tag', 'quasi']
+        , 'ArrayExpression': ['elements']
+        , 'ObjectExpression': ['properties']
+        , 'ObjectProperty': ['key', 'value']
+        , 'ObjectMethod': ['key', 'params', 'body']
+        , 'SpreadElement': ['argument']
+        , 'RestElement': ['argument']
+        , 'ArrayPattern': ['elements']
+        , 'ObjectPattern': ['properties']
+        , 'AssignmentPattern': ['left', 'right']
+        , 'UnaryExpression': ['argument']
+        , 'UpdateExpression': ['argument']
+        , 'BinaryExpression': ['left', 'right']
+        , 'LogicalExpression': ['left', 'right']
+        , 'AssignmentExpression': ['left', 'right']
+        , 'ConditionalExpression': ['test', 'consequent', 'alternate']
+        , 'CallExpression': ['callee', 'arguments']
+        , 'OptionalCallExpression': ['callee', 'arguments']
+        , 'NewExpression': ['callee', 'arguments']
+        , 'MemberExpression': ['object', 'property']
+        , 'OptionalMemberExpression': ['object', 'property']
+        , 'SequenceExpression': ['expressions']
+        , 'YieldExpression': ['argument']
+        , 'AwaitExpression': ['argument']
+        , 'MetaProperty': []
+        , 'ImportExpression': ['source', 'options']
+        , 'TopicReference': []
+        , 'DotAssignBase': []
+        , 'ImportAttribute': []
+    };
+
+    /*
+     * Analyzer
+     * Builds the scope tree for a Program and resolves every reference.
+     *
+     * Output (on nodes):
+     *   Identifier.binding     — the Binding a reference or declaration names
+     *                            (null for a global or undeclared name)
+     *   function nodes .scope  — the function's Scope, with .usesThis,
+     *                            .usesArguments, .usesNewTarget, .hasDirectEval
+     *   block-like nodes .scope
+     * Output (returned): { program, names } — `names`, every identifier name in
+     *   the file, for the name service.
+     */
+    function Analyzer(program /*:object*/, source /*:string*/) {
+        this.program = program;
+        this.source  = source;
+        this.names   = {};
+        this.scope   = null;
+        this.pending = [];
+    }
+
+    /*
+     * Analyzer.prototype.fail
+     * An early error found during analysis.
+     */
+    Analyzer.prototype.fail = function(message /*:string*/, node /*:object*/) /*:void*/ {
+        throw inputError(SyntaxError, message, this.source, node.start, node.line, node.column);
+    };
+
+    /*
+     * Analyzer.prototype.enter / leave
+     */
+    Analyzer.prototype.enter = function(kind /*:string*/, node /*:object*/) /*:Scope*/ {
+        var scope = new Scope(kind, node, this.scope);
+
+        node.scope = scope;
+        this.scope = scope;
+
+        return scope;
+    };
+
+    Analyzer.prototype.leave = function() /*:void*/ {
+        this.scope = this.scope.parent;
+    };
+
+    /*
+     * Analyzer.prototype.isLexicalKind
+     * Whether a declaration kind is lexically scoped in `scope`. A function
+     * declaration is lexical in a block and at the top of a Module, and var-like
+     * at the top of a Script or function (§14.2.2, §16.2.1.2).
+     */
+    Analyzer.prototype.isLexicalKind = function(kind /*:string*/, scope /*:Scope*/) /*:boolean*/ {
+        if(kind === 'function')
+            return !(scope.kind === 'function' || (scope.kind === 'program' && !scope.isModule));
+
+        return kind === 'let' || kind === 'const' || kind === 'class' || kind === 'using' || kind === 'import' || kind === 'class-name';
+    };
+
+    /*
+     * Analyzer.prototype.declare
+     * Adds a binding to `scope`. A lexical name may not be declared twice in one
+     * scope, nor alongside a var-like name (§14.2.1.1, §15.2.1, §16.1.1) — except
+     * that sloppy code may repeat a plain block function (§B.3.2.4). Repeated
+     * var-like declarations share one binding.
+     */
+    Analyzer.prototype.declare = function(scope /*:Scope*/, id /*:object*/, kind /*:string*/, blockFunction /*:?boolean*/) /*:Binding*/ {
+        var key      = '$' + id.name
+            , existing = own(scope.bindings, key) ? scope.bindings[key] : null
+            , lexical  = this.isLexicalKind(kind, scope)
+            , binding;
+
+        this.names[id.name] = true;
+
+        if(existing != null) {
+            if(lexical || existing.lexical) {
+                if(!(blockFunction && existing.blockFunction && !scope.fn.strict))
+                    this.fail("'" + id.name + "' has already been declared", id);
+            }
+
+            if(kind === 'function') {
+                existing.kind = 'function';
+                existing.node = id;
+            }
+
+            id.binding = existing;
+
+            return existing;
+        }
+
+        binding = new Binding(id.name, kind, scope, id);
+        binding.lexical       = lexical;
+        binding.blockFunction = !!blockFunction;
+        scope.bindings[key]   = binding;
+        id.binding            = binding;
+
+        return binding;
+    };
+
+    /*
+     * Analyzer.prototype.checkVarCrossing
+     * A var declared anywhere inside a block may not share a name with one of the
+     * block's lexical declarations (§14.2.1.1: LexicallyDeclaredNames and
+     * VarDeclaredNames of the same StatementList must be disjoint).
+     */
+    Analyzer.prototype.checkVarCrossing = function(list /*:Array*/, scope /*:Scope*/) /*:void*/ {
+        var names = [];
+
+        for(var index = 0; index < list.length; ++index)
+            varNamesOf(list[index], names);
+
+        for(var position = 0; position < names.length; ++position) {
+            var key = '$' + names[position].name;
+
+            if(own(scope.bindings, key) && scope.bindings[key].lexical)
+                this.fail("'" + names[position].name + "' has already been declared", names[position]);
+        }
+    };
+
+    /*
+     * Analyzer.prototype.lookup
+     * The binding a name resolves to from `scope`, or null for a global.
+     */
+    Analyzer.prototype.lookup = function(scope /*:Scope*/, name /*:string*/) /*:?Binding*/ {
+        var key = '$' + name;
+
+        while(scope != null) {
+            if(own(scope.bindings, key))
+                return scope.bindings[key];
+
+            scope = scope.parent;
+        }
+
+        return null;
+    };
+
+    /*
+     * Analyzer.prototype.analyze
+     * Runs the analysis over the whole program.
+     */
+    Analyzer.prototype.analyze = function() /*:object*/ {
+        var program = this.program
+            , scope   = this.enter('program', program);
+
+        scope.strict = program.strict;
+        scope.isModule = program.sourceType === 'module';
+        this.hoist(program.body, scope, scope);
+        this.walkList(program.body);
+        this.leave();
+        this.resolvePending();
+
+        return { program: program, names: this.names, scope: scope };
+    };
+
+    /*
+     * Analyzer.prototype.hoist
+     * Declares the names a statement list introduces, before any of it runs:
+     * var and function declarations go to `fnScope`, lexical declarations to
+     * `blockScope` (§9.1.1 FunctionDeclarationInstantiation, §14.2.3
+     * BlockDeclarationInstantiation).
+     */
+    Analyzer.prototype.hoist = function(list /*:Array*/, blockScope /*:Scope*/, fnScope /*:Scope*/) /*:void*/ {
+        for(var index = 0; index < list.length; ++index)
+            this.hoistStatement(list[index], blockScope, fnScope, true);
+
+        // Vars inside this block were already declared on the function; check they
+        // do not cross one of this block's lexical names.
+        if(blockScope !== fnScope)
+            this.checkVarCrossing(list, blockScope);
+    };
+
+    /*
+     * Analyzer.prototype.hoistStatement
+     * Declarations made by one statement. `top` is true for statements directly
+     * in the list (lexical declarations count only there); var declarations are
+     * found at any depth inside nested statements, but not inside functions.
+     */
+    Analyzer.prototype.hoistStatement = function(node /*:object*/, blockScope /*:Scope*/, fnScope /*:Scope*/, top /*:boolean*/) /*:void*/ {
+        var index, names;
+
+        if(node == null)
+            return;
+
+        switch(node.type) {
+            case 'VariableDeclaration': {
+                if(node.kind === 'var') {
+                    for(index = 0; index < node.declarations.length; ++index) {
+                        names = boundNamesOf(node.declarations[index].id, []);
+
+                        for(var position = 0; position < names.length; ++position)
+                            this.declare(fnScope, names[position], 'var');
+                    }
+                } else if(top) {
+                    for(index = 0; index < node.declarations.length; ++index) {
+                        names = boundNamesOf(node.declarations[index].id, []);
+
+                        for(var item = 0; item < names.length; ++item)
+                            this.declare(blockScope, names[item], node.kind === 'await using' ? 'using' : node.kind);
+                    }
+                }
+            } break;
+
+            case 'FunctionDeclaration': {
+                if(!top)
+                    break;
+
+                if(blockScope === fnScope) {
+                    this.declare(fnScope, node.id, 'function');
+                } else {
+                    var binding = this.declare(blockScope, node.id, 'function', !node.generator && !node.async);
+
+                    binding.declaration   = node;
+                    node.blockScope       = blockScope;
+
+                    // Annex B §B.3.2.1: in sloppy code a block function is also a var
+                    // of the function, unless that would clash with a lexical name.
+                    if(!blockScope.fn.strict && !node.generator && !node.async)
+                        this.pending.push({ node: node, scope: blockScope });
+                }
+            } break;
+
+            case 'ClassDeclaration': {
+                if(top)
+                    this.declare(blockScope, node.id, 'class');
+            } break;
+
+            case 'ImportDeclaration': {
+                for(index = 0; index < node.specifiers.length; ++index)
+                    this.declare(blockScope, node.specifiers[index].local, 'import');
+            } break;
+
+            case 'ExportNamedDeclaration':
+            case 'ExportDefaultDeclaration': {
+                if(node.declaration != null && node.declaration.id != null && (node.declaration.type === 'FunctionDeclaration' || node.declaration.type === 'ClassDeclaration' || node.declaration.type === 'VariableDeclaration'))
+                    this.hoistStatement(node.declaration, blockScope, fnScope, true);
+                else if(node.declaration != null && node.declaration.type === 'VariableDeclaration')
+                    this.hoistStatement(node.declaration, blockScope, fnScope, true);
+            } break;
+
+            case 'IfStatement': {
+                this.hoistStatement(node.consequent, blockScope, fnScope, false);
+                this.hoistStatement(node.alternate, blockScope, fnScope, false);
+
+                // Annex B §B.3.3: `if (x) function f() {}` acts as if braced.
+                if(node.consequent.type === 'FunctionDeclaration')
+                    this.pending.push({ node: node.consequent, scope: null });
+
+                if(node.alternate != null && node.alternate.type === 'FunctionDeclaration')
+                    this.pending.push({ node: node.alternate, scope: null });
+            } break;
+
+            case 'LabeledStatement': {
+                this.hoistStatement(node.body, blockScope, fnScope, top);
+            } break;
+
+            case 'BlockStatement': {
+                for(index = 0; index < node.body.length; ++index)
+                    this.hoistStatement(node.body[index], blockScope, fnScope, false);
+            } break;
+
+            case 'WhileStatement':
+            case 'DoWhileStatement':
+            case 'WithStatement': {
+                this.hoistStatement(node.body, blockScope, fnScope, false)
+            } break;
+
+            case 'ForStatement': {
+                this.hoistStatement(node.init, blockScope, fnScope, false);
+                this.hoistStatement(node.body, blockScope, fnScope, false);
+            } break;
+
+            case 'ForInStatement':
+            case 'ForOfStatement': {
+                this.hoistStatement(node.left, blockScope, fnScope, false);
+                this.hoistStatement(node.body, blockScope, fnScope, false);
+            } break;
+
+            case 'SwitchStatement': {
+                for(index = 0; index < node.cases.length; ++index)
+                    for(var statement = 0; statement < node.cases[index].consequent.length; ++statement)
+                        this.hoistStatement(node.cases[index].consequent[statement], blockScope, fnScope, false);
+            } break;
+
+            case 'TryStatement': {
+                this.hoistStatement(node.block, blockScope, fnScope, false);
+
+                if(node.handler != null)
+                    this.hoistStatement(node.handler.body, blockScope, fnScope, false);
+
+                this.hoistStatement(node.finalizer, blockScope, fnScope, false);
+            } break;
+        } // :switch node.type
+    };
+
+    /*
+     * Analyzer.prototype.resolvePending
+     * Annex B block functions (§B.3.2.1): each becomes a var of its function too,
+     * unless a lexical declaration of the same name sits between the block and the
+     * function, or the function has a parameter list it would clash with.
+     */
+    Analyzer.prototype.resolvePending = function() /*:void*/ {
+        pending: for(var index = 0; index < this.pending.length; ++index) {
+            var entry = this.pending[index]
+                , node  = entry.node
+                , scope = node.blockScope != null ? node.blockScope.parent : null
+                , fnScope = node.blockScope != null ? node.blockScope.fn : null
+                , key   = '$' + node.id.name;
+
+            if(scope == null)
+                continue pending;
+
+            clash: while(scope != null && scope !== fnScope.parent) {
+                if(own(scope.bindings, key) && scope.bindings[key].isLexical())
+                    continue pending;
+
+                if(scope === fnScope)
+                    break clash;
+
+                scope = scope.parent;
+            }
+
+            node.annexB = own(fnScope.bindings, key) ? fnScope.bindings[key] : new Binding(node.id.name, 'var', fnScope, node.id);
+
+            if(!own(fnScope.bindings, key))
+                fnScope.bindings[key] = node.annexB;
+        }
+    };
+
+    /*
+     * Analyzer.prototype.walkList / walk
+     * Visits nodes in evaluation order, opening scopes and resolving references.
+     */
+    Analyzer.prototype.walkList = function(list /*:Array*/) /*:void*/ {
+        for(var index = 0; index < list.length; ++index)
+            this.walk(list[index]);
+    };
+
+    Analyzer.prototype.walk = function(node /*:?object*/) /*:void*/ {
+        var scope, fields, index;
+
+        if(node == null)
+            return;
+
+        switch(node.type) {
+            case 'Identifier': {
+                this.reference(node, false)
+            } break;
+
+            case 'FunctionDeclaration':
+            case 'FunctionExpression':
+            case 'ArrowFunctionExpression':
+            case 'ObjectMethod':
+            case 'ClassMethod':
+            case 'ClassPrivateMethod': {
+                this.walkFunction(node)
+            } break;
+
+            case 'BlockStatement':
+            case 'StaticBlock': {
+                if(node.type === 'StaticBlock') {
+                    scope = this.enter('function', node);
+                    scope.strict = true;
+                    scope.isStaticBlock = true;
+                    this.hoist(node.body, scope, scope);
+                } else {
+                    scope = this.enter('block', node);
+                    this.hoist(node.body, scope, scope.fn);
+                }
+
+                this.walkList(node.body);
+                this.leave();
+            } break;
+
+            case 'SwitchStatement': {
+                this.walk(node.discriminant);
+                scope = this.enter('switch', node);
+
+                for(index = 0; index < node.cases.length; ++index)
+                    this.hoist(node.cases[index].consequent, scope, scope.fn);
+
+                for(index = 0; index < node.cases.length; ++index) {
+                    this.walk(node.cases[index].test);
+                    this.walkList(node.cases[index].consequent);
+                }
+
+                this.leave();
+            } break;
+
+            case 'ForStatement':
+            case 'ForInStatement':
+            case 'ForOfStatement': {
+                this.walkFor(node)
+            } break;
+
+            case 'WhileStatement':
+            case 'DoWhileStatement': {
+                scope = this.enter('for', node);
+                this.walk(node.test);
+                this.walk(node.body);
+                this.leave();
+            } break;
+
+            case 'CatchClause': {
+                scope = this.enter('catch', node);
+
+                if(node.param != null) {
+                    var names = boundNamesOf(node.param, []);
+
+                    for(index = 0; index < names.length; ++index)
+                        this.declare(scope, names[index], 'catch');
+
+                    this.walkPattern(node.param);
+                }
+
+                // The catch body's own lexical names may not repeat the parameter's.
+                var body = this.enter('block', node.body);
+
+                this.hoist(node.body.body, body, body.fn);
+
+                for(var key in body.bindings)
+                    if(own(body.bindings, key) && own(scope.bindings, key) && body.bindings[key].lexical)
+                        this.fail("'" + body.bindings[key].name + "' has already been declared", body.bindings[key].node);
+
+                // Annex B §B.3.4 lets a var repeat the catch parameter only when the
+                // parameter is a plain name.
+                if(node.param != null && node.param.type !== 'Identifier') {
+                    var crossing = varNamesOf(node.body, []);
+
+                    for(index = 0; index < crossing.length; ++index)
+                        if(own(scope.bindings, '$' + crossing[index].name))
+                            this.fail("'" + crossing[index].name + "' has already been declared", crossing[index]);
+                }
+
+                this.walkList(node.body.body);
+                this.leave();
+                this.leave();
+            } break;
+
+            case 'ClassDeclaration':
+            case 'ClassExpression': {
+                this.walkClass(node)
+            } break;
+
+            case 'VariableDeclarator': {
+                this.walkPattern(node.id);
+                this.walk(node.init);
+            } break;
+
+            case 'MemberExpression':
+            case 'OptionalMemberExpression': {
+                this.walk(node.object);
+
+                if(node.computed)
+                    this.walk(node.property);
+            } break;
+
+            case 'ObjectProperty': {
+                if(node.computed)
+                    this.walk(node.key);
+
+                this.walk(node.value);
+            } break;
+
+            case 'ClassProperty':
+            case 'ClassPrivateProperty': {
+                if(node.computed)
+                    this.walk(node.key);
+            } break;
+
+            case 'LabeledStatement': {
+                this.walk(node.body)
+            } break;
+
+            case 'BreakStatement':
+            case 'ContinueStatement': {
+            } break;
+
+            case 'ThisExpression': {
+                this.markThis('usesThis')
+            } break;
+
+            case 'MetaProperty': {
+                if(node.meta.name === 'new')
+                    this.markThis('usesNewTarget');
+            } break;
+
+            case 'Super': {
+                this.markThis('usesSuper')
+            } break;
+
+            case 'AssignmentExpression': {
+                this.walkPattern(node.left);
+                this.walk(node.right);
+            } break;
+
+            case 'UpdateExpression': {
+                this.walk(node.argument);
+                this.markWrite(node.argument);
+            } break;
+
+            case 'CallExpression': {
+                // A direct eval (§13.3.6.1) needs the caller's scope at run time.
+                if(node.callee.type === 'Identifier' && node.callee.name === 'eval' && this.lookup(this.scope, 'eval') == null)
+                    this.markThis('hasDirectEval');
+
+                this.walk(node.callee);
+                this.walkList(node.arguments);
+            } break;
+
+            case 'WithStatement': {
+                this.walk(node.object);
+                scope = this.enter('with', node);
+                this.walk(node.body);
+                this.leave();
+            } break;
+
+            case 'ImportSpecifier':
+            case 'ImportDefaultSpecifier':
+            case 'ImportNamespaceSpecifier': {
+            } break;
+
+            case 'ExportSpecifier': {
+                if(this.program.sourceType === 'module' && node.local.type === 'Identifier' && !this.exportSource)
+                    this.reference(node.local, false);
+            } break;
+
+            case 'ExportNamedDeclaration': {
+                this.exportSource = node.source != null;
+                this.walk(node.declaration);
+                this.walkList(node.specifiers);
+                this.exportSource = false;
+            } break;
+
+            case 'ExportAllDeclaration':
+            case 'ImportDeclaration': {
+            } break;
+
+            default: {
+                fields = CHILDREN[node.type];
+
+                if(fields == null)
+                    throw internalError("scope analysis met an unknown node type: " + node.type);
+
+                fields: for(index = 0; index < fields.length; ++index) {
+                    var child = node[fields[index]];
+
+                    if(child == null)
+                        continue fields;
+
+                    if(isArray(child))
+                        this.walkList(child);
+                    else
+                        this.walk(child);
+                }
+            } break;
+        } // :switch node.type
+    };
+
+    /*
+     * Analyzer.prototype.markThis
+     * Records a this / arguments / new.target / super / eval use on the nearest
+     * function that has its own `this` (arrows and class fields inherit it).
+     */
+    Analyzer.prototype.markThis = function(flag /*:string*/) /*:void*/ {
+        var scope = this.scope.fn;
+
+        while(scope.node.type === 'ArrowFunctionExpression' && scope.parent != null) {
+            scope[flag] = true;
+            scope = scope.parent.fn;
+        }
+
+        scope[flag] = true;
+    };
+
+    /*
+     * Analyzer.prototype.reference
+     * Resolves one identifier reference and records how it is used.
+     */
+    Analyzer.prototype.reference = function(node /*:object*/, write /*:boolean*/) /*:void*/ {
+        var binding = this.lookup(this.scope, node.name)
+            , scope   = this.scope;
+
+        this.names[node.name] = true;
+        node.binding = binding;
+        node.scopeAt = scope;
+
+        if(node.name === 'arguments' && binding == null)
+            this.markThis('usesArguments');
+
+        if(binding == null)
+            return;
+
+        binding.references.push(node);
+
+        if(write)
+            ++binding.writes;
+
+        if(scope.fn !== binding.scope.fn) {
+            binding.captured = true;
+
+            // Captured inside a loop that also contains the binding's scope: each
+            // iteration needs its own copy (§14.7.4.4 CreatePerIterationEnvironment).
+            if(binding.scope.loop && binding.isLexical())
+                binding.loopCaptured = true;
+
+            if(binding.kind === 'let' || binding.kind === 'const' || binding.kind === 'catch')
+                if(binding.scope.loop)
+                    binding.loopCaptured = true;
+        }
+    };
+
+    /*
+     * Analyzer.prototype.markWrite
+     * Records an assignment to a plain name.
+     */
+    Analyzer.prototype.markWrite = function(target /*:object*/) /*:void*/ {
+        if(target.type === 'Identifier' && target.binding != null)
+            ++target.binding.writes;
+    };
+
+    /*
+     * Analyzer.prototype.walkPattern
+     * A binding or assignment target: names in it are written, defaults and
+     * computed keys are evaluated.
+     */
+    Analyzer.prototype.walkPattern = function(node /*:?object*/) /*:void*/ {
+        var index;
+
+        if(node == null)
+            return;
+
+        switch(node.type) {
+            case 'Identifier': {
+                this.reference(node, true)
+            } break;
+
+            case 'ArrayPattern': {
+                for(index = 0; index < node.elements.length; ++index)
+                    this.walkPattern(node.elements[index]);
+            } break;
+
+            case 'ObjectPattern': {
+                for(index = 0; index < node.properties.length; ++index) {
+                    var property = node.properties[index];
+
+                    if(property.type === 'RestElement') {
+                        this.walkPattern(property.argument);
+                    } else {
+                        if(property.computed)
+                            this.walk(property.key);
+
+                        this.walkPattern(property.value);
+                    }
+                }
+            } break;
+
+            case 'AssignmentPattern': {
+                this.walkPattern(node.left);
+                this.walk(node.right);
+            } break;
+
+            case 'RestElement': {
+                this.walkPattern(node.argument)
+            } break;
+
+            default: {
+                this.walk(node)
+            } break;
+        } // :switch node.type
+    };
+
+    /*
+     * Analyzer.prototype.walkFunction
+     * A function: its own scope holds parameters, `arguments`, and the body's
+     * declarations. The scope records whether the function is strict.
+     */
+    Analyzer.prototype.walkFunction = function(node /*:object*/) /*:void*/ {
+        var scope, names, index, body;
+
+        if(node.type === 'ClassMethod' || node.type === 'ClassPrivateMethod' || node.type === 'ObjectMethod') {
+            if(node.computed)
+                this.walk(node.key);
+        }
+
+        if(node.type === 'FunctionExpression' && node.id != null) {
+            // A named function expression sees its own name in a scope of its own.
+            scope = this.enter('block', { type: 'FunctionName' });
+            this.declare(scope, node.id, 'const');
+            node.nameScope = scope;
+        }
+
+        scope = this.enter('function', node);
+        body  = node.body;
+        scope.strict = this.isStrictFunction(node, scope.parent);
+        scope.isArrow = node.type === 'ArrowFunctionExpression';
+
+        names = [];
+
+        for(index = 0; index < node.params.length; ++index)
+            boundNamesOf(node.params[index], names);
+
+        for(index = 0; index < names.length; ++index)
+            this.declare(scope, names[index], 'param');
+
+        scope.hasSimpleParams = true;
+
+        for(index = 0; index < node.params.length; ++index)
+            if(node.params[index].type !== 'Identifier')
+                scope.hasSimpleParams = false;
+
+        if(body.type === 'BlockStatement')
+            this.hoist(body.body, scope, scope);
+
+        for(index = 0; index < node.params.length; ++index)
+            this.walkPattern(node.params[index]);
+
+        if(body.type === 'BlockStatement')
+            this.walkList(body.body);
+        else
+            this.walk(body);
+
+        this.leave();
+
+        if(node.nameScope != null)
+            this.leave();
+
+        if(node.type === 'FunctionDeclaration' && node.id != null)
+            this.names[node.id.name] = true;
+    };
+
+    /*
+     * Analyzer.prototype.isStrictFunction
+     * Whether a function's code is strict: inherited, or its own "use strict".
+     */
+    Analyzer.prototype.isStrictFunction = function(node /*:object*/, outer /*:Scope*/) /*:boolean*/ {
+        var body = node.body;
+
+        if(outer != null && outer.fn.strict)
+            return true;
+
+        if(node.type === 'ClassMethod' || node.type === 'ClassPrivateMethod')
+            return true;
+
+        if(body.type !== 'BlockStatement')
+            return false;
+
+        for(var index = 0; index < body.body.length; ++index) {
+            var statement = body.body[index];
+
+            if(statement.directive == null)
+                return false;
+
+            if(statement.directive === 'use strict')
+                return true;
+        }
+
+        return false;
+    };
+
+    /*
+     * Analyzer.prototype.walkFor
+     * for / for-in / for-of: a `let` or `const` head gets its own scope, inside
+     * the loop, so each iteration can have its own copy of it.
+     */
+    Analyzer.prototype.walkFor = function(node /*:object*/) /*:void*/ {
+        var head  = node.type === 'ForStatement' ? node.init : node.left
+            , scope = this.enter('for', node)
+            , names, index;
+
+        if(head != null && head.type === 'VariableDeclaration' && head.kind !== 'var') {
+            for(index = 0; index < head.declarations.length; ++index) {
+                names = boundNamesOf(head.declarations[index].id, []);
+
+                for(var position = 0; position < names.length; ++position)
+                    this.declare(scope, names[position], head.kind === 'await using' ? 'using' : head.kind);
+            }
+
+            this.checkVarCrossing([node.body], scope);
+        }
+
+        if(node.type === 'ForStatement') {
+            this.walk(node.init);
+            this.walk(node.test);
+            this.walk(node.update);
+        } else {
+            // The right side is evaluated in a scope where the head's names are in
+            // their temporal dead zone (§14.7.5.6 ForIn/OfHeadEvaluation).
+            this.walk(node.right);
+
+            if(head.type === 'VariableDeclaration')
+                this.walk(head);
+            else
+                this.walkPattern(head);
+        }
+
+        this.walk(node.body);
+        this.leave();
+    };
+
+    /*
+     * Analyzer.prototype.walkClass
+     * A class: its name is visible inside as an immutable binding (§15.7.14);
+     * the heritage expression is evaluated inside that scope too.
+     */
+    Analyzer.prototype.walkClass = function(node /*:object*/) /*:void*/ {
+        var scope = this.enter('class', node);
+
+        scope.strict = true;
+
+        if(node.id != null)
+            this.declare(scope, { type: 'Identifier', name: node.id.name, start: node.id.start, end: node.id.end, line: node.id.line, column: node.id.column }, 'class-name');
+
+        this.walk(node.superClass);
+
+        members: for(var index = 0; index < node.body.body.length; ++index) {
+            var member = node.body.body[index];
+
+            if(member.type === 'ClassProperty' || member.type === 'ClassPrivateProperty') {
+                if(member.computed)
+                    this.walk(member.key);
+
+                // A field initializer runs like a method body: its own `this`.
+                var fieldScope = this.enter('function', member);
+
+                fieldScope.strict = true;
+                fieldScope.isField = true;
+                this.walk(member.value);
+                this.leave();
+
+                continue members;
+            }
+
+            this.walk(member);
+        }
+
+        this.leave();
+    };
+
+    /*
+     * boundNamesOf
+     * The identifiers a binding pattern declares (§8.2.1 BoundNames).
+     */
+    function boundNamesOf(node /*:?object*/, out /*:Array*/) /*:Array*/ {
+        var index;
+
+        if(node == null)
+            return out;
+
+        switch(node.type) {
+            case 'Identifier': {
+                out.push(node)
+            } break;
+
+            case 'AssignmentPattern': {
+                boundNamesOf(node.left, out)
+            } break;
+
+            case 'RestElement': {
+                boundNamesOf(node.argument, out)
+            } break;
+
+            case 'ArrayPattern': {
+                for(index = 0; index < node.elements.length; ++index)
+                    boundNamesOf(node.elements[index], out);
+            } break;
+
+            case 'ObjectPattern': {
+                for(index = 0; index < node.properties.length; ++index)
+                    boundNamesOf(node.properties[index].type === 'RestElement' ? node.properties[index] : node.properties[index].value, out);
+            } break;
+
+            case 'VariableDeclaration': {
+                for(index = 0; index < node.declarations.length; ++index)
+                    boundNamesOf(node.declarations[index].id, out);
+            } break;
+        } // :switch node.type
+
+        return out;
+    }
+
+    /*
+     * varNamesOf
+     * The names `var` declares inside a statement, at any depth but not inside
+     * nested functions (§8.2.6 VarDeclaredNames, without function declarations).
+     */
+    function varNamesOf(node /*:?object*/, out /*:Array*/) /*:Array*/ {
+        var index;
+
+        if(node == null)
+            return out;
+
+        switch(node.type) {
+            case 'VariableDeclaration': {
+                if(node.kind === 'var')
+                    boundNamesOf(node, out);
+            } break;
+
+            case 'BlockStatement': {
+                for(index = 0; index < node.body.length; ++index)
+                    varNamesOf(node.body[index], out);
+            } break;
+
+            case 'IfStatement': {
+                varNamesOf(node.consequent, out);
+                varNamesOf(node.alternate, out);
+            } break;
+
+            case 'LabeledStatement':
+            case 'WhileStatement':
+            case 'DoWhileStatement':
+            case 'WithStatement': {
+                varNamesOf(node.body, out)
+            } break;
+
+            case 'ForStatement': {
+                varNamesOf(node.init, out);
+                varNamesOf(node.body, out);
+            } break;
+
+            case 'ForInStatement':
+            case 'ForOfStatement': {
+                varNamesOf(node.left, out);
+                varNamesOf(node.body, out);
+            } break;
+
+            case 'SwitchStatement': {
+                for(index = 0; index < node.cases.length; ++index)
+                    for(var statement = 0; statement < node.cases[index].consequent.length; ++statement)
+                        varNamesOf(node.cases[index].consequent[statement], out);
+            } break;
+
+            case 'TryStatement': {
+                varNamesOf(node.block, out);
+
+                if(node.handler != null)
+                    varNamesOf(node.handler.body, out);
+
+                varNamesOf(node.finalizer, out);
+            } break;
+
+            case 'ExportNamedDeclaration': {
+                varNamesOf(node.declaration, out)
+            } break;
+        } // :switch node.type
+
+        return out;
+    }
+
+    /*
+     * analyze
+     * Scope analysis for a parsed program (CONTRACT.md §3: its errors are input
+     * errors, raised before lowering).
+     */
+    function analyze(program /*:object*/, source /*:string*/) /*:object*/ {
+        var result = new Analyzer(program, source).analyze();
+
+        // A Module's exported local names must be declared (§16.2.1.1).
+        if(program.sourceType === 'module')
+            checkExports(program, source);
+
+        return result;
+    }
+
+    /*
+     * checkExports
+     * Every `export { name }` without `from` must name a declared binding.
+     */
+    function checkExports(program /*:object*/, source /*:string*/) /*:void*/ {
+        var scope = program.scope;
+
+        for(var index = 0; index < program.body.length; ++index) {
+            var statement = program.body[index];
+
+            if(statement.type !== 'ExportNamedDeclaration' || statement.source != null || statement.declaration != null)
+                continue;
+
+            for(var item = 0; item < statement.specifiers.length; ++item) {
+                var local = statement.specifiers[item].local;
+
+                if(!own(scope.bindings, '$' + local.name))
+                    throw inputError(SyntaxError, "Export '" + local.name + "' is not defined", source, local.start, local.line, local.column);
+            }
+        }
+    }
+
+    // ================================================================
+    // 7. Printer
+    // ================================================================
+    // The printer accepts only ES3 node types (GRAMMAR.md §10), so no ESX syntax
+    // can reach the output: anything else is a baseline.InternalError. It adds the
+    // parentheses precedence requires, puts every statement back on its source
+    // line where the output has not yet passed it (STYLEGUIDE.md, Generated
+    // Output), and avoids the JScript hazards listed in GRAMMAR.md §10.
+
+    // Words JScript rejects as identifiers, object keys and dot properties: exactly
+    // the reserved words of §12.7.2 (tests/probes/reserved-words.js). JScript
+    // accepts ES3's future reserved words (static, int, char, …), so those are
+    // printed as written.
+    var ES3_RESERVED = KEYWORDS;
+
+    // Expression precedence for printing; higher binds tighter.
+    var PRECEDENCE = {
+        'SequenceExpression': 0
+        , 'AssignmentExpression': 1
+        , 'ConditionalExpression': 2
+        , '||': 3, '&&': 4, '|': 5, '^': 6, '&': 7
+        , '==': 8, '!=': 8, '===': 8, '!==': 8
+        , '<': 9, '>': 9, '<=': 9, '>=': 9, 'instanceof': 9, 'in': 9
+        , '<<': 10, '>>': 10, '>>>': 10, '+': 11, '-': 11, '*': 12, '/': 12, '%': 12
+        , 'UnaryExpression': 14
+        , 'UpdatePrefix': 14
+        , 'UpdatePostfix': 15
+        , 'NewExpression': 16
+        , 'CallExpression': 17
+        , 'MemberExpression': 18
+        , 'primary': 20
+    };
+
+    /*
+     * isES3Name
+     * Whether `name` may be printed as an ES3 identifier: identifier characters
+     * only, and not a word JScript reserves.
+     */
+    function isES3Name(name /*:string*/) /*:boolean*/ {
+        if(!name.length || own(ES3_RESERVED, name))
+            return false;
+
+        for(var index = 0, cp; index < name.length; index += cp > 0xFFFF ? 2 : 1) {
+            cp = codePointAt(name, index);
+
+            if(!(index === 0 ? isIdentifierStart(cp) : isIdentifierPart(cp)))
+                return false;
+        }
+
+        return true;
+    }
+
+    /*
+     * quoteString
+     * A string literal for `value` in the given quote character. Escapes what ES3
+     * and JScript need: the quote, backslash, line terminators, control characters
+     * (\v as \x0B, which JScript misreads), and U+2028 / U+2029.
+     */
+    function quoteString(value /*:string*/, quote /*:string*/) /*:string*/ {
+        var out   = quote
+            , start = 0
+            , code, escape;
+
+        chars: for(var index = 0; index < value.length; ++index) {
+            code = value.charCodeAt(index);
+
+            if(code >= 0x20 && code !== 0x5C && code !== quote.charCodeAt(0) && code !== 0x2028 && code !== 0x2029 && code !== 0x7F)
+                continue chars;
+
+            switch(code) {
+                case 0x5C: {
+                    escape = '\\\\'
+                } break;
+
+                case 0x0A: {
+                    escape = '\\n'
+                } break;
+
+                case 0x0D: {
+                    escape = '\\r'
+                } break;
+
+                case 0x09: {
+                    escape = '\\t'
+                } break;
+
+                case 0x08: {
+                    escape = '\\b'
+                } break;
+
+                case 0x0C: {
+                    escape = '\\f'
+                } break;
+
+                case 0x2028:
+                case 0x2029: {
+                    escape = '\\u' + code.toString(16)
+                } break;
+
+                default: {
+                    escape = code === quote.charCodeAt(0)
+                        ? '\\' + quote
+                        : '\\x' + ('0' + code.toString(16).toUpperCase()).slice(-2);
+                } break;
+            } // :chars | switch code
+
+            out  += value.slice(start, index) + escape;
+            start = index + 1;
+        }
+
+        return out + value.slice(start) + quote;
+    }
+
+    /*
+     * numberText
+     * The ES3 text for a numeric literal: its own text when that is already ES3
+     * (decimal or hex, no separators), otherwise its value. JScript reads both
+     * back as the same Number (tests/probes/numbers.js).
+     */
+    function numberText(node /*:object*/) /*:string*/ {
+        var raw   = node.raw
+            , value = node.value;
+
+        if(raw != null && /^(0[xX][0-9a-fA-F]+|0[0-7]*|([1-9][0-9]*|0)?(\.[0-9]*)?([eE][+-]?[0-9]+)?)$/.test(raw) && raw !== '.' && raw.length)
+            return raw;
+
+        if(value !== value)
+            return '(0 / 0)';
+
+        if(value === Infinity)
+            return '1e999';
+
+        if(value === Math.floor(value) && value < 1e21)
+            return value <= MAX_SAFE ? String(value) : '0x' + value.toString(16);
+
+        return String(value);
+    }
+
+    /*
+     * Printer
+     * Turns an ES3 tree into source text.
+     *
+     * Input:  source — the original program text (for comments and line numbers)
+     *         options — { comments: bool }
+     */
+    function Printer(source /*:string*/, comments /*:Array*/) {
+        this.source   = source;
+        this.comments = comments || [];
+        this.next     = 0;
+        this.out      = [];
+        this.line     = 1;
+        this.indent   = 0;
+        this.lineEmpty = true;
+        this.lastChar = '';
+        this.starts   = [0];
+
+        for(var index = 0; index < source.length; ++index) {
+            var code = source.charCodeAt(index);
+
+            if(code === 13 && source.charCodeAt(index + 1) === 10)
+                continue;
+
+            if(isLineBreak(code))
+                this.starts.push(index + 1);
+        }
+    }
+
+    /*
+     * Printer.prototype.lineOf
+     * The source line of an offset.
+     */
+    Printer.prototype.lineOf = function(offset /*:number*/) /*:number*/ {
+        var low  = 0
+            , high = this.starts.length - 1
+            , middle;
+
+        while(low < high) {
+            middle = (low + high + 1) >> 1;
+
+            if(this.starts[middle] <= offset)
+                low = middle;
+            else
+                high = middle - 1;
+        }
+
+        return low + 1;
+    };
+
+    /*
+     * Printer.prototype.write
+     * Appends text, keeping the current line count and last character. A space
+     * is inserted where two tokens would otherwise merge (`a - -b`, `+ +x`, a
+     * word followed by a word).
+     */
+    Printer.prototype.write = function(text /*:string*/) /*:void*/ {
+        var first;
+
+        if(!text.length)
+            return;
+
+        if(this.lineEmpty) {
+            this.out.push(repeat('    ', this.indent));
+            this.lineEmpty = false;
+            this.lastChar  = ' ';
+        }
+
+        first = text.charAt(0);
+
+        if((/[\w$]/.test(this.lastChar) && /[\w$]/.test(first)) || ((this.lastChar === '+' || this.lastChar === '-') && this.lastChar === first) || (this.lastChar === '/' && first === '/'))
+            this.out.push(' ');
+
+        this.out.push(text);
+        this.lastChar = text.charAt(text.length - 1);
+
+        for(var index = 0; index < text.length; ++index)
+            if(text.charCodeAt(index) === 10)
+                ++this.line;
+    };
+
+    /*
+     * Printer.prototype.newline
+     * Ends the current line.
+     */
+    Printer.prototype.newline = function() /*:void*/ {
+        this.out.push('\n');
+        ++this.line;
+        this.lineEmpty = true;
+        this.lastChar  = '';
+    };
+
+    /*
+     * Printer.prototype.moveTo
+     * Starts a new line, adding blank lines until the output reaches `line`. When
+     * the output is already at or past it, a statement still starts on its own
+     * new line unless `sameLine` is set (code a rule added beside a statement).
+     */
+    Printer.prototype.moveTo = function(line /*:?number*/, sameLine /*:boolean*/) /*:void*/ {
+        if(line == null || sameLine) {
+            if(!this.lineEmpty && line == null)
+                this.write(' ');
+
+            return;
+        }
+
+        if(!this.lineEmpty || this.line < line)
+            this.newline();
+
+        while(this.line < line)
+            this.newline();
+    };
+
+    /*
+     * Printer.prototype.flushComments
+     * Prints every comment that starts before `offset` and has not been printed,
+     * each on its own source line where possible. A comment starting with '@'
+     * gets a space so JScript's conditional compilation cannot run it.
+     */
+    Printer.prototype.flushComments = function(offset /*:number*/) /*:void*/ {
+        var comment, text;
+
+        comments: while(this.next < this.comments.length && this.comments[this.next].start < offset) {
+            comment = this.comments[this.next++];
+
+            if(comment.kind === 'hashbang')
+                continue comments;
+
+            this.moveTo(this.lineOf(comment.start), false);
+            text = comment.text;
+
+            if(text.charAt(0) === '@')
+                text = ' ' + text;
+
+            if(comment.kind === 'block')
+                this.write('/*' + text.replace(/\*\/$/, '') + '*/');
+            else
+                this.write('//' + text);
+
+            if(comment.kind !== 'block')
+                this.newline();
+        }
+    };
+
+    /*
+     * Printer.prototype.print
+     * The whole program.
+     */
+    Printer.prototype.print = function(program /*:object*/) /*:string*/ {
+        this.statements(program.body);
+        this.flushComments(this.source.length + 1);
+
+        return this.out.join('');
+    };
+
+    /*
+     * Printer.prototype.statements
+     * A statement list, each statement placed at its source line.
+     */
+    Printer.prototype.statements = function(list /*:Array*/) /*:void*/ {
+        for(var index = 0; index < list.length; ++index)
+            this.statement(list[index]);
+    };
+
+    /*
+     * Printer.prototype.place
+     * Moves to a statement's line and prints its leading comments.
+     */
+    Printer.prototype.place = function(node /*:object*/) /*:void*/ {
+        if(node.start != null && !node.synthetic)
+            this.flushComments(node.start);
+
+        this.moveTo(node.synthetic || node.start == null ? null : this.lineOf(node.start), !!node.sameLine);
+    };
+
+    /*
+     * Printer.prototype.body
+     * A nested statement (if / loop body): a block stays on the same line as its
+     * header; any other statement is indented on the next line.
+     */
+    Printer.prototype.body = function(node /*:object*/) /*:void*/ {
+        if(node.type === 'BlockStatement') {
+            this.write(' ');
+            this.block(node);
+
+            return;
+        }
+
+        ++this.indent;
+
+        if(node.start != null && !node.synthetic && this.lineOf(node.start) <= this.line) {
+            this.newline();
+            node = this.withSameLine(node);
+        }
+
+        this.statement(node);
+        --this.indent;
+    };
+
+    /*
+     * Printer.prototype.withSameLine
+     * A shallow copy of a statement marked to print where the output already is.
+     */
+    Printer.prototype.withSameLine = function(node /*:object*/) /*:object*/ {
+        var copy = {};
+
+        for(var key in node)
+            if(own(node, key))
+                copy[key] = node[key];
+
+        copy.sameLine = true;
+
+        return copy;
+    };
+
+    /*
+     * Printer.prototype.block
+     * `{ statements }`, the closing brace on the block's last source line.
+     */
+    Printer.prototype.block = function(node /*:object*/) /*:void*/ {
+        this.write('{');
+        ++this.indent;
+        this.statements(node.body);
+
+        if(node.end != null && !node.synthetic)
+            this.flushComments(node.end - 1);
+
+        --this.indent;
+
+        if(node.body.length || (node.end != null && !node.synthetic && this.lineOf(node.end - 1) > this.line))
+            this.moveTo(node.end != null && !node.synthetic ? this.lineOf(node.end - 1) : null, false);
+
+        if(!node.body.length && this.lastChar === '{')
+            this.out.push('');
+
+        this.write('}');
+    };
+
+    /*
+     * Printer.prototype.statement
+     * One ES3 statement.
+     */
+    Printer.prototype.statement = function(node /*:object*/) /*:void*/ {
+        var index;
+
+        this.place(node);
+
+        switch(node.type) {
+            case 'ExpressionStatement': {
+                this.expressionStatement(node.expression);
+                this.write(';');
+            } break;
+
+            case 'VariableDeclaration': {
+                this.variables(node, false);
+                this.write(';');
+            } break;
+
+            case 'FunctionDeclaration': {
+                this.functionNode(node);
+            } break;
+
+            case 'BlockStatement': {
+                this.block(node)
+            } break;
+
+            case 'EmptyStatement': {
+                this.write(';')
+            } break;
+
+            case 'DebuggerStatement': {
+                this.write('debugger;')
+            } break;
+
+            case 'ReturnStatement': {
+                this.write('return');
+
+                if(node.argument != null) {
+                    this.write(' ');
+                    this.expression(node.argument, 0);
+                }
+
+                this.write(';');
+            } break;
+
+            case 'ThrowStatement': {
+                this.write('throw ');
+                this.expression(node.argument, 0);
+                this.write(';');
+            } break;
+
+            case 'BreakStatement':
+            case 'ContinueStatement': {
+                this.write(node.type === 'BreakStatement' ? 'break' : 'continue');
+
+                if(node.label != null)
+                    this.write(' ' + node.label.name);
+
+                this.write(';');
+            } break;
+
+            case 'LabeledStatement': {
+                this.write(node.label.name + ':');
+                this.write(' ');
+                this.statement(this.withSameLine(node.body));
+            } break;
+
+            case 'IfStatement': {
+                this.ifStatement(node)
+            } break;
+
+            case 'WhileStatement': {
+                this.write('while(');
+                this.expression(node.test, 0);
+                this.write(')');
+                this.body(node.body);
+            } break;
+
+            case 'DoWhileStatement': {
+                this.write('do');
+                this.body(node.body);
+
+                if(node.body.type === 'BlockStatement')
+                    this.write(' ');
+                else
+                    this.moveTo(null, false);
+
+                this.write('while(');
+                this.expression(node.test, 0);
+                this.write(');');
+            } break;
+
+            case 'ForStatement': {
+                this.write('for(');
+
+                if(node.init != null) {
+                    if(node.init.type === 'VariableDeclaration')
+                        this.variables(node.init, true);
+                    else
+                        this.expression(node.init, 0, true);
+                }
+
+                this.write(';');
+
+                if(node.test != null) {
+                    this.write(' ');
+                    this.expression(node.test, 0);
+                }
+
+                this.write(';');
+
+                if(node.update != null) {
+                    this.write(' ');
+                    this.expression(node.update, 0);
+                }
+
+                this.write(')');
+                this.body(node.body);
+            } break;
+
+            case 'ForInStatement': {
+                this.write('for(');
+
+                if(node.left.type === 'VariableDeclaration')
+                    this.variables(node.left, true);
+                else
+                    this.expression(node.left, PRECEDENCE.UpdatePostfix, true);
+
+                this.write(' in ');
+                this.expression(node.right, 0);
+                this.write(')');
+                this.body(node.body);
+            } break;
+
+            case 'SwitchStatement': {
+                this.write('switch(');
+                this.expression(node.discriminant, 0);
+                this.write(') {');
+                ++this.indent;
+
+                cases: for(index = 0; index < node.cases.length; ++index) {
+                    var clause = node.cases[index];
+
+                    this.place(clause);
+
+                    if(clause.test != null) {
+                        this.write('case ');
+                        this.expression(clause.test, 0);
+                        this.write(':');
+                    } else {
+                        this.write('default:');
+                    }
+
+                    ++this.indent;
+                    this.statements(clause.consequent);
+                    --this.indent;
+                }
+
+                --this.indent;
+                this.moveTo(node.end != null && !node.synthetic ? this.lineOf(node.end - 1) : null, false);
+                this.write('}');
+            } break;
+
+            case 'TryStatement': {
+                this.write('try ');
+                this.block(node.block);
+
+                if(node.handler != null) {
+                    this.write(' catch(' + node.handler.param.name + ') ');
+                    this.block(node.handler.body);
+                }
+
+                if(node.finalizer != null) {
+                    this.write(' finally ');
+                    this.block(node.finalizer);
+                }
+            } break;
+
+            case 'WithStatement': {
+                this.write('with(');
+                this.expression(node.object, 0);
+                this.write(')');
+                this.body(node.body);
+            } break;
+
+            default: {
+                throw internalError("the printer received a non-ES3 statement: " + node.type);
+            } break;
+        } // :switch node.type
+    };
+
+    /*
+     * Printer.prototype.ifStatement
+     * if / else chains. A consequent that ends in an else-less `if` is wrapped in
+     * braces when an `else` follows, so the `else` cannot attach to the inner `if`.
+     */
+    Printer.prototype.ifStatement = function(node /*:object*/) /*:void*/ {
+        var consequent = node.consequent;
+
+        this.write('if(');
+        this.expression(node.test, 0);
+        this.write(')');
+
+        if(node.alternate != null && this.endsInOpenIf(consequent))
+            consequent = { type: 'BlockStatement', body: [consequent], synthetic: true };
+
+        this.body(consequent);
+
+        if(node.alternate == null)
+            return;
+
+        if(consequent.type === 'BlockStatement')
+            this.write(' ');
+        else
+            this.moveTo(null, false);
+
+        this.write('else');
+
+        if(node.alternate.type === 'IfStatement') {
+            this.write(' ');
+            this.statement(this.withSameLine(node.alternate));
+        } else {
+            this.body(node.alternate);
+        }
+    };
+
+    /*
+     * Printer.prototype.endsInOpenIf
+     * Whether a statement ends with an `if` that has no `else` (dangling else).
+     */
+    Printer.prototype.endsInOpenIf = function(node /*:object*/) /*:boolean*/ {
+        switch(node.type) {
+            case 'IfStatement': {
+                return node.alternate == null || this.endsInOpenIf(node.alternate)
+            } break;
+
+            case 'WhileStatement':
+            case 'ForStatement':
+            case 'ForInStatement':
+            case 'WithStatement': {
+                return this.endsInOpenIf(node.body)
+            } break;
+
+            case 'LabeledStatement': {
+                return this.endsInOpenIf(node.body)
+            } break;
+        } // :switch node.type
+
+        return false;
+    };
+
+    /*
+     * Printer.prototype.variables
+     * `var a = 1, b` (only `var` exists in ES3). In a for head, `in` inside an
+     * initializer is parenthesized.
+     */
+    Printer.prototype.variables = function(node /*:object*/, inFor /*:boolean*/) /*:void*/ {
+        if(node.kind !== 'var')
+            throw internalError("the printer received a '" + node.kind + "' declaration");
+
+        this.write('var ');
+
+        for(var index = 0; index < node.declarations.length; ++index) {
+            var declarator = node.declarations[index];
+
+            if(index)
+                this.write(', ');
+
+            this.identifierNode(declarator.id);
+
+            if(declarator.init != null) {
+                this.write(' = ');
+                this.expression(declarator.init, PRECEDENCE.AssignmentExpression, inFor);
+            }
+        }
+    };
+
+    /*
+     * Printer.prototype.identifierNode
+     * A binding or reference name, which lowering guarantees is ES3-safe.
+     */
+    Printer.prototype.identifierNode = function(node /*:object*/) /*:void*/ {
+        if(node.type !== 'Identifier')
+            throw internalError("the printer received a " + node.type + " where an identifier belongs");
+
+        if(!isES3Name(node.name))
+            throw internalError("the name '" + node.name + "' is not ES3-safe");
+
+        this.write(node.name);
+    };
+
+    /*
+     * Printer.prototype.functionNode
+     * A function declaration or (anonymous) function expression.
+     */
+    Printer.prototype.functionNode = function(node /*:object*/) /*:void*/ {
+        if(node.generator || node.async)
+            throw internalError("the printer received a generator or async function");
+
+        this.write('function');
+
+        if(node.id != null) {
+            this.write(' ');
+            this.identifierNode(node.id);
+        }
+
+        this.write('(');
+
+        for(var index = 0; index < node.params.length; ++index) {
+            if(index)
+                this.write(', ');
+
+            this.identifierNode(node.params[index]);
+        }
+
+        this.write(') ');
+        this.block(node.body);
+    };
+
+    /*
+     * Printer.prototype.expressionStatement
+     * An expression in statement position: one that would begin with `function`
+     * or `{` is parenthesized, so it is not read as a declaration or block.
+     */
+    Printer.prototype.expressionStatement = function(node /*:object*/) /*:void*/ {
+        var first = this.leftmost(node);
+
+        if(first.type === 'FunctionExpression' || first.type === 'ObjectExpression') {
+            this.write('(');
+            this.expression(node, 0);
+            this.write(')');
+
+            return;
+        }
+
+        this.expression(node, 0);
+    };
+
+    /*
+     * Printer.prototype.leftmost
+     * The node whose text comes first when `node` is printed without parentheses.
+     */
+    Printer.prototype.leftmost = function(node /*:object*/) /*:object*/ {
+        left: while(true) {
+            switch(node.type) {
+                case 'SequenceExpression': {
+                    node = node.expressions[0]
+                } break;
+
+                case 'AssignmentExpression':
+                case 'BinaryExpression':
+                case 'LogicalExpression': {
+                    node = node.left
+                } break;
+
+                case 'ConditionalExpression': {
+                    node = node.test
+                } break;
+
+                case 'CallExpression': {
+                    node = node.callee
+                } break;
+
+                case 'MemberExpression': {
+                    node = node.object
+                } break;
+
+                case 'UpdateExpression': {
+                    if(node.prefix)
+                        return node;
+
+                    node = node.argument;
+                } break;
+
+                default: {
+                    return node
+                } break;
+            } // :left | switch node.type
+        }
+    };
+
+    /*
+     * Printer.prototype.precedenceOf
+     * How tightly an expression binds when printed without parentheses.
+     */
+    Printer.prototype.precedenceOf = function(node /*:object*/) /*:number*/ {
+        switch(node.type) {
+            case 'SequenceExpression':
+            case 'AssignmentExpression':
+            case 'ConditionalExpression':
+            case 'UnaryExpression':
+            case 'NewExpression':
+            case 'CallExpression':
+            case 'MemberExpression': {
+                return PRECEDENCE[node.type]
+            } break;
+
+            case 'BinaryExpression':
+            case 'LogicalExpression': {
+                return PRECEDENCE[node.operator]
+            } break;
+
+            case 'UpdateExpression': {
+                return node.prefix ? PRECEDENCE.UpdatePrefix : PRECEDENCE.UpdatePostfix
+            } break;
+        } // :switch node.type
+
+        return PRECEDENCE.primary;
+    };
+
+    /*
+     * Printer.prototype.expression
+     * Prints `node`, parenthesized when it binds less tightly than `minimum`.
+     * `noIn` parenthesizes any `in` operator (for-statement heads).
+     */
+    Printer.prototype.expression = function(node /*:object*/, minimum /*:number*/, noIn /*:?boolean*/) /*:void*/ {
+        var wrap = this.precedenceOf(node) < minimum || (noIn && node.type === 'BinaryExpression' && node.operator === 'in');
+
+        if(wrap) {
+            this.write('(');
+            this.expressionBody(node, false);
+            this.write(')');
+
+            return;
+        }
+
+        this.expressionBody(node, !!noIn);
+    };
+
+    /*
+     * Printer.prototype.expressionBody
+     * One ES3 expression, its operands printed with the precedence they need.
+     */
+    Printer.prototype.expressionBody = function(node /*:object*/, noIn /*:boolean*/) /*:void*/ {
+        var precedence = this.precedenceOf(node)
+            , index;
+
+        switch(node.type) {
+            case 'Identifier': {
+                this.identifierNode(node)
+            } break;
+
+            case 'ThisExpression': {
+                this.write('this')
+            } break;
+
+            case 'NullLiteral': {
+                this.write('null')
+            } break;
+
+            case 'BooleanLiteral': {
+                this.write(node.value ? 'true' : 'false')
+            } break;
+
+            case 'NumericLiteral': {
+                this.write(numberText(node))
+            } break;
+
+            case 'StringLiteral': {
+                this.write(quoteString(node.value, !node.rawString && node.raw != null && node.raw.charAt(0) === "'" ? "'" : '"'))
+            } break;
+
+            case 'RegExpLiteral': {
+                this.write('/' + node.pattern + '/' + node.flags)
+            } break;
+
+            case 'ArrayExpression': {
+                this.write('[');
+
+                elements: for(index = 0; index < node.elements.length; ++index) {
+                    if(index)
+                        this.write(', ');
+
+                    if(node.elements[index] == null) {
+                        // A hole; a final hole needs an explicit comma pair, which
+                        // lowering avoids by never producing one (GRAMMAR.md §10).
+                        if(index === node.elements.length - 1)
+                            throw internalError("the printer received a trailing array hole");
+
+                        continue elements;
+                    }
+
+                    this.expression(node.elements[index], PRECEDENCE.AssignmentExpression);
+                }
+
+                this.write(']');
+            } break;
+
+            case 'ObjectExpression': {
+                if(!node.properties.length) {
+                    this.write('{}');
+
+                    break;
+                }
+
+                this.write('{ ');
+
+                for(index = 0; index < node.properties.length; ++index) {
+                    var property = node.properties[index];
+
+                    if(property.type !== 'ObjectProperty' || property.computed || property.shorthand)
+                        throw internalError("the printer received a non-ES3 object property");
+
+                    if(index)
+                        this.write(', ');
+
+                    this.propertyKey(property.key);
+                    this.write(': ');
+                    this.expression(property.value, PRECEDENCE.AssignmentExpression);
+                }
+
+                this.write(' }');
+            } break;
+
+            case 'FunctionExpression': {
+                if(node.id != null)
+                    throw internalError("the printer received a named function expression (a JScript hazard)");
+
+                this.functionNode(node);
+            } break;
+
+            case 'SequenceExpression': {
+                for(index = 0; index < node.expressions.length; ++index) {
+                    if(index)
+                        this.write(', ');
+
+                    this.expression(node.expressions[index], PRECEDENCE.AssignmentExpression, noIn);
+                }
+            } break;
+
+            case 'AssignmentExpression': {
+                if(!own(wordSet('= += -= *= /= %= <<= >>= >>>= &= |= ^='), node.operator))
+                    throw internalError("the printer received the operator " + node.operator);
+
+                this.expression(node.left, PRECEDENCE.UpdatePostfix);
+                this.write(' ' + node.operator + ' ');
+                this.expression(node.right, PRECEDENCE.AssignmentExpression, noIn);
+            } break;
+
+            case 'ConditionalExpression': {
+                this.expression(node.test, PRECEDENCE['||'], noIn);
+                this.write(' ? ');
+                this.expression(node.consequent, PRECEDENCE.AssignmentExpression);
+                this.write(' : ');
+                this.expression(node.alternate, PRECEDENCE.AssignmentExpression, noIn);
+            } break;
+
+            case 'LogicalExpression':
+            case 'BinaryExpression': {
+                if(!own(PRECEDENCE, node.operator) || node.operator === '??' || node.operator === '**' || node.operator === '|>')
+                    throw internalError("the printer received the operator " + node.operator);
+
+                this.expression(node.left, precedence, noIn);
+                this.write(' ' + node.operator + ' ');
+                this.expression(node.right, precedence + 1, noIn);
+            } break;
+
+            case 'UnaryExpression': {
+                this.write(node.operator);
+
+                if(/^[a-z]/.test(node.operator))
+                    this.write(' ');
+
+                this.expression(node.argument, PRECEDENCE.UnaryExpression);
+            } break;
+
+            case 'UpdateExpression': {
+                if(node.prefix) {
+                    this.write(node.operator);
+                    this.expression(node.argument, PRECEDENCE.UnaryExpression);
+                } else {
+                    this.expression(node.argument, PRECEDENCE.NewExpression);
+                    this.write(node.operator);
+                }
+            } break;
+
+            case 'CallExpression': {
+                this.expression(node.callee, PRECEDENCE.CallExpression);
+                this.argumentList(node.arguments);
+            } break;
+
+            case 'NewExpression': {
+                this.write('new ');
+
+                // A call inside the callee would take `new`'s arguments, so it is wrapped.
+                if(this.containsCall(node.callee)) {
+                    this.write('(');
+                    this.expression(node.callee, 0);
+                    this.write(')');
+                } else {
+                    this.expression(node.callee, PRECEDENCE.MemberExpression);
+                }
+
+                this.argumentList(node.arguments);
+            } break;
+
+            case 'MemberExpression': {
+                if(node.object.type === 'NumericLiteral') {
+                    this.write('(');
+                    this.expression(node.object, 0);
+                    this.write(')');
+                } else {
+                    this.expression(node.object, PRECEDENCE.CallExpression);
+                }
+
+                if(node.computed) {
+                    this.write('[');
+                    this.expression(node.property, 0);
+                    this.write(']');
+                } else if(isES3Name(node.property.name)) {
+                    this.write('.' + node.property.name);
+                } else {
+                    this.write('[' + quoteString(node.property.name, '"') + ']');
+                }
+            } break;
+
+            default: {
+                throw internalError("the printer received a non-ES3 expression: " + node.type);
+            } break;
+        } // :switch node.type
+    };
+
+    /*
+     * Printer.prototype.argumentList
+     * `(a, b)`; spread never reaches the printer.
+     */
+    Printer.prototype.argumentList = function(list /*:Array*/) /*:void*/ {
+        this.write('(');
+
+        for(var index = 0; index < list.length; ++index) {
+            if(index)
+                this.write(', ');
+
+            this.expression(list[index], PRECEDENCE.AssignmentExpression);
+        }
+
+        this.write(')');
+    };
+
+    /*
+     * Printer.prototype.containsCall
+     * Whether a `new` callee has a call at the head of its member chain.
+     */
+    Printer.prototype.containsCall = function(node /*:object*/) /*:boolean*/ {
+        while(node.type === 'MemberExpression')
+            node = node.object;
+
+        return node.type === 'CallExpression';
+    };
+
+    /*
+     * Printer.prototype.propertyKey
+     * An object-literal key: a name when it is ES3-safe, otherwise a string.
+     */
+    Printer.prototype.propertyKey = function(key /*:object*/) /*:void*/ {
+        if(key.type === 'Identifier' && isES3Name(key.name)) {
+            this.write(key.name);
+        } else if(key.type === 'Identifier') {
+            this.write(quoteString(key.name, '"'));
+        } else if(key.type === 'StringLiteral') {
+            this.write(quoteString(key.value, '"'));
+        } else if(key.type === 'NumericLiteral') {
+            this.write(numberText(key));
+        } else {
+            throw internalError("the printer received a " + key.type + " property key");
+        }
+    };
+
+    /*
+     * printProgram
+     * Prints an ES3 program tree.
+     */
+    function printProgram(program /*:object*/, source /*:string*/) /*:string*/ {
+        return new Printer(source, program.comments).print(program);
+    }
+
     // :sections-end
 
     // ================================================================
@@ -6318,6 +8489,8 @@
     baseline.internals = {
         Lexer: Lexer
         , parse: parse
+        , analyze: analyze
+        , printProgram: printProgram
         , parsePattern: parsePattern
         , isIdentifierStart: isIdentifierStart
         , isIdentifierPart: isIdentifierPart

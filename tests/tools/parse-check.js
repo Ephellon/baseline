@@ -65,6 +65,12 @@ const SNIPPETS = [
     '<!-- comment', 'a\n--> comment', 'a --> 1', 'x = 1 <!-- y', '#!/usr/bin/env node\n1', ' #!x', 'a\u2028b', '"\u2028"', 'x = `\n`', 'debugger', 'a = b ? c : d', 'new new A()()', 'new A.b()', 'new A()()',
     'import("x")', 'import("x", { with: {} })', 'new import("x")', 'a = import', 'typeof import("x")', 'f(...a, ...b)', '[...a, ...b]', '({ ...a, b })', '({ async, get, set, static })', '({ async* m() {} })',
     '({ get m() {} })', '({ get m(a) {} })', '({ set m() {} })', '({ set m(...a) {} })', '({ async get m() {} })', 'x = { a, b, c }', '({ "a": 1, 2: 3, [4]: 5 })', '({ a() {}, *b() {}, async c() {} })',
+    // duplicate declarations (scope analysis)
+    'let a; let a', 'let a; var a', 'var a; let a', 'var a; var a', 'function a(){} var a', 'let a; function a(){}', '{ let a; var a }', '{ let a; { var a } }', '{ var a } let a',
+    'function f(a) { let a }', 'function f(a) { var a }', 'function f(a) { function a(){} }', '{ function a(){} function a(){} }', '"use strict"; { function a(){} function a(){} }',
+    '{ function a(){} let a }', 'try {} catch (e) { let e }', 'try {} catch (e) { var e }', 'try {} catch ([e]) { var e }', 'switch (x) { case 1: let a; case 2: let a }', 'const a = 1; { const a = 2 }',
+    'class A {} class A {}', 'let A; class A {}', 'for (let i;;) { let i }', 'for (let i;;) { var i }', 'M:function a(){} function a(){}', 'M:var a; function a(){}', 'M:import a from "x"; let a',
+    'M:let a; export { a }', 'M:export { b }', 'label: { let a; } let a', 'function f() { let x; { var x } }', 'function f([a], a) {}', '(a, a) => 1',
     // ESX additions (expected verdict after the colon)
     'ESX:ok:x |> f(%)', 'ESX:ok:x |> f(%) |> g(%)', 'ESX:error:x |> f(1)', 'ESX:error:%', 'ESX:error:x |> (() => %)', 'ESX:ok:x |> (y |> % + 1) + %', 'ESX:ok:a = b |> c(%)', 'ESX:error:x |> % = 1',
     'ESX:ok:a .= b', 'ESX:ok:a .= b()', 'ESX:ok:a.b .= c().d', 'ESX:error:a .= b + 1', 'ESX:error:a() .= b', 'ESX:ok:a ~= "C:\\temp"', 'ESX:ok:a ~= "C:\\"', 'ESX:error:a ~= b', 'ESX:error:a ~= `x`',
@@ -100,7 +106,7 @@ function nodeAccepts(source, module) {
 
 function ours(source, module) {
     try {
-        parse(source, { module });
+        baseline.internals.analyze(parse(source, { module }), source);
 
         return { ok: true };
     } catch(error) {
