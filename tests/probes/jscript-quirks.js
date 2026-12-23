@@ -140,6 +140,20 @@ probe('Number-binary-string', "1", function() {
     return Number("0b1");
 });
 
+// ---- Where eval runs ----
+var evalScopeName = 'global';
+
+probe('eval-scope', "global", function() {
+    var evalScopeName = 'local';
+
+    return (0, eval)('evalScopeName');
+});
+probe('function-constructor-scope', "global", function() {
+    var evalScopeName = 'local';
+
+    return new Function('return evalScopeName')();
+});
+
 // ---- What already exists ----
 probe('has-JSON', "object", function() { return typeof JSON; });
 probe('has-Array.isArray', "function", function() { return typeof Array.isArray; });

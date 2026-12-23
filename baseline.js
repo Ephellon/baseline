@@ -12412,17 +12412,37 @@
      * record when the program is a Module.
      */
     function Interpreter(program /*:object*/, source /*:string*/, flags /*:object*/, module /*:?object*/) {
-        this.program    = program;
-        this.source     = source;
-        this.flags      = flags;
-        this.module     = module;
-        this.steps      = INTERPRETER_STEPS;
-        this.globalVars = {};
+        this.program = program;
+        this.source  = source;
+        this.flags   = flags;
+        this.module  = module;
+        this.steps   = INTERPRETER_STEPS;
     }
 
     // The step functions, by node type. Statement steps finish with
     // machine.complete(completion); expression steps with machine.yieldValue(value).
     var INTERPRETER_STEPS = {};
+
+    var realm = null
+        , RESTRICTED_GLOBALS = wordSet('undefined NaN Infinity');
+
+    /*
+     * realmEnv
+     * The declarative part of the realm's global environment (§9.1.1.4), shared
+     * by every Script baseline.eval runs: their top-level let, const and class
+     * bindings. Their var and function names are global object properties;
+     * `varNames` records which ones a Script declared ([[VarNames]]).
+     */
+    function realmEnv() /*:Env*/ {
+        if(realm == null) {
+            realm = new Env(null);
+            realm.hasThis   = true;
+            realm.thisValue = global;
+            realm.varNames  = {};
+        }
+
+        return realm;
+    }
 
     /*
      * Interpreter.prototype.describe
@@ -12828,6 +12848,10 @@
 
             return code.interpreter.invoke(code, self, args[0], fn === functionCall ? args.slice(1) : listFromArrayLike(args[1]), void null);
         }
+
+        // An indirect eval: JScript's own would run in this function's scope.
+        if(fn === nativeEval)
+            return this.indirectEval(args[0]);
 
         return functionApply.call(fn, self, args);
     };
@@ -13707,19 +13731,32 @@
     /*
      * Interpreter.prototype.instantiateProgram
      * GlobalDeclarationInstantiation (§16.1.7): a Script's var and function
-     * names are properties of the global object; its lexical names live in the
-     * program environment. A Module keeps everything in its environment, and
+     * names are properties of the global object, and its lexical names join
+     * the realm's declarative environment — a name an earlier Script declared
+     * the other way, or a lexical name declared again, is a SyntaxError before
+     * anything runs. A Module keeps everything in its own environment, and
      * binds its imports and exports first (instantiateModule).
      */
     Interpreter.prototype.instantiateProgram = function(program /*:object*/, env /*:Env*/) /*:void*/ {
         var scope    = program.scope
             , isModule = program.sourceType === 'module'
-            , binding;
+            , shared   = isModule ? env : realmEnv()
+            , binding, key;
 
         if(isModule)
             this.instantiateModule(program, env);
 
-        bindings: for(var key in scope.bindings) {
+        for(key in scope.bindings) {
+            if(isModule || !own(scope.bindings, key))
+                continue;
+
+            binding = scope.bindings[key];
+
+            if(own(shared.values, key) || (binding.isLexical() && (own(shared.varNames, key) || own(RESTRICTED_GLOBALS, binding.name))))
+                throw inputError(SyntaxError, "Identifier '" + binding.name + "' has already been declared", this.source, binding.node.start, binding.node.line, binding.node.column);
+        }
+
+        bindings: for(key in scope.bindings) {
             if(!own(scope.bindings, key))
                 continue bindings;
 
@@ -13729,12 +13766,12 @@
                 continue bindings;
 
             if(binding.isLexical()) {
-                env.declare(binding.name, runtime.UNINIT, binding.kind === 'const' || binding.kind === 'using' || binding.kind === 'class-name');
+                shared.declare(binding.name, runtime.UNINIT, binding.kind === 'const' || binding.kind === 'using' || binding.kind === 'class-name');
             } else if(isModule) {
                 if(!own(env.values, key))
                     env.declare(binding.name, void null, false);
             } else {
-                this.globalVars[key] = true;
+                shared.varNames[key] = true;
 
                 if(!(binding.name in global))
                     global[binding.name] = void null;
@@ -14895,7 +14932,7 @@
      */
     Interpreter.prototype.runProgram = function() /*:object*/ {
         var program = this.program
-            , env     = new Env(null)
+            , env     = new Env(program.sourceType === 'module' ? null : realmEnv())
             , machine = new Machine(this, program.sourceType === 'module' ? 'async' : null)
             , frame;
 
@@ -15433,7 +15470,7 @@
                 env = frame.env.find(argument.name);
 
                 if(env == null)
-                    machine.yieldValue((argument.name in global) ? (own(this.globalVars, '$' + argument.name) ? false : delete global[argument.name]) : true);
+                    machine.yieldValue((argument.name in global) ? (own(realmEnv().varNames, '$' + argument.name) ? false : delete global[argument.name]) : true);
                 else if(env.object != null)
                     machine.yieldValue(deleteProperty(env.object, argument.name, false));
                 else
@@ -16428,35 +16465,62 @@
     };
 
     /*
-     * Interpreter.prototype.directEval
-     * PerformEval for a direct call (§19.2.1.1): the code runs in the caller's
-     * scope. Sloppy code declares its vars and functions in the caller's var
-     * environment (EvalDeclarationInstantiation, §19.2.1.3); strict code keeps
-     * them in its own.
+     * Interpreter.prototype.directEval / indirectEval
+     * PerformEval (§19.2.1.1). A direct call runs the code in the caller's
+     * scope; an indirect one — any other call of the global eval — in the
+     * global scope, with `this` the global object. Either way the code's
+     * lexical names get an environment of their own; its vars and functions
+     * go to the caller's var environment (direct) or the global object
+     * (indirect), unless the code is strict, which keeps them in its own
+     * (EvalDeclarationInstantiation, §19.2.1.3).
      */
     Interpreter.prototype.directEval = function(env /*:Env*/, args /*:Array*/) /*:any*/ {
         var source = args[0]
-            , use    = {}
-            , program, interpreter, lexEnv, varEnv, machine, frame, outcome, binding;
+            , lexEnv;
 
         if(typeof source !== 'string')
             return source;
 
-        if(env.strict)
-            use.strict = true;
+        lexEnv = new Env(env);
+
+        return this.evalCode(source, lexEnv, env.strict, varEnvOf(env));
+    };
+
+    Interpreter.prototype.indirectEval = function(source /*:any*/) /*:any*/ {
+        var lexEnv;
+
+        if(typeof source !== 'string')
+            return source;
+
+        lexEnv = new Env(realmEnv());
+        lexEnv.strict     = false;
+        lexEnv.hasThis    = true;
+        lexEnv.thisValue  = global;
+        lexEnv.isVarScope = true;
+        lexEnv.globalVars = true;
+
+        return this.evalCode(source, lexEnv, false, lexEnv);
+    };
+
+    /*
+     * Interpreter.prototype.evalCode
+     * The shared work of both evals: parse and check the code, declare its
+     * names, and run it to its completion value.
+     */
+    Interpreter.prototype.evalCode = function(source /*:string*/, lexEnv /*:Env*/, strict /*:boolean*/, varEnv /*:Env*/) /*:any*/ {
+        var use = strict ? { strict: true } : {}
+            , program, interpreter, machine, frame, outcome, binding;
 
         program = parse(source, { module: false, use: use, ban: {} });
         analyze(program, source);
+        checkSupported(program.body, source, false, false);
         interpreter = new Interpreter(program, source, this.flags, this.module);
-        interpreter.globalVars = this.globalVars;
-        lexEnv = new Env(env);
-        lexEnv.strict = env.strict || program.strict;
+        lexEnv.strict = strict || program.strict;
 
         if(lexEnv.strict) {
             lexEnv.isVarScope = true;
+            lexEnv.globalVars = false;
             varEnv = lexEnv;
-        } else {
-            varEnv = varEnvOf(env);
         }
 
         bindings: for(var key in program.scope.bindings) {
@@ -16880,6 +16944,17 @@
     runtime.HOST     = { toString: function() { return '[baseline host]'; } };
     runtime.UNINIT   = { toString: function() { return '[baseline uninitialized]'; } };
     runtime.global   = global;
+
+    /*
+     * runtime.globalEval
+     * Runs ES3 code natively with only global names around it, and returns its
+     * completion value. JScript's eval always runs in its caller's scope, even
+     * called indirectly (eval-scope in jscript-quirks.js), so it is called from
+     * a function `new Function` made, whose scope is the global one and whose
+     * only name is `arguments`. The code's own var and function declarations
+     * stay in that function (CONTRACT.md D21).
+     */
+    runtime.globalEval = new Function('return eval(arguments[0]);');
 
     /*
      * runtime.tdz / constWrite / invalidTarget / setGlobal
@@ -17847,7 +17922,7 @@
             if(evaluator != null)
                 evaluator(source, record);
             else
-                (0, eval)(String(baseline(source, { use: ['module'], ban: ['headers'] })));
+                runtime.globalEval(String(baseline(source, { use: ['module'], ban: ['headers'] })));
         } finally {
             moduleStack.pop();
         }
@@ -21120,6 +21195,7 @@
         program  = parse(source, { module: !!flags.use.module, use: flags.use, ban: flags.ban });
         useFlags = mergeFlags(flags, program.flags);
         analysis = analyze(program, source);
+        checkFlags(useFlags);
 
         if(useFlags.use.es3) {
             output = source;
@@ -21155,6 +21231,16 @@
             , transformingTook: new Date - started
         });
     };
+
+    /*
+     * checkFlags
+     * A flag baseline accepts but does not implement yet is refused, rather
+     * than silently ignored (CONTRACT.md §4).
+     */
+    function checkFlags(flags /*:object*/) /*:void*/ {
+        if(flags.use['global-scope'])
+            throw inputError(UnsupportedError, "\"use global-scope\" is not implemented yet (CONTRACT.md §4)", null, null, null, null);
+    }
 
     /*
      * mergeFlags
@@ -21246,9 +21332,10 @@
             throw new TypeError("This program bans eval (\"ban eval\"); compile it with baseline() instead");
 
         analyze(program, source);
+        checkFlags(useFlags);
 
         if(useFlags.use.es3)
-            return (0, eval)(source);
+            return runtime.globalEval(source);
 
         checkSupported(program.body, source, false, false);
 

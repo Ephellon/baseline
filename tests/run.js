@@ -19,6 +19,8 @@
 //   // @compile-only        first-line directive: only check the output parses
 //   // @module              first-line directive: run as a Module from its file,
 //                           so relative imports resolve beside it
+//   // @eval-only           first-line directive: run under baseline.eval only
+//                           (it uses what compiled code refuses, CONTRACT.md §5)
 //
 // Exit code: 0 when every result is PASS or SKIP, 1 otherwise.
 
@@ -101,6 +103,7 @@ function findFixtures(filter) {
                 , expectError: expect ? expect[1] : null
                 , compileOnly: /^\/\/ @compile-only/m.test(head)
                 , module: /^\/\/ @module/m.test(head)
+                , evalOnly: /^\/\/ @eval-only/m.test(head)
                 , reference: fs.existsSync(reference) ? reference : file
             };
         });
@@ -204,8 +207,9 @@ async function main() {
     const tasks    = [];
 
     for(const fixture of fixtures) {
-        // Compile-only and expected-error fixtures never run the program, so one check covers every mode.
-        const modes = (fixture.compileOnly || fixture.expectError) ? ['check'] : options.modes;
+        // Compile-only and expected-error fixtures never run the program, so one check covers every mode;
+        // an eval-only fixture uses what compiled code refuses (CONTRACT.md §5).
+        const modes = (fixture.compileOnly || fixture.expectError) ? ['check'] : fixture.evalOnly ? options.modes.filter((mode) => mode === 'eval') : options.modes;
 
         for(const mode of modes) {
             tasks.push(async () => {
