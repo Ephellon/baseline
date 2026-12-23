@@ -221,7 +221,7 @@ ExpressionStatement[Yield, Await] :
 
 ### 6.6 Decorators and auto-accessors (`decorators`, tagged `proposals`)
 
-The TC39 Decorators proposal (stage 2.7) with Decorator Metadata (stage 2.7). **Source:** the primary text should be on https://tc39.es/, but on 2026-12-23 https://tc39.es/proposal-decorators/ still served the 2019 draft (element descriptors and hooks) and https://tc39.es/proposal-decorator-metadata/ an empty template. baseline follows the current design in the proposals' READMEs, and where they are silent, the order TypeScript 5 implements. That choice is open for review.
+The TC39 Decorators proposal (stage 2.7) with Decorator Metadata (stage 2.7). **Source:** the proposals' READMEs, https://github.com/tc39/proposal-decorators#readme and https://github.com/tc39/proposal-decorator-metadata#readme, which describe the current design. Their pages on https://tc39.es/ are out of date: on 2026-12-23 https://tc39.es/proposal-decorators/ still served the 2019 draft (element descriptors and hooks) and https://tc39.es/proposal-decorator-metadata/ an empty template. Where the READMEs are silent, baseline takes the order TypeScript 5 implements.
 
 ```
 DecoratorList : Decorator | DecoratorList Decorator
