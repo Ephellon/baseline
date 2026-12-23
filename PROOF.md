@@ -344,7 +344,7 @@ A Module has its own environment, with `this` undefined (§16.2.1.6.4).
   - Lexical names enter their TDZ.
   - Function declarations are created last, so they win.
 
-The spec keeps parameters and body vars in two environments when parameters have expressions (§10.2.11 step 28), and so does the interpreter: for a parameter list that is not simple, `functionBody` gives the body a new var environment inside the parameters' one, and declares there each body var that repeats a parameter's name with that parameter's value. Compiled code still uses one environment (D25).
+The spec keeps parameters and body vars in two environments when parameters have expressions (§10.2.11 step 28), and so does the interpreter: for a parameter list that is not simple, `functionBody` gives the body a new var environment inside the parameters' one, and declares there each body var that repeats a parameter's name with that parameter's value. Compiled code keeps one environment and gets the same resolution by order: for such a list the analyzer walks the parameters before it hoists the body's declarations, so their references resolve outward, and a body binding whose name they used is renamed (`paramShadow`, R-BLOCK-1's `blockName`). A body var that repeats a parameter's name stays the parameter (D25).
 
 **E6 — Per-iteration copies.** `copyIteration` is CreatePerIterationEnvironment (§14.7.4.4). It copies the head's `let` bindings into a new environment whose parent is the loop's outer one:
 - once before the first test;
@@ -851,10 +851,10 @@ Before this document was written, it found one reachable `InternalError`: top-le
   - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels, `JSON`, `Reflect` and the smaller members, `normalize`, `BigInt.asIntN` / `asUintN`, `Number.prototype.toString(radix)`, `toFixed` / `toExponential` / `toPrecision`;
   - `regressions/`, one per defect found;
   - `errors/`.
-- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **162/162 PASS**.
+- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **164/164 PASS**.
 - **Parser checks:** `parse-check` 369/0 (33 skipped), `pattern-check` 79/0, `lex-check` over `baseline.js` and every fixture.
 - **Printer:** `roundtrip-check` re-prints ES3 sources.
-- **Internal errors:** `internal-check` 493/0.
+- **Internal errors:** `internal-check` 494/0.
 - **Normalization:** `normalize-check.js`, every code point in all four forms and 200 000 random sequences against Node, 0 failures.
 - **Probes:** `jscript-quirks.js` (43 checks, including `eval-scope`, `eval-function-expression` and `error-to-string`), `reserved-words.js`, `numbers.js`, `com-guard.js`, `accessor-cost.js`.
 
@@ -920,5 +920,5 @@ What this document does not establish, so that nothing above is read as more tha
 1. **The shared parts are tested, not proved.** The front end and the runtime (F1–F3, R1–R17) are shared by both engines, so T2 cannot see their defects. Their evidence is the comparison with Node in §9.
 2. **Hand-written, not machine-checked.** A machine-checked proof would need a formal model of ESX, which is out of scope.
 3. **Built-ins (D8).** Each runtime-replaced built-in is argued only through the fixtures that use it. A per-built-in coverage list, mapping each one to its evidence, is the next planned work.
-4. **Known small gap.** Compiled code does not have the separate parameter environment of §10.2.11 step 28 (D25); `baseline.eval` does (E5).
+4. **Known small gap.** In compiled code a body var that repeats a parameter's name is the parameter itself, not the copy §10.2.11 step 28 makes (D25); `baseline.eval` has the copy (E5).
 5. **The engine.** JScript is assumed to run ES3 as the probes measured (`CONTRACT.md` §7, assumption 2).

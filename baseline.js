@@ -6615,6 +6615,9 @@
         this.names   = {};
         this.scope   = null;
         this.pending = [];
+
+        // The names referenced inside each parameter list being walked.
+        this.paramReferences = [];
     }
 
     /*
@@ -7189,6 +7192,9 @@
         node.binding = binding;
         node.scopeAt = scope;
 
+        for(var index = 0; index < this.paramReferences.length; ++index)
+            this.paramReferences[index]['$' + node.name] = true;
+
         if(node.name === 'arguments' && binding == null)
             this.markThis('usesArguments');
 
@@ -7313,11 +7319,26 @@
             if(node.params[index].type !== 'Identifier')
                 scope.hasSimpleParams = false;
 
-        if(body.type === 'BlockStatement')
+        // Parameters with defaults or patterns resolve before the body's
+        // declarations exist, so they never see them (§10.2.11 step 28). A body
+        // binding whose name they use for something else is renamed (D25).
+        if(scope.hasSimpleParams && body.type === 'BlockStatement')
             this.hoist(body.body, scope, scope);
+
+        this.paramReferences.push(scope.hasSimpleParams ? {} : (scope.paramNames = {}));
 
         for(index = 0; index < node.params.length; ++index)
             this.walkPattern(node.params[index]);
+
+        this.paramReferences.pop();
+
+        if(!scope.hasSimpleParams && body.type === 'BlockStatement') {
+            this.hoist(body.body, scope, scope);
+
+            for(var key in scope.paramNames)
+                if(own(scope.paramNames, key) && own(scope.bindings, key) && scope.bindings[key].kind !== 'param')
+                    scope.bindings[key].paramShadow = true;
+        }
 
         if(body.type === 'BlockStatement')
             this.walkList(body.body);
@@ -8018,6 +8039,10 @@
             binding.prepared = true;
 
             if(scope.kind !== 'function' && scope.kind !== 'program' && (binding.lexical || binding.kind === 'catch' || binding.kind === 'let' || binding.kind === 'const' || binding.kind === 'class' || binding.kind === 'using' || binding.blockFunction))
+                binding.output = this.blockName(binding);
+
+            // A body binding the parameters name for an outer one (D25).
+            if(binding.paramShadow)
                 binding.output = this.blockName(binding);
         }
     };
