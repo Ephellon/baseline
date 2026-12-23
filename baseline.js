@@ -7423,6 +7423,2898 @@
     }
 
     // ================================================================
+    // 6. Lowering Passes
+    // ================================================================
+    // Lowering turns the ESX tree into an ES3 tree (STYLEGUIDE.md, Stage Rules).
+    // The desugaring pass below handles every ESX node type except the bodies of
+    // generator and async functions, which keep YieldExpression nodes for the
+    // state-machine pass (6b). Each rule's header names its ID (R-…), and
+    // PROOF.md argues the rule preserves meaning (CONTRACT.md §2, T2).
+
+    // ---- 6a. ES3 tree builders ----
+
+    function esId(name /*:string*/) /*:object*/ {
+        return { type: 'Identifier', name: name };
+    }
+
+    function esString(value /*:string*/) /*:object*/ {
+        return { type: 'StringLiteral', value: value };
+    }
+
+    function esNumber(value /*:number*/) /*:object*/ {
+        return { type: 'NumericLiteral', value: value, raw: null };
+    }
+
+    function esBoolean(value /*:boolean*/) /*:object*/ {
+        return { type: 'BooleanLiteral', value: value };
+    }
+
+    function esUndefined() /*:object*/ {
+        return { type: 'UnaryExpression', operator: 'void', prefix: true, argument: esNumber(0) };
+    }
+
+    function esNull() /*:object*/ {
+        return { type: 'NullLiteral' };
+    }
+
+    /*
+     * esMember
+     * `object.name` for a name, `object[key]` for an expression key.
+     */
+    function esMember(object /*:object*/, key /*:any*/) /*:object*/ {
+        if(typeof key === 'string')
+            return { type: 'MemberExpression', object: object, property: esId(key), computed: false };
+
+        return { type: 'MemberExpression', object: object, property: key, computed: true };
+    }
+
+    function esCall(callee /*:object*/, args /*:Array*/) /*:object*/ {
+        return { type: 'CallExpression', callee: callee, arguments: args };
+    }
+
+    function esNew(callee /*:object*/, args /*:Array*/) /*:object*/ {
+        return { type: 'NewExpression', callee: callee, arguments: args };
+    }
+
+    function esAssign(left /*:object*/, right /*:object*/, operator /*:?string*/) /*:object*/ {
+        return { type: 'AssignmentExpression', operator: operator || '=', left: left, right: right };
+    }
+
+    /*
+     * esSequence
+     * A comma expression, flattened; a single item is returned as it is.
+     */
+    function esSequence(list /*:Array*/) /*:object*/ {
+        var flat = [];
+
+        for(var index = 0; index < list.length; ++index) {
+            if(list[index] == null)
+                continue;
+
+            if(list[index].type === 'SequenceExpression' && !list[index].parenthesized)
+                flat.push.apply(flat, list[index].expressions);
+            else
+                flat.push(list[index]);
+        }
+
+        return flat.length === 1 ? flat[0] : { type: 'SequenceExpression', expressions: flat };
+    }
+
+    function esConditional(test /*:object*/, consequent /*:object*/, alternate /*:object*/) /*:object*/ {
+        return { type: 'ConditionalExpression', test: test, consequent: consequent, alternate: alternate };
+    }
+
+    function esBinary(operator /*:string*/, left /*:object*/, right /*:object*/) /*:object*/ {
+        return { type: operator === '&&' || operator === '||' ? 'LogicalExpression' : 'BinaryExpression', operator: operator, left: left, right: right };
+    }
+
+    function esUnary(operator /*:string*/, argument /*:object*/) /*:object*/ {
+        return { type: 'UnaryExpression', operator: operator, prefix: true, argument: argument };
+    }
+
+    function esStatement(expression /*:object*/, at /*:?object*/) /*:object*/ {
+        return place({ type: 'ExpressionStatement', expression: expression }, at);
+    }
+
+    function esReturn(argument /*:?object*/, at /*:?object*/) /*:object*/ {
+        return place({ type: 'ReturnStatement', argument: argument }, at);
+    }
+
+    function esThrow(argument /*:object*/, at /*:?object*/) /*:object*/ {
+        return place({ type: 'ThrowStatement', argument: argument }, at);
+    }
+
+    function esBlock(body /*:Array*/, at /*:?object*/) /*:object*/ {
+        return place({ type: 'BlockStatement', body: body }, at);
+    }
+
+    function esIf(test /*:object*/, consequent /*:object*/, alternate /*:?object*/, at /*:?object*/) /*:object*/ {
+        return place({ type: 'IfStatement', test: test, consequent: consequent, alternate: alternate || null }, at);
+    }
+
+    function esVar(declarations /*:Array*/, at /*:?object*/) /*:object*/ {
+        return place({ type: 'VariableDeclaration', kind: 'var', declarations: declarations }, at);
+    }
+
+    function esDeclarator(name /*:string*/, init /*:?object*/) /*:object*/ {
+        return { type: 'VariableDeclarator', id: esId(name), init: init || null };
+    }
+
+    function esFunction(params /*:Array*/, body /*:Array*/, id /*:?string*/) /*:object*/ {
+        var names = [];
+
+        for(var index = 0; index < params.length; ++index)
+            names.push(typeof params[index] === 'string' ? esId(params[index]) : params[index]);
+
+        return { type: 'FunctionExpression', id: id != null ? esId(id) : null, params: names, body: esBlock(body), generator: false, async: false };
+    }
+
+    /*
+     * place
+     * Copies a source node's position onto a statement built for it, so the
+     * printer puts the statement on the original line (synthetic statements stay
+     * on the current line).
+     */
+    function place(node /*:object*/, at /*:?object*/) /*:object*/ {
+        if(at != null && at.start != null) {
+            node.start = at.start;
+            node.end   = at.end;
+            node.line  = at.line;
+        } else {
+            node.synthetic = true;
+        }
+
+        return node;
+    }
+
+    // ---- 6b. Lowerer ----
+
+    /*
+     * Lowerer
+     * The desugaring pass. One instance lowers one Program.
+     *
+     * Input:  analysis — the result of analyze()
+     *         source   — the program text
+     *         flags    — the program's effective flags { use, ban }
+     */
+    function Lowerer(analysis /*:object*/, source /*:string*/, flags /*:object*/) {
+        this.program = analysis.program;
+        this.source  = source;
+        this.names   = analysis.names;
+        this.flags   = flags;
+        this.prefix  = this.choosePrefix();
+        this.fn      = null;
+        this.counter = 0;
+        this.used    = {};
+        this.renamed = {};
+    }
+
+    /*
+     * Lowerer.prototype.choosePrefix
+     * The name service's prefix: the shortest "bl" + "$"… that no identifier in
+     * the file starts with, so no generated name can collide with a user name.
+     */
+    Lowerer.prototype.choosePrefix = function() /*:string*/ {
+        var prefix = 'bl$';
+
+        search: while(true) {
+            for(var name in this.names)
+                if(own(this.names, name) && name.slice(0, prefix.length) === prefix) {
+                    prefix += '$';
+
+                    continue search;
+                }
+
+            return prefix;
+        }
+    };
+
+    /*
+     * Lowerer.prototype.fresh
+     * A generated name with a role, unique in the file.
+     */
+    Lowerer.prototype.fresh = function(role /*:string*/) /*:string*/ {
+        return this.prefix + role + (++this.counter);
+    };
+
+    /*
+     * Lowerer.prototype.runtime
+     * A reference to a runtime helper: `bl$.name` (section 9).
+     */
+    Lowerer.prototype.runtime = function(name /*:string*/) /*:object*/ {
+        this.used[name] = true;
+
+        return esMember(esId(this.prefix), name);
+    };
+
+    /*
+     * Lowerer.prototype.call
+     * `bl$.name(args)`.
+     */
+    Lowerer.prototype.call = function(name /*:string*/, args /*:Array*/) /*:object*/ {
+        return esCall(this.runtime(name), args);
+    };
+
+    /*
+     * Lowerer.prototype.enterFunction
+     * Starts lowering a function body: a fresh set of temps and hoisted names.
+     * `scope` is the analysis Scope of the function (or the program).
+     */
+    Lowerer.prototype.enterFunction = function(scope /*:object*/, isArrow /*:boolean*/) /*:object*/ {
+        var fn = {
+            outer: this.fn
+            , scope: scope
+            , isArrow: isArrow
+            , temps: []
+            , live: 0
+            , vars: []
+            , varSeen: {}
+            , prologue: []
+            , strict: scope != null && !!scope.strict
+            , thisName: null
+            , argumentsName: null
+            , newTargetName: null
+        };
+
+        this.fn = fn;
+
+        return fn;
+    };
+
+    Lowerer.prototype.exitFunction = function() /*:void*/ {
+        this.fn = this.fn.outer;
+    };
+
+    /*
+     * Lowerer.prototype.temp / release
+     * Every temporary is used at exactly one place in the output, so no two uses
+     * can ever overlap: a temp is assigned and then read within one expression,
+     * and that expression cannot run again in the same function activation before
+     * the read (STYLEGUIDE.md, Evaluation order). All are declared on the
+     * function's first line. `release` is kept so call sites stay balanced.
+     */
+    Lowerer.prototype.temp = function() /*:string*/ {
+        var fn   = this.fn
+            , name = this.prefix + 't' + fn.temps.length;
+
+        fn.temps.push(name);
+
+        return name;
+    };
+
+    Lowerer.prototype.release = function(count /*:number*/) /*:void*/ {
+    };
+
+    /*
+     * Lowerer.prototype.hoistVar
+     * Declares a var on the current function's first line (once).
+     */
+    Lowerer.prototype.hoistVar = function(name /*:string*/) /*:void*/ {
+        if(own(this.fn.varSeen, '$' + name))
+            return;
+
+        this.fn.varSeen['$' + name] = true;
+        this.fn.vars.push(name);
+    };
+
+    /*
+     * Lowerer.prototype.nonArrow
+     * The nearest enclosing function context that has its own `this`.
+     */
+    Lowerer.prototype.nonArrow = function() /*:object*/ {
+        var fn = this.fn;
+
+        while(fn.isArrow && fn.outer != null)
+            fn = fn.outer;
+
+        return fn;
+    };
+
+    /*
+     * Lowerer.prototype.functionPrologue
+     * The var declarations a lowered function starts with: hoisted names, temps,
+     * and the this / arguments aliases its arrows use. One line, before the body.
+     */
+    Lowerer.prototype.functionPrologue = function(fn /*:object*/) /*:Array*/ {
+        var declarations = []
+            , index;
+
+        for(index = 0; index < fn.vars.length; ++index)
+            declarations.push(esDeclarator(fn.vars[index], null));
+
+        for(index = 0; index < fn.temps.length; ++index)
+            declarations.push(esDeclarator(fn.temps[index], null));
+
+        if(fn.thisName != null)
+            declarations.push(esDeclarator(fn.thisName, fn.strict && fn.scope != null && fn.scope.node.type !== 'Program' ? this.strictThis() : { type: 'ThisExpression' }));
+
+        if(fn.argumentsName != null)
+            declarations.push(esDeclarator(fn.argumentsName, fn.strict ? this.call('unlinkedArguments', [esId('arguments')]) : esId('arguments')));
+
+        return declarations.length ? [esVar(declarations)].concat(fn.prologue) : fn.prologue;
+    };
+
+    /*
+     * Lowerer.prototype.strictThis
+     * R-STRICT-1: in strict code a plain call's `this` is undefined, but JScript
+     * passes the global object. `this` is read as undefined when it is the global
+     * object (CONTRACT.md D13 covers an explicit `f.call(globalThis)`).
+     */
+    Lowerer.prototype.strictThis = function() /*:object*/ {
+        return this.call('strictThis', [{ type: 'ThisExpression' }]);
+    };
+
+    // ---- 6c. Program ----
+
+    /*
+     * Lowerer.prototype.lowerProgram
+     * The whole program: its statements, then the prelude (runtime aliases and
+     * the program's temps) on line 1.
+     */
+    Lowerer.prototype.lowerProgram = function() /*:object*/ {
+        var program = this.program
+            , fn      = this.enterFunction(program.scope, false)
+            , body    = []
+            , prelude;
+
+        fn.strict = !!program.strict;
+        this.prepareScope(program.scope);
+        this.enterFunctionBody(program.scope, body, program.body);
+        this.statements(program.body, body);
+        prelude = [esDeclarator(this.prefix, esId('baseline'))];
+        prelude.push(esDeclarator(this.prefix + 'A', esMember(esId(this.prefix), 'Accessor')));
+        prelude.push(esDeclarator(this.prefix + 'H', esMember(esId(this.prefix), 'HOST')));
+        prelude.push(esDeclarator(this.prefix + 'C', esMember(esMember(esId('Function'), 'prototype'), 'call')));
+
+        for(var index = 0; index < fn.temps.length; ++index)
+            prelude.push(esDeclarator(fn.temps[index], null));
+
+        for(index = 0; index < fn.vars.length; ++index)
+            prelude.push(esDeclarator(fn.vars[index], null));
+
+        if(fn.thisName != null)
+            prelude.push(esDeclarator(fn.thisName, { type: 'ThisExpression' }));
+
+        this.exitFunction();
+
+        return { type: 'Program', body: [esVar(prelude)].concat(fn.prologue, body), comments: program.comments, prefix: this.prefix };
+    };
+
+    /*
+     * Lowerer.prototype.prepareScope
+     * Gives each binding declared directly in `scope` its output name. A lexical
+     * binding becomes a var of its function, so it is renamed when its name is
+     * already taken there (R-BLOCK-1).
+     */
+    Lowerer.prototype.prepareScope = function(scope /*:object*/) /*:void*/ {
+        for(var key in scope.bindings) {
+            if(!own(scope.bindings, key))
+                continue;
+
+            var binding = scope.bindings[key];
+
+            if(binding.prepared)
+                continue;
+
+            binding.prepared = true;
+
+            if(scope.kind !== 'function' && scope.kind !== 'program' && (binding.lexical || binding.kind === 'catch' || binding.kind === 'let' || binding.kind === 'const' || binding.kind === 'class' || binding.kind === 'using' || binding.blockFunction))
+                binding.output = this.blockName(binding);
+        }
+    };
+
+    /*
+     * Lowerer.prototype.blockName
+     * R-BLOCK-1: the var name a block-scoped binding gets in its function. Its
+     * own name is kept when no other binding of that name is declared in the
+     * function or referenced inside it; otherwise it gets a fresh name.
+     */
+    Lowerer.prototype.blockName = function(binding /*:object*/) /*:string*/ {
+        var fnScope = binding.scope.fn
+            , key     = '$' + binding.name
+            , taken   = fnScope.taken;
+
+        if(taken == null)
+            taken = fnScope.taken = this.namesSeenIn(fnScope);
+
+        if(!own(taken.claimed, key) && taken.counts[key] <= 1) {
+            taken.claimed[key] = true;
+
+            return binding.name;
+        }
+
+        taken.claimed[key] = true;
+
+        return binding.name + '$' + (++this.counter);
+    };
+
+    /*
+     * Lowerer.prototype.namesSeenIn
+     * For a function scope: how many distinct bindings of each name are declared
+     * in it or referenced from inside it (including from nested functions).
+     */
+    Lowerer.prototype.namesSeenIn = function(fnScope /*:object*/) /*:object*/ {
+        var counts = {}
+            , seen   = {}
+            , self   = this;
+
+        /*
+         * visit
+         * Counts the bindings declared in `scope` and every scope inside it that
+         * still belongs to the same ES3 function.
+         */
+        function visit(scope /*:object*/) /*:void*/ {
+            for(var key in scope.bindings) {
+                if(!own(scope.bindings, key))
+                    continue;
+
+                var binding = scope.bindings[key];
+
+                if(binding.uid == null)
+                    binding.uid = ++self.counter;
+
+                if(own(seen, key + '#' + binding.uid))
+                    continue;
+
+                seen[key + '#' + binding.uid] = true;
+                counts[key] = (counts[key] || 0) + 1;
+            }
+        }
+
+        this.walkScopes(this.program.scope, function(scope) {
+            if(scope.fn === fnScope)
+                visit(scope);
+        });
+
+        // References from inside this function to bindings outside it, and to
+        // globals, also claim their names.
+        this.walkReferences(fnScope, function(node) {
+            var key   = '$' + node.name
+                , label = node.binding == null ? 'global' : node.binding.uid;
+
+            if(node.binding != null && node.binding.scope.fn === fnScope)
+                return;
+
+            if(node.binding != null && node.binding.uid == null)
+                node.binding.uid = ++self.counter;
+
+            label = node.binding == null ? 'global' : node.binding.uid;
+
+            if(own(seen, key + '#' + label))
+                return;
+
+            seen[key + '#' + label] = true;
+            counts[key] = (counts[key] || 0) + 1;
+        });
+
+        return { counts: counts, claimed: {} };
+    };
+
+    /*
+     * Lowerer.prototype.walkScopes
+     * Calls `visit` for every scope in the tree.
+     */
+    Lowerer.prototype.walkScopes = function(root /*:object*/, visit /*:function*/) /*:void*/ {
+        var stack = [root];
+
+        if(this.allScopes == null)
+            this.allScopes = this.collectScopes();
+
+        for(var index = 0; index < this.allScopes.length; ++index)
+            visit(this.allScopes[index]);
+    };
+
+    /*
+     * Lowerer.prototype.collectScopes
+     * Every Scope in the program, found from the nodes that carry one.
+     */
+    Lowerer.prototype.collectScopes = function() /*:Array*/ {
+        var out  = []
+            , seen = [];
+
+        this.eachNode(this.program, function(node) {
+            if(node.scope != null && indexOf(seen, node.scope) < 0) {
+                seen.push(node.scope);
+                out.push(node.scope);
+            }
+
+            if(node.nameScope != null && indexOf(seen, node.nameScope) < 0) {
+                seen.push(node.nameScope);
+                out.push(node.nameScope);
+            }
+        });
+
+        return out;
+    };
+
+    /*
+     * Lowerer.prototype.walkReferences
+     * Calls `visit` for every resolved or global identifier reference made inside
+     * the subtree of a function scope's node.
+     */
+    Lowerer.prototype.walkReferences = function(fnScope /*:object*/, visit /*:function*/) /*:void*/ {
+        if(fnScope.references == null) {
+            var list = [];
+
+            this.eachNode(fnScope.node, function(node) {
+                if(node.type === 'Identifier' && node.scopeAt != null)
+                    list.push(node);
+            });
+
+            fnScope.references = list;
+        }
+
+        for(var index = 0; index < fnScope.references.length; ++index)
+            visit(fnScope.references[index]);
+    };
+
+    /*
+     * Lowerer.prototype.eachNode
+     * Visits every node of a subtree (fields in CHILDREN, plus class members).
+     */
+    Lowerer.prototype.eachNode = function(root /*:object*/, visit /*:function*/) /*:void*/ {
+        var stack = [root]
+            , node, fields, child;
+
+        nodes: while(stack.length) {
+            node = stack.pop();
+
+            if(node == null || typeof node !== 'object')
+                continue nodes;
+
+            visit(node);
+            fields = CHILDREN[node.type];
+
+            if(fields == null)
+                continue nodes;
+
+            fields: for(var index = 0; index < fields.length; ++index) {
+                child = node[fields[index]];
+
+                if(child == null)
+                    continue fields;
+
+                if(isArray(child)) {
+                    for(var item = child.length - 1; item >= 0; --item)
+                        stack.push(child[item]);
+                } else {
+                    stack.push(child);
+                }
+            }
+        }
+    };
+
+    // ---- 6d. Names ----
+
+    /*
+     * Lowerer.prototype.reference
+     * R-NAME-1: a name read. A binding renamed by R-BLOCK-1 is read by its new
+     * name; a lexical binding read where it may not be initialized yet is checked
+     * against the TDZ sentinel (R-TDZ-1); a per-iteration binding is read from its
+     * environment object (R-LOOP-1); `arguments` inside an arrow is the enclosing
+     * function's (R-ARROW-2).
+     */
+    Lowerer.prototype.reference = function(node /*:object*/) /*:object*/ {
+        var binding = node.binding
+            , target;
+
+        if(binding == null) {
+            // R-STRICT-2: a strict function's arguments object is not linked to its
+            // parameters (§10.4.4.6), so it reads from an unlinked copy.
+            if(node.name === 'arguments' && (this.fn.isArrow || this.nonArrow().strict) && this.nonArrow().scope != null && this.nonArrow().scope.node.type !== 'Program')
+                return esId(this.argumentsAlias());
+
+            if(node.name === 'undefined')
+                return esId('undefined');
+
+            return esId(node.name);
+        }
+
+        target = this.bindingTarget(binding);
+
+        if(binding.isLexical() && this.needsTDZCheck(binding, node)) {
+            var name = this.temp();
+
+            this.release(1);
+
+            return esConditional(esBinary('===', esAssign(esId(name), target), this.runtime('UNINIT')), this.call('tdz', [esString(binding.name)]), esId(name));
+        }
+
+        return target;
+    };
+
+    /*
+     * Lowerer.prototype.bindingTarget
+     * Where a binding lives in the output: its var, or a property of its
+     * per-iteration environment object.
+     */
+    Lowerer.prototype.bindingTarget = function(binding /*:object*/) /*:object*/ {
+        if(binding.env != null)
+            return esMember(esId(binding.env), binding.output);
+
+        return esId(binding.output);
+    };
+
+    /*
+     * Lowerer.prototype.argumentsAlias
+     * R-ARROW-2: the enclosing function's `arguments`, aliased for arrows.
+     */
+    Lowerer.prototype.argumentsAlias = function() /*:string*/ {
+        var fn = this.nonArrow();
+
+        if(fn.argumentsName == null)
+            fn.argumentsName = this.fresh('arguments');
+
+        return fn.argumentsName;
+    };
+
+    /*
+     * Lowerer.prototype.thisValue
+     * R-ARROW-1: `this` inside an arrow is the enclosing function's; in strict
+     * functions R-STRICT-1 applies.
+     */
+    Lowerer.prototype.thisValue = function() /*:object*/ {
+        var fn = this.nonArrow();
+
+        if(fn !== this.fn || (fn.strict && fn.scope != null && fn.scope.node.type !== 'Program')) {
+            if(fn.thisName == null)
+                fn.thisName = this.fresh('this');
+
+            return esId(fn.thisName);
+        }
+
+        return { type: 'ThisExpression' };
+    };
+
+    /*
+     * Lowerer.prototype.needsTDZCheck
+     * R-TDZ-1: whether a read of a lexical binding can run before the binding is
+     * initialized. It cannot when the read is in the same function as the
+     * declaration, after the declaration's end, and the declaration is not in a
+     * switch case that the read's case could skip; or when it is inside a closure
+     * created (not hoisted) after the declaration's end.
+     */
+    Lowerer.prototype.needsTDZCheck = function(binding /*:object*/, node /*:object*/) /*:boolean*/ {
+        var declared = binding.declarationEnd
+            , readScope = node.scopeAt;
+
+        if(binding.kind === 'class-name')
+            return node.start < binding.scope.node.body.start;
+
+        if(declared == null)
+            declared = binding.declarationEnd = this.declarationEnd(binding);
+
+        if(node.start < declared)
+            return true;
+
+        if(binding.scope.kind === 'switch')
+            return true;
+
+        // Inside a closure: safe only when no function on the way from the read up
+        // to the binding's function is a hoisted declaration created earlier.
+        for(var scope = readScope.fn; scope != null && scope !== binding.scope.fn; scope = scope.parent != null ? scope.parent.fn : null) {
+            if(scope.node.type === 'FunctionDeclaration' && scope.node.start < declared)
+                return true;
+
+            if(scope.node.type === 'FunctionDeclaration' && (scope.parent == null || scope.parent.loop))
+                return true;
+
+            if(scope.node.start < declared)
+                return true;
+        }
+
+        return false;
+    };
+
+    /*
+     * Lowerer.prototype.declarationEnd
+     * Where a lexical binding becomes initialized: the end of its declarator (or
+     * class declaration).
+     */
+    Lowerer.prototype.declarationEnd = function(binding /*:object*/) /*:number*/ {
+        var node = binding.declarationNode;
+
+        return node != null ? node.end : binding.node.end;
+    };
+
+    // ---- 6e. Statements ----
+
+    /*
+     * Lowerer.prototype.statements
+     * Lowers a statement list into `out`. Function declarations come first, as in
+     * ES3 they are created on entry anyway; a sloppy block function that also
+     * names a var (Annex B) copies itself to that var where it was declared.
+     */
+    Lowerer.prototype.statements = function(list /*:Array*/, out /*:Array*/) /*:void*/ {
+        for(var index = 0; index < list.length; ++index)
+            this.statement(list[index], out);
+    };
+
+    /*
+     * Lowerer.prototype.statement
+     * One statement into zero or more ES3 statements.
+     */
+    Lowerer.prototype.statement = function(node /*:object*/, out /*:Array*/) /*:void*/ {
+        var lowered;
+
+        switch(node.type) {
+            case 'ExpressionStatement': {
+                out.push(esStatement(this.expression(node.expression, false), node))
+            } break;
+
+            case 'EmptyStatement': {
+                out.push(place({ type: 'EmptyStatement' }, node))
+            } break;
+
+            case 'DebuggerStatement': {
+                out.push(place({ type: 'DebuggerStatement' }, node))
+            } break;
+
+            case 'VariableDeclaration': {
+                this.declaration(node, out)
+            } break;
+
+            case 'FunctionDeclaration': {
+                this.functionDeclaration(node, out)
+            } break;
+
+            case 'ClassDeclaration': {
+                this.classDeclaration(node, out)
+            } break;
+
+            case 'BlockStatement': {
+                out.push(this.block(node))
+            } break;
+
+            case 'ReturnStatement': {
+                out.push(esReturn(node.argument != null ? this.expression(node.argument, true) : null, node))
+            } break;
+
+            case 'ThrowStatement': {
+                out.push(esThrow(this.expression(node.argument, true), node))
+            } break;
+
+            case 'BreakStatement':
+            case 'ContinueStatement': {
+                out.push(place({ type: node.type, label: node.label != null ? esId(node.label.name) : null }, node))
+            } break;
+
+            case 'IfStatement': {
+                out.push(esIf(this.expression(node.test, true), this.substatement(node.consequent), node.alternate != null ? this.substatement(node.alternate) : null, node))
+            } break;
+
+            case 'LabeledStatement': {
+                lowered = [];
+                this.statement(node.body, lowered);
+                out.push(place({ type: 'LabeledStatement', label: esId(node.label.name), body: lowered.length === 1 ? lowered[0] : esBlock(lowered) }, node));
+            } break;
+
+            case 'WhileStatement': {
+                out.push(this.loop(node, function(self) {
+                    return place({ type: 'WhileStatement', test: self.expression(node.test, true), body: self.loopBody(node.body, node) }, node);
+                }))
+            } break;
+
+            case 'DoWhileStatement': {
+                out.push(this.loop(node, function(self) {
+                    var body = self.loopBody(node.body, node);
+
+                    return place({ type: 'DoWhileStatement', body: body, test: self.expression(node.test, true) }, node);
+                }))
+            } break;
+
+            case 'ForStatement': {
+                this.forStatement(node, out)
+            } break;
+
+            case 'ForInStatement': {
+                this.forInStatement(node, out)
+            } break;
+
+            case 'ForOfStatement': {
+                this.forOfStatement(node, out)
+            } break;
+
+            case 'SwitchStatement': {
+                this.switchStatement(node, out)
+            } break;
+
+            case 'TryStatement': {
+                this.tryStatement(node, out)
+            } break;
+
+            case 'WithStatement': {
+                throw inputError(UnsupportedError, "'with' is not supported: name lookup through it would bypass the property layer (CONTRACT.md §5)", this.source, node.start, node.line, node.column);
+            } break;
+
+            case 'ImportDeclaration':
+            case 'ExportNamedDeclaration':
+            case 'ExportDefaultDeclaration':
+            case 'ExportAllDeclaration': {
+                this.moduleStatement(node, out)
+            } break;
+
+            default: {
+                throw internalError("lowering met an unknown statement: " + node.type);
+            } break;
+        } // :switch node.type
+    };
+
+    /*
+     * Lowerer.prototype.substatement
+     * The body of an if / label: one ES3 statement (a block when lowering made
+     * several, or when it is a declaration Annex B allows there).
+     */
+    Lowerer.prototype.substatement = function(node /*:object*/) /*:object*/ {
+        var out = [];
+
+        if(node.type === 'FunctionDeclaration')
+            node = { type: 'BlockStatement', body: [node], start: node.start, end: node.end, line: node.line, column: node.column, scope: null, annexIf: true };
+
+        this.statement(node, out);
+
+        return out.length === 1 ? out[0] : esBlock(out, node);
+    };
+
+    /*
+     * Lowerer.prototype.block
+     * R-BLOCK-2: a block's lexical bindings become vars of the function, their
+     * TDZ sentinels set on entry; its function declarations are created first.
+     */
+    Lowerer.prototype.block = function(node /*:object*/) /*:object*/ {
+        var out   = []
+            , scope = node.scope;
+
+        if(scope != null)
+            this.enterBlock(scope, out, node.body);
+        else if(node.annexIf)
+            this.hoistFunctions(node.body, out);
+
+        this.statements(this.withoutHoisted(node.body), out);
+
+        return esBlock(out, node);
+    };
+
+    /*
+     * Lowerer.prototype.enterBlock
+     * The entry work of a block scope: output names for its bindings, TDZ
+     * sentinels, a fresh per-iteration environment where closures capture them
+     * (R-LOOP-1), and its function declarations (R-BLOCK-3).
+     */
+    Lowerer.prototype.enterBlock = function(scope /*:object*/, out /*:Array*/, list /*:Array*/) /*:void*/ {
+        var env = null
+            , properties = [];
+
+        this.prepareScope(scope);
+
+        for(var key in scope.bindings) {
+            if(!own(scope.bindings, key))
+                continue;
+
+            var binding = scope.bindings[key];
+
+            if(binding.loopCaptured && (binding.isLexical() || binding.kind === 'catch')) {
+                if(env == null) {
+                    env = this.fresh('env');
+                    this.hoistVar(env);
+                }
+
+                binding.env = env;
+                properties.push({ type: 'ObjectProperty', key: esId(binding.output), value: binding.isLexical() ? this.runtime('UNINIT') : esUndefined(), computed: false, shorthand: false });
+            } else if(binding.isLexical()) {
+                this.hoistVar(binding.output);
+
+                if(this.anyTDZ(binding))
+                    out.push(esStatement(esAssign(esId(binding.output), this.runtime('UNINIT'))));
+                else if(binding.scope.loop || binding.kind === 'let')
+                    out.push(esStatement(esAssign(esId(binding.output), esUndefined())));
+            } else if(binding.blockFunction) {
+                this.hoistVar(binding.output);
+            }
+        }
+
+        if(env != null) {
+            out.push(esStatement(esAssign(esId(env), { type: 'ObjectExpression', properties: properties })));
+            scope.env = env;
+        }
+
+        this.hoistFunctions(list, out);
+    };
+
+    /*
+     * Lowerer.prototype.anyTDZ
+     * Whether any read of a lexical binding needs the TDZ check.
+     */
+    Lowerer.prototype.anyTDZ = function(binding /*:object*/) /*:boolean*/ {
+        for(var index = 0; index < binding.references.length; ++index)
+            if(this.needsTDZCheck(binding, binding.references[index]))
+                return true;
+
+        return false;
+    };
+
+    /*
+     * Lowerer.prototype.hoistFunctions
+     * R-BLOCK-3: function declarations in a block are created when the block is
+     * entered (§14.2.3), as assignments of function expressions — JScript would
+     * otherwise hoist them out of the block (block-function-hoist).
+     */
+    Lowerer.prototype.hoistFunctions = function(list /*:Array*/, out /*:Array*/) /*:void*/ {
+        for(var index = 0; index < list.length; ++index) {
+            var node = list[index];
+
+            if(node.type === 'FunctionDeclaration') {
+                var binding = node.id.binding
+                    , value   = this.functionValue(node, binding);
+
+                out.push(esStatement(esAssign(this.bindingTarget(binding), value), node));
+            }
+        }
+    };
+
+    /*
+     * Lowerer.prototype.withoutHoisted
+     * A block's statements minus the function declarations hoistFunctions made.
+     * An Annex B block function still copies itself to its function's var at the
+     * point of its declaration (§B.3.2.1).
+     */
+    Lowerer.prototype.withoutHoisted = function(list /*:Array*/) /*:Array*/ {
+        var out = [];
+
+        for(var index = 0; index < list.length; ++index) {
+            var node = list[index];
+
+            if(node.type !== 'FunctionDeclaration') {
+                out.push(node);
+            } else if(node.annexB != null) {
+                out.push({ type: 'ExpressionStatement', expression: { type: 'AnnexBCopy', from: node.id.binding, to: node.annexB }, start: node.start, end: node.end, line: node.line, column: node.column });
+            }
+        }
+
+        return out;
+    };
+
+    /*
+     * Lowerer.prototype.declaration
+     * var / let / const / using declarations. Lexical names were hoisted on block
+     * entry; here each declarator initializes its target (R-DECL-1). `let x;`
+     * with no initializer sets undefined, ending the TDZ.
+     */
+    Lowerer.prototype.declaration = function(node /*:object*/, out /*:Array*/) /*:void*/ {
+        var expressions = []
+            , index, declarator, value;
+
+        if(node.kind === 'using' || node.kind === 'await using') {
+            this.usingDeclaration(node, out);
+
+            return;
+        }
+
+        for(index = 0; index < node.declarations.length; ++index) {
+            declarator = node.declarations[index];
+
+            if(node.kind !== 'var' && declarator.id.type === 'Identifier')
+                declarator.id.binding.declarationNode = declarator;
+
+            if(declarator.init == null) {
+                if(node.kind === 'var')
+                    continue;
+
+                value = esUndefined();
+            } else {
+                value = this.namedValue(declarator.init, declarator.id);
+            }
+
+            if(node.kind !== 'var')
+                this.markDeclared(declarator.id, declarator);
+
+            expressions.push(this.bindPattern(declarator.id, value, node.kind !== 'var'));
+        }
+
+        if(node.kind === 'var') {
+            for(index = 0; index < node.declarations.length; ++index) {
+                var names = boundNamesOf(node.declarations[index].id, []);
+
+                for(var item = 0; item < names.length; ++item)
+                    if(names[item].binding != null && names[item].binding.env == null)
+                        this.declareVar(names[item].binding);
+            }
+        }
+
+        if(expressions.length)
+            out.push(esStatement(esSequence(expressions), node));
+    };
+
+    /*
+     * Lowerer.prototype.declareVar
+     * A `var` binding is declared once on its function's first line.
+     */
+    Lowerer.prototype.declareVar = function(binding /*:object*/) /*:void*/ {
+        if(binding.kind === 'param' || binding.scope.fn !== this.fn.scope)
+            return;
+
+        this.hoistVar(binding.output);
+    };
+
+    /*
+     * Lowerer.prototype.markDeclared
+     * Records each lexical name's declarator for the TDZ rule.
+     */
+    Lowerer.prototype.markDeclared = function(pattern /*:object*/, declarator /*:object*/) /*:void*/ {
+        var names = boundNamesOf(pattern, []);
+
+        for(var index = 0; index < names.length; ++index)
+            if(names[index].binding != null)
+                names[index].binding.declarationNode = declarator;
+    };
+
+    /*
+     * Lowerer.prototype.namedValue
+     * An initializer; an anonymous function or class gets the binding's name
+     * (§8.4 NamedEvaluation), so `.name` matches.
+     */
+    Lowerer.prototype.namedValue = function(init /*:object*/, id /*:object*/) /*:object*/ {
+        if(id.type === 'Identifier' && (init.type === 'ArrowFunctionExpression' || init.type === 'FunctionExpression' || init.type === 'ClassExpression') && init.id == null && !init.parenthesized)
+            return this.expression(init, true, id.name);
+
+        return this.expression(init, true);
+    };
+
+    // ---- 6f. Loops, switch, try ----
+
+    /*
+     * Lowerer.prototype.loop
+     * Builds a loop statement inside its loop scope (R-LOOP-1 envs for the head
+     * are set up by the specific loop forms).
+     */
+    Lowerer.prototype.loop = function(node /*:object*/, build /*:function*/) /*:object*/ {
+        if(node.scope != null)
+            this.prepareScope(node.scope);
+
+        return build(this);
+    };
+
+    /*
+     * Lowerer.prototype.loopBody
+     * A loop body as one ES3 statement, with `label` (from an enclosing labeled
+     * statement) moved onto the inner loop by the caller.
+     */
+    Lowerer.prototype.loopBody = function(node /*:object*/, loop /*:object*/) /*:object*/ {
+        var out = [];
+
+        this.statement(node, out);
+
+        return out.length === 1 ? out[0] : esBlock(out, node);
+    };
+
+    /*
+     * Lowerer.prototype.headEnv
+     * R-LOOP-1: when a closure captures a `let` of a loop head, the head's
+     * bindings live in an environment object; returns its name, or null.
+     */
+    Lowerer.prototype.headEnv = function(scope /*:object*/) /*:?string*/ {
+        var env = null;
+
+        for(var key in scope.bindings) {
+            if(!own(scope.bindings, key) || !scope.bindings[key].loopCaptured)
+                continue;
+
+            if(env == null) {
+                env = this.fresh('env');
+                this.hoistVar(env);
+            }
+
+            scope.bindings[key].env = env;
+        }
+
+        return env;
+    };
+
+    /*
+     * Lowerer.prototype.envCopy
+     * `env = { a: env.a, … }` — CreatePerIterationEnvironment (§14.7.4.4).
+     */
+    Lowerer.prototype.envCopy = function(scope /*:object*/, env /*:string*/) /*:object*/ {
+        var properties = [];
+
+        for(var key in scope.bindings)
+            if(own(scope.bindings, key) && scope.bindings[key].env === env)
+                properties.push({ type: 'ObjectProperty', key: esId(scope.bindings[key].output), value: esMember(esId(env), scope.bindings[key].output), computed: false, shorthand: false });
+
+        return esAssign(esId(env), { type: 'ObjectExpression', properties: properties });
+    };
+
+    /*
+     * Lowerer.prototype.envFresh
+     * `env = { a: UNINIT, … }` — a new environment for the head's bindings.
+     */
+    Lowerer.prototype.envFresh = function(scope /*:object*/, env /*:string*/) /*:object*/ {
+        var properties = [];
+
+        for(var key in scope.bindings)
+            if(own(scope.bindings, key) && scope.bindings[key].env === env)
+                properties.push({ type: 'ObjectProperty', key: esId(scope.bindings[key].output), value: this.runtime('UNINIT'), computed: false, shorthand: false });
+
+        return esAssign(esId(env), { type: 'ObjectExpression', properties: properties });
+    };
+
+    /*
+     * Lowerer.prototype.forStatement
+     * R-FOR-1: `for (init; test; update) body`. A lexical head becomes vars; when
+     * closures capture it, each iteration copies its environment before the
+     * update, as the spec does.
+     */
+    Lowerer.prototype.forStatement = function(node /*:object*/, out /*:Array*/) /*:void*/ {
+        var scope = node.scope
+            , init  = null
+            , update, env, head;
+
+        this.prepareScope(scope);
+        env  = this.headEnv(scope);
+        head = [];
+
+        if(node.init != null && node.init.type === 'VariableDeclaration') {
+            if(node.init.kind !== 'var') {
+                this.declareLexicalHead(scope, env);
+
+                if(env != null)
+                    head.push(this.envFresh(scope, env));
+            }
+
+            var lowered = [];
+
+            this.declaration(node.init, lowered);
+
+            if(lowered.length)
+                head.push(lowered[0].expression);
+
+            if(env != null)
+                head.push(this.envCopy(scope, env));
+        } else if(node.init != null) {
+            head.push(this.expression(node.init, false));
+        }
+
+        init   = head.length ? esSequence(head) : null;
+        update = node.update != null ? this.expression(node.update, false) : null;
+
+        if(env != null)
+            update = esSequence([this.envCopy(scope, env), update]);
+
+        out.push(place({
+            type: 'ForStatement'
+            , init: init
+            , test: node.test != null ? this.expression(node.test, true) : null
+            , update: update
+            , body: this.labeled(node, this.loopBody(node.body, node))
+        }, node));
+    };
+
+    /*
+     * Lowerer.prototype.declareLexicalHead
+     * Hoists the vars of a lexical loop head that has no environment object.
+     */
+    Lowerer.prototype.declareLexicalHead = function(scope /*:object*/, env /*:?string*/) /*:void*/ {
+        for(var key in scope.bindings)
+            if(own(scope.bindings, key) && scope.bindings[key].env == null)
+                this.hoistVar(scope.bindings[key].output);
+    };
+
+    /*
+     * Lowerer.prototype.labeled
+     * Placeholder hook: labels are applied by the LabeledStatement case.
+     */
+    Lowerer.prototype.labeled = function(node /*:object*/, body /*:object*/) /*:object*/ {
+        return body;
+    };
+
+    /*
+     * Lowerer.prototype.forHeadAssign
+     * The per-iteration assignment of a for-in / for-of head from `value`: a new
+     * declaration (with a fresh environment when captured) or an assignment to
+     * an existing target.
+     */
+    Lowerer.prototype.forHeadAssign = function(node /*:object*/, value /*:object*/, env /*:?string*/) /*:object*/ {
+        var left = node.left
+            , list = [];
+
+        if(left.type === 'VariableDeclaration') {
+            var declarator = left.declarations[0];
+
+            if(left.kind !== 'var') {
+                this.markDeclared(declarator.id, declarator);
+
+                if(env != null)
+                    list.push(this.envFresh(node.scope, env));
+            }
+
+            list.push(this.bindPattern(declarator.id, value, left.kind !== 'var'));
+
+            if(left.kind === 'var') {
+                var names = boundNamesOf(declarator.id, []);
+
+                for(var index = 0; index < names.length; ++index)
+                    if(names[index].binding != null)
+                        this.declareVar(names[index].binding);
+            }
+        } else {
+            list.push(this.assignPattern(left, value));
+        }
+
+        return esSequence(list);
+    };
+
+    /*
+     * Lowerer.prototype.forInStatement
+     * R-FOR-2: for-in walks the runtime's key list (spec order, enumerable keys
+     * only, CONTRACT.md D2) and skips keys deleted during the loop (§14.7.5.9).
+     */
+    Lowerer.prototype.forInStatement = function(node /*:object*/, out /*:Array*/) /*:void*/ {
+        var scope = node.scope
+            , keys, index, env, body, object;
+
+        this.prepareScope(scope);
+        env    = this.headEnv(scope);
+        this.declareLexicalHead(scope, env);
+        keys   = this.fresh('keys');
+        index  = this.fresh('i');
+        object = this.fresh('object');
+        this.hoistVar(keys);
+        this.hoistVar(index);
+        this.hoistVar(object);
+
+        out.push(esStatement(esSequence([
+            esAssign(esId(object), this.expression(node.right, true))
+            , esAssign(esId(keys), this.call('forInKeys', [esId(object)]))
+        ]), node));
+
+        body = [];
+        body.push(esIf(esUnary('!', this.call('hasKey', [esId(object), esMember(esId(keys), esId(index))])), place({ type: 'ContinueStatement', label: null }, null)));
+        body.push(esStatement(this.forHeadAssign(node, esMember(esId(keys), esId(index)), env)));
+        body.push(this.loopBody(node.body, node));
+
+        out.push(place({
+            type: 'ForStatement'
+            , init: esAssign(esId(index), esNumber(0))
+            , test: esBinary('<', esId(index), esMember(esId(keys), 'length'))
+            , update: { type: 'UpdateExpression', operator: '++', prefix: true, argument: esId(index) }
+            , body: esBlock(body)
+        }, node));
+    };
+
+    /*
+     * Lowerer.prototype.forOfStatement
+     * R-FOR-3: for-of runs the iterator protocol (§14.7.5.6, §7.4). The iterator
+     * is closed when the loop exits early (break, return, an outer continue) and
+     * on a throw from the body, but not when next() itself throws.
+     */
+    Lowerer.prototype.forOfStatement = function(node /*:object*/, out /*:Array*/) /*:void*/ {
+        var scope    = node.scope
+            , iterator = this.fresh('iterator')
+            , error    = this.fresh('error')
+            , label    = node.loopLabel
+            , env, body, loop;
+
+        if(node['await'])
+            return this.forAwaitStatement(node, out);
+
+        this.prepareScope(scope);
+        env = this.headEnv(scope);
+        this.declareLexicalHead(scope, env);
+        this.hoistVar(iterator);
+
+        body = [esStatement(this.forHeadAssign(node, esMember(esId(iterator), 'value'), env)), this.loopBody(node.body, node)];
+        loop = place({ type: 'WhileStatement', test: esCall(esMember(esId(iterator), 'step'), []), body: esBlock(body) }, node);
+
+        if(label != null)
+            loop = { type: 'LabeledStatement', label: esId(label), body: loop };
+
+        out.push(esStatement(esAssign(esId(iterator), this.call('iterator', [this.expression(node.right, true)])), node));
+        out.push({
+            type: 'TryStatement'
+            , block: esBlock([loop])
+            , handler: { type: 'CatchClause', param: esId(error), body: esBlock([esStatement(esCall(esMember(esId(iterator), 'abort'), [])), esThrow(esId(error))]) }
+            , finalizer: esBlock([esStatement(esCall(esMember(esId(iterator), 'close'), []))])
+            , synthetic: true
+        });
+    };
+
+    /*
+     * Lowerer.prototype.switchStatement
+     * R-SWITCH-1: the case clauses share one block scope, entered before the
+     * discriminant's cases are tested.
+     */
+    Lowerer.prototype.switchStatement = function(node /*:object*/, out /*:Array*/) /*:void*/ {
+        var cases = []
+            , entry = []
+            , all   = [];
+
+        for(var index = 0; index < node.cases.length; ++index)
+            all.push.apply(all, node.cases[index].consequent);
+
+        var discriminant = this.expression(node.discriminant, true);
+
+        this.enterBlock(node.scope, entry, all);
+        out.push.apply(out, entry);
+
+        clauses: for(index = 0; index < node.cases.length; ++index) {
+            var clause     = node.cases[index]
+                , consequent = [];
+
+            this.statements(this.withoutHoisted(clause.consequent), consequent);
+            cases.push(place({ type: 'SwitchCase', test: clause.test != null ? this.expression(clause.test, true) : null, consequent: consequent }, clause));
+        }
+
+        out.push(place({ type: 'SwitchStatement', discriminant: discriminant, cases: cases }, node));
+    };
+
+    /*
+     * Lowerer.prototype.tryStatement
+     * R-TRY-1: ES3 needs a catch parameter, so an omitted one gets a fresh name;
+     * a pattern parameter is destructured at the start of the catch body. The
+     * parameter keeps its renamed output name, since JScript would otherwise leak
+     * it into the enclosing function (catch-param-leak).
+     */
+    Lowerer.prototype.tryStatement = function(node /*:object*/, out /*:Array*/) /*:void*/ {
+        var handler = null
+            , param, body, scope;
+
+        if(node.handler != null) {
+            scope = node.handler.scope;
+            this.prepareScope(scope);
+            body  = [];
+            param = this.fresh('error');
+
+            if(node.handler.param != null && node.handler.param.type === 'Identifier' && node.handler.param.binding.env == null && !node.handler.param.binding.loopCaptured) {
+                param = node.handler.param.binding.output;
+            } else if(node.handler.param != null) {
+                this.enterBlock(scope, body, []);
+                body.push(esStatement(this.bindPattern(node.handler.param, esId(param), true)));
+            }
+
+            var inner = this.block(node.handler.body);
+
+            body.push.apply(body, inner.body);
+            handler = { type: 'CatchClause', param: esId(param), body: esBlock(body, node.handler.body) };
+        }
+
+        out.push(place({
+            type: 'TryStatement'
+            , block: this.block(node.block)
+            , handler: handler
+            , finalizer: node.finalizer != null ? this.block(node.finalizer) : null
+        }, node));
+    };
+
+    // ---- 6g. Functions ----
+
+    /*
+     * Lowerer.prototype.functionDeclaration
+     * A declaration at the top of a function or program stays a declaration
+     * (R-FN-1); one in a block was already created by hoistFunctions (R-BLOCK-3).
+     */
+    Lowerer.prototype.functionDeclaration = function(node /*:object*/, out /*:Array*/) /*:void*/ {
+        var binding = node.id.binding
+            , value;
+
+        if(binding.blockFunction || binding.env != null) {
+            out.push(esStatement(esAssign(this.bindingTarget(binding), this.functionValue(node, binding)), node));
+
+            return;
+        }
+
+        value = this.functionValue(node, binding);
+
+        if(value.type !== 'FunctionExpression' || node.generator || node.async) {
+            this.hoistVar(binding.output);
+            this.fn.prologue.push(esStatement(esAssign(esId(binding.output), value)));
+
+            return;
+        }
+
+        out.push(place({ type: 'FunctionDeclaration', id: esId(binding.output), params: value.params, body: value.body, generator: false, async: false }, node));
+    };
+
+    /*
+     * Lowerer.prototype.functionValue
+     * R-FN-2: any function (declaration, expression, arrow, method) as an ES3
+     * function expression. Parameters with defaults, rest, or patterns are read
+     * from `arguments` in the body, so `.length` stays the spec's count of
+     * parameters before the first default or rest (§15.1.5). Arrows are marked
+     * non-constructible (R-ARROW-3); generators and async functions are handed to
+     * the state-machine pass (6h) through runtime wrappers.
+     */
+    Lowerer.prototype.functionValue = function(node /*:object*/, binding /*:?object*/, kind /*:?string*/) /*:object*/ {
+        var scope   = node.scope
+            , isArrow = node.type === 'ArrowFunctionExpression'
+            , fn      = this.enterFunction(scope, isArrow)
+            , params  = []
+            , body    = []
+            , prologue = []
+            , simple  = true
+            , index, param, value, result;
+
+        fn.node = node;
+        fn.kind = kind || (isArrow ? 'arrow' : 'function');
+        this.prepareScope(scope);
+
+        params: for(index = 0; index < node.params.length; ++index) {
+            param = node.params[index];
+
+            if(simple && param.type === 'Identifier') {
+                params.push(esId(param.binding.output));
+
+                continue params;
+            }
+
+            simple = false;
+
+            // Parameters after the first default or rest are read from `arguments`.
+            if(param.type === 'RestElement') {
+                value = this.call('rest', [esId('arguments'), esNumber(index)]);
+                prologue.push(esStatement(this.bindPattern(param.argument, value, true)));
+
+                continue params;
+            }
+
+            if(param.type === 'AssignmentPattern' || params.length !== index) {
+                value = esConditional(esBinary('<', esNumber(index), esMember(esId('arguments'), 'length')), esMember(esId('arguments'), esNumber(index)), esUndefined());
+                prologue.push(esStatement(this.bindPattern(param, value, true)));
+
+                continue params;
+            }
+
+            // A pattern without a default still counts toward `.length`.
+            var name = this.fresh('param');
+
+            params.push(esId(name));
+            prologue.push(esStatement(this.bindPattern(param, esId(name), true)));
+        }
+
+        this.declareParamNames(node);
+
+        if(node.body.type === 'BlockStatement') {
+            this.enterFunctionBody(scope, body, node.body.body);
+            this.statements(this.withoutHoisted(node.body.body), body);
+        } else {
+            body.push(esReturn(this.expression(node.body, true), node.body));
+        }
+
+        result = esFunction(params, this.functionPrologue(fn).concat(prologue, body));
+        result.body.start = node.body.start;
+        result.body.end   = node.body.end;
+        result.body.line  = node.body.line;
+        this.exitFunction();
+
+        if(node.generator || node.async)
+            result = this.wrapCoroutine(result, node);
+
+        if(isArrow)
+            result = this.call('arrow', [result]);
+        else if(kind === 'method' || kind === 'getter' || kind === 'setter')
+            result = this.call('method', [result]);
+
+        return this.captureEnvs(result, node);
+    };
+
+    /*
+     * Lowerer.prototype.declareParamNames
+     * Parameters declared by patterns become vars of the function.
+     */
+    Lowerer.prototype.declareParamNames = function(node /*:object*/) /*:void*/ {
+        var simple = true;
+
+        for(var index = 0; index < node.params.length; ++index) {
+            var param = node.params[index];
+
+            if(simple && param.type === 'Identifier')
+                continue;
+
+            simple = false;
+
+            var names = boundNamesOf(param, []);
+
+            for(var item = 0; item < names.length; ++item)
+                if(names[item].binding.env == null)
+                    this.hoistVar(names[item].binding.output);
+        }
+    };
+
+    /*
+     * Lowerer.prototype.enterFunctionBody
+     * The function scope's own lexical bindings (TDZ sentinels, environments) and
+     * its function declarations, at the top of the body.
+     */
+    Lowerer.prototype.enterFunctionBody = function(scope /*:object*/, out /*:Array*/, list /*:Array*/) /*:void*/ {
+        for(var key in scope.bindings) {
+            if(!own(scope.bindings, key))
+                continue;
+
+            var binding = scope.bindings[key];
+
+            if(binding.isLexical()) {
+                this.hoistVar(binding.output);
+
+                if(this.anyTDZ(binding))
+                    out.push(esStatement(esAssign(esId(binding.output), this.runtime('UNINIT'))));
+            }
+        }
+
+        // Function declarations at the top of a function stay declarations; those
+        // not nested in blocks are handled where they appear.
+    };
+
+    /*
+     * Lowerer.prototype.captureEnvs
+     * R-LOOP-1: a closure created inside a loop that reads per-iteration bindings
+     * captures the current environment objects, by being created inside an
+     * immediately-called function that receives them.
+     */
+    Lowerer.prototype.captureEnvs = function(result /*:object*/, node /*:object*/) /*:object*/ {
+        var envs = []
+            , seen = {};
+
+        this.eachNode(node, function(inner) {
+            if(inner.type === 'Identifier' && inner.binding != null && inner.binding.env != null && !own(seen, inner.binding.env) && inner.binding.scope.fn !== node.scope) {
+                seen[inner.binding.env] = true;
+                envs.push(inner.binding.env);
+            }
+        });
+
+        if(!envs.length)
+            return result;
+
+        return esCall(esFunction(envs, [esReturn(result)]), (function() {
+            var args = [];
+
+            for(var index = 0; index < envs.length; ++index)
+                args.push(esId(envs[index]));
+
+            return args;
+        })());
+    };
+
+    /*
+     * Lowerer.prototype.wrapCoroutine
+     * Marks a lowered generator or async function for the state-machine pass.
+     */
+    Lowerer.prototype.wrapCoroutine = function(result /*:object*/, node /*:object*/) /*:object*/ {
+        result.generator = !!node.generator;
+        result.async     = !!node.async;
+
+        return result;
+    };
+
+    // ---- 6h. Patterns ----
+
+    /*
+     * Lowerer.prototype.bindPattern
+     * R-PAT-1: initializes a binding pattern from `value` (an ES3 expression that
+     * may be evaluated once). Returns one expression.
+     */
+    Lowerer.prototype.bindPattern = function(pattern /*:object*/, value /*:object*/, declaring /*:boolean*/) /*:object*/ {
+        return this.pattern(pattern, value, true, declaring);
+    };
+
+    /*
+     * Lowerer.prototype.assignPattern
+     * R-PAT-2: assigns a pattern from `value` (assignment targets may be members).
+     */
+    Lowerer.prototype.assignPattern = function(pattern /*:object*/, value /*:object*/) /*:object*/ {
+        return this.pattern(pattern, value, false, false);
+    };
+
+    /*
+     * Lowerer.prototype.pattern
+     * The shared work of R-PAT-1 / R-PAT-2:
+     *   name      → store (const and TDZ rules apply to assignments)
+     *   member    → property-layer write
+     *   a = d     → `(t = value) === undefined ? d : t`, then the target
+     *   { … }     → RequireObjectCoercible, then each key in order, rest last
+     *   [ … ]     → the iterator protocol, closed when not exhausted (§8.6.2)
+     */
+    Lowerer.prototype.pattern = function(pattern /*:object*/, value /*:object*/, binding /*:boolean*/, declaring /*:boolean*/) /*:object*/ {
+        var list = []
+            , index, temp, element, property, key, keys, rest, iterator;
+
+        switch(pattern.type) {
+            case 'Identifier': {
+                return this.storeName(pattern, value, declaring)
+            } break;
+
+            case 'MemberExpression': {
+                return this.memberWrite(pattern, value, true)
+            } break;
+
+            case 'AssignmentPattern': {
+                temp = this.temp();
+                list.push(esConditional(
+                    esBinary('===', esAssign(esId(temp), value), esUndefined())
+                    , this.pattern(pattern.left, this.defaultValue(pattern), binding, declaring)
+                    , this.pattern(pattern.left, esId(temp), binding, declaring)
+                ));
+                this.release(1);
+
+                return esSequence(list);
+            } break;
+
+            case 'ObjectPattern': {
+                temp = this.temp();
+                list.push(esAssign(esId(temp), this.call('coercible', [value])));
+                keys = [];
+
+                properties: for(index = 0; index < pattern.properties.length; ++index) {
+                    property = pattern.properties[index];
+
+                    if(property.type === 'RestElement') {
+                        rest = this.call('objectRest', [esId(temp), { type: 'ArrayExpression', elements: keys }]);
+                        list.push(this.pattern(property.argument, rest, binding, declaring));
+
+                        continue properties;
+                    }
+
+                    if(property.computed) {
+                        var keyTemp = this.temp();
+
+                        list.push(esAssign(esId(keyTemp), this.call('toKey', [this.expression(property.key, true)])));
+                        key = esId(keyTemp);
+                        keys.push(esId(keyTemp));
+                        list.push(this.pattern(property.value, this.memberRead(esId(temp), key, true), binding, declaring));
+                        this.release(1);
+
+                        continue properties;
+                    }
+
+                    key = this.propertyName(property.key);
+                    keys.push(esString(key));
+                    list.push(this.pattern(property.value, this.memberRead(esId(temp), key, false), binding, declaring));
+                }
+
+                list.push(esId(temp));
+                this.release(1);
+
+                return esSequence(list);
+            } break;
+
+            case 'ArrayPattern': {
+                iterator = this.temp();
+                list.push(esAssign(esId(iterator), this.call('iterator', [value])));
+
+                elements: for(index = 0; index < pattern.elements.length; ++index) {
+                    element = pattern.elements[index];
+
+                    if(element == null) {
+                        list.push(esCall(esMember(esId(iterator), 'step'), []));
+
+                        continue elements;
+                    }
+
+                    if(element.type === 'RestElement') {
+                        list.push(this.pattern(element.argument, esCall(esMember(esId(iterator), 'rest'), []), binding, declaring));
+
+                        continue elements;
+                    }
+
+                    list.push(this.pattern(element, esConditional(esCall(esMember(esId(iterator), 'step'), []), esMember(esId(iterator), 'value'), esUndefined()), binding, declaring));
+                }
+
+                list.push(esCall(esMember(esId(iterator), 'close'), []));
+                this.release(1);
+
+                return esSequence(list);
+            } break;
+
+            case 'RestElement': {
+                return this.pattern(pattern.argument, value, binding, declaring)
+            } break;
+
+            case 'CallExpression': {
+                // Node's behavior for `f() = …` (GRAMMAR.md §8): call, then throw.
+                return esSequence([this.expression(pattern, true), this.call('invalidTarget', [])]);
+            } break;
+        } // :switch pattern.type
+
+        return esSequence([this.expression(pattern, true), this.call('invalidTarget', [])]);
+    };
+
+    /*
+     * Lowerer.prototype.defaultValue
+     * The default of `name = default`, named after the binding when anonymous.
+     */
+    Lowerer.prototype.defaultValue = function(pattern /*:object*/) /*:object*/ {
+        return this.namedValue(pattern.right, pattern.left);
+    };
+
+    /*
+     * Lowerer.prototype.propertyName
+     * The string key of a non-computed property name.
+     */
+    Lowerer.prototype.propertyName = function(key /*:object*/) /*:string*/ {
+        if(key.type === 'Identifier')
+            return key.name;
+
+        if(key.type === 'StringLiteral')
+            return key.value;
+
+        if(key.type === 'NumericLiteral')
+            return numberKey(key.value);
+
+        if(key.type === 'BigIntLiteral')
+            return key.value;
+
+        throw internalError("unexpected property key " + key.type);
+    };
+
+    /*
+     * Lowerer.prototype.storeName
+     * R-NAME-2: writes a name. A const (or the inner class name) throws TypeError
+     * after the value is evaluated (§9.1.1.1.5); a TDZ name throws ReferenceError;
+     * in strict code an undeclared global throws ReferenceError (§6.2.5.6).
+     */
+    Lowerer.prototype.storeName = function(id /*:object*/, value /*:object*/, declaring /*:boolean*/) /*:object*/ {
+        var binding = id.binding;
+
+        if(binding == null) {
+            if(this.fn.strict)
+                return this.call('setGlobal', [esString(id.name), value]);
+
+            return esAssign(esId(id.name), value);
+        }
+
+        if(!declaring && (binding.kind === 'const' || binding.kind === 'class-name' || binding.kind === 'using'))
+            return esSequence([value, this.call('constWrite', [esString(binding.name)])]);
+
+        // The value is evaluated first; only then does the uninitialized binding
+        // throw (§13.15.2 step 1.e). Nothing but its declaration can initialize it.
+        if(!declaring && binding.isLexical() && this.needsTDZCheck(binding, id))
+            return esConditional(esBinary('===', this.bindingTarget(binding), this.runtime('UNINIT')), esSequence([value, this.call('tdz', [esString(binding.name)])]), esAssign(this.bindingTarget(binding), value));
+
+        return esAssign(this.bindingTarget(binding), value);
+    };
+
+    /*
+     * numberKey
+     * The property key a numeric literal key names (§7.1.12.1 Number::toString).
+     */
+    function numberKey(value /*:number*/) /*:string*/ {
+        return String(value);
+    }
+
+    // ---- 6i. The property layer ----
+
+    /*
+     * Lowerer.prototype.memberRead
+     * R-PROP-1: reads `object[key]` through the property layer (CONTRACT.md §8).
+     * `object` is an ES3 expression; `key` is a string or an ES3 key expression.
+     *   (t1 = object) instanceof Object
+     *       ? ((t2 = t1[key]) instanceof bl$A ? t2.read(t1) : t2)
+     *       : t1[key]
+     * Host objects and primitives take the native path; a computed read on a
+     * string goes through bl$.stringIndex (JScript's s[i] is undefined).
+     */
+    Lowerer.prototype.memberRead = function(object /*:object*/, key /*:any*/, computed /*:boolean*/) /*:object*/ {
+        var target = this.temp()
+            , value  = this.temp()
+            , keyTemp = null
+            , access, native, result;
+
+        if(computed && !this.isSimpleKey(key)) {
+            keyTemp = this.temp();
+            access  = esId(keyTemp);
+        } else {
+            access = computed ? key : key;
+        }
+
+        native = computed
+            ? esConditional(esBinary('==', esUnary('typeof', esId(target)), esString('string')), this.call('stringIndex', [esId(target), access]), esMember(esId(target), access))
+            : esMember(esId(target), access);
+
+        result = esSequence([
+            esAssign(esId(target), object)
+            , keyTemp != null ? esAssign(esId(keyTemp), key) : null
+            , esConditional(
+                esBinary('instanceof', esId(target), esId('Object'))
+                , esConditional(
+                    esBinary('instanceof', esAssign(esId(value), esMember(esId(target), access)), esId(this.prefix + 'A'))
+                    , esCall(esMember(esId(value), 'read'), [esId(target)])
+                    , esId(value)
+                )
+                , native
+            )
+        ]);
+
+        this.release(keyTemp != null ? 3 : 2);
+
+        return result;
+    };
+
+    /*
+     * Lowerer.prototype.isSimpleKey
+     * A key expression that is safe to evaluate more than once in the output
+     * text (only one copy runs): a literal or a temp.
+     */
+    Lowerer.prototype.isSimpleKey = function(key /*:object*/) /*:boolean*/ {
+        return key.type === 'StringLiteral' || key.type === 'NumericLiteral' || (key.type === 'Identifier' && key.name.slice(0, this.prefix.length) === this.prefix);
+    };
+
+    /*
+     * Lowerer.prototype.memberParts
+     * The lowered object and key of an ESX MemberExpression.
+     */
+    Lowerer.prototype.memberParts = function(node /*:object*/) /*:object*/ {
+        if(node.property.type === 'PrivateName')
+            return { object: this.expression(node.object, true), key: null, computed: false, privateName: node.property };
+
+        if(node.computed)
+            return { object: this.expression(node.object, true), key: this.expression(node.property, true), computed: true };
+
+        return { object: this.expression(node.object, true), key: node.property.name, computed: false };
+    };
+
+    /*
+     * Lowerer.prototype.memberWrite
+     * R-PROP-2: `object[key] = value` through the property layer. The object, the
+     * key and then the value are evaluated once, in that order; an accessor's
+     * setter is called with the object as `this` (strict code throws when there is
+     * none); otherwise the write is native. The expression's value is `value`.
+     */
+    Lowerer.prototype.memberWrite = function(node /*:object*/, value /*:object*/, used /*:boolean*/) /*:object*/ {
+        var parts, target, key, stored, marker, access, list;
+
+        if(node.object.type === 'Super')
+            return this.superWrite(node, value);
+
+        parts = this.memberParts(node);
+
+        if(parts.privateName != null)
+            return this.call('privSet', [parts.object, this.privateKey(parts.privateName), value]);
+
+        target = this.temp();
+        list   = [esAssign(esId(target), parts.object)];
+
+        if(parts.computed) {
+            key = this.temp();
+            list.push(esAssign(esId(key), parts.key));
+            access = esId(key);
+        } else {
+            access = parts.key;
+        }
+
+        stored = this.temp();
+        marker = this.temp();
+        list.push(esAssign(esId(stored), value));
+        list.push(esConditional(
+            esBinary('&&', esBinary('instanceof', esId(target), esId('Object')), esBinary('instanceof', esAssign(esId(marker), esMember(esId(target), access)), esId(this.prefix + 'A')))
+            , esCall(esMember(esId(marker), 'write'), [esId(target), esId(stored), esBoolean(this.fn.strict)])
+            , esAssign(esMember(esId(target), access), esId(stored))
+        ));
+
+        if(used)
+            list.push(esId(stored));
+
+        this.release(parts.computed ? 4 : 3);
+
+        return esSequence(list);
+    };
+
+    /*
+     * Lowerer.prototype.methodCall
+     * R-PROP-3: `object.m(args)`. The method is read once through the property
+     * layer before the arguments are evaluated, and called with the object as
+     * `this` through Function.prototype.call, so the callee is exactly the value
+     * read (§13.3.6.2). A host object (COM) is called natively instead: its
+     * methods can only be invoked directly (com-guard.js).
+     */
+    Lowerer.prototype.methodCall = function(callee /*:object*/, args /*:Array*/) /*:object*/ {
+        var parts, target, method, marker, access, list, lowered, native, key;
+
+        if(callee.object.type === 'Super')
+            return esCall(esMember(esId(this.prefix + 'C'), 'call'), [this.superRead(callee)].concat([this.thisValue()], this.argumentList(args)));
+
+        parts = this.memberParts(callee);
+
+        if(parts.privateName != null) {
+            target = this.temp();
+            lowered = esSequence([
+                esAssign(esId(target), parts.object)
+                , esCall(esMember(esId(this.prefix + 'C'), 'call'), [this.call('privGet', [esId(target), this.privateKey(parts.privateName)]), esId(target)].concat(this.argumentList(args)))
+            ]);
+            this.release(1);
+
+            return lowered;
+        }
+
+        if(this.hasSpread(args))
+            return this.spreadMethodCall(parts, args);
+
+        target = this.temp();
+        method = this.temp();
+        marker = this.temp();
+        list   = [esAssign(esId(target), parts.object)];
+
+        if(parts.computed) {
+            key = this.temp();
+            list.push(esAssign(esId(key), parts.key));
+            access = esId(key);
+        } else {
+            access = parts.key;
+        }
+
+        list.push(esAssign(esId(method), esConditional(
+            esBinary('instanceof', esId(target), esId('Object'))
+            , esConditional(esBinary('instanceof', esAssign(esId(marker), esMember(esId(target), access)), esId(this.prefix + 'A')), esCall(esMember(esId(marker), 'read'), [esId(target)]), esId(marker))
+            , esId(this.prefix + 'H')
+        )));
+
+        lowered = this.argumentsOnce(args);
+        list.push.apply(list, lowered.setup);
+        native = esCall(esMember(esId(target), access), lowered.values);
+        list.push(esConditional(
+            esBinary('===', esId(method), esId(this.prefix + 'H'))
+            , native
+            , esCall(esMember(esId(this.prefix + 'C'), 'call'), [esId(method), esId(target)].concat(lowered.values))
+        ));
+
+        this.release(lowered.temps + (parts.computed ? 4 : 3));
+
+        return esSequence(list);
+    };
+
+    /*
+     * Lowerer.prototype.argumentsOnce
+     * Lowered arguments that may appear in two branches of the output: simple
+     * ones are used as they are; others are evaluated into temps first, in order,
+     * so the text never grows with nesting.
+     */
+    Lowerer.prototype.argumentsOnce = function(args /*:Array*/) /*:object*/ {
+        var setup  = []
+            , values = []
+            , temps  = 0
+            , all    = true
+            , lowered = [];
+
+        for(var index = 0; index < args.length; ++index) {
+            lowered.push(this.expression(args[index], true));
+
+            if(!this.isCheap(lowered[index]))
+                all = false;
+        }
+
+        if(all)
+            return { setup: setup, values: lowered, temps: 0 };
+
+        for(index = 0; index < lowered.length; ++index) {
+            var name = this.temp();
+
+            ++temps;
+            setup.push(esAssign(esId(name), lowered[index]));
+            values.push(esId(name));
+        }
+
+        return { setup: setup, values: values, temps: temps };
+    };
+
+    /*
+     * Lowerer.prototype.isCheap
+     * An ES3 expression small enough and free enough of effects to copy into both
+     * branches of a guard: literals, names, `this`.
+     */
+    Lowerer.prototype.isCheap = function(node /*:object*/) /*:boolean*/ {
+        return node.type === 'Identifier' || node.type === 'StringLiteral' || node.type === 'NumericLiteral' || node.type === 'BooleanLiteral' || node.type === 'NullLiteral' || node.type === 'ThisExpression' || (node.type === 'UnaryExpression' && node.operator === 'void');
+    };
+
+    /*
+     * Lowerer.prototype.hasSpread
+     */
+    Lowerer.prototype.hasSpread = function(args /*:Array*/) /*:boolean*/ {
+        for(var index = 0; index < args.length; ++index)
+            if(args[index].type === 'SpreadElement')
+                return true;
+
+        return false;
+    };
+
+    /*
+     * Lowerer.prototype.argumentList
+     * Lowered arguments without spread.
+     */
+    Lowerer.prototype.argumentList = function(args /*:Array*/) /*:Array*/ {
+        var out = [];
+
+        for(var index = 0; index < args.length; ++index)
+            out.push(this.expression(args[index], true));
+
+        return out;
+    };
+
+    /*
+     * Lowerer.prototype.spreadArray
+     * R-SPREAD-1: an argument or element list with spread, as one array built in
+     * order: plain items are pushed, spread items iterated (§13.2.4.1).
+     */
+    Lowerer.prototype.spreadArray = function(items /*:Array*/) /*:object*/ {
+        var array = this.temp()
+            , list  = [esAssign(esId(array), { type: 'ArrayExpression', elements: [] })];
+
+        for(var index = 0; index < items.length; ++index) {
+            var item = items[index];
+
+            if(item == null)
+                list.push({ type: 'UpdateExpression', operator: '++', prefix: false, argument: esMember(esId(array), 'length') });
+            else if(item.type === 'SpreadElement')
+                list.push(this.call('spreadInto', [esId(array), this.expression(item.argument, true)]));
+            else
+                list.push(esCall(esMember(esId(array), 'push'), [this.expression(item, true)]));
+        }
+
+        list.push(esId(array));
+        this.release(1);
+
+        return esSequence(list);
+    };
+
+    /*
+     * Lowerer.prototype.spreadMethodCall
+     * `object.m(...args)`: the method read, then the argument array, then
+     * Function.prototype.apply (or a host call for COM objects).
+     */
+    Lowerer.prototype.spreadMethodCall = function(parts /*:object*/, args /*:Array*/) /*:object*/ {
+        var target = this.temp()
+            , method = this.temp()
+            , key    = parts.computed ? this.temp() : null
+            , result;
+
+        result = esSequence([
+            esAssign(esId(target), parts.object)
+            , key != null ? esAssign(esId(key), parts.key) : null
+            , esAssign(esId(method), esConditional(esBinary('instanceof', esId(target), esId('Object')), this.memberRead(esId(target), key != null ? esId(key) : parts.key, parts.computed), esId(this.prefix + 'H')))
+            , this.call('applyMethod', [esId(method), esId(target), key != null ? esId(key) : esString(parts.key), this.spreadArray(args)])
+        ]);
+
+        this.release(key != null ? 3 : 2);
+
+        return result;
+    };
+
+    // ---- 6j. Expressions ----
+
+    /*
+     * Lowerer.prototype.expression
+     * One ESX expression as an ES3 expression. `used` is false when the value is
+     * discarded; `name` is the binding name for NamedEvaluation of anonymous
+     * functions and classes.
+     */
+    Lowerer.prototype.expression = function(node /*:object*/, used /*:boolean*/, name /*:?string*/) /*:object*/ {
+        var temp, list, index;
+
+        switch(node.type) {
+            case 'Identifier': {
+                return this.reference(node)
+            } break;
+
+            case 'ThisExpression': {
+                return this.thisValue()
+            } break;
+
+            case 'NullLiteral': {
+                return esNull()
+            } break;
+
+            case 'BooleanLiteral': {
+                return esBoolean(node.value)
+            } break;
+
+            case 'NumericLiteral': {
+                return { type: 'NumericLiteral', value: node.value, raw: node.form === 'legacy-octal' && !this.fn.strict ? node.raw : (node.raw != null && node.raw.indexOf('_') < 0 && /^(0[xX][0-9a-fA-F]+|[0-9.eE+-]+)$/.test(node.raw) ? node.raw : null) }
+            } break;
+
+            case 'StringLiteral': {
+                return { type: 'StringLiteral', value: node.value, raw: node.raw, rawString: node.rawString }
+            } break;
+
+            case 'BigIntLiteral': {
+                // R-BIGINT-1: BigInt values are interned runtime objects (CONTRACT.md D5).
+                return this.call('bigint', [esString(node.value)])
+            } break;
+
+            case 'RegExpLiteral': {
+                return this.regexLiteral(node)
+            } break;
+
+            case 'TemplateLiteral': {
+                return this.templateLiteral(node)
+            } break;
+
+            case 'TaggedTemplateExpression': {
+                return this.taggedTemplate(node)
+            } break;
+
+            case 'ArrayExpression': {
+                return this.arrayLiteral(node)
+            } break;
+
+            case 'ObjectExpression': {
+                return this.objectLiteral(node)
+            } break;
+
+            case 'FunctionExpression':
+            case 'ArrowFunctionExpression': {
+                return this.functionExpression(node, name)
+            } break;
+
+            case 'ClassExpression': {
+                return this.classValue(node, name)
+            } break;
+
+            case 'SequenceExpression': {
+                list = [];
+
+                for(index = 0; index < node.expressions.length; ++index)
+                    list.push(this.expression(node.expressions[index], index === node.expressions.length - 1 ? used : false));
+
+                return esSequence(list);
+            } break;
+
+            case 'UnaryExpression': {
+                return this.unary(node)
+            } break;
+
+            case 'UpdateExpression': {
+                return this.update(node, used)
+            } break;
+
+            case 'BinaryExpression': {
+                return this.binary(node)
+            } break;
+
+            case 'LogicalExpression': {
+                return this.logical(node)
+            } break;
+
+            case 'ConditionalExpression': {
+                return esConditional(this.expression(node.test, true), this.expression(node.consequent, used), this.expression(node.alternate, used))
+            } break;
+
+            case 'AssignmentExpression': {
+                return this.assignment(node, used)
+            } break;
+
+            case 'MemberExpression': {
+                if(node.object.type === 'Super')
+                    return this.superRead(node);
+
+                if(node.property.type === 'PrivateName')
+                    return this.call('privGet', [this.expression(node.object, true), this.privateKey(node.property)]);
+
+                var parts = this.memberParts(node);
+
+                return this.memberRead(parts.object, parts.key, parts.computed);
+            } break;
+
+            case 'OptionalMemberExpression':
+            case 'OptionalCallExpression': {
+                return this.optionalChain(node)
+            } break;
+
+            case 'CallExpression': {
+                return this.callExpression(node)
+            } break;
+
+            case 'NewExpression': {
+                return this.newExpression(node)
+            } break;
+
+            case 'YieldExpression': {
+                return { type: 'YieldExpression', argument: node.argument != null ? this.expression(node.argument, true) : null, delegate: node.delegate }
+            } break;
+
+            case 'AwaitExpression': {
+                return { type: 'AwaitExpression', argument: this.expression(node.argument, true) }
+            } break;
+
+            case 'MetaProperty': {
+                return this.metaProperty(node)
+            } break;
+
+            case 'ImportExpression': {
+                return this.call('importDynamic', [this.expression(node.source, true)])
+            } break;
+
+            case 'TopicReference': {
+                return esId(this.topic)
+            } break;
+
+            case 'AnnexBCopy': {
+                return esAssign(esId(node.to.output), this.bindingTarget(node.from))
+            } break;
+
+            case 'LoweredValue':
+            case 'LoweredArgument': {
+                return node.value
+            } break;
+
+            case 'DotAssignBase': {
+                return this.dotBase
+            } break;
+        } // :switch node.type
+
+        throw internalError("lowering met an unknown expression: " + node.type);
+    };
+
+    /*
+     * Lowerer.prototype.functionExpression
+     * R-FN-3: a function or arrow expression. A named function expression's name
+     * is visible only inside it; JScript would leak it (nfe-leak), so when the
+     * body uses the name, the function is created inside a small wrapper that
+     * declares it.
+     */
+    Lowerer.prototype.functionExpression = function(node /*:object*/, name /*:?string*/) /*:object*/ {
+        var value, binding;
+
+        if(node.type === 'FunctionExpression' && node.id != null) {
+            binding = node.id.binding;
+            this.prepareScope(node.nameScope);
+            value = this.functionValue(node, binding);
+
+            if(binding != null && binding.references.length) {
+                binding.output = this.fresh('self');
+
+                return esCall(esFunction([], [esVar([esDeclarator(binding.output, this.functionValue(node, binding))]), esReturn(esId(binding.output))]), []);
+            }
+
+            return value;
+        }
+
+        return this.functionValue(node, null);
+    };
+
+    /*
+     * Lowerer.prototype.regexLiteral
+     * R-REGEX-1: a pattern whose flags and features ES3 has is emitted as written.
+     * Other features raise UnsupportedError until their lowering exists
+     * (CONTRACT.md §5).
+     */
+    Lowerer.prototype.regexLiteral = function(node /*:object*/) /*:object*/ {
+        var features = node.info.features;
+
+        if(/[^gim]/.test(node.flags) || features.namedGroups || features.lookbehind || features.properties || features.modifiers || features.unicodeSets)
+            throw inputError(UnsupportedError, "This regular expression uses a feature ES3 cannot express yet (flags '" + node.flags + "')", this.source, node.start, node.line, node.column);
+
+        return { type: 'RegExpLiteral', pattern: node.pattern, flags: node.flags };
+    };
+
+    /*
+     * Lowerer.prototype.templateLiteral
+     * R-TPL-1: `a${x}b` is "a" + ToString(x) + "b" — ToString, not the `+`
+     * operator's ToPrimitive with no hint (§13.2.8.6).
+     */
+    Lowerer.prototype.templateLiteral = function(node /*:object*/) /*:object*/ {
+        var result = esString(node.quasis[0].value.cooked);
+
+        for(var index = 0; index < node.expressions.length; ++index) {
+            result = esBinary('+', result, this.call('toString', [this.expression(node.expressions[index], true)]));
+
+            if(node.quasis[index + 1].value.cooked.length)
+                result = esBinary('+', result, esString(node.quasis[index + 1].value.cooked));
+        }
+
+        return result;
+    };
+
+    /*
+     * Lowerer.prototype.taggedTemplate
+     * R-TPL-2: the tag is called with the call site's template object, created
+     * once and reused on every evaluation of that site (§13.2.8.4), then the
+     * substitution values.
+     */
+    Lowerer.prototype.taggedTemplate = function(node /*:object*/) /*:object*/ {
+        var site    = this.fresh('template')
+            , cooked  = []
+            , raw     = []
+            , args;
+
+        for(var index = 0; index < node.quasi.quasis.length; ++index) {
+            var value = node.quasi.quasis[index].value;
+
+            cooked.push(value.cooked == null ? esUndefined() : esString(value.cooked));
+            raw.push(esString(value.raw));
+        }
+
+        this.programVar(site);
+        args = [{ type: 'SpreadPlaceholder', value: esBinary('||', esId(site), esAssign(esId(site), this.call('template', [{ type: 'ArrayExpression', elements: cooked }, { type: 'ArrayExpression', elements: raw }]))) }];
+
+        return this.callExpression({ type: 'CallExpression', callee: node.tag, arguments: [{ type: 'LoweredArgument', value: args[0].value }].concat(node.quasi.expressions) });
+    };
+
+    /*
+     * Lowerer.prototype.programVar
+     * A var declared on the program's first line (template sites).
+     */
+    Lowerer.prototype.programVar = function(name /*:string*/) /*:void*/ {
+        var fn = this.fn;
+
+        while(fn.outer != null)
+            fn = fn.outer;
+
+        fn.vars.push(name);
+    };
+
+    /*
+     * Lowerer.prototype.arrayLiteral
+     * R-ARRAY-1: without spread or trailing holes the literal stays as written;
+     * otherwise it is built in order (R-SPREAD-1), which also keeps a trailing
+     * hole from changing the length under JScript (array-trailing-comma).
+     */
+    Lowerer.prototype.arrayLiteral = function(node /*:object*/) /*:object*/ {
+        var elements = []
+            , last     = node.elements.length ? node.elements[node.elements.length - 1] : undefined;
+
+        if(this.hasSpread(node.elements) || last === null)
+            return this.spreadArray(node.elements);
+
+        for(var index = 0; index < node.elements.length; ++index)
+            elements.push(node.elements[index] == null ? null : this.expression(node.elements[index], true));
+
+        return { type: 'ArrayExpression', elements: elements };
+    };
+
+    /*
+     * Lowerer.prototype.objectLiteral
+     * R-OBJ-1: a literal of plain `key: value` properties stays a literal; one
+     * with computed keys, shorthand methods, accessors, spread or __proto__ is
+     * built step by step on a fresh object, in source order (§13.2.5.4).
+     */
+    Lowerer.prototype.objectLiteral = function(node /*:object*/) /*:object*/ {
+        var simple = true
+            , properties = []
+            , index, property;
+
+        for(index = 0; index < node.properties.length; ++index) {
+            property = node.properties[index];
+
+            if(property.type !== 'ObjectProperty' || property.computed || (!property.shorthand && this.propertyName(property.key) === '__proto__'))
+                simple = false;
+        }
+
+        if(simple) {
+            for(index = 0; index < node.properties.length; ++index) {
+                property = node.properties[index];
+                properties.push({ type: 'ObjectProperty', key: this.keyNode(this.propertyName(property.key)), value: this.namedValue(property.value, property.key), computed: false, shorthand: false });
+            }
+
+            return { type: 'ObjectExpression', properties: properties };
+        }
+
+        return this.objectSteps(node);
+    };
+
+    /*
+     * Lowerer.prototype.keyNode
+     * An ES3 object-literal key for a property name.
+     */
+    Lowerer.prototype.keyNode = function(name /*:string*/) /*:object*/ {
+        return esString(name);
+    };
+
+    /*
+     * Lowerer.prototype.objectSteps
+     * Builds an object literal on a fresh object. Methods whose bodies use
+     * `super` get the object as their home (a var, since closures keep it).
+     */
+    Lowerer.prototype.objectSteps = function(node /*:object*/) /*:object*/ {
+        var object = this.fresh('object')
+            , list   = [esAssign(esId(object), { type: 'ObjectExpression', properties: [] })]
+            , savedHome = this.home
+            , index, property, key, value;
+
+        this.hoistVar(object);
+        this.home = { object: esId(object), isStatic: false, literal: true };
+
+        steps: for(index = 0; index < node.properties.length; ++index) {
+            property = node.properties[index];
+
+            if(property.type === 'SpreadElement') {
+                list.push(this.call('copyData', [esId(object), this.expression(property.argument, true), esNull()]));
+
+                continue steps;
+            }
+
+            key = property.computed ? this.call('toKey', [this.expression(property.key, true)]) : esString(this.propertyName(property.key));
+
+            if(property.type === 'ObjectMethod') {
+                value = this.functionValue(property, null, property.kind === 'get' ? 'getter' : property.kind === 'set' ? 'setter' : 'method');
+
+                if(property.kind === 'get' || property.kind === 'set')
+                    list.push(this.call('defineAccessor', [esId(object), key, property.kind === 'get' ? value : esNull(), property.kind === 'set' ? value : esNull(), esBoolean(true)]));
+                else
+                    list.push(this.call('defineData', [esId(object), key, value]));
+
+                continue steps;
+            }
+
+            if(!property.computed && !property.shorthand && this.propertyName(property.key) === '__proto__') {
+                list.push(esAssign(esId(object), this.call('withPrototype', [esId(object), this.expression(property.value, true)])));
+
+                continue steps;
+            }
+
+            list.push(this.call('defineData', [esId(object), key, property.computed ? this.expression(property.value, true) : this.namedValue(property.value, property.key)]));
+        }
+
+        this.home = savedHome;
+        list.push(esId(object));
+
+        return esSequence(list);
+    };
+
+    /*
+     * Lowerer.prototype.unary
+     * R-UNARY-1: typeof reports Symbols and BigInts (CONTRACT.md D6 covers native
+     * code); typeof of an undeclared name stays native, so it does not throw.
+     * delete of a member is native (accessor markers are ordinary properties).
+     */
+    Lowerer.prototype.unary = function(node /*:object*/) /*:object*/ {
+        var argument = node.argument
+            , temp, result;
+
+        if(node.operator === 'typeof') {
+            if(argument.type === 'Identifier' && argument.binding == null) {
+                temp = this.temp();
+                result = esConditional(esBinary('==', esAssign(esId(temp), esUnary('typeof', esId(argument.name))), esString('object')), this.call('typeOf', [esId(argument.name)]), esId(temp));
+                this.release(1);
+
+                return result;
+            }
+
+            return this.call('typeOf', [this.expression(argument, true)]);
+        }
+
+        if(node.operator === 'delete') {
+            if(argument.type === 'MemberExpression' && argument.object.type !== 'Super') {
+                var parts = this.memberParts(argument);
+
+                return esUnary('delete', esMember(parts.object, parts.computed ? parts.key : parts.key));
+            }
+
+            if(argument.type === 'MemberExpression')
+                return esSequence([this.thisValue(), this.call('superDelete', [])]);
+
+            if(argument.type === 'OptionalMemberExpression')
+                return this.optionalChain(argument, true);
+
+            if(argument.type === 'Identifier')
+                return esUnary('delete', this.reference(argument));
+
+            return esSequence([this.expression(argument, false), esBoolean(true)]);
+        }
+
+        return esUnary(node.operator, this.expression(argument, true));
+    };
+
+    /*
+     * Lowerer.prototype.update
+     * R-UPDATE-1: ++ / -- read the target once, convert to a number, and write
+     * back through the same rules as assignment; postfix yields the old number.
+     */
+    Lowerer.prototype.update = function(node /*:object*/, used /*:boolean*/) /*:object*/ {
+        var argument = node.argument
+            , delta    = node.operator === '++' ? '+' : '-'
+            , old      = this.temp()
+            , result, parts, target, key;
+
+        if(argument.type === 'Identifier') {
+            result = esSequence([
+                esAssign(esId(old), esUnary('+', this.reference(argument)))
+                , this.storeName(argument, esBinary(delta, esId(old), esNumber(1)), false)
+                , node.prefix ? null : esId(old)
+            ]);
+            this.release(1);
+
+            return result;
+        }
+
+        if(argument.type === 'CallExpression')
+            return esSequence([this.expression(argument, true), this.call('invalidTarget', [])]);
+
+        parts  = argument.object.type === 'Super' || argument.property.type === 'PrivateName' ? null : this.memberParts(argument);
+        target = this.temp();
+        key    = this.temp();
+
+        if(parts == null) {
+            this.release(3);
+
+            return this.assignment({ type: 'AssignmentExpression', operator: node.operator === '++' ? '+=' : '-=', left: argument, right: { type: 'NumericLiteral', value: 1, raw: '1' }, prefixUpdate: node.prefix }, used);
+        }
+
+        result = esSequence([
+            esAssign(esId(target), parts.object)
+            , esAssign(esId(key), parts.computed ? parts.key : esString(parts.key))
+            , esAssign(esId(old), esUnary('+', this.memberRead(esId(target), esId(key), true)))
+            , this.memberWrite({ type: 'MemberExpression', object: { type: 'LoweredValue', value: esId(target) }, property: { type: 'LoweredValue', value: esId(key) }, computed: true }, esBinary(delta, esId(old), esNumber(1)), !node.prefix ? false : used)
+            , node.prefix ? null : esId(old)
+        ]);
+        this.release(3);
+
+        return result;
+    };
+
+    /*
+     * Lowerer.prototype.binary
+     * R-BINARY-1: ES3 operators stay; `**` uses the captured Math.pow (the same
+     * Number::exponentiate, §6.1.6.1.3); `|>` binds its topic (R-PIPE-1);
+     * `#x in o` is a private brand check.
+     */
+    Lowerer.prototype.binary = function(node /*:object*/) /*:object*/ {
+        var savedTopic, topic, result;
+
+        if(node.operator === '**')
+            return this.call('pow', [this.expression(node.left, true), this.expression(node.right, true)]);
+
+        if(node.operator === '|>') {
+            // R-PIPE-1: evaluate the head once into the topic, then the body.
+            topic      = this.temp();
+            savedTopic = this.topic;
+            result     = esAssign(esId(topic), this.expression(node.left, true));
+            this.topic = topic;
+            result     = esSequence([result, this.expression(node.right, true)]);
+            this.topic = savedTopic;
+            this.release(1);
+
+            return result;
+        }
+
+        if(node.operator === 'in' && node.left.type === 'PrivateName')
+            return this.call('privHas', [this.expression(node.right, true), this.privateKey(node.left)]);
+
+        return esBinary(node.operator, this.expression(node.left, true), this.expression(node.right, true));
+    };
+
+    /*
+     * Lowerer.prototype.logical
+     * R-LOGIC-1: && and || stay; `a ?? b` is `(t = a) != null ? t : b`, short-
+     * circuit like the spec (§13.13.1). With "use nan-nullish", NaN counts too.
+     */
+    Lowerer.prototype.logical = function(node /*:object*/) /*:object*/ {
+        var temp, result, test;
+
+        if(node.operator !== '??')
+            return esBinary(node.operator, this.expression(node.left, true), this.expression(node.right, true));
+
+        temp = this.temp();
+        test = esBinary('!=', esAssign(esId(temp), this.expression(node.left, true)), esNull());
+
+        if(this.flags.use['nan-nullish'])
+            test = esBinary('&&', test, esBinary('===', esId(temp), esId(temp)));
+
+        result = esConditional(test, esId(temp), this.expression(node.right, true));
+
+        return result;
+    };
+
+    /*
+     * Lowerer.prototype.assignment
+     * R-ASSIGN-1: `=` with a name, member, or pattern target; compound operators
+     * read the target once and write back; `&&=` `||=` `??=` assign only when they
+     * must (§13.15.2); `.=` continues a chain from the target's value (R-DOT-1).
+     */
+    Lowerer.prototype.assignment = function(node /*:object*/, used /*:boolean*/) /*:object*/ {
+        var left     = node.left
+            , operator = node.operator
+            , binaryOp, read, write, target, key, temp, result, parts;
+
+        if(operator === '=') {
+            if(left.type === 'ObjectPattern' || left.type === 'ArrayPattern') {
+                temp   = this.temp();
+                result = esSequence([esAssign(esId(temp), this.expression(node.right, true)), this.assignPattern(left, esId(temp)), used ? esId(temp) : null]);
+                this.release(1);
+
+                return result;
+            }
+
+            if(left.type === 'Identifier')
+                return this.storeName(left, this.namedValue(node.right, left), false);
+
+            if(left.type === 'CallExpression')
+                return esSequence([this.expression(left, true), this.call('invalidTarget', [])]);
+
+            return this.memberWrite(left, this.expression(node.right, true), used);
+        }
+
+        if(left.type === 'CallExpression')
+            return esSequence([this.expression(left, true), this.call('invalidTarget', [])]);
+
+        // Compound forms: obtain a reader and a writer for the target, evaluated once.
+        if(left.type === 'Identifier') {
+            read  = this.reference(left);
+            write = function(self, value) {
+                return self.storeName(left, value, false);
+            };
+        } else if(left.object.type === 'Super' || left.property.type === 'PrivateName') {
+            var objectTemp = this.temp();
+
+            parts = left.object.type === 'Super' ? null : { object: this.expression(left.object, true) };
+            read  = left.object.type === 'Super'
+                ? this.superRead(left)
+                : esSequence([esAssign(esId(objectTemp), parts.object), this.call('privGet', [esId(objectTemp), this.privateKey(left.property)])]);
+            write = function(self, value) {
+                return left.object.type === 'Super'
+                    ? self.superWrite(left, value)
+                    : self.call('privSet', [esId(objectTemp), self.privateKey(left.property), value]);
+            };
+        } else {
+            parts  = this.memberParts(left);
+            target = this.temp();
+            key    = this.temp();
+
+            // The object and key are evaluated once, before the read and the write
+            // (memberPrefix is placed ahead of the whole result below).
+            var memberPrefix = esSequence([esAssign(esId(target), parts.object), esAssign(esId(key), parts.computed ? parts.key : esString(parts.key))]);
+
+            read  = this.memberRead(esId(target), esId(key), true);
+            write = function(self, value) {
+                return self.memberWrite({ type: 'MemberExpression', object: { type: 'LoweredValue', value: esId(target) }, property: { type: 'LoweredValue', value: esId(key) }, computed: true }, value, true);
+            };
+        }
+
+        if(operator === '.=') {
+            temp   = this.temp();
+            this.dotBase = esId(temp);
+            result = esSequence([esAssign(esId(temp), read), write(this, this.expression(node.right, true))]);
+            this.dotBase = null;
+            this.release(1);
+        } else if(operator === '&&=' || operator === '||=' || operator === '??=') {
+            temp = this.temp();
+
+            var current = esAssign(esId(temp), read);
+
+            if(operator === '&&=')
+                result = esConditional(current, write(this, this.namedValue(node.right, left)), esId(temp));
+            else if(operator === '||=')
+                result = esConditional(current, esId(temp), write(this, this.namedValue(node.right, left)));
+            else
+                result = esConditional(esBinary('!=', current, esNull()), esId(temp), write(this, this.namedValue(node.right, left)));
+
+            this.release(1);
+        } else {
+            binaryOp = operator.slice(0, -1);
+            temp = this.temp();
+
+            var combined = binaryOp === '**'
+                ? this.call('pow', [esAssign(esId(temp), read), this.expression(node.right, true)])
+                : esBinary(binaryOp, esAssign(esId(temp), read), this.expression(node.right, true));
+
+            result = write(this, combined);
+
+            if(node.prefixUpdate === false)
+                result = esSequence([result, esBinary(binaryOp === '+' ? '-' : '+', esUnary('+', esId(temp)), esNumber(0))]);
+
+            this.release(1);
+        }
+
+        if(memberPrefix != null)
+            result = esSequence([memberPrefix, result]);
+
+        return result;
+    };
+
+    /*
+     * Lowerer.prototype.callExpression
+     * R-CALL-1: member callees go through the property layer (R-PROP-3); other
+     * callees are called natively. A direct `eval(…)` is not supported
+     * (CONTRACT.md §5). Spread arguments use Function.prototype.apply.
+     */
+    Lowerer.prototype.callExpression = function(node /*:object*/) /*:object*/ {
+        var callee = node.callee
+            , args   = node.arguments
+            , lowered;
+
+        if(callee.type === 'Super')
+            return this.superCall(node);
+
+        if(callee.type === 'Identifier' && callee.name === 'eval' && callee.binding == null)
+            throw inputError(UnsupportedError, "Direct eval is not supported in compiled code (CONTRACT.md §5); use (0, eval)(…) or new Function", this.source, node.start, node.line, node.column);
+
+        if((callee.type === 'MemberExpression') && !callee.optionalBase)
+            return this.methodCall(callee, args);
+
+        // `(a?.b)(…)`: the parentheses keep the reference, so the call's `this` is
+        // the object the chain last read from (§13.3.6.1, §13.2.10.1).
+        if(callee.type === 'OptionalMemberExpression')
+            return this.optionalChain(callee, false, args);
+
+        if(args.length && args[0].type === 'LoweredArgument') {
+            var rest = [args[0].value].concat(this.argumentList(args.slice(1)));
+
+            if(callee.type === 'MemberExpression')
+                return this.methodCall(callee, [{ type: 'LoweredValue', value: args[0].value }].concat(args.slice(1)));
+
+            return esCall(this.expression(callee, true), rest);
+        }
+
+        if(this.hasSpread(args))
+            return this.call('apply', [this.expression(callee, true), esUndefined(), this.spreadArray(args)]);
+
+        lowered = this.expression(callee, true);
+
+        return esCall(lowered, this.argumentList(args));
+    };
+
+    /*
+     * Lowerer.prototype.newExpression
+     * R-NEW-1: the callee is checked to be a constructor (arrows and methods are
+     * not; §13.3.5.1.1) before the arguments are evaluated.
+     */
+    Lowerer.prototype.newExpression = function(node /*:object*/) /*:object*/ {
+        var callee = this.call('constructor', [this.expression(node.callee, true)]);
+
+        if(this.hasSpread(node.arguments))
+            return this.call('construct', [callee, this.spreadArray(node.arguments)]);
+
+        return esNew(callee, this.argumentList(node.arguments));
+    };
+
+    /*
+     * Lowerer.prototype.optionalChain
+     * R-OPT-1: an optional chain evaluates left to right; at the first `?.` whose
+     * base is null or undefined, the whole chain is undefined and nothing after it
+     * runs (§13.3.9). Calls keep their `this`. With `forDelete`, the result is
+     * `delete chain` (true when short-circuited).
+     */
+    Lowerer.prototype.optionalChain = function(node /*:object*/, forDelete /*:?boolean*/, callArgs /*:?Array*/) /*:object*/ {
+        var links = []
+            , link  = node
+            , temps = 0
+            , value, receiver, result, index, current, checks;
+
+        // Collect the chain, outermost last.
+        while(link.type === 'OptionalMemberExpression' || link.type === 'OptionalCallExpression') {
+            links.unshift(link);
+            link = link.type === 'OptionalCallExpression' ? link.callee : link.object;
+        }
+
+        value = this.temp();
+        ++temps;
+        receiver = this.temp();
+        ++temps;
+        checks = [];
+        result = [esAssign(esId(value), this.chainBase(link, receiver))];
+
+        links: for(index = 0; index < links.length; ++index) {
+            current = links[index];
+
+            if(current.optional)
+                checks.push(result.length);
+
+            var last = index === links.length - 1;
+
+            if(current.type === 'OptionalMemberExpression') {
+                var key = current.property.type === 'PrivateName' ? null : (current.computed ? this.expression(current.property, true) : current.property.name);
+
+                if(forDelete && last) {
+                    result.push(esAssign(esId(value), esUnary('delete', esMember(esId(value), current.computed ? key : key))));
+
+                    continue links;
+                }
+
+                result.push(esAssign(esId(receiver), esId(value)));
+
+                if(current.property.type === 'PrivateName')
+                    result.push(esAssign(esId(value), this.call('privGet', [esId(receiver), this.privateKey(current.property)])));
+                else
+                    result.push(esAssign(esId(value), this.memberRead(esId(receiver), key, current.computed)));
+            } else {
+                // A call: `this` is the object the callee was read from, if any.
+                var callee = links[index - 1] != null && links[index - 1].type === 'OptionalMemberExpression' ? esId(receiver) : (index === 0 && link.type === 'MemberExpression' ? esId(receiver) : esUndefined());
+
+                result.push(esAssign(esId(value), this.hasSpread(current.arguments)
+                    ? this.call('apply', [esId(value), callee, this.spreadArray(current.arguments)])
+                    : esCall(esMember(esId(this.prefix + 'C'), 'call'), [esId(value), callee].concat(this.argumentList(current.arguments)))));
+            }
+        }
+
+        // Fold from the right: an optional link's check guards that link and
+        // everything after it, testing the value the previous link produced. A
+        // parenthesized chain being called is called after the whole chain, even
+        // when it short-circuited (calling undefined then throws, as it should).
+        var output = esId(value);
+
+        for(index = result.length - 1; index >= 0; --index) {
+            output = esSequence([result[index], output]);
+
+            if(indexOf(checks, index) >= 0)
+                output = esConditional(esBinary('==', esId(value), esNull()), forDelete ? esBoolean(true) : esUndefined(), output);
+        }
+
+        if(callArgs != null)
+            output = esSequence([esAssign(esId(value), output), esCall(esMember(esId(this.prefix + 'C'), 'call'), [esId(value), esId(receiver)].concat(this.argumentList(callArgs)))]);
+
+        this.release(temps);
+
+        return output;
+    };
+
+    /*
+     * Lowerer.prototype.chainBase
+     * The start of an optional chain. A member base also leaves its object in
+     * `receiver`, for a call that follows.
+     */
+    Lowerer.prototype.chainBase = function(base /*:object*/, receiver /*:string*/) /*:object*/ {
+        if(base.type === 'MemberExpression' && base.object.type !== 'Super' && base.property.type !== 'PrivateName') {
+            var parts = this.memberParts(base);
+
+            return esSequence([esAssign(esId(receiver), parts.object), this.memberRead(esId(receiver), parts.key, parts.computed)]);
+        }
+
+        if(base.type === 'DotAssignBase')
+            return this.dotBase;
+
+        return this.expression(base, true);
+    };
+
+    /*
+     * Lowerer.prototype.metaProperty
+     * R-META-1: new.target is the constructor when called with `new`, else
+     * undefined; import.meta comes from the module loader.
+     */
+    Lowerer.prototype.metaProperty = function(node /*:object*/) /*:object*/ {
+        var fn = this.nonArrow();
+
+        if(node.meta.name === 'import')
+            return this.call('importMeta', []);
+
+        if(fn.newTargetName == null) {
+            fn.newTargetName = this.fresh('newTarget');
+            fn.prologue.unshift(esVar([esDeclarator(fn.newTargetName, this.call('newTarget', [{ type: 'ThisExpression' }, fn.selfName != null ? esId(fn.selfName) : esId('arguments')]))]));
+        }
+
+        return esId(fn.newTargetName);
+    };
+
+    // ---- 6k. Not yet lowered ----
+    // Each raises UnsupportedError at the construct until its rule lands.
+
+    Lowerer.prototype.notYet = function(node /*:object*/, what /*:string*/) /*:void*/ {
+        throw inputError(UnsupportedError, what + " is not supported by this build yet", this.source, node.start, node.line, node.column);
+    };
+
+    Lowerer.prototype.classValue = function(node /*:object*/) /*:object*/ {
+        this.notYet(node, "A class");
+    };
+
+    Lowerer.prototype.classDeclaration = function(node /*:object*/) /*:void*/ {
+        this.notYet(node, "A class");
+    };
+
+    Lowerer.prototype.superRead = function(node /*:object*/) /*:object*/ {
+        this.notYet(node, "'super'");
+    };
+
+    Lowerer.prototype.superWrite = function(node /*:object*/) /*:object*/ {
+        this.notYet(node, "'super'");
+    };
+
+    Lowerer.prototype.superCall = function(node /*:object*/) /*:object*/ {
+        this.notYet(node, "'super()'");
+    };
+
+    Lowerer.prototype.privateKey = function(node /*:object*/) /*:object*/ {
+        this.notYet(node, "A private name");
+    };
+
+    Lowerer.prototype.moduleStatement = function(node /*:object*/) /*:void*/ {
+        this.notYet(node, "An import or export");
+    };
+
+    Lowerer.prototype.usingDeclaration = function(node /*:object*/) /*:void*/ {
+        this.notYet(node, "A 'using' declaration");
+    };
+
+    Lowerer.prototype.forAwaitStatement = function(node /*:object*/) /*:void*/ {
+        this.notYet(node, "'for await'");
+    };
+
+    // :lowering-statements-end
+
+    // ================================================================
     // 7. Printer
     // ================================================================
     // The printer accepts only ES3 node types (GRAMMAR.md §10), so no ESX syntax
@@ -8479,12 +11371,1166 @@
     // :sections-end
 
     // ================================================================
-    // 10. Orchestration (development exports; completed in later phases)
+    // 9. Runtime
     // ================================================================
-    var baseline = function() {
-        throw internalError("baseline() is not implemented yet");
+    // What compiled code calls through `bl$` (section 6). Every helper follows
+    // the spec algorithm it names; PROOF.md cites them as R-RT-… lemmas.
+
+    var runtime = {};
+
+    // -- The property layer (CONTRACT.md §8) --
+
+    /*
+     * Accessor
+     * The marker stored under a key when an accessor property is defined. Native
+     * lookup finds the nearest property up the prototype chain, so the marker
+     * gives the spec's shadowing for free.
+     */
+    function Accessor(get /*:?function*/, set /*:?function*/, enumerable /*:boolean*/) {
+        this.get = get;
+        this.set = set;
+        this.enumerable = enumerable;
+    }
+
+    /*
+     * Accessor.prototype.read
+     * [[Get]] of an accessor property: the getter with the receiver as `this`.
+     */
+    Accessor.prototype.read = function(receiver /*:any*/) /*:any*/ {
+        return this.get == null ? void null : this.get.call(receiver);
     };
 
+    /*
+     * Accessor.prototype.write
+     * [[Set]] of an accessor property: the setter, or (strict) a TypeError when
+     * there is none (§10.1.9.2 OrdinarySetWithOwnDescriptor).
+     */
+    Accessor.prototype.write = function(receiver /*:any*/, value /*:any*/, strict /*:boolean*/) /*:any*/ {
+        if(this.set == null) {
+            if(strict)
+                throw new TypeError("Cannot set a property that has only a getter");
+
+            return value;
+        }
+
+        this.set.call(receiver, value);
+
+        return value;
+    };
+
+    runtime.Accessor = Accessor;
+    runtime.HOST     = { toString: function() { return '[baseline host]'; } };
+    runtime.UNINIT   = { toString: function() { return '[baseline uninitialized]'; } };
+    runtime.global   = global;
+
+    /*
+     * runtime.tdz / constWrite / invalidTarget / setGlobal
+     * The errors the spec raises for TDZ reads (§9.1.1.1.6), const writes
+     * (§9.1.1.1.5), call-expression targets (Node's behavior), and assignments to
+     * undeclared names in strict code (§6.2.5.6 PutValue).
+     */
+    runtime.tdz = function(name /*:string*/) /*:void*/ {
+        throw new ReferenceError("Cannot access '" + name + "' before initialization");
+    };
+
+    runtime.constWrite = function(name /*:string*/) /*:void*/ {
+        throw new TypeError("Assignment to constant variable '" + name + "'");
+    };
+
+    runtime.invalidTarget = function() /*:void*/ {
+        throw new ReferenceError("Invalid left-hand side in assignment");
+    };
+
+    runtime.setGlobal = function(name /*:string*/, value /*:any*/) /*:any*/ {
+        if(!(name in global))
+            throw new ReferenceError(name + " is not defined");
+
+        global[name] = value;
+
+        return value;
+    };
+
+    /*
+     * runtime.strictThis
+     * R-STRICT-1: a strict function's `this` is undefined in a plain call. JScript
+     * passes the global object, so the global object reads as undefined.
+     */
+    runtime.strictThis = function(value /*:any*/) /*:any*/ {
+        return value === global ? void null : value;
+    };
+
+    /*
+     * runtime.stringIndex
+     * A computed read on a string primitive (§10.4.3.5 StringGetOwnProperty): a
+     * canonical index within range reads the character; anything else reads
+     * String.prototype natively.
+     */
+    runtime.stringIndex = function(text /*:string*/, key /*:any*/) /*:any*/ {
+        var name = String(key);
+
+        if(/^(0|[1-9][0-9]*)$/.test(name) && +name < text.length)
+            return text.charAt(+name);
+
+        return text[name];
+    };
+
+    /*
+     * runtime.typeOf
+     * typeof for values native typeof calls 'object': Symbols and BigInts are
+     * runtime objects (CONTRACT.md D6).
+     */
+    runtime.typeOf = function(value /*:any*/) /*:string*/ {
+        var type = typeof value;
+
+        if(type === 'object' && value !== null) {
+            if(value instanceof SymbolValue)
+                return 'symbol';
+
+            if(value instanceof BigIntValue)
+                return 'bigint';
+        }
+
+        if(type === 'unknown')
+            return 'function';
+
+        return type;
+    };
+
+    /*
+     * runtime.pow
+     * `**` and Math.pow are the same Number::exponentiate (§6.1.6.1.3); captured
+     * so user code replacing Math.pow cannot change `**`.
+     */
+    runtime.pow = (function(pow /*:function*/) /*:function*/ {
+        return function(base /*:any*/, exponent /*:any*/) /*:number*/ {
+            return pow(+base, +exponent);
+        };
+    })(Math.pow);
+
+    /*
+     * runtime.toString
+     * ToString (§7.1.17), which a template literal applies to each substitution:
+     * objects convert with hint "string" (toString first); Symbols throw.
+     */
+    runtime.toString = function(value /*:any*/) /*:string*/ {
+        if(value instanceof SymbolValue)
+            throw new TypeError("Cannot convert a Symbol value to a string");
+
+        return String(value);
+    };
+
+    /*
+     * runtime.toKey
+     * ToPropertyKey (§7.1.19): a Symbol keys by its internal string; everything
+     * else by ToString.
+     */
+    runtime.toKey = function(value /*:any*/) /*:string*/ {
+        if(value instanceof SymbolValue)
+            return value.key;
+
+        return String(value);
+    };
+
+    /*
+     * runtime.coercible
+     * RequireObjectCoercible (§7.2.1), for object patterns.
+     */
+    runtime.coercible = function(value /*:any*/) /*:any*/ {
+        if(value == null)
+            throw new TypeError("Cannot destructure " + (value === null ? "null" : "undefined"));
+
+        return value;
+    };
+
+    /*
+     * runtime.get
+     * [[Get]] through the property layer, for runtime code.
+     */
+    function layerGet(object /*:any*/, key /*:string*/) /*:any*/ {
+        var value;
+
+        if(!(object instanceof Object))
+            return typeof object === 'string' ? runtime.stringIndex(object, key) : object[key];
+
+        value = object[key];
+
+        return value instanceof Accessor ? value.read(object) : value;
+    }
+
+    runtime.get = layerGet;
+
+    // -- Property definitions and enumeration --
+
+    var HIDDEN = '\x01bl\x01hidden';
+
+    /*
+     * isHiddenKey
+     * Keys the runtime uses internally, and Symbol keys, which for-in and
+     * Object.keys never report.
+     */
+    function isHiddenKey(key /*:string*/) /*:boolean*/ {
+        return key.charCodeAt(0) === 1;
+    }
+
+    /*
+     * runtime.defineData / defineAccessor
+     * CreateDataPropertyOrThrow and accessor definitions for object literals and
+     * classes. A getter and a setter defined separately join into one marker.
+     */
+    runtime.defineData = function(object /*:object*/, key /*:string*/, value /*:any*/) /*:any*/ {
+        object[key] = value;
+
+        return value;
+    };
+
+    runtime.defineAccessor = function(object /*:object*/, key /*:string*/, get /*:?function*/, set /*:?function*/, enumerable /*:boolean*/) /*:void*/ {
+        var existing = own(object, key) ? object[key] : null;
+
+        if(existing instanceof Accessor) {
+            if(get != null)
+                existing.get = get;
+
+            if(set != null)
+                existing.set = set;
+
+            return;
+        }
+
+        object[key] = new Accessor(get, set, enumerable);
+
+        if(!enumerable)
+            hide(object, key);
+    };
+
+    /*
+     * hide
+     * Marks an own property non-enumerable for compiled for-in and the runtime's
+     * Object.keys (CONTRACT.md D2).
+     */
+    function hide(object /*:object*/, key /*:string*/) /*:void*/ {
+        if(!own(object, HIDDEN))
+            object[HIDDEN] = {};
+
+        object[HIDDEN]['$' + key] = true;
+    }
+
+    /*
+     * isEnumerable
+     * Whether an own key is enumerable.
+     */
+    function isEnumerable(object /*:object*/, key /*:string*/) /*:boolean*/ {
+        if(isHiddenKey(key))
+            return false;
+
+        if(own(object, HIDDEN) && own(object[HIDDEN], '$' + key))
+            return false;
+
+        return true;
+    }
+
+    /*
+     * ownKeys
+     * An object's own enumerable string keys in spec order (§10.1.11.1
+     * OrdinaryOwnPropertyKeys): array indices ascending, then the rest in
+     * insertion order — JScript enumerates in insertion order (CONTRACT.md D10).
+     */
+    function ownKeys(object /*:object*/) /*:Array*/ {
+        var indices = []
+            , names   = [];
+
+        for(var key in object) {
+            if(!own(object, key) || !isEnumerable(object, key))
+                continue;
+
+            if(/^(0|[1-9][0-9]*)$/.test(key) && +key < 4294967295)
+                indices.push(+key);
+            else
+                names.push(key);
+        }
+
+        indices.sort(function(a, b) {
+            return a - b;
+        });
+
+        for(var index = 0; index < indices.length; ++index)
+            indices[index] = String(indices[index]);
+
+        return indices.concat(names);
+    }
+
+    runtime.ownKeys = ownKeys;
+
+    /*
+     * runtime.forInKeys / hasKey
+     * R-FOR-2: the keys for-in visits — own then inherited, each name once, in
+     * spec order, enumerable only (§14.7.5.9 EnumerateObjectProperties); and the
+     * check that a key was not deleted during the loop.
+     */
+    runtime.forInKeys = function(object /*:any*/) /*:Array*/ {
+        var keys = []
+            , seen = {}
+            , all;
+
+        if(object == null)
+            return keys;
+
+        if(!(object instanceof Object)) {
+            if(typeof object !== 'string')
+                return keys;
+
+            for(var position = 0; position < object.length; ++position)
+                keys.push(String(position));
+
+            return keys;
+        }
+
+        all = [];
+
+        for(var key in object)
+            all.push(key);
+
+        var own_ = ownKeys(object);
+
+        for(var index = 0; index < own_.length; ++index) {
+            seen['$' + own_[index]] = true;
+            keys.push(own_[index]);
+        }
+
+        inherited: for(index = 0; index < all.length; ++index) {
+            if(own(seen, '$' + all[index]) || own(object, all[index]) || isHiddenKey(all[index]))
+                continue inherited;
+
+            seen['$' + all[index]] = true;
+            keys.push(all[index]);
+        }
+
+        return keys;
+    };
+
+    runtime.hasKey = function(object /*:any*/, key /*:string*/) /*:boolean*/ {
+        if(!(object instanceof Object))
+            return typeof object === 'string';
+
+        return key in object;
+    };
+
+    /*
+     * runtime.copyData
+     * CopyDataProperties (§7.3.25) for object spread and rest: own enumerable
+     * keys (Symbols included), values read through getters. `excluded` lists keys
+     * to skip.
+     */
+    runtime.copyData = function(target /*:object*/, source /*:any*/, excluded /*:?Array*/) /*:object*/ {
+        var skip = {}
+            , keys, index;
+
+        if(source == null)
+            return target;
+
+        if(excluded != null)
+            for(index = 0; index < excluded.length; ++index)
+                skip['$' + runtime.toKey(excluded[index])] = true;
+
+        if(typeof source === 'string') {
+            for(index = 0; index < source.length; ++index)
+                if(!own(skip, '$' + index))
+                    target[String(index)] = source.charAt(index);
+
+            return target;
+        }
+
+        if(!(source instanceof Object))
+            return target;
+
+        keys = ownKeys(source);
+
+        for(index = 0; index < keys.length; ++index)
+            if(!own(skip, '$' + keys[index]))
+                target[keys[index]] = layerGet(source, keys[index]);
+
+        // Symbol-keyed properties are hidden from ownKeys but still copied.
+        for(var key in source)
+            if(own(source, key) && key.slice(0, 5) === '\x01sym\x01' && !own(skip, '$' + key) && isSymbolEnumerable(source, key))
+                target[key] = layerGet(source, key);
+
+        return target;
+    };
+
+    /*
+     * runtime.objectRest
+     * `{ a, ...rest } = source`: a new object with the remaining keys.
+     */
+    runtime.objectRest = function(source /*:any*/, excluded /*:Array*/) /*:object*/ {
+        return runtime.copyData({}, source, excluded);
+    };
+
+    /*
+     * runtime.withPrototype
+     * `{ __proto__: p, … }` (§B.3.1 / §13.2.5.5): ES3 cannot change an existing
+     * object's prototype, so a new object inheriting from `proto` takes over the
+     * properties defined so far.
+     */
+    runtime.withPrototype = function(object /*:object*/, proto /*:any*/) /*:object*/ {
+        var Maker, result;
+
+        if(proto !== null && !(proto instanceof Object) && typeof proto !== 'function')
+            return object;
+
+        Maker = function() {};
+        Maker.prototype = proto === null ? NULL_PROTO : proto;
+        result = new Maker();
+
+        for(var key in object)
+            if(own(object, key))
+                result[key] = object[key];
+
+        return result;
+    };
+
+    var NULL_PROTO = {};
+
+    // -- Functions --
+
+    var NOT_CONSTRUCTOR = '\x01bl\x01noconstruct';
+
+    /*
+     * runtime.arrow / method
+     * Marks a function as not a constructor (§10.2.1: arrows and methods have no
+     * [[Construct]]).
+     */
+    runtime.arrow = function(fn /*:function*/) /*:function*/ {
+        fn[NOT_CONSTRUCTOR] = true;
+
+        return fn;
+    };
+
+    runtime.method = runtime.arrow;
+
+    /*
+     * runtime.constructor
+     * R-NEW-1: the callee of `new`, after checking it is a constructor.
+     */
+    runtime.constructor = function(callee /*:any*/) /*:any*/ {
+        if(typeof callee === 'function' && callee[NOT_CONSTRUCTOR] === true)
+            throw new TypeError("This function is not a constructor");
+
+        return callee;
+    };
+
+    /*
+     * runtime.construct
+     * `new F(...args)`: ES3 cannot spread into `new`, so a constructor stub with
+     * F's prototype is called, and an object returned by F replaces the instance.
+     */
+    runtime.construct = function(Callee /*:function*/, args /*:Array*/) /*:object*/ {
+        var Stub, instance, result;
+
+        if(typeof Callee !== 'function')
+            throw new TypeError("Not a constructor");
+
+        Stub = function() {};
+        Stub.prototype = Callee.prototype;
+        instance = new Stub();
+        result   = Callee.apply(instance, args);
+
+        return (result !== null && (typeof result === 'object' || typeof result === 'function')) ? result : instance;
+    };
+
+    /*
+     * runtime.apply / applyMethod
+     * Calls with a spread argument array, through Function.prototype.apply (a host
+     * method, which cannot be applied, is called by arity).
+     */
+    var functionApply = Function.prototype.apply;
+
+    runtime.apply = function(fn /*:any*/, receiver /*:any*/, args /*:Array*/) /*:any*/ {
+        if(typeof fn !== 'function')
+            throw new TypeError("Not a function");
+
+        return functionApply.call(fn, receiver, args);
+    };
+
+    runtime.applyMethod = function(method /*:any*/, receiver /*:any*/, name /*:string*/, args /*:Array*/) /*:any*/ {
+        if(method === runtime.HOST) {
+            switch(args.length) {
+                case 0: {
+                    return receiver[name]()
+                } break;
+
+                case 1: {
+                    return receiver[name](args[0])
+                } break;
+
+                case 2: {
+                    return receiver[name](args[0], args[1])
+                } break;
+
+                case 3: {
+                    return receiver[name](args[0], args[1], args[2])
+                } break;
+
+                case 4: {
+                    return receiver[name](args[0], args[1], args[2], args[3])
+                } break;
+            } // :switch args.length
+
+            throw new TypeError("A host method cannot be called with more than four spread arguments");
+        }
+
+        return runtime.apply(method, receiver, args);
+    };
+
+    /*
+     * runtime.unlinkedArguments
+     * A strict function's arguments object (§10.4.4.6 CreateUnmappedArguments
+     * Object): the same values, not linked to the parameters.
+     */
+    runtime.unlinkedArguments = function(args /*:object*/) /*:object*/ {
+        var copy = {};
+
+        for(var index = 0; index < args.length; ++index)
+            copy[index] = args[index];
+
+        copy.length = args.length;
+        hide(copy, 'length');
+        copy[SymbolIterator.key] = arrayValues;
+        hide(copy, SymbolIterator.key);
+
+        return copy;
+    };
+
+    /*
+     * runtime.rest
+     * A rest parameter: the arguments from `start` on, as a new array.
+     */
+    runtime.rest = function(args /*:object*/, start /*:number*/) /*:Array*/ {
+        var out = [];
+
+        for(var index = start; index < args.length; ++index)
+            out.push(args[index]);
+
+        return out;
+    };
+
+    /*
+     * runtime.newTarget
+     * new.target, approximated: the function when `this` is an instance created
+     * by calling it with `new`, otherwise undefined.
+     */
+    runtime.newTarget = function(self /*:any*/, args /*:object*/) /*:any*/ {
+        var callee = args.callee;
+
+        return self instanceof Object && self instanceof callee && self.constructor === callee ? callee : void null;
+    };
+
+    // -- Templates --
+
+    /*
+     * runtime.template
+     * A template object (§13.2.8.4 GetTemplateObject): the cooked strings, with
+     * the raw strings as `.raw`. Created once per call site by compiled code.
+     */
+    runtime.template = function(cooked /*:Array*/, raw /*:Array*/) /*:Array*/ {
+        cooked.raw = raw;
+        hide(cooked, 'raw');
+
+        return cooked;
+    };
+
+    // -- Iteration (§7.4) --
+
+    /*
+     * IteratorRecord
+     * Wraps an iterator for compiled code: step() advances and reports whether a
+     * value came (in .value); close() and abort() are IteratorClose for normal and
+     * throw completions. A record that finished or threw is never closed again.
+     */
+    function IteratorRecord(iterator /*:object*/, next /*:any*/) {
+        this.iterator = iterator;
+        this.next     = next;
+        this.done     = false;
+        this.value    = void null;
+    }
+
+    IteratorRecord.prototype.step = function() /*:boolean*/ {
+        var result;
+
+        if(this.done)
+            return false;
+
+        try {
+            result = this.next.call(this.iterator);
+
+            if(!(result instanceof Object))
+                throw new TypeError("Iterator result is not an object");
+
+            if(layerGet(result, 'done')) {
+                this.done = true;
+
+                return false;
+            }
+
+            this.value = layerGet(result, 'value');
+        } catch(error) {
+            this.done = true;
+
+            throw error;
+        }
+
+        return true;
+    };
+
+    IteratorRecord.prototype.rest = function() /*:Array*/ {
+        var out = [];
+
+        while(this.step())
+            out.push(this.value);
+
+        return out;
+    };
+
+    IteratorRecord.prototype.close = function() /*:void*/ {
+        var closer, result;
+
+        if(this.done)
+            return;
+
+        this.done = true;
+        closer = layerGet(this.iterator, 'return');
+
+        if(closer == null)
+            return;
+
+        result = closer.call(this.iterator);
+
+        if(!(result instanceof Object))
+            throw new TypeError("Iterator return() result is not an object");
+    };
+
+    IteratorRecord.prototype.abort = function() /*:void*/ {
+        var closer;
+
+        if(this.done)
+            return;
+
+        this.done = true;
+
+        try {
+            closer = layerGet(this.iterator, 'return');
+
+            if(closer != null)
+                closer.call(this.iterator);
+        } catch(ignored) {
+            // A throw completion wins over errors from return() (§7.4.11 step 5).
+        }
+    };
+
+    /*
+     * runtime.iterator
+     * GetIterator(value, sync) (§7.4.3).
+     */
+    runtime.iterator = function(value /*:any*/) /*:IteratorRecord*/ {
+        var method, iterator;
+
+        method = value == null ? null : layerGet(value, SymbolIterator.key);
+
+        if(typeof method !== 'function')
+            throw new TypeError((value === null ? "null" : typeof value) + " is not iterable");
+
+        iterator = method.call(value);
+
+        if(!(iterator instanceof Object))
+            throw new TypeError("Result of the Symbol.iterator method is not an object");
+
+        return new IteratorRecord(iterator, layerGet(iterator, 'next'));
+    };
+
+    /*
+     * runtime.spreadInto
+     * Appends every value an iterable produces.
+     */
+    runtime.spreadInto = function(array /*:Array*/, iterable /*:any*/) /*:Array*/ {
+        var record = runtime.iterator(iterable);
+
+        while(record.step())
+            array.push(record.value);
+
+        return array;
+    };
+
+    // -- Symbols (§20.4) --
+
+    var symbolCounter = 0;
+
+    /*
+     * SymbolValue
+     * A Symbol: an object whose `key` is a unique internal string, so native
+     * property access with it as a key (which converts it with toString) works.
+     */
+    function SymbolValue(description /*:any*/) {
+        this.description = description;
+        this.key = '\x01sym\x01' + (++symbolCounter) + '\x01' + (description === void null ? '' : String(description));
+    }
+
+    SymbolValue.prototype.toString = function() /*:string*/ {
+        return this.key;
+    };
+
+    /*
+     * isSymbolEnumerable
+     * Symbol-keyed properties are enumerable unless defined otherwise.
+     */
+    function isSymbolEnumerable(object /*:object*/, key /*:string*/) /*:boolean*/ {
+        return !(own(object, HIDDEN) && own(object[HIDDEN], '$' + key));
+    }
+
+    var SymbolIterator      = new SymbolValue('Symbol.iterator')
+        , SymbolAsyncIterator = new SymbolValue('Symbol.asyncIterator')
+        , SymbolHasInstance   = new SymbolValue('Symbol.hasInstance')
+        , SymbolToStringTag   = new SymbolValue('Symbol.toStringTag')
+        , SymbolDispose       = new SymbolValue('Symbol.dispose')
+        , SymbolAsyncDispose  = new SymbolValue('Symbol.asyncDispose');
+
+    /*
+     * BigIntValue
+     * A BigInt: interned by value, so === compares values (CONTRACT.md D5).
+     * Arithmetic operators throw through valueOf.
+     */
+    function BigIntValue(digits /*:string*/) {
+        this.digits = digits;
+    }
+
+    BigIntValue.prototype.toString = function(radix /*:?number*/) /*:string*/ {
+        if(radix == null || radix === 10)
+            return this.digits;
+
+        return bigToRadix(this.digits, radix);
+    };
+
+    BigIntValue.prototype.valueOf = function() /*:void*/ {
+        throw new TypeError("BigInt arithmetic is not supported (CONTRACT.md D5)");
+    };
+
+    var bigints = {};
+
+    /*
+     * runtime.bigint
+     * The interned BigInt for a decimal digit string (with optional '-').
+     */
+    runtime.bigint = function(digits /*:string*/) /*:BigIntValue*/ {
+        var key = '$' + digits;
+
+        if(!own(bigints, key))
+            bigints[key] = new BigIntValue(digits);
+
+        return bigints[key];
+    };
+
+    /*
+     * bigToRadix
+     * A non-negative decimal digit string in another radix (BigInt toString).
+     */
+    function bigToRadix(digits /*:string*/, radix /*:number*/) /*:string*/ {
+        var negative = digits.charAt(0) === '-'
+            , limbs    = natFromDigits(negative ? digits.slice(1) : digits, 10)
+            , out      = ''
+            , zero, remainder;
+
+        if(radix < 2 || radix > 36)
+            throw new RangeError("toString() radix must be between 2 and 36");
+
+        convert: while(true) {
+            remainder = 0;
+            zero      = true;
+
+            for(var index = limbs.length - 1; index >= 0; --index) {
+                var value = remainder * LIMB + limbs[index];
+
+                limbs[index] = Math.floor(value / radix);
+                remainder    = value % radix;
+
+                if(limbs[index] !== 0)
+                    zero = false;
+            }
+
+            out = '0123456789abcdefghijklmnopqrstuvwxyz'.charAt(remainder) + out;
+
+            if(zero)
+                break convert;
+        }
+
+        return (negative ? '-' : '') + out;
+    }
+
+    // -- Built-ins the runtime installs (CONTRACT.md §8; Phase 4 completes) --
+
+    /*
+     * install
+     * Sets a global or built-in property, hidden from compiled for-in.
+     */
+    function install(object /*:object*/, key /*:string*/, value /*:any*/) /*:void*/ {
+        object[key] = value;
+
+        if(object instanceof Object)
+            hide(object, key);
+    }
+
+    /*
+     * arrayValues
+     * The values iterator of an array-like (§23.1.5.1 CreateArrayIterator).
+     */
+    function arrayValues() /*:object*/ {
+        var target = this
+            , index  = 0
+            , iterator = {};
+
+        iterator.next = function() /*:object*/ {
+            var length = target == null ? 0 : (typeof target === 'string' ? target.length : layerGet(target, 'length'));
+
+            if(target == null || index >= length) {
+                target = null;
+
+                return { value: void null, done: true };
+            }
+
+            return { value: typeof target === 'string' ? target.charAt(index++) : layerGet(target, String(index++)), done: false };
+        };
+
+        iterator[SymbolIterator.key] = function() {
+            return this;
+        };
+
+        return iterator;
+    }
+
+    /*
+     * stringValues
+     * The string iterator, by code point (§22.1.5.1).
+     */
+    function stringValues() /*:object*/ {
+        var text  = String(this)
+            , index = 0
+            , iterator = {};
+
+        iterator.next = function() /*:object*/ {
+            var cp;
+
+            if(text == null || index >= text.length) {
+                text = null;
+
+                return { value: void null, done: true };
+            }
+
+            cp = codePointAt(text, index);
+            index += cp > 0xFFFF ? 2 : 1;
+
+            return { value: fromCodePoint(cp), done: false };
+        };
+
+        iterator[SymbolIterator.key] = function() {
+            return this;
+        };
+
+        return iterator;
+    }
+
+    install(Array.prototype, SymbolIterator.key, arrayValues);
+    install(String.prototype, SymbolIterator.key, stringValues);
+
+    /*
+     * SymbolFunction
+     * The global Symbol (§20.4.1): a function, not a constructor.
+     */
+    var SymbolFunction = function(description /*:any*/) /*:SymbolValue*/ {
+        if(this instanceof SymbolFunction)
+            throw new TypeError("Symbol is not a constructor");
+
+        return new SymbolValue(description === void null ? void null : String(description));
+    };
+
+    SymbolFunction.iterator      = SymbolIterator;
+    SymbolFunction.asyncIterator = SymbolAsyncIterator;
+    SymbolFunction.hasInstance   = SymbolHasInstance;
+    SymbolFunction.toStringTag   = SymbolToStringTag;
+    SymbolFunction.dispose       = SymbolDispose;
+    SymbolFunction.asyncDispose  = SymbolAsyncDispose;
+    SymbolFunction.prototype     = SymbolValue.prototype;
+    install(global, 'Symbol', SymbolFunction);
+
+    /*
+     * BigIntFunction
+     * The global BigInt (§21.2.1): BigInt(value) for integers and integer strings.
+     */
+    var BigIntFunction = function(value /*:any*/) /*:BigIntValue*/ {
+        var text;
+
+        if(this instanceof BigIntFunction)
+            throw new TypeError("BigInt is not a constructor");
+
+        if(value instanceof BigIntValue)
+            return value;
+
+        if(typeof value === 'number') {
+            if(value !== Math.floor(value) || value !== value || value === Infinity || value === -Infinity)
+                throw new RangeError("The number " + value + " cannot be converted to a BigInt");
+
+            text = value < 0 ? '-' + natToDecimal(natFromDigits(String(-value), 10)) : String(value);
+
+            if(Math.abs(value) > MAX_SAFE)
+                text = (value < 0 ? '-' : '') + exactInteger(Math.abs(value));
+
+            return runtime.bigint(text);
+        }
+
+        text = String(value).replace(/^\s+|\s+$/g, function($0, $$, $_) {
+            return '';
+        });
+
+        if(!/^-?[0-9]+$/.test(text))
+            throw new SyntaxError("Cannot convert " + text + " to a BigInt");
+
+        return runtime.bigint(text.replace(/^(-?)0+(?=\d)/, function($0, $1, $$, $_) {
+            return $1;
+        }));
+    };
+
+    BigIntFunction.prototype = BigIntValue.prototype;
+    install(global, 'BigInt', BigIntFunction);
+
+    /*
+     * exactInteger
+     * The exact decimal digits of an integral Number above 2^53.
+     */
+    function exactInteger(value /*:number*/) /*:string*/ {
+        var limbs = [0]
+            , bits  = value.toString(2);
+
+        return natToDecimal(natFromDigits(bits, 2));
+    }
+
+    // -- Event loop (HTML timers, promise jobs) --
+
+    var jobs = [];
+
+    /*
+     * runtime.drain
+     * Runs queued promise jobs until none remain (CONTRACT.md D-jobs: the footer of
+     * each compiled program and the host call this).
+     */
+    runtime.drain = function() /*:void*/ {
+        while(jobs.length)
+            jobs.shift()();
+    };
+
+    // ================================================================
+    // 10. Orchestration
+    // ================================================================
+
+    /*
+     * readOptions
+     * Validates the caller's options: { use: [names], ban: [names] }. The old
+     * option names are a TypeError naming the new form (CONTRACT.md §4).
+     */
+    function readOptions(options /*:any*/) /*:object*/ {
+        var out    = { use: {}, ban: {} }
+            , legacy = {
+                treat_nan_as_undefined: "use: ['nan-nullish']"
+                , allow_proposals: "use / ban: ['proposals']"
+                , include_headers_and_footers: "ban: ['headers']"
+                , explicitly_assign_top_scope_to_global: "use: ['global-scope']"
+                , automatically_dispose_using: "nothing (using always disposes at block exit)"
+            };
+
+        if(options == null)
+            return out;
+
+        if(typeof options !== 'object')
+            throw new TypeError("baseline options must be an object");
+
+        for(var key in options) {
+            if(!own(options, key))
+                continue;
+
+            if(own(legacy, key))
+                throw new TypeError("The '" + key + "' option was replaced by " + legacy[key] + " (CONTRACT.md §4)");
+
+            if(key !== 'use' && key !== 'ban')
+                throw new TypeError("Unknown baseline option '" + key + "'");
+
+            if(!isArray(options[key]))
+                throw new TypeError("The '" + key + "' option must be an array of flag names");
+
+            for(var index = 0; index < options[key].length; ++index) {
+                var name = options[key][index];
+
+                if(typeof name !== 'string' || !own(FLAG_WORDS, name))
+                    throw new TypeError("Unknown flag '" + name + "' in the '" + key + "' option");
+
+                if(FLAG_WORDS[name] !== 'both' && FLAG_WORDS[name] !== key)
+                    throw new TypeError("'" + name + "' cannot be passed in '" + key + "'; use '" + FLAG_WORDS[name] + "'");
+
+                out[key][name] = true;
+            }
+        }
+
+        for(var flag in out.use)
+            if(own(out.use, flag) && own(out.ban, flag))
+                throw new TypeError("Flag '" + flag + "' is both used and banned");
+
+        return out;
+    }
+
+    /*
+     * hashText
+     * A 53-bit cyrb53 hash of the output, written into the header so a second
+     * pass over compiled code is skipped. (cyrb53 by bryc, public domain.)
+     */
+    function hashText(text /*:string*/) /*:string*/ {
+        var h1 = 0xDEADBEEF
+            , h2 = 0x41C6CE57;
+
+        for(var index = 0, code; index < text.length; ++index) {
+            code = text.charCodeAt(index);
+            h1 = multiply32(h1 ^ code, 2654435761);
+            h2 = multiply32(h2 ^ code, 1597334677);
+        }
+
+        h1 = multiply32(h1 ^ (h1 >>> 16), 2246822507) ^ multiply32(h2 ^ (h2 >>> 13), 3266489909);
+        h2 = multiply32(h2 ^ (h2 >>> 16), 2246822507) ^ multiply32(h1 ^ (h1 >>> 13), 3266489909);
+
+        return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+    }
+
+    /*
+     * multiply32
+     * 32-bit integer multiplication (Math.imul, absent in ES3).
+     */
+    function multiply32(a /*:number*/, b /*:number*/) /*:number*/ {
+        var aHigh = (a >>> 16) & 0xFFFF
+            , aLow  = a & 0xFFFF
+            , bHigh = (b >>> 16) & 0xFFFF
+            , bLow  = b & 0xFFFF;
+
+        return ((aLow * bLow) + (((aHigh * bLow + aLow * bHigh) << 16) >>> 0)) | 0;
+    }
+
+    var HEADER = /^\/\* @baseline ([0-9a-f]+) \| \d+ms \| \d+st \*\/ /;
+
+    /*
+     * result
+     * The String object baseline() returns, carrying its metadata (INVENTORY.md,
+     * Public API).
+     */
+    function result(output /*:string*/, metadata /*:object*/) /*:String*/ {
+        var value = new String(output);
+
+        for(var key in metadata)
+            if(own(metadata, key))
+                value[key] = metadata[key];
+
+        value.output = output;
+
+        return value;
+    }
+
+    /*
+     * baseline
+     * Compiles ESX source to ES3 (CONTRACT.md §2, G1 and G2).
+     *
+     * Input:  source  — the program text
+     *         options — { use: [flag names], ban: [flag names] } (optional)
+     * Output: a String holding the ES3 program, with .output and metadata
+     */
+    var baseline = function(source /*:string*/, options /*:?object*/) /*:String*/ {
+        var started = new Date
+            , flags, program, analysis, lowered, output, header, match, useFlags;
+
+        if(typeof source !== 'string' && !(source instanceof String))
+            throw new TypeError("baseline() expects the program text as a string");
+
+        source = String(source);
+        flags  = readOptions(options);
+        match  = HEADER.exec(source);
+
+        // Already compiled: the header's hash matches the code after it.
+        if(match != null && hashText(source.slice(match[0].length)) === match[1])
+            return result(source, { input: source, precompiled: true, startedTransform: started, stoppedTransform: new Date, transformingTook: 0 });
+
+        program = parse(source, { module: !!flags.use.module, use: flags.use, ban: flags.ban });
+        useFlags = { use: {}, ban: {} };
+
+        for(var key in flags.use)
+            if(own(flags.use, key))
+                useFlags.use[key] = true;
+
+        for(key in flags.ban)
+            if(own(flags.ban, key))
+                useFlags.ban[key] = true;
+
+        for(key in program.flags.use)
+            if(own(program.flags.use, key))
+                useFlags.use[key] = true;
+
+        for(key in program.flags.ban)
+            if(own(program.flags.ban, key))
+                useFlags.ban[key] = true;
+
+        analysis = analyze(program, source);
+
+        if(useFlags.use.es3) {
+            output = source;
+        } else {
+            lowered = new Lowerer(analysis, source, useFlags).lowerProgram();
+            lowered = lowerCoroutines(lowered, source);
+            output  = printProgram(lowered, source);
+
+            if(!useFlags.ban.headers)
+                output = output + '\n;' + lowered.prefix + '.drain();';
+        }
+
+        if(!useFlags.ban.headers) {
+            header = ['/* @baseline ', hashText(output), ' | ', (new Date - started), 'ms | ', program.body.length, 'st */ '].join('');
+            output = header + output;
+        }
+
+        return result(output, {
+            input: source
+            , precompiled: false
+            , abstractSyntaxTree: program
+            , transformedSyntaxTree: lowered
+            , features: program.features
+            , flags: useFlags
+            , startedTransform: started
+            , stoppedTransform: new Date
+            , transformingTook: new Date - started
+        });
+    };
+
+    /*
+     * lowerCoroutines
+     * The state-machine pass for generator and async functions (section 6, part
+     * h). Until it lands, a program that still holds one is unsupported.
+     */
+    function lowerCoroutines(program /*:object*/, source /*:string*/) /*:object*/ {
+        var found = null;
+
+        new Lowerer({ program: program, names: {} }, source, { use: {}, ban: {} }).eachNode({ type: 'Program', body: program.body }, function(node) {
+            if(found == null && (node.generator || node.async))
+                found = node;
+        });
+
+        if(found != null)
+            throw inputError(UnsupportedError, "Generator and async functions are not supported by this build yet", source, null, null, null);
+
+        return program;
+    }
+
+    for(var runtimeKey in runtime)
+        if(own(runtime, runtimeKey))
+            baseline[runtimeKey] = runtime[runtimeKey];
+
+    baseline.UnsupportedError = UnsupportedError;
+    baseline.InternalError    = InternalError;
     baseline.version   = VERSION;
     baseline.internals = {
         Lexer: Lexer
