@@ -74,7 +74,7 @@ Flags are directive strings at the top of a file (`GRAMMAR.md` §4). The same na
 | `"ban TAG"` | allowed | forbid one feature tag from `GRAMMAR.md` §9 (e.g. `"ban generators"`) |
 | `"ban headers"` | headers on | no `@baseline` header and no footer |
 | `"use nan-nullish"` | off | `??`, `??=` and `?.` treat `NaN` like `null` and `undefined`. A non-spec dialect, so it is opt-in. |
-| `"use global-scope"` | off | top-level declarations are also made properties of the global object. This restores Script semantics for hosts that evaluate code inside a function (as `polyfills.js` `debug()` does). **Not implemented yet:** it raises `baseline.UnsupportedError`, rather than being accepted and ignored. |
+| `"use global-scope"` | off | a compiled Script's top-level declarations (`var`, functions, and the lexical ones, D22) are created as properties of the global object before it runs, instead of as variables of the code around it. This restores Script semantics for hosts that evaluate compiled code inside a function (as `polyfills.js` `debug()` does); names the host function declares itself still shadow globals. `baseline.eval` already gives Scripts these semantics, so there it changes nothing. A SyntaxError in a Module, whose declarations are its own, and beside `"use es3"`, whose file is passed through unchanged. |
 
 - **Combining:** caller options and file flags combine as a union. If they contradict each other (one says `use`, the other `ban`), that is a `TypeError` naming both.
 - **`path`:** a third option, `{ path: "C:\\…\\main.js" }`, says where the source was read from. `baseline.eval` resolves a module's relative imports, and `import.meta.url`, against it; a module evaluated with a path joins the module registry, so a cycle back to it finds it.

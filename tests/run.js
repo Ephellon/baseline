@@ -21,6 +21,8 @@
 //                           so relative imports resolve beside it
 //   // @eval-only           first-line directive: run under baseline.eval only
 //                           (it uses what compiled code refuses, CONTRACT.md §5)
+//   // @wrapped             first-line directive: the compiled run evaluates the
+//                           output inside a function (wsh-host.js reads it)
 //
 // Exit code: 0 when every result is PASS or SKIP, 1 otherwise.
 

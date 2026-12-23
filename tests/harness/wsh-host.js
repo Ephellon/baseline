@@ -138,8 +138,14 @@ if(hostMode === 'eval') {
         WScript.Quit(0);
     }
 
+    // A `// @wrapped` fixture's output is evaluated inside a function, as a host
+    // like polyfills.js debug() does, so its declarations are that function's
+    // unless "use global-scope" makes them global.
     try {
-        eval(hostCode);
+        if(/^\/\/ @wrapped/m.test(readText(hostFixture).split(/\r?\n/).slice(0, 5).join('\n')))
+            (function() { eval(hostCode); })();
+        else
+            eval(hostCode);
     } catch(hostError) {
         WScript.Echo('@@uncaught ' + errorName(hostError));
         WScript.Quit(0);

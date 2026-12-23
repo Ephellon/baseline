@@ -7760,7 +7760,7 @@
         var program = this.program
             , fn      = this.enterFunction(program.scope, false)
             , body    = []
-            , prelude;
+            , prelude, globals;
 
         fn.strict = !!program.strict;
         this.prepareScope(program.scope);
@@ -7781,8 +7781,17 @@
         for(var index = 0; index < fn.temps.length; ++index)
             prelude.push(esDeclarator(fn.temps[index], null));
 
+        globals = this.globalNames();
+
         for(index = 0; index < fn.vars.length; ++index)
-            prelude.push(esDeclarator(fn.vars[index], null));
+            if(!own(globals.seen, '$' + fn.vars[index]))
+                prelude.push(esDeclarator(fn.vars[index], null));
+
+        // R-GLOBAL-1: under "use global-scope", the Script's own names are made
+        // properties of the global object before anything runs, rather than
+        // vars of the code around it (CreateGlobalVarBinding, §9.1.1.4.17).
+        if(globals.names.length)
+            fn.prologue.unshift(esStatement(this.call('declareGlobals', [{ type: 'ArrayExpression', elements: globals.names }])));
 
         if(fn.thisName != null)
             prelude.push(esDeclarator(fn.thisName, { type: 'ThisExpression' }));
@@ -7790,6 +7799,31 @@
         this.exitFunction();
 
         return { type: 'Program', body: [esVar(prelude)].concat(fn.prologue, body), comments: program.comments, prefix: this.prefix };
+    };
+
+    /*
+     * Lowerer.prototype.isGlobalBinding / globalNames
+     * Under "use global-scope", the bindings a Script declares at its top level
+     * (var, function, and the lexical ones, which compiled code keeps as globals
+     * anyway, CONTRACT.md D22) are properties of the global object. globalNames
+     * lists them as string literals, with a `seen` set of their output names.
+     */
+    Lowerer.prototype.isGlobalBinding = function(binding /*:object*/) /*:boolean*/ {
+        return !!this.flags.use['global-scope'] && this.program.sourceType !== 'module' && binding.scope === this.program.scope;
+    };
+
+    Lowerer.prototype.globalNames = function() /*:object*/ {
+        var bindings = this.program.scope.bindings
+            , result   = { names: [], seen: {} };
+
+        for(var key in bindings) {
+            if(own(bindings, key) && this.isGlobalBinding(bindings[key])) {
+                result.names.push(esString(bindings[key].output));
+                result.seen['$' + bindings[key].output] = true;
+            }
+        }
+
+        return result;
     };
 
     /*
@@ -8877,8 +8911,12 @@
 
         value = this.functionValue(node, binding);
 
-        if(value.type !== 'FunctionExpression' || node.generator || node.async) {
-            this.hoistVar(binding.output);
+        // Under "use global-scope" a Script's own function is a property of the
+        // global object, assigned on entry (CreateGlobalFunctionBinding, §9.1.1.4.18).
+        if(value.type !== 'FunctionExpression' || node.generator || node.async || this.isGlobalBinding(binding)) {
+            if(!this.isGlobalBinding(binding))
+                this.hoistVar(binding.output);
+
             this.fn.prologue.push(esStatement(esAssign(esId(binding.output), this.named(value, node.id.name))));
 
             return;
@@ -9063,6 +9101,10 @@
 
                 if(this.anyTDZ(binding))
                     out.push(esStatement(esAssign(esId(binding.output), this.runtime('UNINIT'))));
+            } else if(binding.kind === 'var') {
+                // Every var is declared, including the one an Annex B block
+                // function declares with no var statement of its own (§B.3.2.1).
+                this.hoistVar(binding.output);
             }
         }
 
@@ -16979,6 +17021,18 @@
     };
 
     /*
+     * runtime.declareGlobals
+     * R-GLOBAL-1: CreateGlobalVarBinding (§9.1.1.4.17) for each name a
+     * "use global-scope" Script declares: a property of the global object,
+     * undefined unless it already exists.
+     */
+    runtime.declareGlobals = function(names /*:Array*/) /*:void*/ {
+        for(var index = 0; index < names.length; ++index)
+            if(!(names[index] in global))
+                global[names[index]] = void null;
+    };
+
+    /*
      * runtime.strictThis
      * R-STRICT-1: a strict function's `this` is undefined in a plain call. JScript
      * passes the global object, so the global object reads as undefined.
@@ -22466,7 +22520,7 @@
         program  = parse(source, { module: !!flags.use.module, use: flags.use, ban: flags.ban });
         useFlags = mergeFlags(flags, program.flags);
         analysis = analyze(program, source);
-        checkFlags(useFlags);
+        checkFlags(useFlags, program);
 
         if(useFlags.use.es3) {
             output = source;
@@ -22605,12 +22659,17 @@
 
     /*
      * checkFlags
-     * A flag baseline accepts but does not implement yet is refused, rather
-     * than silently ignored (CONTRACT.md §4).
+     * Flags that cannot hold together for this program are refused, rather
+     * than silently ignored (CONTRACT.md §4): "use global-scope" is about a
+     * Script's declarations, which a Module does not make global, and needs
+     * compiled output, which a "use es3" file does not get.
      */
-    function checkFlags(flags /*:object*/) /*:void*/ {
-        if(flags.use['global-scope'])
-            throw inputError(UnsupportedError, "\"use global-scope\" is not implemented yet (CONTRACT.md §4)", null, null, null, null);
+    function checkFlags(flags /*:object*/, program /*:object*/) /*:void*/ {
+        if(flags.use['global-scope'] && program.sourceType === 'module')
+            throw inputError(SyntaxError, "\"use global-scope\" applies to Scripts; a Module's declarations are its own", null, null, null, null);
+
+        if(flags.use['global-scope'] && flags.use.es3)
+            throw inputError(SyntaxError, "\"use global-scope\" and \"use es3\" contradict each other: an ES3 file is passed through unchanged", null, null, null, null);
     }
 
     /*
@@ -22703,7 +22762,7 @@
             throw new TypeError("This program bans eval (\"ban eval\"); compile it with baseline() instead");
 
         analyze(program, source);
-        checkFlags(useFlags);
+        checkFlags(useFlags, program);
 
         if(useFlags.use.es3)
             return runtime.globalEval(source);
