@@ -241,6 +241,8 @@ Each lemma states what a runtime helper computes, in spec terms. Both engines ca
 
 **R16 — Decorations (proposal).** `Decoration` holds one decorated class's evaluation (`GRAMMAR.md` §6.6): `element` records each decorated element; `apply` decorates them in the groups and order §6.6 gives, each element's decorators last to first with a fresh context, checking every result, then applies the class decorators and sets `Symbol.metadata`; `initializer` / `after` wrap a field's initializer and run its added initializers after `defineField`; `start` runs non-static method initializers in `initFields`; `finish` runs the class initializers and gives the final class. The interpreter's `classStep` uses the same Decoration, evaluating the class decorators before the heritage and each element's before its key. There is no tc39.es spec text for this design yet (`GRAMMAR.md` §6.6), so this lemma is stated against the proposal's README and checked against a hand-written desugaring.
 
+**R17 — Normalization.** `normalize` follows UAX #15 (Unicode §3.11): each code point's full canonical or compatibility decomposition (Hangul syllables arithmetically, §3.12), the Canonical Ordering Algorithm (a stable insertion sort of each run of non-starters by class), and, for NFC and NFKC, the Canonical Composition Algorithm, where a character joins the last starter when nothing between blocks it and the two form a primary composite. The tables come from Node's own normalization at the pinned Unicode version: a class is stored as its rank, the order NFD's swaps of adjacent marks show, which orders and compares as the class does; a canonical entry says whether its code point is a primary composite and, if so, the pair it composes from (`unicode-tables.js` checks that the pair composes back). The evidence is exhaustive for single code points: `normalize-check.js` compares every code point in all four forms with Node, then 200 000 random sequences of the code points that decompose, compose or combine.
+
 ---
 
 ## 5. T1 — `baseline.eval` implements ESX semantics
@@ -847,13 +849,14 @@ Before this document was written, it found one reachable `InternalError`: top-le
 
 - **Fixtures** (`node tests/run.js`):
   - `corpus/`: one per feature, plus combinations, control flow, advanced generators, async iteration, advanced classes, modules across files, function names, the eval-only features, `"use global-scope"`, throw expressions and decorators;
-  - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels;
+  - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels, `JSON`, `Reflect` and the smaller members, `normalize`;
   - `regressions/`, one per defect found;
   - `errors/`.
-- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **144/144 PASS**.
+- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **153/153 PASS**.
 - **Parser checks:** `parse-check` 369/0 (33 skipped), `pattern-check` 79/0, `lex-check` over `baseline.js` and every fixture.
 - **Printer:** `roundtrip-check` re-prints ES3 sources.
-- **Internal errors:** `internal-check` 484/0.
+- **Internal errors:** `internal-check` 488/0.
+- **Normalization:** `normalize-check.js`, every code point in all four forms and 200 000 random sequences against Node, 0 failures.
 - **Probes:** `jscript-quirks.js` (43 checks, including `eval-scope`, `eval-function-expression` and `error-to-string`), `reserved-words.js`, `numbers.js`, `com-guard.js`, `accessor-cost.js`.
 
 ### 9.2 Which fixtures exercise which rules
@@ -887,6 +890,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-THROW-1 | 38-throw-expressions |
 | R-DECO-1/2 | 39-decorators |
 | R12, R14, R15 | iterator-helpers, set-methods, function-constructor, weak-references, disposable-stack |
+| R17 | normalize, and `normalize-check.js` |
 | lexer additions | 02-numeric-separators, 25-radix-literals, 28-raw-assign |
 | eval-only (§5.10, `with`) | 36-eval-only |
 
@@ -914,7 +918,7 @@ Later work (2026-12-23) found three more in the compiler, each fixed with a fixt
 
 What this document does not establish, so that nothing above is read as more than it is:
 
-1. **The shared parts are tested, not proved.** The front end and the runtime (F1–F3, R1–R16) are shared by both engines, so T2 cannot see their defects. Their evidence is the comparison with Node in §9.
+1. **The shared parts are tested, not proved.** The front end and the runtime (F1–F3, R1–R17) are shared by both engines, so T2 cannot see their defects. Their evidence is the comparison with Node in §9.
 2. **Hand-written, not machine-checked.** A machine-checked proof would need a formal model of ESX, which is out of scope.
 3. **Built-ins (D8).** Each runtime-replaced built-in is argued only through the fixtures that use it. Phase 4 adds a per-built-in coverage list.
 4. **Known small gaps.** The separate parameter environment of §10.2.11 step 28 (E5) is not implemented (D25). Unicode property escapes need tables (`CONTRACT.md` §5).

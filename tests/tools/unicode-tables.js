@@ -4,8 +4,10 @@
 // /*@@ID_CONTINUE@@*/ markers), and the property-escape tables (§22.2.2.9:
 // General_Category, the binary properties of Table 67, Script and
 // Script_Extensions) after the /*@@UNICODE_PROPERTIES@@*/ and
-// /*@@UNICODE_ALIASES@@*/ markers. Run it when the pinned Unicode version
-// changes:
+// /*@@UNICODE_ALIASES@@*/ markers, and the normalization data after the
+// /*@@COMBINING_CLASSES@@*/, /*@@CANONICAL_DECOMPOSITIONS@@*/ and
+// /*@@COMPATIBILITY_DECOMPOSITIONS@@*/ markers. Run it when the pinned Unicode
+// version changes:
 //
 //     node tests/tools/unicode-tables.js
 //
@@ -151,6 +153,88 @@ for(let a = 65; a <= 90; a++) for(let b = 97; b <= 122; b++) for(let c = 97; c <
     }
 }
 
+// Normalization (String.prototype.normalize, §22.1.3.15; UAX #15). Node does
+// not expose the canonical combining classes, but canonical ordering shows
+// them: NFD swaps two adjacent marks exactly when the first has the higher
+// class. The table stores each class as its rank among the classes in use,
+// which orders and compares the same way.
+const char = String.fromCodePoint;
+const nfd  = (text) => text.normalize('NFD');
+const nfc  = (text) => text.normalize('NFC');
+const mark = [];
+
+for(let cp = 0; cp < 0x110000; cp++) {
+    if(cp >= 0xD800 && cp <= 0xDFFF)
+        continue;
+
+    const text = char(cp);
+
+    // A non-starter moves before U+0301 (class 230) or after U+0334 (class 1).
+    if(nfd(text) === text && (nfd('́' + text) === text + '́' || nfd(text + '̴') === '̴' + text))
+        mark.push(cp);
+}
+
+const order = (a, b) => nfd(char(a) + char(b)) === char(b) + char(a) ? 1 : nfd(char(b) + char(a)) === char(a) + char(b) ? -1 : 0;
+
+mark.sort((a, b) => order(a, b) || a - b);
+
+const ranks = [];
+
+for(const [index, cp] of mark.entries()) {
+    if(index === 0 || order(mark[index - 1], cp) !== 0)
+        ranks.push([]);
+
+    ranks[ranks.length - 1].push(cp);
+}
+
+const runs = (list) => list.slice().sort((a, b) => a - b).reduce((out, cp) => {
+    const last = out[out.length - 1];
+
+    if(last != null && last[1] === cp - 1)
+        last[1] = cp;
+    else
+        out.push([cp, cp]);
+
+    return out;
+}, []);
+
+const classText = ranks.map((list, index) => (index + 1).toString(36) + ':' + encode(runs(list))).join(';');
+
+// Canonical decompositions, Hangul syllables aside (UAX #15 computes those):
+// "cp=first second" for a primary composite, which composes back from that
+// pair; "cp:full" for the rest, which never compose. Compatibility ones list
+// the full NFKD of each code point whose NFKD differs from its NFD.
+const canonical     = [];
+const compatibility = [];
+const points        = (text) => [...text].map((each) => each.codePointAt(0).toString(36)).join(' ');
+
+for(let cp = 0; cp < 0x110000; cp++) {
+    if((cp >= 0xD800 && cp <= 0xDFFF) || (cp >= 0xAC00 && cp <= 0xD7A3))
+        continue;
+
+    const text = char(cp), full = [...nfd(text)];
+
+    if(text.normalize('NFKD') !== full.join(''))
+        compatibility.push(cp.toString(36) + ':' + points(text.normalize('NFKD')));
+
+    if(full.join('') === text)
+        continue;
+
+    if(nfc(text) !== text) {
+        canonical.push(cp.toString(36) + ':' + points(full.join('')));
+        continue;
+    }
+
+    // The pair is the last code point of the decomposition and the composite
+    // the rest composes to; it must compose back to `cp` alone.
+    const first = nfc(full.slice(0, -1).join('')), second = full[full.length - 1];
+
+    if([...first].length !== 1 || nfc(first + second) !== text || nfd(first + second) !== full.join(''))
+        throw new Error('no composition pair for U+' + cp.toString(16));
+
+    canonical.push(cp.toString(36) + '=' + points(first + second));
+}
+
 const quote     = (text) => "'" + text + "'";
 const tableText = '{ ' + Object.keys(tables).sort().map((key) => quote(key) + ': ' + quote(tables[key])).join(', ') + ' }';
 const aliasText = '{ ' + Object.keys(aliases).sort().map((key) => quote(key) + ': ' + quote(aliases[key])).join(', ') + ' }';
@@ -161,6 +245,10 @@ text = text.replace(/\/\*@@ID_START@@\*\/'[^']*'/, `/*@@ID_START@@*/'${encode(ra
 text = text.replace(/\/\*@@ID_CONTINUE@@\*\/'[^']*'/, `/*@@ID_CONTINUE@@*/'${encode(ranges(/\p{ID_Continue}/u))}'`);
 text = text.replace(/\/\*@@UNICODE_PROPERTIES@@\*\/\{[^}]*\}/, () => '/*@@UNICODE_PROPERTIES@@*/' + tableText);
 text = text.replace(/\/\*@@UNICODE_ALIASES@@\*\/\{[^}]*\}/, () => '/*@@UNICODE_ALIASES@@*/' + aliasText);
+text = text.replace(/\/\*@@COMBINING_CLASSES@@\*\/'[^']*'/, () => `/*@@COMBINING_CLASSES@@*/'${classText}'`);
+text = text.replace(/\/\*@@CANONICAL_DECOMPOSITIONS@@\*\/'[^']*'/, () => `/*@@CANONICAL_DECOMPOSITIONS@@*/'${canonical.join(',')}'`);
+text = text.replace(/\/\*@@COMPATIBILITY_DECOMPOSITIONS@@\*\/'[^']*'/, () => `/*@@COMPATIBILITY_DECOMPOSITIONS@@*/'${compatibility.join(',')}'`);
 
 fs.writeFileSync(FILE, text);
 console.log(`Unicode ${process.versions.unicode} tables written to baseline.js: ${Object.keys(tables).length} tables, ${Object.keys(aliases).length} names`);
+console.log(`normalization: ${mark.length} non-starters in ${ranks.length} classes, ${canonical.length} canonical and ${compatibility.length} compatibility decompositions`);

@@ -29,7 +29,7 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 
 - Put it in `fixtures/<group>/NAME.esx.js`. Groups so far:
   - `corpus` — the language, one feature (or one ESX addition) per file;
-  - `builtins` — the runtime's spec'd globals (Iterator, the Set methods, disposable stacks, weak references, `Function`, `RegExp`);
+  - `builtins` — the runtime's spec'd globals (Iterator, the Set methods, disposable stacks, weak references, `Function`, `RegExp`, `JSON`, `Reflect`, `normalize`);
   - `regressions` — every defect found, one file each;
   - `errors` — inputs baseline must reject.
 - Report results with `log(a, b, …)`. Each argument is printed by `harness/describe.js` as one line of ASCII.
@@ -52,7 +52,9 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 - `jscript-quirks.js` — where JScript differs from the spec (45 checks, among them `host-call-assignment` and `typeof-unknown`, `eval-scope`: eval runs in its caller's scope even when called indirectly; `eval-function-expression`: eval completes `(function() {})` with undefined; Node confirms the expected column);
 - `accessor-cost.js`, `com-guard.js` — how COM objects react to the property layer's check, and what the check costs.
 
-`tools/unicode-tables.js` regenerates the Unicode tables inside `baseline.js` (identifier characters, and the property-escape tables with their names) from Node's Unicode data; run it when the Unicode version changes.
+`tools/unicode-tables.js` regenerates the Unicode tables inside `baseline.js` (identifier characters, the property-escape tables with their names, and the normalization tables) from Node's Unicode data; run it when the Unicode version changes.
+
+`tools/normalize-check.js` compares `String.prototype.normalize` with Node's on every code point in all four forms, then on random sequences: `node tests/tools/normalize-check.js` (about four minutes).
 
 `tools/host-check.js` runs what only a WSH host can show (assignment through a COM parameterized property, `typeof` of COM members) through both engines against stated results: `cscript //nologo tests\tools\host-check.js`.
 
