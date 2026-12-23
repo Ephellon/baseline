@@ -20344,63 +20344,58 @@
     install(global, 'Symbol', SymbolFunction);
 
     /*
-     * BigIntFunction
-     * The global BigInt (§21.2.1): BigInt(value) for integers and integer strings.
+     * toNumericPrimitive
+     * ToPrimitive with hint "number" (§7.1.1): valueOf first, then toString.
+     * Symbol.toPrimitive is not consulted (CONTRACT.md D8).
      */
-    var BigIntFunction = function(value /*:any*/) /*:BigIntValue*/ {
-        var text;
+    function toNumericPrimitive(value /*:any*/) /*:any*/ {
+        var primitive;
 
-        if(this instanceof BigIntFunction)
-            throw new TypeError("BigInt is not a constructor");
-
-        if(value instanceof BigIntValue)
+        if(!isObject(value))
             return value;
 
-        if(typeof value === 'number') {
-            if(value !== Math.floor(value) || value !== value || value === Infinity || value === -Infinity)
-                throw new RangeError("The number " + value + " cannot be converted to a BigInt");
+        primitive = value.valueOf();
 
-            text = value < 0 ? '-' + natToDecimal(natFromDigits(String(-value), 10)) : String(value);
+        if(isObject(primitive))
+            primitive = value.toString();
 
-            if(Math.abs(value) > MAX_SAFE)
-                text = (value < 0 ? '-' : '') + exactInteger(Math.abs(value));
+        if(isObject(primitive))
+            throw new TypeError("Cannot convert object to primitive value");
 
-            return runtime.bigint(text);
-        }
+        return primitive;
+    }
 
-        text = String(value).replace(/^\s+|\s+$/g, function($0, $$, $_) {
-            return '';
-        });
+    /*
+     * stringToBigInt
+     * StringToBigInt (§7.1.14): an optionally signed decimal integer, or a
+     * 0b / 0o / 0x integer, between optional white space; empty is 0n.
+     */
+    function stringToBigInt(text /*:string*/) /*:BigIntValue*/ {
+        var trimmed = text.replace(LEADING, '').replace(TRAILING, '')
+            , radix   = { b: 2, o: 8, x: 16 }[trimmed.charAt(1).toLowerCase()]
+            , digits;
 
-        if(!/^-?[0-9]+$/.test(text))
+        if(trimmed === '')
+            return runtime.bigint('0');
+
+        if(/^0[bB][01]+$|^0[oO][0-7]+$|^0[xX][0-9a-fA-F]+$/.test(trimmed))
+            return runtime.bigint(natToDecimal(natFromDigits(trimmed.slice(2), radix)));
+
+        if(!/^[+-]?[0-9]+$/.test(trimmed))
             throw new SyntaxError("Cannot convert " + text + " to a BigInt");
 
-        return runtime.bigint(text.replace(/^(-?)0+(?=\d)/, function($0, $1, $$, $_) {
-            return $1;
-        }));
-    };
+        digits = natToDecimal(natFromDigits(trimmed.replace(/^[+-]/, ''), 10));
 
-    BigIntFunction.prototype = BigIntValue.prototype;
-    install(global, 'BigInt', BigIntFunction);
-
-    // BigInt.asIntN / asUintN (§21.2.2.1-2): a BigInt modulo 2^bits, as a
-    // signed or unsigned value, worked on binary digit strings.
-    var MAX_BIGINT_BITS = 0x100000;
+        return runtime.bigint(trimmed.charAt(0) === '-' && digits !== '0' ? '-' + digits : digits);
+    }
 
     /*
      * toBigInt
-     * ToBigInt (§7.1.13): objects convert with hint "number" (valueOf first);
-     * a Number, Symbol, undefined or null refuses.
+     * ToBigInt (§7.1.13): a BigInt, a Boolean or a string converts; a Number,
+     * Symbol, undefined or null refuses.
      */
     function toBigInt(value /*:any*/) /*:BigIntValue*/ {
-        var primitive = value;
-
-        if(isObject(value)) {
-            primitive = value.valueOf();
-
-            if(isObject(primitive))
-                primitive = value.toString();
-        }
+        var primitive = toNumericPrimitive(value);
 
         if(primitive instanceof BigIntValue)
             return primitive;
@@ -20409,10 +20404,44 @@
             return runtime.bigint(primitive ? '1' : '0');
 
         if(typeof primitive === 'string')
-            return BigIntFunction(primitive);
+            return stringToBigInt(primitive);
 
         throw new TypeError("Cannot convert " + (primitive instanceof SymbolValue ? 'a Symbol value' : String(primitive)) + " to a BigInt");
     }
+
+    /*
+     * BigIntFunction
+     * The global BigInt (§21.2.1.1): an integral Number converts exactly
+     * (NumberToBigInt); anything else through ToBigInt.
+     */
+    var BigIntFunction = function(value /*:any*/) /*:BigIntValue*/ {
+        var primitive, text;
+
+        if(this instanceof BigIntFunction)
+            throw new TypeError("BigInt is not a constructor");
+
+        primitive = toNumericPrimitive(value);
+
+        if(typeof primitive !== 'number')
+            return toBigInt(primitive);
+
+        if(primitive !== Math.floor(primitive) || primitive !== primitive || primitive === Infinity || primitive === -Infinity)
+            throw new RangeError("The number " + primitive + " cannot be converted to a BigInt");
+
+        text = primitive < 0 ? '-' + natToDecimal(natFromDigits(String(-primitive), 10)) : String(primitive);
+
+        if(Math.abs(primitive) > MAX_SAFE)
+            text = (primitive < 0 ? '-' : '') + exactInteger(Math.abs(primitive));
+
+        return runtime.bigint(text);
+    };
+
+    BigIntFunction.prototype = BigIntValue.prototype;
+    install(global, 'BigInt', BigIntFunction);
+
+    // BigInt.asIntN / asUintN (§21.2.2.1-2): a BigInt modulo 2^bits, as a
+    // signed or unsigned value, worked on binary digit strings.
+    var MAX_BIGINT_BITS = 0x100000;
 
     /*
      * toIndex
