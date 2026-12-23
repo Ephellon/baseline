@@ -43,6 +43,8 @@ var checks = [
     , ['typeof a COM method', "typeof dictionary.Item + ',' + typeof dictionary.Add", 'unknown,unknown']
     , ['typeof a COM property and object', "typeof dictionary.Count + ',' + typeof dictionary", 'number,object']
     , ['typeof through a variable', "const method = 'Exists'; typeof dictionary[method]", 'unknown']
+    , ['legacy RegExp statics after exec', "/(\\d+)-(\\w)/.exec('id 42-x'); RegExp.$1 + '|' + RegExp.$2 + '|' + RegExp.lastMatch", '42|x|42-x']
+    , ['legacy RegExp statics after replace', "'a1b22'.replace(/\\d+$/, '#'); RegExp.lastMatch + '|' + RegExp.leftContext", '22|a1b']
 ];
 
 var failures = 0;

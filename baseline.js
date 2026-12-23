@@ -6438,6 +6438,10 @@
      * Output: Program node
      */
     function parse(source /*:string*/, options /*:object*/) /*:object*/ {
+        return internally(parseText, source, options);
+    }
+
+    function parseText(source /*:string*/, options /*:object*/) /*:object*/ {
         var parser;
 
         if(!options.module) {
@@ -7559,6 +7563,10 @@
      * errors, raised before lowering).
      */
     function analyze(program /*:object*/, source /*:string*/) /*:object*/ {
+        return internally(analyzeProgram, program, source);
+    }
+
+    function analyzeProgram(program /*:object*/, source /*:string*/) /*:object*/ {
         var result = new Analyzer(program, source).analyze();
 
         // A Module's exported local names must be declared (§16.2.1.1).
@@ -12437,7 +12445,24 @@
      * Prints an ES3 program tree.
      */
     function printProgram(program /*:object*/, source /*:string*/) /*:string*/ {
-        return new Printer(source, program.comments).print(program);
+        return internally(function(tree, text) { return new Printer(text, tree.comments).print(tree); }, program, source);
+    }
+
+    /*
+     * internally
+     * Runs one of baseline's own passes, during which its pattern matches skip
+     * the legacy RegExp statics (syncLegacyStatics): no user code runs there.
+     */
+    var internalWork = 0;
+
+    function internally(pass /*:function*/, first /*:any*/, second /*:any*/) /*:any*/ {
+        ++internalWork;
+
+        try {
+            return pass(first, second);
+        } finally {
+            --internalWork;
+        }
     }
 
     // :sections-end
@@ -22481,6 +22506,7 @@
             return engineExec(this, state, string);
 
         match = nativeExec.call(this, string);
+        syncLegacyStatics();
 
         if(match != null) {
             if(this.global && !match[0].length)
@@ -22667,7 +22693,7 @@
             throw new TypeError("RegExp.prototype[Symbol.match] called on a non-object");
 
         if(plainNative(this))
-            return nativeMatch.call(string, this);
+            return synced(nativeMatch.call(string, this));
 
         flags = runtime.toString(layerGet(this, 'flags'));
 
@@ -22707,11 +22733,11 @@
         // JScript's replace matches as the spec does for a native pattern, but
         // reads "$0" as the match, so a template is expanded here (GetSubstitution).
         if(plainNative(this)) {
-            return nativeReplace.call(string, this, functional ? replaceValue : function(matched) {
+            return synced(nativeReplace.call(string, this, functional ? replaceValue : function(matched) {
                 var count = arguments.length - 3;
 
                 return getSubstitution(matched, string, arguments[count + 1], ArrayProto.slice.call(arguments, 1, count + 1), void null, replaceValue);
-            });
+            }));
         }
 
         flags   = runtime.toString(layerGet(this, 'flags'));
@@ -22775,7 +22801,7 @@
             throw new TypeError("RegExp.prototype[Symbol.search] called on a non-object");
 
         if(plainNative(this))
-            return nativeSearch.call(string, this);
+            return synced(nativeSearch.call(string, this));
 
         previous = layerGet(this, 'lastIndex');
 
@@ -22802,7 +22828,7 @@
             throw new TypeError("RegExp.prototype[Symbol.split] called on a non-object");
 
         if(plainNative(this))
-            return nativeRegExpSplit(string, this, max);
+            return synced(nativeRegExpSplit(string, this, max));
 
         flags    = runtime.toString(layerGet(this, 'flags'));
         unicode  = /[uv]/.test(flags);
@@ -25741,6 +25767,393 @@
         return closer == null ? void null : closer.call(record.iterator);
     };
 
+    // -- More spec'd built-ins (CONTRACT.md §8) --
+    // Installed last, once every constructor they refer to exists.
+
+    var SymbolSpecies            = new SymbolValue('Symbol.species')
+        , SymbolIsConcatSpreadable = new SymbolValue('Symbol.isConcatSpreadable')
+        , SymbolUnscopables        = new SymbolValue('Symbol.unscopables');
+
+    SymbolFunction.species            = SymbolSpecies;
+    SymbolFunction.isConcatSpreadable = SymbolIsConcatSpreadable;
+    SymbolFunction.unscopables        = SymbolUnscopables;
+
+    // get [Symbol.species]() { return this } (§23.1.2.5 and the others). The
+    // runtime's own methods construct their results directly (CONTRACT.md D8).
+    (function() {
+        var constructors = [ArrayProto.constructor, MapFunction, SetFunction, PromiseFunction, RegExpFunction];
+
+        for(var index = 0; index < constructors.length; ++index)
+            runtime.defineAccessor(constructors[index], SymbolSpecies.key, runtime.named(function() { return this; }, SymbolSpecies.key, 'get'), null, false);
+    })();
+
+    install(SymbolValue.prototype, SymbolToStringTag.key, 'Symbol');
+    runtime.defineAccessor(SymbolValue.prototype, 'description', runtime.named(function() {
+        if(!(this instanceof SymbolValue))
+            throw new TypeError("Symbol.prototype.description called on an incompatible receiver");
+
+        return this.description;
+    }, 'description', 'get'), null, false);
+
+    install(Math, SymbolToStringTag.key, 'Math');
+    install(WeakMapFunction.prototype, SymbolToStringTag.key, 'WeakMap');
+    install(WeakSetFunction.prototype, SymbolToStringTag.key, 'WeakSet');
+    install(BigIntValue.prototype, SymbolToStringTag.key, 'BigInt');
+
+    // Iterator.prototype[Symbol.dispose] and %AsyncIteratorPrototype%
+    // [Symbol.asyncDispose] (Explicit Resource Management): return(), if any.
+    install(IteratorPrototype, SymbolDispose.key, function() /*:void*/ {
+        var closer = layerGet(this, 'return');
+
+        if(closer != null)
+            callable(closer, "return").call(this);
+    });
+
+    install(AsyncIteratorPrototype, SymbolAsyncDispose.key, function() /*:object*/ {
+        var capability = newCapability()
+            , closer, result;
+
+        try {
+            closer = layerGet(this, 'return');
+
+            if(closer == null) {
+                capability.resolve(void null);
+            } else {
+                result = callable(closer, "return").call(this);
+                performThen(promiseResolve(result), function() { capability.resolve(void null); }, capability.reject, null);
+            }
+        } catch(error) {
+            capability.reject(error);
+        }
+
+        return capability.promise;
+    });
+
+    // Function.prototype[Symbol.hasInstance] (§20.2.3.6): OrdinaryHasInstance.
+    install(Function.prototype, SymbolHasInstance.key, function(value /*:any*/) /*:boolean*/ {
+        var proto;
+
+        if(typeof this !== 'function' || !(value instanceof Object) && typeof value !== 'function')
+            return false;
+
+        proto = layerGet(this, 'prototype');
+
+        if(!isObject(proto))
+            throw new TypeError("Function has non-object prototype in instanceof check");
+
+        return value instanceof this;
+    });
+
+    // Object.getOwnPropertyDescriptors (§20.1.2.9).
+    install(Object, 'getOwnPropertyDescriptors', function(object /*:any*/) /*:object*/ {
+        var target = toObject(object, "Object.getOwnPropertyDescriptors")
+            , out    = {}
+            , names  = Object.getOwnPropertyNames(target)
+            , symbols = Object.getOwnPropertySymbols(target);
+
+        for(var index = 0; index < names.length; ++index)
+            out[names[index]] = Object.getOwnPropertyDescriptor(target, names[index]);
+
+        for(index = 0; index < symbols.length; ++index)
+            out[symbols[index].key] = Object.getOwnPropertyDescriptor(target, symbols[index]);
+
+        return out;
+    });
+
+    // The Annex B accessor methods (__defineGetter__ and the rest, §B.2.2.2-5)
+    // are not installed: a new property on Object.prototype would show up in
+    // every native for-in over every object (CONTRACT.md D2, D8).
+
+    // Array.prototype.copyWithin (§23.1.3.4) and toSpliced (§23.1.3.35).
+    install(ArrayProto, 'copyWithin', function(target /*:any*/, start /*:any*/, end /*:any*/) /*:object*/ {
+        var object = toObject(this, "Array.prototype.copyWithin")
+            , length = lengthOf(object)
+            , to     = relativeIndex(target, length, 0)
+            , from   = relativeIndex(start, length, 0)
+            , last   = relativeIndex(end, length, length)
+            , count  = Math.min(last - from, length - to)
+            , step   = 1;
+
+        if(from < to && to < from + count) {
+            step  = -1;
+            from += count - 1;
+            to   += count - 1;
+        }
+
+        for(; count > 0; --count, from += step, to += step) {
+            if(hasElement(object, from))
+                object[to] = elementAt(object, from);
+            else
+                delete object[to];
+        }
+
+        return object;
+    });
+
+    install(ArrayProto, 'toSpliced', function(start /*:any*/, skip /*:any*/) /*:Array*/ {
+        var object = indexable(this, "Array.prototype.toSpliced")
+            , length = lengthOf(object)
+            , from   = relativeIndex(start, length, 0)
+            , count  = arguments.length === 0 ? 0 : arguments.length === 1 ? length - from : Math.min(Math.max(toInteger(skip), 0), length - from)
+            , out    = [];
+
+        if(length + Math.max(arguments.length - 2, 0) - count > MAX_SAFE)
+            throw new TypeError("Array.prototype.toSpliced: the result is too long");
+
+        for(var index = 0; index < from; ++index)
+            out.push(elementAt(object, index));
+
+        for(index = 2; index < arguments.length; ++index)
+            out.push(arguments[index]);
+
+        for(index = from + count; index < length; ++index)
+            out.push(elementAt(object, index));
+
+        return out;
+    });
+
+    // Array.prototype[Symbol.unscopables] (§23.1.3.41): a null-prototype list
+    // of the names `with` hides.
+    (function() {
+        var names = 'at copyWithin entries fill find findIndex findLast findLastIndex flat flatMap includes keys toReversed toSorted toSpliced values'.split(' ')
+            , list  = runtime.withPrototype({}, null);
+
+        for(var index = 0; index < names.length; ++index)
+            list[names[index]] = true;
+
+        install(ArrayProto, SymbolUnscopables.key, list);
+    })();
+
+    // String.prototype.isWellFormed / toWellFormed (§22.1.3.10, .32), and the
+    // Annex B trimLeft / trimRight, which are trimStart / trimEnd (§B.2.2.15-16).
+    function loneSurrogate(text /*:string*/, index /*:number*/) /*:boolean*/ {
+        var code = text.charCodeAt(index)
+            , next;
+
+        if(code >= 0xD800 && code <= 0xDBFF) {
+            next = text.charCodeAt(index + 1);
+
+            return !(next >= 0xDC00 && next <= 0xDFFF);
+        }
+
+        if(code >= 0xDC00 && code <= 0xDFFF) {
+            next = index > 0 ? text.charCodeAt(index - 1) : 0;
+
+            return !(next >= 0xD800 && next <= 0xDBFF);
+        }
+
+        return false;
+    }
+
+    install(StringProto, 'isWellFormed', function() /*:boolean*/ {
+        var text = thisString(this, 'isWellFormed');
+
+        for(var index = 0; index < text.length; ++index)
+            if(loneSurrogate(text, index))
+                return false;
+
+        return true;
+    });
+
+    install(StringProto, 'toWellFormed', function() /*:string*/ {
+        var text = thisString(this, 'toWellFormed')
+            , out  = '';
+
+        for(var index = 0; index < text.length; ++index)
+            out += loneSurrogate(text, index) ? fromCharCode(0xFFFD) : text.charAt(index);
+
+        return out;
+    });
+
+    install(StringProto, 'trimLeft', StringProto.trimStart);
+    install(StringProto, 'trimRight', StringProto.trimEnd);
+
+    // Math.acosh / asinh / atanh (§21.3.2.3, .6, .8), and fround / f16round
+    // (§21.3.2.17, .16): the nearest binary32 / binary16 value, ties to even.
+    install(Math, 'acosh', function(x) {
+        x = +x;
+
+        return x < 1 ? NaN : x > 268435456 ? Math.log(x) + Math.LN2 : Math.log(x + Math.sqrt(x * x - 1));
+    });
+
+    install(Math, 'asinh', function(x) {
+        x = +x;
+
+        if(x === 0 || x !== x || !isFinite(x))
+            return x;
+
+        return x < 0 ? -Math.asinh(-x) : x > 268435456 ? Math.log(x) + Math.LN2 : Math.log(x + Math.sqrt(x * x + 1));
+    });
+
+    install(Math, 'atanh', function(x) {
+        x = +x;
+
+        return x === 0 ? x : 0.5 * Math.log((1 + x) / (1 - x));
+    });
+
+    function roundBinary(x /*:number*/, mantissa /*:number*/, minExponent /*:number*/, max /*:number*/) /*:number*/ {
+        var magnitude = Math.abs(x)
+            , exponent, quantum, scaled, floor, rounded;
+
+        if(x !== x || x === 0 || !isFinite(x))
+            return x;
+
+        exponent = Math.floor(Math.log(magnitude) / Math.LN2);
+
+        while(Math.pow(2, exponent) > magnitude)
+            --exponent;
+
+        while(Math.pow(2, exponent + 1) <= magnitude)
+            ++exponent;
+
+        quantum = Math.pow(2, Math.max(exponent, minExponent) - mantissa);
+        scaled  = magnitude / quantum;
+        floor   = Math.floor(scaled);
+        rounded = scaled - floor > 0.5 || (scaled - floor === 0.5 && floor % 2 === 1) ? floor + 1 : floor;
+        rounded = rounded * quantum;
+
+        if(rounded > max)
+            rounded = Infinity;
+
+        return x < 0 ? -rounded : rounded;
+    }
+
+    install(Math, 'fround', function(x) { return roundBinary(+x, 23, -126, 3.4028234663852886e38); });
+    install(Math, 'f16round', function(x) { return roundBinary(+x, 10, -14, 65504); });
+
+    // Reflect (§28.1). An object's prototype cannot change in ES3, so
+    // setPrototypeOf succeeds only when nothing would change (CONTRACT.md D14).
+    var ReflectObject = {};
+
+    function reflectTarget(target /*:any*/, what /*:string*/) /*:object*/ {
+        if(!isObject(target))
+            throw new TypeError("Reflect." + what + " called on a non-object");
+
+        return target;
+    }
+
+    install(ReflectObject, 'apply', function(target, self, args) {
+        return functionApply.call(callable(target, "Reflect.apply"), self, listFromArrayLike(args));
+    });
+
+    install(ReflectObject, 'construct', function(target, args) {
+        var newTarget = arguments.length > 2 ? arguments[2] : target
+            , list      = listFromArrayLike(args)
+            , object, result;
+
+        if(typeof target !== 'function' || target[NOT_CONSTRUCTOR] === true || typeof newTarget !== 'function' || newTarget[NOT_CONSTRUCTOR] === true)
+            throw new TypeError("Reflect.construct: not a constructor");
+
+        if(newTarget === target)
+            return nativeConstruct(target, list);
+
+        object = runtime.withPrototype({}, isObject(layerGet(newTarget, 'prototype')) ? layerGet(newTarget, 'prototype') : Object.prototype);
+        result = functionApply.call(target, object, list);
+
+        return isObject(result) ? result : object;
+    });
+
+    install(ReflectObject, 'defineProperty', function(target, key, descriptor) {
+        Object.defineProperty(reflectTarget(target, 'defineProperty'), key, descriptor);
+
+        return true;
+    });
+
+    install(ReflectObject, 'deleteProperty', function(target, key) {
+        return delete reflectTarget(target, 'deleteProperty')[runtime.toKey(key)];
+    });
+
+    install(ReflectObject, 'get', function(target, key) {
+        var value = reflectTarget(target, 'get')[runtime.toKey(key)];
+
+        return value instanceof Accessor ? value.read(arguments.length > 2 ? arguments[2] : target) : value;
+    });
+
+    install(ReflectObject, 'set', function(target, key, value) {
+        var name     = runtime.toKey(key)
+            , receiver = arguments.length > 3 ? arguments[3] : target
+            , current  = reflectTarget(target, 'set')[name];
+
+        if(current instanceof Accessor) {
+            if(current.set == null)
+                return false;
+
+            current.set.call(receiver, value);
+
+            return true;
+        }
+
+        if(!isObject(receiver))
+            return false;
+
+        receiver[name] = value;
+
+        return true;
+    });
+
+    install(ReflectObject, 'getOwnPropertyDescriptor', function(target, key) {
+        return Object.getOwnPropertyDescriptor(reflectTarget(target, 'getOwnPropertyDescriptor'), key);
+    });
+
+    install(ReflectObject, 'getPrototypeOf', function(target) {
+        return Object.getPrototypeOf(reflectTarget(target, 'getPrototypeOf'));
+    });
+
+    install(ReflectObject, 'setPrototypeOf', function(target, proto) {
+        if(proto !== null && !isObject(proto))
+            throw new TypeError("Reflect.setPrototypeOf: the prototype must be an object or null");
+
+        return Object.getPrototypeOf(reflectTarget(target, 'setPrototypeOf')) === proto;
+    });
+
+    install(ReflectObject, 'has', function(target, key) {
+        return runtime.toKey(key) in reflectTarget(target, 'has');
+    });
+
+    install(ReflectObject, 'isExtensible', function(target) {
+        return Object.isExtensible(reflectTarget(target, 'isExtensible'));
+    });
+
+    install(ReflectObject, 'preventExtensions', function(target) {
+        Object.preventExtensions(reflectTarget(target, 'preventExtensions'));
+
+        return true;
+    });
+
+    install(ReflectObject, 'ownKeys', function(target) {
+        return Object.getOwnPropertyNames(reflectTarget(target, 'ownKeys')).concat(Object.getOwnPropertySymbols(target));
+    });
+
+    install(ReflectObject, SymbolToStringTag.key, 'Reflect');
+    install(global, 'Reflect', ReflectObject);
+
+    // JScript's legacy RegExp statics (RegExp.$1 … $9, lastMatch, input and
+    // the rest) belong to its own RegExp, which the global no longer is; they
+    // are copied onto it after each match JScript's engine makes, so WSH
+    // scripts that read them keep working (not in ES2025; Annex B has none).
+    var LEGACY_STATICS = ['$1', '$2', '$3', '$4', '$5', '$6', '$7', '$8', '$9', 'input', '$_', 'lastMatch', '$&', 'lastParen', '$+', 'leftContext', '$`', 'rightContext', "$'", 'index', 'lastIndex'];
+
+    function synced(value /*:any*/) /*:any*/ {
+        syncLegacyStatics();
+
+        return value;
+    }
+
+    // Baseline's own front end and printer match many patterns where no user
+    // code can read the statics, so they skip the copy (internalWork > 0).
+    function syncLegacyStatics() /*:void*/ {
+        if(LEGACY_STATICS == null || internalWork > 0)
+            return;
+
+        for(var index = 0; index < LEGACY_STATICS.length; ++index)
+            RegExpFunction[LEGACY_STATICS[index]] = NativeRegExp[LEGACY_STATICS[index]];
+    }
+
+    for(var legacyIndex = 0; legacyIndex < LEGACY_STATICS.length; ++legacyIndex)
+        hide(RegExpFunction, LEGACY_STATICS[legacyIndex]);
+
+    syncLegacyStatics();
+
     // ================================================================
     // 10. Orchestration
     // ================================================================
@@ -25930,9 +26343,15 @@
      * passes (section 6), giving the ES3 tree the printer writes.
      */
     function lowerProgram(program /*:object*/, analysis /*:object*/, source /*:string*/, useFlags /*:object*/) /*:object*/ {
-        checkSupported(program.body, source, true, false);
+        ++internalWork;
 
-        return lowerCoroutines(new Lowerer(analysis, source, useFlags).lowerProgram(), source);
+        try {
+            checkSupported(program.body, source, true, false);
+
+            return lowerCoroutines(new Lowerer(analysis, source, useFlags).lowerProgram(), source);
+        } finally {
+            --internalWork;
+        }
     }
 
     /*
