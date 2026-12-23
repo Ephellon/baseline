@@ -171,6 +171,7 @@ These are **not** deviations, because the spec allows them: weak collections (`W
   - `JSON` (§25.5), with `Date.prototype.toISOString` and `toJSON`, which JScript lacks
   - `Reflect` (§28.1), `Object.getOwnPropertyDescriptors`, `Function.prototype[Symbol.hasInstance]`, `Array.prototype.copyWithin` / `toSpliced` / `[Symbol.unscopables]`, `String.prototype.isWellFormed` / `toWellFormed` / `trimLeft` / `trimRight`, `Math.acosh` / `asinh` / `atanh` / `fround` / `f16round`, `Symbol.prototype.description`, the `Symbol.species` getters, `Iterator.prototype[Symbol.dispose]`
   - `Number.prototype.toString` for a radix other than 10 (§21.1.3.6), with V8's digits, since JScript writes large values with a parenthesized exponent (`5.v1j4f4ds7at(e+13)`)
+  - `Number.prototype.toFixed` / `toExponential` / `toPrecision` (§21.1.3.3, .2, .5), rounding the exact value: JScript's round a nearby 17-digit decimal (`(24.9915).toFixed(3)` is `"24.992"`; the value is 24.99149999…) and pad past 17 digits with zeros
   - `BigInt.asIntN` / `asUintN` (§21.2.2.1-2)
   - `String.prototype.normalize` (§22.1.3.15): the four forms of UAX #15, from tables of the pinned Unicode version
   - JScript's legacy `RegExp.$1` … `$9`, `lastMatch` and the other statics, copied onto the replaced `RegExp` after each match JScript's engine makes, for WSH scripts that read them

@@ -29,7 +29,7 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 
 - Put it in `fixtures/<group>/NAME.esx.js`. Groups so far:
   - `corpus` — the language, one feature (or one ESX addition) per file;
-  - `builtins` — the runtime's spec'd globals (Iterator, the Set methods, disposable stacks, weak references, `Function`, `RegExp`, `JSON`, `Reflect`, `normalize`, `BigInt()` conversion and `asIntN` / `asUintN`, radix `toString`);
+  - `builtins` — the runtime's spec'd globals (Iterator, the Set methods, disposable stacks, weak references, `Function`, `RegExp`, `JSON`, `Reflect`, `normalize`, `BigInt()` conversion and `asIntN` / `asUintN`, radix `toString`, `toFixed` / `toExponential` / `toPrecision`);
   - `regressions` — every defect found, one file each;
   - `errors` — inputs baseline must reject.
 - Report results with `log(a, b, …)`. Each argument is printed by `harness/describe.js` as one line of ASCII.

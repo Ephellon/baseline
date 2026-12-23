@@ -26488,6 +26488,227 @@
         return radixString(value, radix);
     });
 
+    // Number.prototype.toFixed / toExponential / toPrecision (§21.1.3.3, .2,
+    // .5) round the Number's exact value, a tie going up. JScript rounds a
+    // nearby 17-digit decimal instead ((24.9915).toFixed(3) is "24.992", but
+    // the value is 24.99149999...) and pads past 17 digits with zeros.
+    var NumberToExponential = Number.prototype.toExponential;
+
+    /*
+     * exactDecimal
+     * The exact value of a finite positive Number as { digits, exponent }:
+     * value = digits × 10^exponent, digits without leading zeros.
+     */
+    function exactDecimal(value /*:number*/) /*:object*/ {
+        var exponent = -1074
+            , mantissa, limbs;
+
+        // value = mantissa × 2^exponent, mantissa an integer below 2^53.
+        if(value >= MIN_NORMAL) {
+            exponent = Math.floor(Math.log(value) / Math.LN2);
+
+            while(Math.pow(2, exponent) > value)
+                --exponent;
+
+            while(Math.pow(2, exponent + 1) <= value)
+                ++exponent;
+
+            exponent -= 52;
+            mantissa  = exponent < -1022 ? value * Math.pow(2, 1022) * Math.pow(2, -exponent - 1022) : value / Math.pow(2, exponent);
+        } else {
+            mantissa = value * Math.pow(2, 1022) * Math.pow(2, 52);
+        }
+
+        if(exponent >= 0)
+            return { digits: natToDecimal(natFromDigits(radixString(mantissa, 2) + new Array(exponent + 1).join('0'), 2)), exponent: 0 };
+
+        // mantissa / 2^k is mantissa × 5^k / 10^k.
+        limbs = natFromDigits(String(mantissa), 10);
+
+        for(var left = -exponent, step; left > 0; left -= step) {
+            step = Math.min(left, 10);
+            natScale(limbs, Math.pow(5, step));
+        }
+
+        return { digits: natToDecimal(limbs), exponent: exponent };
+    }
+
+    /*
+     * natScale
+     * Multiplies a limb array by a small factor in place.
+     */
+    function natScale(limbs /*:Array*/, factor /*:number*/) /*:void*/ {
+        var carry = 0;
+
+        for(var index = 0, value; index < limbs.length; ++index) {
+            value        = limbs[index] * factor + carry;
+            limbs[index] = value % LIMB;
+            carry        = Math.floor(value / LIMB);
+        }
+
+        while(carry > 0) {
+            limbs.push(carry % LIMB);
+            carry = Math.floor(carry / LIMB);
+        }
+    }
+
+    /*
+     * roundDigits
+     * A decimal digit string cut to its first `count` digits, rounding a tie
+     * up; `carried` says the result grew a digit (999 → 1000).
+     */
+    function roundDigits(digits /*:string*/, count /*:number*/) /*:object*/ {
+        var kept = digits.slice(0, count)
+            , out  = ''
+            , at;
+
+        if(count < 0)
+            return { digits: '', carried: false };
+
+        if(digits.length <= count || digits.charAt(count) < '5')
+            return { digits: kept, carried: false };
+
+        for(at = kept.length - 1; at >= 0 && kept.charAt(at) === '9'; --at)
+            out = '0' + out;
+
+        if(at < 0)
+            return { digits: '1' + out, carried: true };
+
+        return { digits: kept.slice(0, at) + String(+kept.charAt(at) + 1) + out, carried: false };
+    }
+
+    /*
+     * zeros
+     * A string of `count` zeros.
+     */
+    function zeros(count /*:number*/) /*:string*/ {
+        return count > 0 ? new Array(count + 1).join('0') : '';
+    }
+
+    /*
+     * significantDigits
+     * `count` significant digits of a finite positive Number and the decimal
+     * exponent of the first: value ≈ d.ddd × 10^exponent.
+     */
+    function significantDigits(value /*:number*/, count /*:number*/) /*:object*/ {
+        var exact   = exactDecimal(value)
+            , rounded = roundDigits(exact.digits, count)
+            , power   = exact.digits.length - 1 + exact.exponent;
+
+        if(rounded.carried) {
+            rounded.digits = rounded.digits.slice(0, count);
+            ++power;
+        }
+
+        return { digits: rounded.digits + zeros(count - rounded.digits.length), exponent: power };
+    }
+
+    /*
+     * exponential
+     * d.ddd plus "e+n" or "e-n".
+     */
+    function exponential(digits /*:string*/, power /*:number*/) /*:string*/ {
+        return digits.charAt(0) + (digits.length > 1 ? '.' + digits.slice(1) : '') + 'e' + (power < 0 ? '-' : '+') + Math.abs(power);
+    }
+
+    install(Number.prototype, 'toFixed', function(fractionDigits /*:any*/) /*:string*/ {
+        var value  = NumberValueOf.call(this)
+            , digits = toInteger(toNumber(fractionDigits))
+            , sign   = ''
+            , exact, kept, text;
+
+        if(digits === Infinity || digits === -Infinity || digits < 0 || digits > 100)
+            throw new RangeError("toFixed() digits argument must be between 0 and 100");
+
+        if(value !== value || value === Infinity || value === -Infinity || Math.abs(value) >= 1e21)
+            return NumberToString.call(value);
+
+        if(value < 0) {
+            sign  = '-';
+            value = -value;
+        }
+
+        if(value === 0) {
+            text = '0';
+        } else {
+            // n is the value × 10^digits, rounded: the exact digits less the
+            // ones past `digits` decimals.
+            exact = exactDecimal(value);
+            kept  = exact.digits.length + exact.exponent + digits;
+            text  = kept >= exact.digits.length ? exact.digits + zeros(kept - exact.digits.length) : roundDigits(exact.digits, kept).digits || '0';
+        }
+
+        if(digits > 0) {
+            text = zeros(digits + 1 - text.length) + text;
+            text = text.slice(0, text.length - digits) + '.' + text.slice(text.length - digits);
+        }
+
+        return sign + text;
+    });
+
+    install(Number.prototype, 'toExponential', function(fractionDigits /*:any*/) /*:string*/ {
+        var value  = NumberValueOf.call(this)
+            , digits = toInteger(toNumber(fractionDigits))
+            , sign   = ''
+            , found;
+
+        if(value !== value || value === Infinity || value === -Infinity)
+            return NumberToString.call(value);
+
+        if(digits === Infinity || digits === -Infinity || digits < 0 || digits > 100)
+            throw new RangeError("toExponential() argument must be between 0 and 100");
+
+        // Without a digit count the digits are the shortest that identify the
+        // Number, which JScript's conversion gives.
+        if(fractionDigits === undefined)
+            return NumberToExponential.call(value);
+
+        if(value < 0) {
+            sign  = '-';
+            value = -value;
+        }
+
+        found = value === 0 ? { digits: zeros(digits + 1), exponent: 0 } : significantDigits(value, digits + 1);
+
+        return sign + exponential(found.digits, found.exponent);
+    });
+
+    install(Number.prototype, 'toPrecision', function(precision /*:any*/) /*:string*/ {
+        var value = NumberValueOf.call(this)
+            , sign  = ''
+            , count, found, power;
+
+        if(precision === undefined)
+            return NumberToString.call(value);
+
+        count = toInteger(toNumber(precision));
+
+        if(value !== value || value === Infinity || value === -Infinity)
+            return NumberToString.call(value);
+
+        if(count === Infinity || count === -Infinity || count < 1 || count > 100)
+            throw new RangeError("toPrecision() argument must be between 1 and 100");
+
+        if(value < 0) {
+            sign  = '-';
+            value = -value;
+        }
+
+        found = value === 0 ? { digits: zeros(count), exponent: 0 } : significantDigits(value, count);
+        power = found.exponent;
+
+        if(power < -6 || power >= count)
+            return sign + exponential(found.digits, power);
+
+        if(power === count - 1)
+            return sign + found.digits;
+
+        if(power >= 0)
+            return sign + found.digits.slice(0, power + 1) + '.' + found.digits.slice(power + 1);
+
+        return sign + '0.' + zeros(-(power + 1)) + found.digits;
+    });
+
     // Math.acosh / asinh / atanh (§21.3.2.3, .6, .8), and fround / f16round
     // (§21.3.2.17, .16): the nearest binary32 / binary16 value, ties to even.
     install(Math, 'acosh', function(x) {

@@ -849,13 +849,13 @@ Before this document was written, it found one reachable `InternalError`: top-le
 
 - **Fixtures** (`node tests/run.js`):
   - `corpus/`: one per feature, plus combinations, control flow, advanced generators, async iteration, advanced classes, modules across files, function names, the eval-only features, `"use global-scope"`, throw expressions and decorators;
-  - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels, `JSON`, `Reflect` and the smaller members, `normalize`, `BigInt.asIntN` / `asUintN`, `Number.prototype.toString(radix)`;
+  - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels, `JSON`, `Reflect` and the smaller members, `normalize`, `BigInt.asIntN` / `asUintN`, `Number.prototype.toString(radix)`, `toFixed` / `toExponential` / `toPrecision`;
   - `regressions/`, one per defect found;
   - `errors/`.
-- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **159/159 PASS**.
+- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **161/161 PASS**.
 - **Parser checks:** `parse-check` 369/0 (33 skipped), `pattern-check` 79/0, `lex-check` over `baseline.js` and every fixture.
 - **Printer:** `roundtrip-check` re-prints ES3 sources.
-- **Internal errors:** `internal-check` 491/0.
+- **Internal errors:** `internal-check` 492/0.
 - **Normalization:** `normalize-check.js`, every code point in all four forms and 200 000 random sequences against Node, 0 failures.
 - **Probes:** `jscript-quirks.js` (43 checks, including `eval-scope`, `eval-function-expression` and `error-to-string`), `reserved-words.js`, `numbers.js`, `com-guard.js`, `accessor-cost.js`.
 
@@ -910,7 +910,7 @@ Ten defects in the compiler (T2 failures), each fixed with a fixture:
 
 Two defects in the interpreter, a missing `this` binding and the indirect eval scope, were also caught against Node (T1).
 
-Later work (2026-12-23) found three more in the compiler, each fixed with a fixture: a class extending a class that extends `Error` skipped its parent's constructor body; an Annex B block function's var binding was never declared (`annexb-var-binding`); `await using` deferred its first disposal by a job (`await-using-order`). A review of the runtime found one in a built-in shared by both engines: `BigInt()` read strings with JScript's `\s` and a bare optional minus, so it refused `0x` / `0o` / `0b` and `+` forms, made a separate `-0n`, and threw `SyntaxError` where ToBigInt throws `TypeError` (`bigint-conversion`). The same review found JScript's radix `toString` writing large values with a parenthesized exponent; the runtime now uses V8's algorithm (`number-radix`), which agreed with V8 on 100 000 random doubles and radices, and under cscript on all 2 914 non-decimal cases of a 3 000-case sample (radix 10 stays native; CONTRACT.md §6 explains its last digit).
+Later work (2026-12-23) found three more in the compiler, each fixed with a fixture: a class extending a class that extends `Error` skipped its parent's constructor body; an Annex B block function's var binding was never declared (`annexb-var-binding`); `await using` deferred its first disposal by a job (`await-using-order`). A review of the runtime found one in a built-in shared by both engines: `BigInt()` read strings with JScript's `\s` and a bare optional minus, so it refused `0x` / `0o` / `0b` and `+` forms, made a separate `-0n`, and threw `SyntaxError` where ToBigInt throws `TypeError` (`bigint-conversion`). The same review found JScript's radix `toString` writing large values with a parenthesized exponent; the runtime now uses V8's algorithm (`number-radix`), which agreed with V8 on 100 000 random doubles and radices, and under cscript on all 2 914 non-decimal cases of a 3 000-case sample (radix 10 stays native; CONTRACT.md §6 explains its last digit). It also found JScript's `toFixed`, `toExponential` and `toPrecision` rounding a 17-digit approximation instead of the exact value, wrong in 387 of 4 000 random cases; the runtime's versions expand the exact value (`number-format`) and agreed with V8 on 200 000 random cases in a vm and on all 4 000 under cscript.
 
 ---
 
