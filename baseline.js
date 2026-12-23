@@ -2156,8 +2156,14 @@
         , STRICT_RESERVED = wordSet('implements interface let package private protected public static yield');
 
     // Feature tags (GRAMMAR.md §9). Proposal tags are also banned by "ban proposals".
-    var FEATURE_TAGS = wordSet('accessors keyword-properties trailing-commas let-const arrows classes templates destructuring defaults rest spread object-shorthand for-of generators modules binary-octal unicode-escapes regex-es2015 exponent async object-spread regex-es2018 optional-catch optional-chaining nullish bigint logical-assignment numeric-separators class-fields top-level-await regex-es2022 regex-es2024 regex-es2025 import-attributes pipeline using radix-36 radix-fractions dot-assign raw-assign')
-        , PROPOSAL_TAGS = wordSet('pipeline using radix-36 radix-fractions dot-assign raw-assign');
+    var FEATURE_TAGS = wordSet('accessors keyword-properties trailing-commas let-const arrows classes templates destructuring defaults rest spread object-shorthand for-of generators modules binary-octal unicode-escapes regex-es2015 exponent async object-spread regex-es2018 optional-catch optional-chaining nullish bigint logical-assignment numeric-separators class-fields top-level-await regex-es2022 regex-es2024 regex-es2025 import-attributes pipeline using radix-36 radix-fractions dot-assign raw-assign throw-expressions decorators')
+        , PROPOSAL_TAGS = wordSet('pipeline using radix-36 radix-fractions dot-assign raw-assign throw-expressions decorators');
+
+    // What may not follow a throw expression's operand (proposal-throw-expressions
+    // ThrowExpressionInvalidPunctuator, plus the keyword operators in and
+    // instanceof, which its README also forbids): such an expression is written
+    // in parentheses.
+    var THROW_INVALID_AFTER = wordSet(', < > <= >= == != === !== + - * / % ** << >> >>> & | ^ && || ?? = += -= *= /= %= **= <<= >>= >>>= &= |= ^= &&= ||= ??= ? in instanceof');
 
     // Flag names and the directive word each accepts (CONTRACT.md §4). Every feature
     // tag can also be banned.
@@ -4038,6 +4044,22 @@
 
         if(token.type === 'name' && token.value === 'await' && !token.escaped && (this.inAsync() || (this.module && this.fn.kind === 'module')))
             return this.parseAwait();
+
+        // ESX proposal (throw expressions, TC39 stage 2): `throw` UnaryExpression
+        // is a UnaryExpression; a statement that starts with `throw` stays a
+        // ThrowStatement, since the statement parser sees it first.
+        if(token.type === 'name' && token.value === 'throw' && !token.escaped) {
+            this.feature('throw-expressions', token);
+            this.advance();
+            node = this.begin(token);
+            node.argument = this.parseUnary(null);
+            next = this.peek();
+
+            if((next.type === 'punct' || next.type === 'name') && own(THROW_INVALID_AFTER, next.value) && !next.escaped)
+                this.fail("A throw expression followed by '" + next.value + "' must be parenthesized", next);
+
+            return this.finish(node, 'ThrowExpression');
+        }
 
         if((token.type === 'punct' && own(wordSet('! ~ + - ++ --'), token.value)) || (token.type === 'name' && !token.escaped && own(wordSet('typeof void delete'), token.value))) {
             this.advance();
@@ -6422,6 +6444,7 @@
         , 'ObjectPattern': ['properties']
         , 'AssignmentPattern': ['left', 'right']
         , 'UnaryExpression': ['argument']
+        , 'ThrowExpression': ['argument']
         , 'UpdateExpression': ['argument']
         , 'BinaryExpression': ['left', 'right']
         , 'LogicalExpression': ['left', 'right']
@@ -9740,6 +9763,12 @@
 
             case 'UnaryExpression': {
                 return this.unary(node)
+            } break;
+
+            // R-THROW-1 (proposal): `throw x` as an expression is a runtime call
+            // that throws its argument.
+            case 'ThrowExpression': {
+                return this.call('raise', [this.expression(node.argument, true)])
             } break;
 
             case 'UpdateExpression': {
@@ -15436,6 +15465,18 @@
         return null;
     };
 
+    // ESX proposal (throw expressions): the operand's value is thrown as it is.
+    INTERPRETER_STEPS.ThrowExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        if(frame.state === 0) {
+            frame.state = 1;
+
+            if(!evaluate(machine, frame.node.argument, frame.env))
+                return null;
+        }
+
+        throw machine.value;
+    };
+
     INTERPRETER_STEPS.UnaryExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var node     = frame.node
             , argument = node.argument
@@ -17087,6 +17128,11 @@
 
     runtime.invalidTarget = function() /*:void*/ {
         throw new ReferenceError("Invalid left-hand side in assignment");
+    };
+
+    // R-THROW-1 (proposal): a throw expression.
+    runtime.raise = function(value /*:any*/) /*:void*/ {
+        throw value;
     };
 
     runtime.setGlobal = function(name /*:string*/, value /*:any*/) /*:any*/ {
