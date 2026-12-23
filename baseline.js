@@ -23092,6 +23092,453 @@
         return out;
     });
 
+    // -- JSON (§25.5) --
+    // JScript has no JSON object; these are the spec's algorithms, reading
+    // objects through the property layer, so getters and toJSON methods run.
+
+    var JSONObject = {};
+
+    /*
+     * JSONParser
+     * The JSON text grammar (ECMA-404, §25.5.1 step 2): any other text is a
+     * SyntaxError. Members are created as data properties, so a `__proto__`
+     * key is an ordinary own property; a later duplicate key wins.
+     */
+    function JSONParser(text /*:string*/) {
+        this.text = text;
+        this.pos  = 0;
+    }
+
+    JSONParser.prototype.fail = function(what /*:string*/) /*:void*/ {
+        throw new SyntaxError("JSON.parse: " + what + " at position " + this.pos);
+    };
+
+    JSONParser.prototype.space = function() /*:void*/ {
+        var char;
+
+        while(this.pos < this.text.length && ((char = this.text.charAt(this.pos)) === ' ' || char === '\t' || char === '\n' || char === '\r'))
+            ++this.pos;
+    };
+
+    JSONParser.prototype.value = function() /*:any*/ {
+        var text = this.text
+            , char, match, out, key, first;
+
+        this.space();
+        char = text.charAt(this.pos);
+
+        if(char === '{') {
+            ++this.pos;
+            out   = {};
+            first = true;
+            this.space();
+
+            if(text.charAt(this.pos) === '}') {
+                ++this.pos;
+
+                return out;
+            }
+
+            members: while(true) {
+                this.space();
+
+                if(text.charAt(this.pos) !== '"')
+                    this.fail("expected a string key");
+
+                key = this.string();
+                this.space();
+
+                if(text.charAt(this.pos) !== ':')
+                    this.fail("expected ':'");
+
+                ++this.pos;
+
+                if(own(out, key) && out[key] instanceof Accessor)
+                    delete out[key];
+
+                out[key] = this.value();
+                this.space();
+                char = text.charAt(this.pos++);
+
+                if(char === '}')
+                    break members;
+
+                if(char !== ',')
+                    this.fail("expected ',' or '}'");
+            }
+
+            return out;
+        }
+
+        if(char === '[') {
+            ++this.pos;
+            out = [];
+            this.space();
+
+            if(text.charAt(this.pos) === ']') {
+                ++this.pos;
+
+                return out;
+            }
+
+            elements: while(true) {
+                out.push(this.value());
+                this.space();
+                char = text.charAt(this.pos++);
+
+                if(char === ']')
+                    break elements;
+
+                if(char !== ',')
+                    this.fail("expected ',' or ']'");
+            }
+
+            return out;
+        }
+
+        if(char === '"')
+            return this.string();
+
+        match = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/.exec(text.slice(this.pos));
+
+        if(match != null && match[0].length) {
+            this.pos += match[0].length;
+
+            return +match[0];
+        }
+
+        for(var index = 0, words = ['true', 'false', 'null'], values = [true, false, null]; index < words.length; ++index) {
+            if(text.slice(this.pos, this.pos + words[index].length) === words[index]) {
+                this.pos += words[index].length;
+
+                return values[index];
+            }
+        }
+
+        this.fail(this.pos >= text.length ? "unexpected end of input" : "unexpected '" + char + "'");
+    };
+
+    JSONParser.prototype.string = function() /*:string*/ {
+        var text   = this.text
+            , out    = ''
+            , simple = { '"': '"', '\\': '\\', '/': '/', 'b': '\b', 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t' }
+            , char, code;
+
+        ++this.pos;
+
+        while(true) {
+            if(this.pos >= text.length)
+                this.fail("unterminated string");
+
+            char = text.charAt(this.pos++);
+            code = char.charCodeAt(0);
+
+            if(char === '"')
+                return out;
+
+            if(code < 0x20)
+                this.fail("control character in string");
+
+            if(char !== '\\') {
+                out += char;
+
+                continue;
+            }
+
+            char = text.charAt(this.pos++);
+
+            if(own(simple, char)) {
+                out += simple[char];
+            } else if(char === 'u' && /^[0-9a-fA-F]{4}/.test(text.slice(this.pos))) {
+                out += fromCharCode(parseInt(text.slice(this.pos, this.pos + 4), 16));
+                this.pos += 4;
+            } else {
+                this.fail("invalid escape");
+            }
+        }
+    };
+
+    /*
+     * internalize
+     * InternalizeJSONProperty (§25.5.1.1): the reviver sees each value, deepest
+     * first; undefined deletes the property.
+     */
+    function internalize(holder /*:object*/, name /*:string*/, reviver /*:function*/) /*:any*/ {
+        var value = layerGet(holder, name)
+            , keys, element;
+
+        if(isObject(value)) {
+            if(isArray(value)) {
+                keys = [];
+
+                for(var index = 0, length = lengthOf(value); index < length; ++index)
+                    keys.push(String(index));
+            } else {
+                keys = ownKeys(value);
+            }
+
+            for(index = 0; index < keys.length; ++index) {
+                element = internalize(value, keys[index], reviver);
+
+                if(element === void null)
+                    delete value[keys[index]];
+                else
+                    value[keys[index]] = element;
+            }
+        }
+
+        return reviver.call(holder, name, value);
+    }
+
+    install(JSONObject, 'parse', function(text /*:any*/, reviver /*:any*/) /*:any*/ {
+        var parser = new JSONParser(runtime.toString(text))
+            , value  = parser.value()
+            , root;
+
+        parser.space();
+
+        if(parser.pos < parser.text.length)
+            parser.fail("unexpected text after the value");
+
+        if(typeof reviver !== 'function')
+            return value;
+
+        root = { '': value };
+
+        return internalize(root, '', reviver);
+    });
+
+    /*
+     * quoteJSON
+     * QuoteJSONString (§25.5.2.3): the short escapes, \u00XX for other control
+     * characters, and \uXXXX for a lone surrogate (well-formed stringify).
+     */
+    function quoteJSON(text /*:string*/) /*:string*/ {
+        var out    = '"'
+            , simple = { 8: '\\b', 9: '\\t', 10: '\\n', 12: '\\f', 13: '\\r', 34: '\\"', 92: '\\\\' }
+            , code, next;
+
+        for(var index = 0; index < text.length; ++index) {
+            code = text.charCodeAt(index);
+
+            if(own(simple, code)) {
+                out += simple[code];
+            } else if(code < 0x20) {
+                out += '\\u' + ('0000' + code.toString(16)).slice(-4);
+            } else if(code >= 0xD800 && code <= 0xDBFF && (next = text.charCodeAt(index + 1)) >= 0xDC00 && next <= 0xDFFF) {
+                out += text.charAt(index) + text.charAt(index + 1);
+                ++index;
+            } else if(code >= 0xD800 && code <= 0xDFFF) {
+                out += '\\u' + code.toString(16);
+            } else {
+                out += text.charAt(index);
+            }
+        }
+
+        return out + '"';
+    }
+
+    /*
+     * serializeJSON
+     * SerializeJSONProperty (§25.5.2.2) and its object and array forms
+     * (§25.5.2.5-6), with the state of one JSON.stringify call: the replacer
+     * function or property list, the gap, the indent and the stack of objects
+     * being serialized (a cycle is a TypeError).
+     */
+    function serializeJSON(state /*:object*/, key /*:string*/, holder /*:object*/) /*:any*/ {
+        var value = layerGet(holder, key)
+            , type, toJSON, tag;
+
+        if(isObject(value) || value instanceof BigIntValue) {
+            toJSON = layerGet(value, 'toJSON');
+
+            if(typeof toJSON === 'function')
+                value = toJSON.call(value, key);
+        }
+
+        if(state.replacer != null)
+            value = state.replacer.call(holder, key, value);
+
+        if(isObject(value)) {
+            tag = objectToString.call(value);
+
+            if(tag === '[object Number]')
+                value = toNumber(value);
+            else if(tag === '[object String]')
+                value = runtime.toString(value);
+            else if(tag === '[object Boolean]')
+                value = value.valueOf();
+        }
+
+        type = runtime.typeOf(value);
+
+        if(value === null)
+            return 'null';
+
+        if(type === 'boolean')
+            return value ? 'true' : 'false';
+
+        if(type === 'string')
+            return quoteJSON(value);
+
+        if(type === 'number')
+            return isFinite(value) ? String(value) : 'null';
+
+        if(type === 'bigint')
+            throw new TypeError("Do not know how to serialize a BigInt");
+
+        if(type !== 'object')
+            return void null;
+
+        return isArray(value) ? serializeJSONArray(state, value) : serializeJSONObject(state, value);
+    }
+
+    function enterJSON(state /*:object*/, value /*:object*/) /*:string*/ {
+        if(indexOf(state.stack, value) >= 0)
+            throw new TypeError("Converting circular structure to JSON");
+
+        state.stack.push(value);
+
+        var stepback = state.indent;
+
+        state.indent += state.gap;
+
+        return stepback;
+    }
+
+    function joinJSON(state /*:object*/, parts /*:Array*/, open /*:string*/, close /*:string*/, stepback /*:string*/) /*:string*/ {
+        state.stack.pop();
+        state.indent = stepback;
+
+        if(!parts.length)
+            return open + close;
+
+        if(!state.gap.length)
+            return open + parts.join(',') + close;
+
+        return open + '\n' + state.indent + state.gap + parts.join(',\n' + state.indent + state.gap) + '\n' + state.indent + close;
+    }
+
+    function serializeJSONObject(state /*:object*/, value /*:object*/) /*:string*/ {
+        var stepback = enterJSON(state, value)
+            , keys     = state.keys != null ? state.keys : (value instanceof Object ? ownKeys(value) : [])
+            , parts    = []
+            , text;
+
+        for(var index = 0; index < keys.length; ++index) {
+            text = serializeJSON(state, keys[index], value);
+
+            if(text !== void null)
+                parts.push(quoteJSON(keys[index]) + ':' + (state.gap.length ? ' ' : '') + text);
+        }
+
+        return joinJSON(state, parts, '{', '}', stepback);
+    }
+
+    function serializeJSONArray(state /*:object*/, value /*:Array*/) /*:string*/ {
+        var stepback = enterJSON(state, value)
+            , parts    = []
+            , text;
+
+        for(var index = 0, length = lengthOf(value); index < length; ++index) {
+            text = serializeJSON(state, String(index), value);
+            parts.push(text === void null ? 'null' : text);
+        }
+
+        return joinJSON(state, parts, '[', ']', stepback);
+    }
+
+    install(JSONObject, 'stringify', function(value /*:any*/, replacer /*:any*/, space /*:any*/) /*:any*/ {
+        var state = { replacer: null, keys: null, gap: '', indent: '', stack: [] }
+            , seen  = {}
+            , item, tag, count;
+
+        // The replacer: a function, or a list of the keys to keep (§25.5.2 step 4).
+        if(typeof replacer === 'function') {
+            state.replacer = replacer;
+        } else if(isArray(replacer)) {
+            state.keys = [];
+
+            for(var index = 0, length = lengthOf(replacer); index < length; ++index) {
+                item = layerGet(replacer, String(index));
+                tag  = isObject(item) ? objectToString.call(item) : null;
+
+                if(typeof item === 'string' || typeof item === 'number' || tag === '[object String]' || tag === '[object Number]') {
+                    item = runtime.toString(item);
+
+                    if(!own(seen, '$' + item)) {
+                        seen['$' + item] = true;
+                        state.keys.push(item);
+                    }
+                }
+            }
+        }
+
+        // The gap: up to ten spaces, or the first ten characters of a string.
+        if(isObject(space)) {
+            tag = objectToString.call(space);
+
+            if(tag === '[object Number]')
+                space = toNumber(space);
+            else if(tag === '[object String]')
+                space = runtime.toString(space);
+        }
+
+        if(typeof space === 'number') {
+            count = Math.min(10, toInteger(space));
+            state.gap = count >= 1 ? repeat(' ', count) : '';
+        } else if(typeof space === 'string') {
+            state.gap = space.slice(0, 10);
+        }
+
+        return serializeJSON(state, '', { '': value });
+    });
+
+    install(JSONObject, SymbolToStringTag.key, 'JSON');
+    install(global, 'JSON', JSONObject);
+
+    // Date.prototype.toISOString and toJSON (§21.4.4.36-37), which JScript lacks.
+    function pad(value /*:number*/, width /*:number*/) /*:string*/ {
+        var text = String(value);
+
+        while(text.length < width)
+            text = '0' + text;
+
+        return text;
+    }
+
+    install(Date.prototype, 'toISOString', function() /*:string*/ {
+        var time, year;
+
+        if(objectToString.call(this) !== '[object Date]')
+            throw new TypeError("Date.prototype.toISOString called on an incompatible receiver");
+
+        time = this.getTime();
+
+        if(!isFinite(time))
+            throw new RangeError("Invalid time value");
+
+        year = this.getUTCFullYear();
+
+        return (year >= 0 && year <= 9999 ? pad(year, 4) : (year < 0 ? '-' : '+') + pad(Math.abs(year), 6))
+            + '-' + pad(this.getUTCMonth() + 1, 2) + '-' + pad(this.getUTCDate(), 2)
+            + 'T' + pad(this.getUTCHours(), 2) + ':' + pad(this.getUTCMinutes(), 2) + ':' + pad(this.getUTCSeconds(), 2)
+            + '.' + pad(this.getUTCMilliseconds(), 3) + 'Z';
+    });
+
+    install(Date.prototype, 'toJSON', function(key /*:any*/) /*:any*/ {
+        var object = toObject(this, "Date.prototype.toJSON")
+            , primitive = objectToString.call(object) === '[object Date]' ? object.getTime() : object.valueOf()
+            , method;
+
+        if(typeof primitive === 'number' && !isFinite(primitive))
+            return null;
+
+        method = layerGet(object, 'toISOString');
+
+        return callable(method, "toISOString").call(object);
+    });
+
     // Number and Math (§21.1, §21.3)
 
     install(Number, 'EPSILON', Math.pow(2, -52));
