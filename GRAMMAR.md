@@ -1,0 +1,264 @@
+# ESX Grammar
+
+This document defines the language `baseline` accepts (**ESX**) and the language it emits (**the ES3 target**). The parser implements exactly the input grammar below: anything outside it is a `SyntaxError`, and anything inside it is either lowered or rejected with `baseline.UnsupportedError` as `CONTRACT.md` describes.
+
+---
+
+## 1. The pin
+
+- **Base language: ECMA-262, 16th edition (ES2025), including Annex B**, which is in force as it is in Node and every browser:
+  - In Script code: HTML-like comments, legacy octal literals and escapes, and the web-compatibility semantics for function declarations in blocks (sloppy mode only).
+  - In all code: the Annex B regular-expression grammar for patterns without the `u` or `v` flag.
+- Features standardized after the 16th edition, and every non-standard feature, are listed under **ESX additions** with the feature tag `proposals`. When the pin moves to a later edition, any of those that became standard lose that tag.
+- Spec citations in code and in `PROOF.md` use section numbers from the pinned edition. The section numbers in this file were written from memory; Phase 1 checks each one against the published edition before any code cites it.
+
+---
+
+## 2. Notation
+
+Productions use the spec's notation: `[Yield, Await, In, Return]` grammar parameters, `[no LineTerminator here]`, lookahead restrictions `[lookahead ∉ { … }]`, and `opt`. A production written here **adds to** the pinned grammar. Every other production is the spec's, unchanged.
+
+---
+
+## 3. Goal symbols
+
+A file is parsed with one of the spec's two goal symbols:
+
+| Goal | Chosen when | Consequences |
+|---|---|---|
+| `Module` | the caller passes `use: ['module']`, the file has a `"use module"` flag, or the file contains a top-level `import` or `export` declaration | strict mode throughout; top-level `this` is `undefined`; top-level `await` allowed; HTML-like comments and legacy octal rejected |
+| `Script` | otherwise | sloppy unless `"use strict"`; Annex B in force |
+
+The "contains `import` or `export`" rule is applied without guessing: a top-level `import` followed by `(` or `.` is an expression, not a declaration, and does not choose `Module`.
+
+---
+
+## 4. Flag directives
+
+Flags are ordinary `Directive`s (ECMA-262 §11.2.1 *Directive Prologues*), so a flagged file is still valid ES3 that JScript runs unchanged.
+
+- A directive is a **flag** when its raw text is `use NAME` or `ban NAME`, where `NAME` matches `[a-z][a-z0-9-]*`. As with `"use strict"`, a directive written with an escape sequence or a line continuation is never a flag.
+- Flags are read only from the **file's** directive prologue. Inside a function body, only `"use strict"` keeps its spec meaning. Any other flag-shaped directive there is a `SyntaxError`.
+- A flag-shaped string statement **after** the prologue is a `SyntaxError` ("flags must come before the first statement"), because it would otherwise be a silent no-op.
+- An unknown `NAME`, the wrong word for a name (`"ban strict"`), or the same name both used and banned is a `SyntaxError`. The directives `"use asm"`, `"use client"` and `"use server"` belong to other tools and are left alone.
+- The full list of flag names, and how flags combine with caller options, is in `CONTRACT.md`.
+
+---
+
+## 5. Lexical grammar: ESX additions and decisions
+
+### 5.1 Source text
+- Line terminators are LF, CR, CRLF, U+2028 and U+2029 (§12.3). Line and column numbers count every one of them, so positions match what an editor shows.
+- A leading U+FEFF is skipped. A leading `#!` line (Hashbang, §12.5) is accepted and is not part of the output.
+
+### 5.2 Punctuators
+ESX adds one punctuator to §12.8:
+
+```
+OtherPunctuator :: … | |>
+```
+
+`%` serves both as the modulo operator and as the pipe topic (§6.1). The lexer always emits `%`; the parser decides from position. Where an operator is expected, `%` is modulo and `%=` is compound assignment. Where an operand is expected, `%` is a `TopicReference`.
+
+`.=` and `~=` are **not** ESX punctuators. The Nov 26 build tokenized them but gave them no meaning. They lex as `.` `=` and `~` `=`, which is a `SyntaxError` in every position.
+
+### 5.3 Numeric literals
+All of §12.9.3 applies unchanged, including the numeric-separator rules: a `_` must sit between two digits, so `1__0`, `1_`, `_1` (an identifier) and `0_1` (under `ban proposals`) are not separated numbers. ESX adds two literal forms, tagged `proposals`.
+
+**Radix-36 literals** (`radix-36`):
+
+```
+NumericLiteral    :: … | Radix36IntegerLiteral | Radix36IntegerLiteral BigIntRadix36Suffix
+Radix36IntegerLiteral :: 0_ Radix36Digits
+Radix36Digits     :: Radix36Digit | Radix36Digits NumericLiteralSeparator? Radix36Digit
+Radix36Digit      :: one of 0-9 a-z A-Z
+BigIntRadix36Suffix :: _n   [lookahead ∉ IdentifierPartChar]
+```
+
+- Digits are case-insensitive; `0_baseline` is base-36 `baseline`.
+- `n` is itself a base-36 digit, so the BigInt suffix is `_n`, and only at the very end: `0_base_n` is the BigInt base-36 `base`, and `0_basen` is the Number base-36 `basen`.
+- The value is the mathematical integer rounded to the nearest Number (ties to even), exactly as §12.9.3.3 rounds decimal literals. A BigInt suffix keeps the exact integer.
+
+**Radix fractions** (`radix-fractions`):
+
+```
+NumericLiteral :: … | NonDecimalIntegerLiteral . RadixDigits
+```
+
+- `0x1.8`, `0o0.4`, `0b0.1` and `0_z.i` have a fractional part in the literal's own radix; `RadixDigits` uses that radix's digits and separators.
+- There is no exponent part: `e` is a hexadecimal and base-36 digit.
+- The value is the exact rational value rounded to the nearest Number (ties to even). A BigInt suffix on a radix fraction is a `SyntaxError`.
+
+### 5.4 Regular expression literals
+The literal body is lexed by §12.9.5. The pattern is then **parsed** by §22.2.1 with the literal's flags, using the Annex B grammar (§B.1.2) when neither `u` nor `v` is present. The early errors of §22.2.1.1 apply. Whether a pattern can be expressed in the ES3 target is decided in `CONTRACT.md`, not here.
+
+### 5.5 Comments
+Comments follow §12.4, plus Annex B HTML-like comments in Script code. A comment's content never changes how a program parses. In particular, JScript's conditional-compilation comments (`/*@cc_on … @*/`, `//@…`) are ordinary comments in ESX.
+
+---
+
+## 6. Syntactic grammar: ESX additions
+
+### 6.1 Pipe operator (`pipeline`, tagged `proposals`)
+
+```
+AssignmentExpression[In, Yield, Await] :
+    …
+    PipeExpression[?In, ?Yield, ?Await]
+
+PipeExpression[In, Yield, Await] :
+    PipeHead[?In, ?Yield, ?Await] |> PipeBody[?In, ?Yield, ?Await]
+
+PipeHead[In, Yield, Await] :
+    ConditionalExpression[?In, ?Yield, ?Await]
+    PipeExpression[?In, ?Yield, ?Await]
+
+PipeBody[In, Yield, Await] :
+    ConditionalExpression[?In, ?Yield, ?Await]
+
+PrimaryExpression[Yield, Await] :
+    …
+    TopicReference
+
+TopicReference :
+    %
+```
+
+- `|>` binds as loosely as assignment and is left-associative: `a |> f(%) |> g(%)` is `(a |> f(%)) |> g(%)`, and `c ? x : y |> f(%)` is `(c ? x : y) |> f(%)`.
+- A pipe body is a `ConditionalExpression`. An arrow, assignment, `yield` or pipe used as a body must be parenthesized.
+- **Meaning:** evaluate the head once, bind the topic to its value, then evaluate the body.
+- **Early errors:**
+  - A `TopicReference` outside every pipe body.
+  - A pipe body with no `TopicReference` of its own.
+  - A `TopicReference` inside a function, arrow function, method or class body nested in the pipe body. This is stricter than strictly needed and may be relaxed after Phase 1 checks it against the proposal text.
+  - Assigning to, updating, or `delete`-ing a `TopicReference`.
+- Inside a nested pipe's body, `%` refers to that inner pipe's topic.
+
+This follows the TC39 Hack-pipes proposal. Phase 1 compares it with the proposal text, and any difference is listed here.
+
+### 6.2 `using` declarations (`using`, tagged `proposals`)
+
+The productions are those of the TC39 Explicit Resource Management proposal: `UsingDeclaration` and `AwaitUsingDeclaration` as forms of `LexicalDeclaration`, plus their `for` / `for`-`of` head forms. Phase 1 copies them verbatim from the proposal text and records the commit or date it copied from. In outline:
+
+```
+using [no LineTerminator here] x = expression, y = expression ;
+await [no LineTerminator here] using [no LineTerminator here] x = expression ;
+for(using x of iterable) …
+for(await using x of iterable) …
+for(using x = expression; condition; update) …
+```
+
+- Bindings are identifiers only (no destructuring), and every binding has an initializer.
+- **Early errors** (as in the proposal):
+  - `using` at the top level of a Script.
+  - `using` directly in a `case` or `default` clause.
+  - `using` in a `for`-`in` head.
+  - `await using` outside an async function or Module.
+- `using` stays an ordinary identifier everywhere else: `using(x)`, `using.x`, `var using`, and a `using` followed by a line break.
+- **Meaning:** dispose each binding in reverse order when its block exits, normally or abruptly, as the Explicit Resource Management proposal specifies (`DisposeResources`, with `SuppressedError` when disposal throws).
+
+### 6.3 Not in ESX
+- Decorators (`@dec`). The Nov 26 build tokenized `@` and gave it no meaning. It is a `SyntaxError` until it is added here.
+- Any other proposal not listed in this section.
+
+---
+
+## 7. Early errors
+
+The parser implements every *Static Semantics: Early Errors* clause of the pinned edition, plus the ESX ones above. These categories come up most often, and each will have negative fixtures under `tests/`:
+
+| Category | Examples that must be `SyntaxError` | Spec |
+|---|---|---|
+| Mixing `??` with `&&` / `\|\|` unparenthesized | `a ?? b \|\| c`, `a && b ?? c` | §13.13 |
+| Unary operand of `**` | `-x ** 2`, `typeof x ** 2` | §13.6 |
+| Invalid assignment targets | `a + b = c`, `++f()`, `[a + b] = c` | §13.15.1, §13.4.1 |
+| Duplicate lexical declarations | `let a; let a;`, `let a; var a;` | §14.2.1.1 |
+| Strict-mode restrictions | `with`, `delete x`, `eval = 1`, octal literals, duplicate parameters | §13.5.1.1, §12.9.3.1 |
+| Misplaced `break` / `continue` / `return`, undefined labels | `break nowhere;` | §14.8–§14.10 |
+| `yield` / `await` in the wrong context | `await x` in a non-async function in a Module | §15.5.1, §15.8.1 |
+| Class rules | two constructors, `super()` outside a derived constructor, duplicate private names, `#x` undeclared | §15.7.1 |
+| Regular-expression pattern errors | `/(?<a>.)\k<b>/`, `/[z-a]/` | §22.2.1.1 |
+| ESX additions | pipe topic rules, `using` placement, numeric-literal forms, misplaced or unknown flags | §4, §5.3, §6 above |
+
+Automatic semicolon insertion follows §12.10 exactly, including every `[no LineTerminator here]` restriction (`return`, `throw`, postfix `++`/`--`, `=>`, `async`, `yield`, `using`).
+
+---
+
+## 8. Syntax tree
+
+Nodes follow `babel-parser-spec.md` (the `@babel/parser` AST), with these differences:
+
+- **Positions:** every node carries `start` and `end` offsets plus `line` and `column` (1-based), counted by §5.1's rules. There is no `loc` object.
+- **No `extra` bag:** raw literal text is stored as `raw` on literal nodes.
+- **Pipe:** `BinaryExpression` with `operator: '|>'`, and `TopicReference` nodes, as Babel models Hack pipes.
+- **`using`:** `VariableDeclaration` with `kind: 'using'` or `kind: 'await using'`.
+- **Radix literals:** `NumericLiteral` / `BigIntLiteral`, with `value` already computed. A `BigIntLiteral`'s value is its decimal digit string.
+- **Flags:** the `Program` node carries `flags: { use: {…}, ban: {…} }` from §4.
+- **Feature tags:** every node records the feature tag that introduced it (§9), so the feature check and `ban` flags never re-derive them.
+
+---
+
+## 9. Feature tags
+
+Each syntax feature has a tag. `"ban TAG"` makes that syntax a `SyntaxError` in the file; `"use es3"` bans every tag; `"ban proposals"` bans every tag marked *proposal*. ES5 features are tagged too, because the ES3 target lacks them.
+
+| Tag | Edition | Covers |
+|---|---|---|
+| `accessors` | ES5 | `get` / `set` in object literals and classes |
+| `keyword-properties` | ES5 | reserved words as property names (`o.class`, `{ default: 1 }`) |
+| `trailing-commas` | ES5 / ES2017 | trailing commas in object literals, parameter lists and calls |
+| `let-const` | ES2015 | `let`, `const`, block-scoped functions and classes |
+| `arrows` | ES2015 | arrow functions |
+| `classes` | ES2015 | class declarations and expressions, `super`, `new.target` |
+| `templates` | ES2015 | template literals, tagged templates |
+| `destructuring` | ES2015 | array and object patterns |
+| `defaults` | ES2015 | default parameter values |
+| `rest` | ES2015 | rest parameters and rest elements |
+| `spread` | ES2015 | spread in calls, `new`, and array literals |
+| `object-shorthand` | ES2015 | shorthand properties, computed keys, method shorthand |
+| `for-of` | ES2015 | `for`-`of` loops |
+| `generators` | ES2015 | generator functions, `yield`, `yield*` |
+| `modules` | ES2015 / ES2020 | `import` / `export` declarations, `import()`, `import.meta` |
+| `binary-octal` | ES2015 | `0b` / `0o` literals |
+| `unicode-escapes` | ES2015 | `\u{…}` in strings, templates and identifiers |
+| `regex-es2015` | ES2015 | regex flags `u` and `y` |
+| `exponent` | ES2016 | `**`, `**=` |
+| `async` | ES2017 / ES2018 | async functions and arrows, `await`, async generators, `for await` |
+| `object-spread` | ES2018 | object rest and spread |
+| `regex-es2018` | ES2018 | flag `s`, named groups, lookbehind, `\p{…}` |
+| `optional-catch` | ES2019 | `catch` without a binding |
+| `optional-chaining` | ES2020 | `?.` |
+| `nullish` | ES2020 | `??` |
+| `bigint` | ES2020 | BigInt literals |
+| `logical-assignment` | ES2021 | `&&=`, `\|\|=`, `??=` |
+| `numeric-separators` | ES2021 | `_` in numeric literals |
+| `class-fields` | ES2022 | public and private fields and methods, static blocks, `#x in o` |
+| `top-level-await` | ES2022 | `await` at Module top level |
+| `regex-es2022` | ES2022 | flag `d` |
+| `regex-es2024` | ES2024 | flag `v` |
+| `regex-es2025` | ES2025 | pattern modifiers `(?i:…)`, duplicate named groups |
+| `import-attributes` | ES2025 | `with { type: 'json' }` |
+| `pipeline` | *proposal* | `\|>` and `%` (§6.1) |
+| `using` | *proposal* | `using`, `await using` (§6.2) |
+| `radix-36` | *proposal* | `0_…` literals (§5.3) |
+| `radix-fractions` | *proposal* | fractional `0x` / `0o` / `0b` / `0_` literals (§5.3) |
+
+---
+
+## 10. The ES3 target
+
+The printer emits only the ES3 grammar (ECMA-262, 3rd edition, Annex A), and within it avoids every construct JScript runs differently from the spec. Each hazard below was measured by `tests/probes/jscript-quirks.js` (JScript engine version string `11.0.16384`, under `cscript`):
+
+| Never emitted | Why (JScript behavior) | Emitted instead |
+|---|---|---|
+| Named function expressions | the name leaks into the enclosing scope, and two function objects exist (`nfe-leak`, `nfe-identity`) | anonymous function assigned to a declared name |
+| Function declarations inside blocks | hoisted even when the block never runs (`block-function-hoist`) | `var` + function expression at the right point |
+| Reused `catch` parameter names | the parameter leaks into the enclosing function (`catch-param-leak`) | a fresh name from the name service |
+| Trailing commas and trailing elisions | `[1, 2,]` has length 3, `[,]` has length 2, `{ a: 1, }` is a syntax error | no trailing comma; holes spelled out explicitly |
+| Reserved words as property names | `o.class` and `{ class: 1 }` are syntax errors (`keyword-property-*`) | `o['class']`, `{ 'class': 1 }` |
+| `\v` | read as the letter `v` (`vertical-tab-escape`) | `\x0B` |
+| Comments starting with `@` | conditional compilation runs code inside `/*@…@*/` and `//@…` (`conditional-compilation-*`) | `/* @…`, `// @…` |
+| String indexing `s[i]` | `undefined` (`string-index`) | `s.charAt(i)` where the string-ness is known |
+| `/[/]/`-style unescaped `/` in a class | accepted by this engine, but not by the ES3 grammar | `/[\/]/` |
+
+ES3 already allows raw U+2028 and U+2029 inside string literals in this engine (`u2028-in-string`). The printer escapes them anyway, so the output stays valid under ES3 as written.

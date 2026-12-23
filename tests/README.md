@@ -1,0 +1,49 @@
+# Tests
+
+## Running
+
+```
+node tests/run.js                                        # the new baseline.js, both modes
+node tests/run.js --baseline=baseline.2026-11-26.js --modes=compiled --preload=A;B;C
+node tests/run.js --filter=regressions/ --jobs=6
+```
+
+Each fixture runs three ways:
+1. **Reference:** the ESX source, or its `.ref.js` translation, under Node (`harness/node-host.js`).
+2. **Compiled:** `baseline(source).output` under `cscript` (`harness/wsh-host.js compiled`).
+3. **Evaluated:** `baseline.eval(source)` under `cscript` (`harness/wsh-host.js eval`).
+
+Runs 2 and 3 must print exactly what run 1 prints. Results:
+
+| Result | Meaning |
+|---|---|
+| `PASS` | output matches the reference |
+| `FAIL` | output differs; the detail shows the first differing line |
+| `INVALID-ES3` | JScript cannot parse the compiled output |
+| `COMPILE-ERROR` | baseline threw while compiling a valid program |
+| `TIMEOUT` | the process did not finish within `--timeout` seconds |
+| `REF-ERROR` | the reference itself failed — the fixture is wrong |
+| `SKIP` | the build has no `baseline.eval` |
+
+## Writing a fixture
+
+- Put it in `fixtures/<group>/NAME.esx.js`. Groups so far:
+  - `corpus` — `xscript/test.esx.js`, one section per file;
+  - `regressions` — every defect found, one file each;
+  - `errors` — inputs baseline must reject.
+- Report results with `log(a, b, …)`. Each argument is printed by `harness/describe.js` as one line of ASCII.
+- **Log values, not objects with accessors or Symbol keys.** `describe` runs as native JScript, so it would see the property layer's markers (`CONTRACT.md` D1). Log `String(big)` for BigInts and `typeof s` for Symbols.
+- Use only the language and the globals `log`, `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval` and `queueMicrotask` — nothing from Node or WSH.
+- Choose values that **distinguish** the right answer from the likely wrong ones. For example, `a + b ?? c` needs `b = null`, or both groupings print the same thing.
+- For syntax no engine runs (the pipe, radix-36 literals), add `NAME.ref.js`: the same program in standard JS, with each step written out by hand.
+- Directives on the first lines:
+  - `// @expect-error SyntaxError` — compiling must throw that error (the program is never run);
+  - `// @compile-only` — only check that compiling succeeds and JScript can parse the output.
+
+## Probes
+
+`probes/` measures JScript itself rather than baseline:
+- `jscript-quirks.js` — where JScript differs from the spec (34 checks; Node confirms the expected column);
+- `accessor-cost.js`, `com-guard.js` — how COM objects react to the property layer's check, and what the check costs.
+
+Run each with `cscript //nologo tests\probes\NAME.js`. `CONTRACT.md` and `GRAMMAR.md` cite them by check name.

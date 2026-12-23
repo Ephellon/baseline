@@ -1,0 +1,33 @@
+---
+folder: C:\Users\ephel\Development\baseline
+description: Ground-up rewrite of baseline, the ESX → ES3 transpiler and interpreter for Windows Script Host, with its contract, grammar, tests, and the builds it replaces.
+---
+
+## Subfolders
+* [[tests]]
+> Differential test harness (Node reference vs cscript), fixtures, and JScript probes.
+
+## Files
+* CONTRACT.md
+> What "correct" means: the guarantee, error types, flags, deviations, assumptions.
+
+* GRAMMAR.md
+> The ESX input language (ES2025 + ESX additions), feature tags, and the ES3 output target.
+
+* INVENTORY.md
+> What the Nov 26 build accepted and how it fared on the fixtures, so the rewrite drops nothing.
+
+* STYLEGUIDE.md
+> Style guide for baseline.js (hand-written ES3) and its generated output.
+
+* babel-parser-spec.md
+> Spec/reference notes for the Babel parser AST, which baseline's syntax tree follows.
+
+* baseline.2026-04-18.js
+> 316 KB April 2026 snapshot (formerly baseline.js): bundled UMD JS library (global/globalThis shim + parser).
+
+* baseline.2026-11-26.js
+> Backup of the Nov 26 2026 build (the Ghetto95/CCR hard-linked copy, never committed), kept before the ground-up rewrite.
+
+* .gitattributes
+> Line-ending normalization (text=auto).

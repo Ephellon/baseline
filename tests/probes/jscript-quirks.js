@@ -1,0 +1,140 @@
+// jscript-quirks.js
+// Records how JScript 5.8 (cscript) differs from the spec on facts baseline depends on.
+// Each probe prints "name | JScript result | spec result" so CONTRACT.md can cite it.
+//
+// Run: cscript //nologo tests\probes\jscript-quirks.js
+
+var results = [];
+
+/*
+ * probe
+ * Runs one check and records what JScript produced next to what the spec requires.
+ * A check that throws records the error text instead of a value.
+ *
+ * Input:  name     — short identifier used in CONTRACT.md
+ *         expected — the spec's result, as a string
+ *         check    — function returning JScript's result
+ * Output: void
+ */
+function probe(name /*:string*/, expected /*:string*/, check /*:function*/) /*:void*/ {
+    var actual;
+
+    try {
+        actual = String(check());
+    } catch(error) {
+        actual = "throws: " + (error.description || error.message || error);
+    }
+
+    results.push([name, actual, expected, actual === expected ? "same" : "DIFFERS"].join(" | "));
+}
+
+// ---- Syntax the printer must avoid or handle ----
+probe('nfe-leak', "undefined", function() {
+    return eval("(function() { var f = function g() {}; return typeof g; })()");
+});
+probe('nfe-identity', "true", function() {
+    return eval("(function() { var f = function g() { return g; }; return f() === f; })()");
+});
+probe('catch-param-leak', "undefined", function() {
+    return eval("(function() { try { throw 1; } catch(e) {} return typeof e; })()");
+});
+probe('block-function-hoist', "undefined", function() {
+    return eval("(function() { if(false) { function h() {} } return typeof h; })()");
+});
+probe('array-trailing-comma', "2", function() {
+    return eval("[1, 2,]").length;
+});
+probe('array-elision-only', "1", function() {
+    return eval("[,]").length;
+});
+probe('object-trailing-comma', "1", function() {
+    return eval("({ a: 1, })").a;
+});
+probe('vertical-tab-escape', "11", function() {
+    return eval("'\\v'").charCodeAt(0);
+});
+probe('u2028-in-string', "8232", function() {
+    return eval("'" + String.fromCharCode(0x2028) + "'").charCodeAt(0);
+});
+probe('keyword-property-dot', "1", function() {
+    return eval("({ 'class': 1 }).class");
+});
+probe('keyword-property-key', "1", function() {
+    return eval("({ class: 1 })['class']");
+});
+probe('slash-in-regex-class', "true", function() {
+    return eval("/[/]/").test("/");
+});
+probe('string-index', "b", function() {
+    return "abc"[1];
+});
+probe('getter-literal', "1", function() {
+    return eval("({ get x() { return 1; } })").x;
+});
+probe('conditional-compilation-comment', "undefined", function() {
+    return eval("(function() { /*@cc_on var hidden = 1; @*/ return typeof hidden; })()");
+});
+probe('conditional-compilation-line', "1", function() {
+    return eval("(function() { var shown = 1; /*@cc_on @*/ //@ shown = 2;\n return shown; })()");
+});
+probe('use-strict-this', "undefined", function() {
+    return typeof eval("(function() { 'use strict'; return this; })()");
+});
+probe('undefined-writable', "undefined", function() {
+    return eval("(function() { var saved = undefined; undefined = 1; var now = typeof undefined; undefined = saved; return now; })()");
+});
+
+// ---- Built-ins the runtime must repair ----
+probe('unshift-return', "1", function() {
+    return [].unshift(9);
+});
+probe('splice-one-arg', "2,3", function() {
+    return [1, 2, 3].splice(1).join(",");
+});
+probe('split-captures', "a,-,b", function() {
+    return "a-b".split(/(-)/).join(",");
+});
+probe('split-empty-match', "3", function() {
+    return "a,,b".split(/,/).length;
+});
+probe('split-string-empty-piece', "3", function() {
+    return "a,,b".split(",").length;
+});
+probe('split-string-empty-input', "1", function() {
+    return "".split(",").length;
+});
+probe('substr-negative', "c", function() {
+    return "abc".substr(-1);
+});
+probe('parseInt-leading-zero', "8", function() {
+    return parseInt("08");
+});
+probe('toFixed-half', "1", function() {
+    return (0.5).toFixed(0);
+});
+probe('toFixed-small', "0.01", function() {
+    return (0.007).toFixed(2);
+});
+probe('regex-empty-lastIndex', "0", function() {
+    var pattern = /a*/g;
+
+    pattern.exec("b");
+
+    return pattern.lastIndex;
+});
+probe('toString-null', "[object Null]", function() {
+    return Object.prototype.toString.call(null);
+});
+probe('Number-binary-string', "1", function() {
+    return Number("0b1");
+});
+
+// ---- What already exists ----
+probe('has-JSON', "object", function() { return typeof JSON; });
+probe('has-Array.isArray', "function", function() { return typeof Array.isArray; });
+probe('has-indexOf', "function", function() { return typeof [].indexOf; });
+probe('has-Date.now', "function", function() { return typeof Date.now; });
+probe('has-defineProperty', "function", function() { return typeof Object.defineProperty; });
+
+for(var index = 0; index < results.length; ++index)
+    WScript.Echo(results[index]);
