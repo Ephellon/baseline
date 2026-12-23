@@ -168,6 +168,7 @@ These are **not** deviations, because the spec allows them: weak collections (`W
   - `Function`, which compiles ESX text (CreateDynamicFunction, §20.2.1.1.1). The runtime keeps JScript's own `Function` for itself; native code that needs JScript's should capture it before `baseline.js` loads.
   - `RegExp` (§22.2.4.1) with `RegExp.escape`, `RegExp.prototype`'s `exec`, `test`, `toString`, the flag getters and the `Symbol.match` / `matchAll` / `replace` / `search` / `split` methods; the `String.prototype` methods that take a pattern (`match`, `matchAll`, `replace`, `replaceAll`, `search`, `split`) dispatch through those symbols. A native RegExp keeps JScript's matcher (R-REGEX-1), with templates still expanded by the spec's GetSubstitution.
   - the well-known symbols `match`, `matchAll`, `replace`, `search`, `split` and `metadata`
+  - `JSON` (§25.5), with `Date.prototype.toISOString` and `toJSON`, which JScript lacks
   - `globalThis`
   - repairs for the JScript built-in bugs measured by `jscript-quirks.js`
   - BigInt values, and timers (HTML spec)

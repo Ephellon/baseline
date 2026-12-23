@@ -94,6 +94,7 @@ The shape of the Nov 26 API, and what the new build does with each part. Hosts u
 | `Iterator` | **installed:** the ES2025 global with its helpers; every built-in iterator inherits `Iterator.prototype` |
 | `DisposableStack`, `AsyncDisposableStack`, `WeakRef`, `FinalizationRegistry` | **installed** (`CONTRACT.md` §8) |
 | `Function`, `RegExp` | **replaced:** `Function` compiles ESX text; `RegExp` runs what JScript cannot on the runtime's matcher |
+| `JSON`, `Date.prototype.toISOString` / `toJSON` | **installed** (§25.5, §21.4.4.36–37); JScript has none |
 | `imports` | not installed (a host's own) |
 | `atob`, `btoa` | not installed; only the old build used them |
 | `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `queueMicrotask` | installed, re-specified against the HTML standard, run by `baseline.drain()` |
