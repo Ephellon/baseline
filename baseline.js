@@ -12060,7 +12060,8 @@
 
     // -- Symbols (§20.4) --
 
-    var symbolCounter = 0;
+    var symbolCounter = 0
+        , symbolsByKey  = {};
 
     /*
      * SymbolValue
@@ -12070,6 +12071,7 @@
     function SymbolValue(description /*:any*/) {
         this.description = description;
         this.key = '\x01sym\x01' + (++symbolCounter) + '\x01' + (description === void null ? '' : String(description));
+        symbolsByKey[this.key] = this;
     }
 
     SymbolValue.prototype.toString = function() /*:string*/ {
@@ -12307,6 +12309,1245 @@
 
         return natToDecimal(natFromDigits(bits, 2));
     }
+
+    // -- Spec'd built-ins (CONTRACT.md §8) --
+    // Each is installed unconditionally, replacing any earlier polyfill, and
+    // reads user objects through the property layer where the spec does a [[Get]].
+
+    /*
+     * toObject / toLength / toInteger / callable
+     * ToObject (§7.1.18), ToLength (§7.1.20), ToIntegerOrInfinity (§7.1.5), and the
+     * IsCallable check the array methods make.
+     */
+    function toObject(value /*:any*/, what /*:string*/) /*:object*/ {
+        if(value == null)
+            throw new TypeError(what + " called on null or undefined");
+
+        return (value instanceof Object) ? value : Object(value);
+    }
+
+    function toInteger(value /*:any*/) /*:number*/ {
+        var number = +value;
+
+        if(number !== number)
+            return 0;
+
+        if(number === Infinity || number === -Infinity)
+            return number;
+
+        return number < 0 ? -Math.floor(-number) : Math.floor(number);
+    }
+
+    function toLength(value /*:any*/) /*:number*/ {
+        var length = toInteger(value);
+
+        return length <= 0 ? 0 : Math.min(length, MAX_SAFE);
+    }
+
+    function callable(fn /*:any*/, what /*:string*/) /*:function*/ {
+        if(typeof fn !== 'function')
+            throw new TypeError(what + ": " + (fn === null ? "null" : typeof fn) + " is not a function");
+
+        return fn;
+    }
+
+    /*
+     * lengthOf / elementAt / hasElement
+     * The length and elements of an array-like, read through the layer; strings
+     * index by character.
+     */
+    function lengthOf(object /*:any*/) /*:number*/ {
+        return toLength(typeof object === 'string' ? object.length : layerGet(object, 'length'));
+    }
+
+    function elementAt(object /*:any*/, index /*:number*/) /*:any*/ {
+        return typeof object === 'string' ? object.charAt(index) : layerGet(object, String(index));
+    }
+
+    function hasElement(object /*:any*/, index /*:number*/) /*:boolean*/ {
+        return typeof object === 'string' ? index < object.length : String(index) in object;
+    }
+
+    /*
+     * relativeIndex
+     * A relative start/end argument clamped to [0, length] (§23.1.3 steps).
+     */
+    function relativeIndex(value /*:any*/, length /*:number*/, missing /*:number*/) /*:number*/ {
+        var relative = value === void null ? missing : toInteger(value);
+
+        return relative < 0 ? Math.max(length + relative, 0) : Math.min(relative, length);
+    }
+
+    var ArrayProto  = Array.prototype
+        , StringProto = String.prototype
+        , nativeSplice  = ArrayProto.splice
+        , nativeUnshift = ArrayProto.unshift
+        , nativeConcat  = ArrayProto.concat;
+
+    // Array.prototype (§23.1.3)
+
+    install(ArrayProto, 'forEach', function(fn /*:function*/, self /*:any*/) /*:void*/ {
+        var object = toObject(this, "Array.prototype.forEach")
+            , length = lengthOf(object);
+
+        callable(fn, "Array.prototype.forEach");
+
+        for(var index = 0; index < length; ++index)
+            if(hasElement(object, index))
+                fn.call(self, elementAt(object, index), index, object);
+    });
+
+    install(ArrayProto, 'map', function(fn /*:function*/, self /*:any*/) /*:Array*/ {
+        var object = toObject(this, "Array.prototype.map")
+            , length = lengthOf(object)
+            , out    = new Array(length);
+
+        callable(fn, "Array.prototype.map");
+
+        for(var index = 0; index < length; ++index)
+            if(hasElement(object, index))
+                out[index] = fn.call(self, elementAt(object, index), index, object);
+
+        return out;
+    });
+
+    install(ArrayProto, 'filter', function(fn /*:function*/, self /*:any*/) /*:Array*/ {
+        var object = toObject(this, "Array.prototype.filter")
+            , length = lengthOf(object)
+            , out    = [];
+
+        callable(fn, "Array.prototype.filter");
+
+        for(var index = 0; index < length; ++index) {
+            if(!hasElement(object, index))
+                continue;
+
+            var value = elementAt(object, index);
+
+            if(fn.call(self, value, index, object))
+                out.push(value);
+        }
+
+        return out;
+    });
+
+    /*
+     * reduceBy
+     * reduce / reduceRight (§23.1.3.24, §23.1.3.25): the first present element seeds
+     * the accumulator when no initial value is given.
+     */
+    function reduceBy(object /*:object*/, fn /*:function*/, args /*:object*/, step /*:number*/, what /*:string*/) /*:any*/ {
+        var length = lengthOf(object)
+            , index  = step > 0 ? 0 : length - 1
+            , value, found = args.length > 1;
+
+        callable(fn, what);
+
+        if(found) {
+            value = args[1];
+        } else {
+            seek: for(; index >= 0 && index < length; index += step) {
+                if(hasElement(object, index)) {
+                    value = elementAt(object, index);
+                    found = true;
+                    index += step;
+
+                    break seek;
+                }
+            }
+
+            if(!found)
+                throw new TypeError(what + " of an empty array with no initial value");
+        }
+
+        for(; index >= 0 && index < length; index += step)
+            if(hasElement(object, index))
+                value = fn(value, elementAt(object, index), index, object);
+
+        return value;
+    }
+
+    install(ArrayProto, 'reduce', function(fn /*:function*/) /*:any*/ {
+        return reduceBy(toObject(this, "Array.prototype.reduce"), fn, arguments, 1, "Array.prototype.reduce");
+    });
+
+    install(ArrayProto, 'reduceRight', function(fn /*:function*/) /*:any*/ {
+        return reduceBy(toObject(this, "Array.prototype.reduceRight"), fn, arguments, -1, "Array.prototype.reduceRight");
+    });
+
+    /*
+     * findBy
+     * find / findIndex / findLast / findLastIndex / some / every (§23.1.3), which
+     * visit holes as undefined (find*) or skip them (some / every).
+     */
+    function findBy(object /*:object*/, fn /*:function*/, self /*:any*/, step /*:number*/, kind /*:string*/) /*:any*/ {
+        var length = lengthOf(object)
+            , index  = step > 0 ? 0 : length - 1
+            , value;
+
+        callable(fn, "Array.prototype." + kind);
+
+        for(; index >= 0 && index < length; index += step) {
+            if((kind === 'some' || kind === 'every') && !hasElement(object, index))
+                continue;
+
+            value = elementAt(object, index);
+
+            if(kind === 'every') {
+                if(!fn.call(self, value, index, object))
+                    return false;
+            } else if(fn.call(self, value, index, object)) {
+                return kind === 'some' ? true : (kind.indexOf('Index') >= 0 ? index : value);
+            }
+        }
+
+        return kind === 'every' ? true : kind === 'some' ? false : (kind.indexOf('Index') >= 0 ? -1 : void null);
+    }
+
+    install(ArrayProto, 'find', function(fn, self) { return findBy(toObject(this, "find"), fn, self, 1, 'find'); });
+    install(ArrayProto, 'findIndex', function(fn, self) { return findBy(toObject(this, "findIndex"), fn, self, 1, 'findIndex'); });
+    install(ArrayProto, 'findLast', function(fn, self) { return findBy(toObject(this, "findLast"), fn, self, -1, 'findLast'); });
+    install(ArrayProto, 'findLastIndex', function(fn, self) { return findBy(toObject(this, "findLastIndex"), fn, self, -1, 'findLastIndex'); });
+    install(ArrayProto, 'some', function(fn, self) { return findBy(toObject(this, "some"), fn, self, 1, 'some'); });
+    install(ArrayProto, 'every', function(fn, self) { return findBy(toObject(this, "every"), fn, self, 1, 'every'); });
+
+    /*
+     * sameValueZero
+     * SameValueZero (§7.2.10), for includes / Map / Set.
+     */
+    function sameValueZero(a /*:any*/, b /*:any*/) /*:boolean*/ {
+        return a === b || (a !== a && b !== b);
+    }
+
+    install(ArrayProto, 'indexOf', function(search /*:any*/, from /*:any*/) /*:number*/ {
+        var object = toObject(this, "Array.prototype.indexOf")
+            , length = lengthOf(object);
+
+        for(var index = relativeIndex(from, length, 0); index < length; ++index)
+            if(hasElement(object, index) && elementAt(object, index) === search)
+                return index;
+
+        return -1;
+    });
+
+    install(ArrayProto, 'lastIndexOf', function(search /*:any*/) /*:number*/ {
+        var object = toObject(this, "Array.prototype.lastIndexOf")
+            , length = lengthOf(object)
+            , index  = arguments.length > 1 ? toInteger(arguments[1]) : length - 1;
+
+        index = index < 0 ? length + index : Math.min(index, length - 1);
+
+        for(; index >= 0; --index)
+            if(hasElement(object, index) && elementAt(object, index) === search)
+                return index;
+
+        return -1;
+    });
+
+    install(ArrayProto, 'includes', function(search /*:any*/, from /*:any*/) /*:boolean*/ {
+        var object = toObject(this, "Array.prototype.includes")
+            , length = lengthOf(object);
+
+        for(var index = relativeIndex(from, length, 0); index < length; ++index)
+            if(sameValueZero(elementAt(object, index), search))
+                return true;
+
+        return false;
+    });
+
+    install(ArrayProto, 'at', function(position /*:any*/) /*:any*/ {
+        var object = toObject(this, "Array.prototype.at")
+            , length = lengthOf(object)
+            , index  = toInteger(position);
+
+        index = index < 0 ? length + index : index;
+
+        return index < 0 || index >= length ? void null : elementAt(object, index);
+    });
+
+    install(ArrayProto, 'fill', function(value /*:any*/, start /*:any*/, end /*:any*/) /*:object*/ {
+        var object = toObject(this, "Array.prototype.fill")
+            , length = lengthOf(object);
+
+        for(var index = relativeIndex(start, length, 0), stop = relativeIndex(end, length, length); index < stop; ++index)
+            object[index] = value;
+
+        return object;
+    });
+
+    /*
+     * flatten
+     * FlattenIntoArray (§23.1.3.13.1).
+     */
+    function flatten(target /*:Array*/, source /*:any*/, depth /*:number*/, fn /*:?function*/, self /*:any*/) /*:Array*/ {
+        var length = lengthOf(source);
+
+        for(var index = 0; index < length; ++index) {
+            if(!hasElement(source, index))
+                continue;
+
+            var value = elementAt(source, index);
+
+            if(fn != null)
+                value = fn.call(self, value, index, source);
+
+            if(depth > 0 && isArray(value))
+                flatten(target, value, depth - 1, null, null);
+            else
+                target.push(value);
+        }
+
+        return target;
+    }
+
+    install(ArrayProto, 'flat', function(depth /*:any*/) /*:Array*/ {
+        return flatten([], toObject(this, "Array.prototype.flat"), depth === void null ? 1 : toInteger(depth), null, null);
+    });
+
+    install(ArrayProto, 'flatMap', function(fn /*:function*/, self /*:any*/) /*:Array*/ {
+        return flatten([], toObject(this, "Array.prototype.flatMap"), 1, callable(fn, "Array.prototype.flatMap"), self);
+    });
+
+    /*
+     * listIterator
+     * keys / values / entries iterators of an array-like (§23.1.5.1).
+     */
+    function listIterator(target /*:any*/, kind /*:string*/) /*:object*/ {
+        var index    = 0
+            , iterator = {};
+
+        iterator.next = function() /*:object*/ {
+            if(target == null || index >= lengthOf(target)) {
+                target = null;
+
+                return { value: void null, done: true };
+            }
+
+            var position = index++;
+
+            return { value: kind === 'keys' ? position : kind === 'values' ? elementAt(target, position) : [position, elementAt(target, position)], done: false };
+        };
+
+        iterator[SymbolIterator.key] = function() {
+            return this;
+        };
+
+        return iterator;
+    }
+
+    install(ArrayProto, 'keys', function() { return listIterator(toObject(this, "keys"), 'keys'); });
+    install(ArrayProto, 'values', arrayValues);
+    install(ArrayProto, 'entries', function() { return listIterator(toObject(this, "entries"), 'entries'); });
+
+    // ES2023 copying methods.
+    install(ArrayProto, 'toReversed', function() /*:Array*/ {
+        var object = toObject(this, "toReversed")
+            , out    = [];
+
+        for(var index = lengthOf(object) - 1; index >= 0; --index)
+            out.push(elementAt(object, index));
+
+        return out;
+    });
+
+    install(ArrayProto, 'toSorted', function(compare /*:?function*/) /*:Array*/ {
+        var out = ArrayProto.slice.call(toObject(this, "toSorted"), 0);
+
+        return compare === void null ? out.sort() : out.sort(callable(compare, "toSorted"));
+    });
+
+    install(ArrayProto, 'with', function(position /*:any*/, value /*:any*/) /*:Array*/ {
+        var object = toObject(this, "with")
+            , length = lengthOf(object)
+            , index  = toInteger(position)
+            , out    = [];
+
+        index = index < 0 ? length + index : index;
+
+        if(index < 0 || index >= length)
+            throw new RangeError("Invalid index");
+
+        for(var item = 0; item < length; ++item)
+            out.push(item === index ? value : elementAt(object, item));
+
+        return out;
+    });
+
+    // JScript repairs (jscript-quirks.js): splice(start) removes to the end, and
+    // unshift returns the new length.
+    install(ArrayProto, 'splice', function(start /*:any*/, count /*:any*/) /*:Array*/ {
+        var args = [];
+
+        for(var index = 0; index < arguments.length; ++index)
+            args.push(arguments[index]);
+
+        if(args.length === 1)
+            args.push(lengthOf(this) - relativeIndex(start, lengthOf(this), 0));
+
+        return nativeSplice.apply(this, args);
+    });
+
+    install(ArrayProto, 'unshift', function() /*:number*/ {
+        nativeUnshift.apply(this, arguments);
+
+        return lengthOf(this);
+    });
+
+    // Array (§23.1.2)
+
+    install(Array, 'isArray', isArray);
+
+    install(Array, 'of', function() /*:Array*/ {
+        var out = [];
+
+        for(var index = 0; index < arguments.length; ++index)
+            out.push(arguments[index]);
+
+        return out;
+    });
+
+    install(Array, 'from', function(items /*:any*/, fn /*:?function*/, self /*:any*/) /*:Array*/ {
+        var out = []
+            , method, record, length;
+
+        if(fn !== void null)
+            callable(fn, "Array.from");
+
+        if(items == null)
+            throw new TypeError("Array.from requires an array-like or iterable");
+
+        method = layerGet(items, SymbolIterator.key);
+
+        if(method != null) {
+            record = runtime.iterator(items);
+
+            for(var index = 0; record.step(); ++index)
+                out.push(fn !== void null ? fn.call(self, record.value, index) : record.value);
+
+            return out;
+        }
+
+        length = lengthOf(items);
+
+        for(index = 0; index < length; ++index)
+            out.push(fn !== void null ? fn.call(self, elementAt(items, index), index) : elementAt(items, index));
+
+        return out;
+    });
+
+    // Object (§20.1.2)
+
+    install(Object, 'keys', function(object /*:any*/) /*:Array*/ {
+        return ownKeys(toObject(object, "Object.keys"));
+    });
+
+    install(Object, 'values', function(object /*:any*/) /*:Array*/ {
+        var target = toObject(object, "Object.values")
+            , keys   = ownKeys(target)
+            , out    = [];
+
+        for(var index = 0; index < keys.length; ++index)
+            out.push(layerGet(target, keys[index]));
+
+        return out;
+    });
+
+    install(Object, 'entries', function(object /*:any*/) /*:Array*/ {
+        var target = toObject(object, "Object.entries")
+            , keys   = ownKeys(target)
+            , out    = [];
+
+        for(var index = 0; index < keys.length; ++index)
+            out.push([keys[index], layerGet(target, keys[index])]);
+
+        return out;
+    });
+
+    install(Object, 'assign', function(target /*:any*/) /*:object*/ {
+        var to = toObject(target, "Object.assign");
+
+        for(var index = 1; index < arguments.length; ++index)
+            runtime.copyData(to, arguments[index], null);
+
+        return to;
+    });
+
+    install(Object, 'fromEntries', function(iterable /*:any*/) /*:object*/ {
+        var out    = {}
+            , record = runtime.iterator(iterable);
+
+        while(record.step())
+            out[runtime.toKey(layerGet(record.value, '0'))] = layerGet(record.value, '1');
+
+        return out;
+    });
+
+    install(Object, 'is', function(a /*:any*/, b /*:any*/) /*:boolean*/ {
+        if(a === b)
+            return a !== 0 || 1 / a === 1 / b;
+
+        return a !== a && b !== b;
+    });
+
+    install(Object, 'hasOwn', function(object /*:any*/, key /*:any*/) /*:boolean*/ {
+        return own(toObject(object, "Object.hasOwn"), runtime.toKey(key));
+    });
+
+    install(Object, 'getOwnPropertyNames', function(object /*:any*/) /*:Array*/ {
+        var target = toObject(object, "Object.getOwnPropertyNames")
+            , out    = ownKeys(target);
+
+        if(own(target, HIDDEN))
+            for(var key in target[HIDDEN])
+                if(own(target[HIDDEN], key) && own(target, key.slice(1)) && !isHiddenKey(key.slice(1)))
+                    out.push(key.slice(1));
+
+        if(isArray(target) || typeof object === 'string')
+            out.push('length');
+
+        return out;
+    });
+
+    install(Object, 'getOwnPropertySymbols', function(object /*:any*/) /*:Array*/ {
+        var target = toObject(object, "Object.getOwnPropertySymbols")
+            , out    = [];
+
+        for(var key in target)
+            if(own(target, key) && key.slice(0, 5) === '\x01sym\x01' && own(symbolsByKey, key))
+                out.push(symbolsByKey[key]);
+
+        return out;
+    });
+
+    install(Object, 'defineProperty', function(object /*:any*/, key /*:any*/, descriptor /*:any*/) /*:object*/ {
+        var name, get, set;
+
+        if(!(object instanceof Object) && typeof object !== 'function')
+            throw new TypeError("Object.defineProperty called on a non-object or a host object (CONTRACT.md D3)");
+
+        name = runtime.toKey(key);
+
+        if(!(descriptor instanceof Object))
+            throw new TypeError("Property description must be an object");
+
+        get = layerGet(descriptor, 'get');
+        set = layerGet(descriptor, 'set');
+
+        if(get !== void null || set !== void null) {
+            if('value' in descriptor || 'writable' in descriptor)
+                throw new TypeError("A property cannot be both an accessor and have a value");
+
+            runtime.defineAccessor(object, name, get == null ? null : callable(get, "getter"), set == null ? null : callable(set, "setter"), !!layerGet(descriptor, 'enumerable'));
+
+            return object;
+        }
+
+        if('value' in descriptor) {
+            if(own(object, name) && object[name] instanceof Accessor)
+                delete object[name];
+
+            object[name] = layerGet(descriptor, 'value');
+        }
+
+        if(!layerGet(descriptor, 'enumerable'))
+            hide(object, name);
+
+        return object;
+    });
+
+    install(Object, 'defineProperties', function(object /*:any*/, properties /*:any*/) /*:object*/ {
+        var keys = ownKeys(toObject(properties, "Object.defineProperties"));
+
+        for(var index = 0; index < keys.length; ++index)
+            Object.defineProperty(object, keys[index], layerGet(properties, keys[index]));
+
+        return object;
+    });
+
+    install(Object, 'getOwnPropertyDescriptor', function(object /*:any*/, key /*:any*/) /*:any*/ {
+        var target = toObject(object, "Object.getOwnPropertyDescriptor")
+            , name   = runtime.toKey(key)
+            , value;
+
+        if(!own(target, name))
+            return void null;
+
+        value = target[name];
+
+        if(value instanceof Accessor)
+            return { get: value.get == null ? void null : value.get, set: value.set == null ? void null : value.set, enumerable: isEnumerable(target, name), configurable: true };
+
+        return { value: value, writable: true, enumerable: isEnumerable(target, name), configurable: true };
+    });
+
+    install(Object, 'create', function(proto /*:any*/, properties /*:any*/) /*:object*/ {
+        var object = runtime.withPrototype({}, proto);
+
+        if(properties !== void null)
+            Object.defineProperties(object, properties);
+
+        return object;
+    });
+
+    install(Object, 'getPrototypeOf', function(object /*:any*/) /*:any*/ {
+        var target = toObject(object, "Object.getPrototypeOf")
+            , ctor   = target.constructor;
+
+        // ES3 has no [[Prototype]] access; the constructor's prototype is the best
+        // available answer (CONTRACT.md D14).
+        if(typeof ctor === 'function' && ctor.prototype !== target)
+            return ctor.prototype;
+
+        return target === Object.prototype ? null : Object.prototype;
+    });
+
+    install(Object, 'freeze', function(object /*:any*/) /*:any*/ {
+        if(object instanceof Object)
+            object['\x01bl\x01frozen'] = true;
+
+        return object;
+    });
+
+    install(Object, 'isFrozen', function(object /*:any*/) /*:boolean*/ {
+        return !(object instanceof Object) || object['\x01bl\x01frozen'] === true;
+    });
+
+    install(Object, 'seal', function(object /*:any*/) /*:any*/ { return object; });
+    install(Object, 'preventExtensions', function(object /*:any*/) /*:any*/ { return object; });
+    install(Object, 'isSealed', function(object /*:any*/) /*:boolean*/ { return !(object instanceof Object); });
+    install(Object, 'isExtensible', function(object /*:any*/) /*:boolean*/ { return object instanceof Object; });
+
+    install(Object, 'groupBy', function(items /*:any*/, fn /*:function*/) /*:object*/ {
+        var out    = runtime.withPrototype({}, null)
+            , record = runtime.iterator(items);
+
+        callable(fn, "Object.groupBy");
+
+        for(var index = 0; record.step(); ++index) {
+            var key = runtime.toKey(fn(record.value, index));
+
+            if(!own(out, key))
+                out[key] = [];
+
+            out[key].push(record.value);
+        }
+
+        return out;
+    });
+
+    // Object.prototype.toString reads Symbol.toStringTag (§20.1.3.6). JScript passes
+    // the global object for a null or undefined receiver, so those two cannot be
+    // told apart from it here (toString-null, CONTRACT.md D15).
+    var nativeObjectToString = Object.prototype.toString;
+
+    install(Object.prototype, 'toString', function() /*:string*/ {
+        if(this instanceof Object && SymbolToStringTag.key in this) {
+            var tag = layerGet(this, SymbolToStringTag.key);
+
+            if(typeof tag === 'string')
+                return '[object ' + tag + ']';
+        }
+
+        return nativeObjectToString.call(this);
+    });
+
+    // String.prototype (§22.1.3)
+
+    /*
+     * thisString
+     * RequireObjectCoercible(this) then ToString (the String.prototype methods).
+     */
+    function thisString(value /*:any*/, what /*:string*/) /*:string*/ {
+        if(value == null)
+            throw new TypeError("String.prototype." + what + " called on null or undefined");
+
+        return String(value);
+    }
+
+    var WHITESPACE = '[\\x09\\x0A\\x0B\\x0C\\x0D\\x20\\xA0\\u1680\\u2000-\\u200A\\u202F\\u205F\\u3000\\uFEFF' + fromCharCode(0x2028) + fromCharCode(0x2029) + ']';
+    var LEADING    = new RegExp('^' + WHITESPACE + '+')
+        , TRAILING   = new RegExp(WHITESPACE + '+$');
+
+    install(StringProto, 'trim', function() /*:string*/ {
+        return thisString(this, 'trim').replace(LEADING, '').replace(TRAILING, '');
+    });
+
+    install(StringProto, 'trimStart', function() /*:string*/ {
+        return thisString(this, 'trimStart').replace(LEADING, '');
+    });
+
+    install(StringProto, 'trimEnd', function() /*:string*/ {
+        return thisString(this, 'trimEnd').replace(TRAILING, '');
+    });
+
+    /*
+     * padWith
+     * padStart / padEnd (§22.1.3.17.2 StringPad).
+     */
+    function padWith(text /*:string*/, length /*:any*/, filler /*:any*/, atStart /*:boolean*/) /*:string*/ {
+        var target = toLength(length)
+            , fill   = filler === void null ? ' ' : String(filler)
+            , pad    = '';
+
+        if(target <= text.length || !fill.length)
+            return text;
+
+        while(pad.length < target - text.length)
+            pad += fill;
+
+        pad = pad.slice(0, target - text.length);
+
+        return atStart ? pad + text : text + pad;
+    }
+
+    install(StringProto, 'padStart', function(length, filler) { return padWith(thisString(this, 'padStart'), length, filler, true); });
+    install(StringProto, 'padEnd', function(length, filler) { return padWith(thisString(this, 'padEnd'), length, filler, false); });
+
+    install(StringProto, 'startsWith', function(search /*:any*/, position /*:any*/) /*:boolean*/ {
+        var text  = thisString(this, 'startsWith')
+            , what  = String(search)
+            , start = Math.min(Math.max(toInteger(position), 0), text.length);
+
+        if(search instanceof RegExp)
+            throw new TypeError("startsWith does not accept a regular expression");
+
+        return text.slice(start, start + what.length) === what;
+    });
+
+    install(StringProto, 'endsWith', function(search /*:any*/, position /*:any*/) /*:boolean*/ {
+        var text = thisString(this, 'endsWith')
+            , what = String(search)
+            , end  = position === void null ? text.length : Math.min(Math.max(toInteger(position), 0), text.length);
+
+        if(search instanceof RegExp)
+            throw new TypeError("endsWith does not accept a regular expression");
+
+        return end - what.length >= 0 && text.slice(end - what.length, end) === what;
+    });
+
+    install(StringProto, 'includes', function(search /*:any*/, position /*:any*/) /*:boolean*/ {
+        if(search instanceof RegExp)
+            throw new TypeError("includes does not accept a regular expression");
+
+        return thisString(this, 'includes').indexOf(String(search), toInteger(position)) >= 0;
+    });
+
+    install(StringProto, 'repeat', function(count /*:any*/) /*:string*/ {
+        var times = toInteger(count);
+
+        if(times < 0 || times === Infinity)
+            throw new RangeError("Invalid count value");
+
+        return repeat(thisString(this, 'repeat'), times);
+    });
+
+    install(StringProto, 'at', function(position /*:any*/) /*:any*/ {
+        var text  = thisString(this, 'at')
+            , index = toInteger(position);
+
+        index = index < 0 ? text.length + index : index;
+
+        return index < 0 || index >= text.length ? void null : text.charAt(index);
+    });
+
+    install(StringProto, 'codePointAt', function(position /*:any*/) /*:any*/ {
+        var text  = thisString(this, 'codePointAt')
+            , index = toInteger(position);
+
+        return index < 0 || index >= text.length ? void null : codePointAt(text, index);
+    });
+
+    install(StringProto, 'replaceAll', function(search /*:any*/, replacement /*:any*/) /*:string*/ {
+        var text = thisString(this, 'replaceAll')
+            , what, out, position, last;
+
+        if(search instanceof RegExp) {
+            if(!search.global)
+                throw new TypeError("replaceAll with a non-global regular expression");
+
+            return text.replace(search, replacement);
+        }
+
+        what = String(search);
+        out  = '';
+        last = 0;
+
+        for(position = text.indexOf(what, 0); position >= 0; position = text.indexOf(what, position + Math.max(what.length, 1))) {
+            out += text.slice(last, position) + (typeof replacement === 'function' ? String(replacement(what, position, text)) : String(replacement).replace(/\$\$/g, '$'));
+            last = position + what.length;
+
+            if(position >= text.length)
+                break;
+        }
+
+        return out + text.slice(last);
+    });
+
+    // Repair: substr with a negative start (substr-negative, §B.2.2.1).
+    var nativeSubstr = StringProto.substr;
+
+    install(StringProto, 'substr', function(start /*:any*/, length /*:any*/) /*:string*/ {
+        var text  = thisString(this, 'substr')
+            , begin = toInteger(start);
+
+        if(begin < 0)
+            begin = Math.max(text.length + begin, 0);
+
+        return length === void null ? nativeSubstr.call(text, begin) : nativeSubstr.call(text, begin, length);
+    });
+
+    // Repair: split with a regular expression keeps empty pieces and captures
+    // (split-captures, split-empty-match, §22.2.6.14).
+    var nativeSplit = StringProto.split;
+
+    install(StringProto, 'split', function(separator /*:any*/, limit /*:any*/) /*:Array*/ {
+        var text = thisString(this, 'split')
+            , max  = limit === void null ? 4294967295 : (+limit >>> 0)
+            , out  = []
+            , pattern, last, match, position;
+
+        if(!(separator instanceof RegExp))
+            return nativeSplit.call(text, separator === void null ? void null : String(separator), max);
+
+        if(max === 0)
+            return out;
+
+        pattern = new RegExp(separator.source, 'g' + (separator.ignoreCase ? 'i' : '') + (separator.multiline ? 'm' : ''));
+
+        if(!text.length)
+            return pattern.test(text) ? out : [text];
+
+        last = 0;
+
+        scan: for(position = 0; position < text.length; ) {
+            pattern.lastIndex = position;
+            match = pattern.exec(text);
+
+            if(match == null)
+                break scan;
+
+            var end = match.index + match[0].length;
+
+            if(end === last || match.index >= text.length || (match[0].length === 0 && match.index === last && position !== match.index)) {
+                position = match.index + 1;
+
+                continue scan;
+            }
+
+            if(match[0].length === 0 && match.index === 0) {
+                position = 1;
+
+                continue scan;
+            }
+
+            out.push(text.slice(last, match.index));
+
+            if(out.length === max)
+                return out;
+
+            for(var group = 1; group < match.length; ++group) {
+                out.push(match[group]);
+
+                if(out.length === max)
+                    return out;
+            }
+
+            last = end;
+            position = end === match.index ? end + 1 : end;
+        }
+
+        out.push(text.slice(last));
+
+        return out;
+    });
+
+    install(String, 'fromCodePoint', function() /*:string*/ {
+        var out = '';
+
+        for(var index = 0; index < arguments.length; ++index) {
+            var cp = +arguments[index];
+
+            if(cp !== Math.floor(cp) || cp < 0 || cp > 0x10FFFF)
+                throw new RangeError("Invalid code point " + arguments[index]);
+
+            out += fromCodePoint(cp);
+        }
+
+        return out;
+    });
+
+    install(String, 'raw', function(template /*:any*/) /*:string*/ {
+        var raw    = toObject(layerGet(toObject(template, "String.raw"), 'raw'), "String.raw")
+            , length = lengthOf(raw)
+            , out    = '';
+
+        for(var index = 0; index < length; ++index) {
+            out += String(elementAt(raw, index));
+
+            if(index + 1 < length && index + 1 < arguments.length)
+                out += String(arguments[index + 1]);
+        }
+
+        return out;
+    });
+
+    // Number and Math (§21.1, §21.3)
+
+    install(Number, 'EPSILON', Math.pow(2, -52));
+    install(Number, 'MAX_SAFE_INTEGER', MAX_SAFE);
+    install(Number, 'MIN_SAFE_INTEGER', -MAX_SAFE);
+    install(Number, 'isNaN', function(value) { return typeof value === 'number' && value !== value; });
+    install(Number, 'isFinite', function(value) { return typeof value === 'number' && isFinite(value); });
+    install(Number, 'isInteger', function(value) { return typeof value === 'number' && isFinite(value) && Math.floor(value) === value; });
+    install(Number, 'isSafeInteger', function(value) { return typeof value === 'number' && isFinite(value) && Math.floor(value) === value && Math.abs(value) <= MAX_SAFE; });
+    install(Number, 'parseFloat', parseFloat);
+
+    // Repair: parseInt reads "08" as 8 (parseInt-leading-zero, §19.2.5).
+    var nativeParseInt = parseInt;
+
+    install(global, 'parseInt', function(text /*:any*/, radix /*:any*/) /*:number*/ {
+        var value = String(text).replace(LEADING, '');
+
+        if(radix === void null || +radix === 0)
+            radix = /^[+-]?0[xX]/.test(value) ? 16 : 10;
+
+        return nativeParseInt(value, radix);
+    });
+
+    install(Number, 'parseInt', global.parseInt);
+
+    install(Math, 'trunc', function(x) {
+        x = +x;
+
+        if(x !== x || x === 0 || x === Infinity || x === -Infinity)
+            return x;
+
+        return x < 0 ? Math.ceil(x) : Math.floor(x);
+    });
+    install(Math, 'sign', function(x) { x = +x; return x > 0 ? 1 : x < 0 ? -1 : x; });
+    install(Math, 'cbrt', function(x) { x = +x; return x < 0 ? -Math.pow(-x, 1 / 3) : Math.pow(x, 1 / 3); });
+    install(Math, 'log2', function(x) { return Math.log(x) / Math.LN2; });
+    install(Math, 'log10', function(x) { return Math.log(x) / Math.LN10; });
+    install(Math, 'log1p', function(x) { x = +x; return Math.abs(x) < 1e-5 ? x - x * x / 2 + x * x * x / 3 : Math.log(1 + x); });
+    install(Math, 'expm1', function(x) { x = +x; return Math.abs(x) < 1e-5 ? x + x * x / 2 + x * x * x / 6 : Math.exp(x) - 1; });
+    install(Math, 'hypot', function() { var sum = 0; for(var index = 0; index < arguments.length; ++index) sum += arguments[index] * arguments[index]; return Math.sqrt(sum); });
+    install(Math, 'clz32', function(x) { x = x >>> 0; for(var bits = 0; bits < 32 && !(x & 0x80000000); ++bits) x <<= 1; return bits; });
+    install(Math, 'imul', multiply32);
+    install(Math, 'sinh', function(x) { return (Math.exp(x) - Math.exp(-x)) / 2; });
+    install(Math, 'cosh', function(x) { return (Math.exp(x) + Math.exp(-x)) / 2; });
+    install(Math, 'tanh', function(x) { var a = Math.exp(+x), b = Math.exp(-x); return a === Infinity ? 1 : b === Infinity ? -1 : (a - b) / (a + b); });
+
+    install(Date, 'now', function() { return +new Date; });
+
+    // Function.prototype.bind (§20.2.3.2): a bound function constructs like the
+    // target when called with `new`.
+    install(Function.prototype, 'bind', function(self /*:any*/) /*:function*/ {
+        var target = callable(this, "Function.prototype.bind")
+            , bound  = []
+            , result;
+
+        for(var index = 1; index < arguments.length; ++index)
+            bound.push(arguments[index]);
+
+        result = function() {
+            var args = bound.slice(0);
+
+            for(var item = 0; item < arguments.length; ++item)
+                args.push(arguments[item]);
+
+            if(this instanceof result)
+                return runtime.construct(target, args);
+
+            return functionApply.call(target, self, args);
+        };
+
+        result.prototype = target.prototype;
+
+        return result;
+    });
+
+    // Map, Set, WeakMap, WeakSet (§24): insertion-ordered entries; lookups by
+    // SameValueZero through a key index for primitives and a stamp for objects.
+
+    var STAMP = '\x01bl\x01id'
+        , stampCounter = 0;
+
+    /*
+     * entryKey
+     * An index key for a Map/Set member: primitives by type and value, objects by
+     * a hidden stamp (host objects, which cannot carry one, by a slow scan).
+     */
+    function entryKey(value /*:any*/) /*:?string*/ {
+        var type = typeof value;
+
+        if(value instanceof Object) {
+            if(!own(value, STAMP)) {
+                value[STAMP] = ++stampCounter;
+                hide(value, STAMP);
+            }
+
+            return 'o' + value[STAMP];
+        }
+
+        if(type === 'object' && value !== null)
+            return null;
+
+        if(type === 'number')
+            return value !== value ? 'nan' : 'n' + (value === 0 ? 0 : value);
+
+        return type.charAt(0) + String(value);
+    }
+
+    /*
+     * Collection
+     * The shared storage of Map and Set: entries [key, value] with deletion holes,
+     * so iterators keep their place as the spec requires (§24.1.5.1).
+     */
+    function Collection() {
+        this.entries = [];
+        this.index   = {};
+        this.size    = 0;
+    }
+
+    Collection.prototype.find = function(key /*:any*/) /*:number*/ {
+        var slot = entryKey(key);
+
+        if(slot != null)
+            return own(this.index, slot) ? this.index[slot] : -1;
+
+        for(var position = 0; position < this.entries.length; ++position)
+            if(this.entries[position] != null && this.entries[position][0] === key)
+                return position;
+
+        return -1;
+    };
+
+    Collection.prototype.set = function(key /*:any*/, value /*:any*/) /*:void*/ {
+        var position = this.find(key)
+            , slot;
+
+        if(position >= 0) {
+            this.entries[position][1] = value;
+
+            return;
+        }
+
+        if(key === 0)
+            key = 0;
+
+        slot = entryKey(key);
+        this.entries.push([key, value]);
+
+        if(slot != null)
+            this.index[slot] = this.entries.length - 1;
+
+        ++this.size;
+    };
+
+    Collection.prototype.remove = function(key /*:any*/) /*:boolean*/ {
+        var position = this.find(key)
+            , slot;
+
+        if(position < 0)
+            return false;
+
+        slot = entryKey(key);
+
+        if(slot != null)
+            delete this.index[slot];
+
+        this.entries[position] = null;
+        --this.size;
+
+        return true;
+    };
+
+    Collection.prototype.clear = function() /*:void*/ {
+        for(var position = 0; position < this.entries.length; ++position)
+            this.entries[position] = null;
+
+        this.index = {};
+        this.size  = 0;
+    };
+
+    /*
+     * collectionIterator
+     * Iterates live entries, skipping deleted ones and seeing added ones.
+     */
+    function collectionIterator(store /*:Collection*/, kind /*:string*/) /*:object*/ {
+        var position = 0
+            , iterator = {};
+
+        iterator.next = function() /*:object*/ {
+            while(store != null && position < store.entries.length) {
+                var entry = store.entries[position++];
+
+                if(entry != null)
+                    return { value: kind === 'keys' ? entry[0] : kind === 'values' ? entry[1] : [entry[0], entry[1]], done: false };
+            }
+
+            store = null;
+
+            return { value: void null, done: true };
+        };
+
+        iterator[SymbolIterator.key] = function() {
+            return this;
+        };
+
+        return iterator;
+    }
+
+    /*
+     * storeOf
+     * The Collection behind a Map / Set, or a TypeError for other receivers.
+     */
+    function storeOf(object /*:any*/, type /*:string*/) /*:Collection*/ {
+        if(!(object instanceof Object) || !(object['\x01bl\x01store'] instanceof Collection) || object['\x01bl\x01kind'] !== type)
+            throw new TypeError(type + " method called on an incompatible receiver");
+
+        return object['\x01bl\x01store'];
+    }
+
+    /*
+     * initCollection
+     * Gives a new Map / Set its storage and fills it from an iterable.
+     */
+    function initCollection(object /*:object*/, type /*:string*/, iterable /*:any*/) /*:object*/ {
+        var record;
+
+        object['\x01bl\x01store'] = new Collection();
+        object['\x01bl\x01kind']  = type;
+
+        if(iterable != null) {
+            record = runtime.iterator(iterable);
+
+            while(record.step()) {
+                if(type === 'Map' || type === 'WeakMap') {
+                    if(!(record.value instanceof Object)) {
+                        record.abort();
+
+                        throw new TypeError("Iterator value " + record.value + " is not an entry object");
+                    }
+
+                    object.set(layerGet(record.value, '0'), layerGet(record.value, '1'));
+                } else {
+                    object.add(record.value);
+                }
+            }
+        }
+
+        return object;
+    }
+
+    var MapFunction = function(iterable /*:any*/) {
+        if(!(this instanceof MapFunction))
+            throw new TypeError("Constructor Map requires 'new'");
+
+        return initCollection(this, 'Map', iterable);
+    };
+
+    var SetFunction = function(iterable /*:any*/) {
+        if(!(this instanceof SetFunction))
+            throw new TypeError("Constructor Set requires 'new'");
+
+        return initCollection(this, 'Set', iterable);
+    };
+
+    var WeakMapFunction = function(iterable /*:any*/) {
+        if(!(this instanceof WeakMapFunction))
+            throw new TypeError("Constructor WeakMap requires 'new'");
+
+        return initCollection(this, 'WeakMap', iterable);
+    };
+
+    var WeakSetFunction = function(iterable /*:any*/) {
+        if(!(this instanceof WeakSetFunction))
+            throw new TypeError("Constructor WeakSet requires 'new'");
+
+        return initCollection(this, 'WeakSet', iterable);
+    };
+
+    /*
+     * weakKey
+     * WeakMap / WeakSet keys must be objects (§24.3.3.5 CanBeHeldWeakly).
+     */
+    function weakKey(key /*:any*/) /*:any*/ {
+        if(!(key instanceof Object) && typeof key !== 'function' && !(key instanceof SymbolValue))
+            throw new TypeError("Invalid value used as weak collection key");
+
+        return key;
+    }
+
+    (function() {
+        var map = MapFunction.prototype
+            , set = SetFunction.prototype
+            , weakMap = WeakMapFunction.prototype
+            , weakSet = WeakSetFunction.prototype;
+
+        install(map, 'get', function(key) { var store = storeOf(this, 'Map'), position = store.find(key); return position < 0 ? void null : store.entries[position][1]; });
+        install(map, 'set', function(key, value) { storeOf(this, 'Map').set(key, value); return this; });
+        install(map, 'has', function(key) { return storeOf(this, 'Map').find(key) >= 0; });
+        install(map, 'delete', function(key) { return storeOf(this, 'Map').remove(key); });
+        install(map, 'clear', function() { storeOf(this, 'Map').clear(); });
+        install(map, 'forEach', function(fn, self) { var store = storeOf(this, 'Map'), iterator = collectionIterator(store, 'entries'), step; callable(fn, "Map.prototype.forEach"); while(!(step = iterator.next()).done) fn.call(self, step.value[1], step.value[0], this); });
+        install(map, 'keys', function() { return collectionIterator(storeOf(this, 'Map'), 'keys'); });
+        install(map, 'values', function() { return collectionIterator(storeOf(this, 'Map'), 'values'); });
+        install(map, 'entries', function() { return collectionIterator(storeOf(this, 'Map'), 'entries'); });
+        install(map, SymbolIterator.key, map.entries);
+        runtime.defineAccessor(map, 'size', function() { return storeOf(this, 'Map').size; }, null, false);
+        install(map, SymbolToStringTag.key, 'Map');
+
+        install(set, 'add', function(value) { storeOf(this, 'Set').set(value, value); return this; });
+        install(set, 'has', function(value) { return storeOf(this, 'Set').find(value) >= 0; });
+        install(set, 'delete', function(value) { return storeOf(this, 'Set').remove(value); });
+        install(set, 'clear', function() { storeOf(this, 'Set').clear(); });
+        install(set, 'forEach', function(fn, self) { var store = storeOf(this, 'Set'), iterator = collectionIterator(store, 'keys'), step; callable(fn, "Set.prototype.forEach"); while(!(step = iterator.next()).done) fn.call(self, step.value, step.value, this); });
+        install(set, 'values', function() { return collectionIterator(storeOf(this, 'Set'), 'keys'); });
+        install(set, 'keys', set.values);
+        install(set, 'entries', function() { return collectionIterator(storeOf(this, 'Set'), 'entries'); });
+        install(set, SymbolIterator.key, set.values);
+        runtime.defineAccessor(set, 'size', function() { return storeOf(this, 'Set').size; }, null, false);
+        install(set, SymbolToStringTag.key, 'Set');
+
+        install(weakMap, 'get', function(key) { var store = storeOf(this, 'WeakMap'), position = store.find(key); return position < 0 ? void null : store.entries[position][1]; });
+        install(weakMap, 'set', function(key, value) { storeOf(this, 'WeakMap').set(weakKey(key), value); return this; });
+        install(weakMap, 'has', function(key) { return storeOf(this, 'WeakMap').find(key) >= 0; });
+        install(weakMap, 'delete', function(key) { return storeOf(this, 'WeakMap').remove(key); });
+
+        install(weakSet, 'add', function(value) { storeOf(this, 'WeakSet').set(weakKey(value), value); return this; });
+        install(weakSet, 'has', function(value) { return storeOf(this, 'WeakSet').find(value) >= 0; });
+        install(weakSet, 'delete', function(value) { return storeOf(this, 'WeakSet').remove(value); });
+    })();
+
+    install(global, 'Map', MapFunction);
+    install(global, 'Set', SetFunction);
+    install(global, 'WeakMap', WeakMapFunction);
+    install(global, 'WeakSet', WeakSetFunction);
+    install(global, 'globalThis', global);
+
+    // Symbol.for / keyFor (§20.4.2.2, §20.4.2.6) and well-known symbol lookup.
+    SymbolFunction['for'] = function(name /*:any*/) /*:SymbolValue*/ {
+        var key = '$' + String(name);
+
+        if(!own(registry, key))
+            registry[key] = new SymbolValue(String(name));
+
+        return registry[key];
+    };
+
+    SymbolFunction.keyFor = function(symbol /*:any*/) /*:any*/ {
+        if(!(symbol instanceof SymbolValue))
+            throw new TypeError(symbol + " is not a symbol");
+
+        for(var key in registry)
+            if(own(registry, key) && registry[key] === symbol)
+                return key.slice(1);
+
+        return void null;
+    };
+
+    var registry = {};
 
     // -- Event loop (HTML timers, promise jobs) --
 
