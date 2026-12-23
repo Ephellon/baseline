@@ -8941,7 +8941,10 @@
             prologue.unshift(check);
         }
 
-        result = esFunction(params, this.functionPrologue(fn).concat(prologue, body));
+        var head = this.functionPrologue(fn).concat(prologue);
+
+        result = esFunction(params, head.concat(body));
+        result.prologueLength = head.length;
         result.body.start = node.body.start;
         result.body.end   = node.body.end;
         result.body.line  = node.body.line;
@@ -10632,8 +10635,39 @@
         this.notYet(node, "A 'using' declaration");
     };
 
-    Lowerer.prototype.forAwaitStatement = function(node /*:object*/) /*:void*/ {
-        this.notYet(node, "'for await'");
+    /*
+     * Lowerer.prototype.forAwaitStatement
+     * R-FOR-4: for-await awaits each next() result (§14.7.5.7); an early exit
+     * awaits return() on the iterator.
+     */
+    Lowerer.prototype.forAwaitStatement = function(node /*:object*/, out /*:Array*/) /*:void*/ {
+        var scope    = node.scope
+            , iterator = this.fresh('iterator')
+            , env, body, loop;
+
+        this.prepareScope(scope);
+        env = this.headEnv(scope);
+        this.declareLexicalHead(scope, env);
+        this.hoistVar(iterator);
+
+        body = [esStatement(this.forHeadAssign(node, esMember(esId(iterator), 'value'), env)), this.loopBody(node.body, node)];
+        loop = place({
+            type: 'WhileStatement'
+            , test: esUnary('!', this.call('asyncDone', [esId(iterator), { type: 'AwaitExpression', argument: this.call('asyncNext', [esId(iterator)]) }]))
+            , body: esBlock(body)
+        }, node);
+
+        if(node.loopLabel != null)
+            loop = { type: 'LabeledStatement', label: esId(node.loopLabel), body: loop };
+
+        out.push(esStatement(esAssign(esId(iterator), this.call('asyncIterator', [this.expression(node.right, true)])), node));
+        out.push({
+            type: 'TryStatement'
+            , block: esBlock([loop])
+            , handler: null
+            , finalizer: esBlock([esStatement({ type: 'AwaitExpression', argument: this.call('asyncClose', [esId(iterator)]) })])
+            , synthetic: true
+        });
     };
 
     // :lowering-statements-end
@@ -14166,16 +14200,1228 @@
 
     // -- Event loop (HTML timers, promise jobs) --
 
-    var jobs = [];
+    var jobs   = []
+        , timers = []
+        , timerId = 0
+        , timerOrder = 0;
+
+    /*
+     * enqueueJob
+     * HostEnqueuePromiseJob (§9.5.5): jobs run in FIFO order once the current
+     * script has finished.
+     */
+    function enqueueJob(job /*:function*/) /*:void*/ {
+        jobs.push(job);
+    }
+
+    /*
+     * runJobs
+     * Runs promise jobs until none remain; an error from a job is reported and
+     * does not stop the others (HTML: report the exception).
+     */
+    function runJobs() /*:void*/ {
+        while(jobs.length) {
+            try {
+                jobs.shift()();
+            } catch(error) {
+                reportError(error);
+            }
+        }
+    }
+
+    /*
+     * reportError
+     * An uncaught error from a job or a timer.
+     */
+    function reportError(error /*:any*/) /*:void*/ {
+        if(typeof WScript !== 'undefined' && WScript.StdErr != null)
+            WScript.StdErr.WriteLine("Uncaught " + (error != null && error.name != null ? error.name + ": " + error.message : String(error)));
+    }
 
     /*
      * runtime.drain
-     * Runs queued promise jobs until none remain (CONTRACT.md D-jobs: the footer of
-     * each compiled program and the host call this).
+     * The event loop for WSH, which has none: promise jobs first, then each due
+     * timer in order of its due time, with the jobs it queued run after it
+     * (HTML §8.1.7.3). Sleeps until the next timer is due. The footer of each
+     * compiled program and the host call this.
      */
     runtime.drain = function() /*:void*/ {
-        while(jobs.length)
-            jobs.shift()();
+        var next, wait, index;
+
+        runJobs();
+
+        loop: while(timers.length) {
+            next = 0;
+
+            for(index = 1; index < timers.length; ++index)
+                if(timers[index].due < timers[next].due || (timers[index].due === timers[next].due && timers[index].order < timers[next].order))
+                    next = index;
+
+            wait = timers[next].due - (+new Date);
+
+            if(wait > 0) {
+                if(typeof WScript !== 'undefined' && typeof WScript.Sleep !== 'undefined')
+                    WScript.Sleep(wait);
+                else
+                    continue loop;
+            }
+
+            var timer = timers[next];
+
+            if(timer.repeat) {
+                timer.due   = (+new Date) + timer.delay;
+                timer.order = ++timerOrder;
+            } else {
+                nativeSplice.call(timers, next, 1);
+            }
+
+            try {
+                timer.callback.apply(global, timer.args);
+            } catch(error) {
+                reportError(error);
+            }
+
+            runJobs();
+        }
+    };
+
+    /*
+     * addTimer
+     * setTimeout / setInterval (HTML §8.6): a callback, a delay of at least 0 ms,
+     * and extra arguments. Returns the timer's id.
+     */
+    function addTimer(callback /*:any*/, delay /*:any*/, args /*:object*/, repeat /*:boolean*/) /*:number*/ {
+        var extra = [];
+
+        for(var index = 2; index < args.length; ++index)
+            extra.push(args[index]);
+
+        if(typeof callback !== 'function') {
+            var code = String(callback);
+
+            callback = function() {
+                (0, eval)(code);
+            };
+        }
+
+        delay = Math.max(0, +delay || 0);
+        timers.push({ id: ++timerId, callback: callback, args: extra, delay: delay, due: (+new Date) + delay, order: ++timerOrder, repeat: repeat });
+
+        return timerId;
+    }
+
+    /*
+     * removeTimer
+     * clearTimeout / clearInterval.
+     */
+    function removeTimer(id /*:any*/) /*:void*/ {
+        for(var index = 0; index < timers.length; ++index)
+            if(timers[index].id === id)
+                nativeSplice.call(timers, index, 1);
+    }
+
+    install(global, 'setTimeout', function(callback, delay) { return addTimer(callback, delay, arguments, false); });
+    install(global, 'setInterval', function(callback, delay) { return addTimer(callback, delay, arguments, true); });
+    install(global, 'clearTimeout', removeTimer);
+    install(global, 'clearInterval', removeTimer);
+    install(global, 'queueMicrotask', function(callback) {
+        callable(callback, "queueMicrotask");
+        enqueueJob(function() {
+            callback();
+        });
+    });
+
+    // -- Promise (§27.2) --
+
+    /*
+     * PromiseValue
+     * A promise: its state, result, and pending reactions.
+     */
+    var PromiseFunction = function(executor /*:function*/) {
+        var resolving;
+
+        if(!(this instanceof PromiseFunction))
+            throw new TypeError("Promise constructor cannot be invoked without 'new'");
+
+        callable(executor, "Promise resolver");
+        this['\x01bl\x01state']     = 'pending';
+        this['\x01bl\x01result']    = void null;
+        this['\x01bl\x01reactions'] = [];
+        hide(this, '\x01bl\x01state');
+        resolving = createResolvingFunctions(this);
+
+        try {
+            executor(resolving.resolve, resolving.reject);
+        } catch(error) {
+            resolving.reject(error);
+        }
+    };
+
+    /*
+     * isPromise
+     * Whether a value is one of this runtime's promises.
+     */
+    function isPromise(value /*:any*/) /*:boolean*/ {
+        return value instanceof Object && own(value, '\x01bl\x01state');
+    }
+
+    /*
+     * createResolvingFunctions
+     * The resolve / reject pair of a promise (§27.2.1.3): only the first call
+     * counts; resolving with a thenable queues a job to adopt its state.
+     */
+    function createResolvingFunctions(promise /*:object*/) /*:object*/ {
+        var done = false;
+
+        return {
+            resolve: function(resolution /*:any*/) /*:void*/ {
+                var then;
+
+                if(done)
+                    return;
+
+                done = true;
+
+                if(resolution === promise) {
+                    rejectPromise(promise, new TypeError("A promise cannot be resolved with itself"));
+
+                    return;
+                }
+
+                if(!(resolution instanceof Object) && typeof resolution !== 'function') {
+                    fulfillPromise(promise, resolution);
+
+                    return;
+                }
+
+                try {
+                    then = layerGet(resolution, 'then');
+                } catch(error) {
+                    rejectPromise(promise, error);
+
+                    return;
+                }
+
+                if(typeof then !== 'function') {
+                    fulfillPromise(promise, resolution);
+
+                    return;
+                }
+
+                // NewPromiseResolveThenableJob (§27.2.2.2).
+                enqueueJob(function() {
+                    var inner = createResolvingFunctions(promise);
+
+                    try {
+                        then.call(resolution, inner.resolve, inner.reject);
+                    } catch(error) {
+                        inner.reject(error);
+                    }
+                });
+            }
+            , reject: function(reason /*:any*/) /*:void*/ {
+                if(done)
+                    return;
+
+                done = true;
+                rejectPromise(promise, reason);
+            }
+        };
+    }
+
+    /*
+     * fulfillPromise / rejectPromise / triggerReactions
+     * Settle a promise and queue a job per reaction (§27.2.1.4, §27.2.1.7, §27.2.1.8).
+     */
+    function fulfillPromise(promise /*:object*/, value /*:any*/) /*:void*/ {
+        settle(promise, 'fulfilled', value);
+    }
+
+    function rejectPromise(promise /*:object*/, reason /*:any*/) /*:void*/ {
+        settle(promise, 'rejected', reason);
+    }
+
+    function settle(promise /*:object*/, state /*:string*/, value /*:any*/) /*:void*/ {
+        var reactions = promise['\x01bl\x01reactions'];
+
+        promise['\x01bl\x01state']     = state;
+        promise['\x01bl\x01result']    = value;
+        promise['\x01bl\x01reactions'] = null;
+
+        for(var index = 0; index < reactions.length; ++index)
+            queueReaction(reactions[index], state, value);
+    }
+
+    /*
+     * queueReaction
+     * NewPromiseReactionJob (§27.2.2.1): run the handler, then settle the derived
+     * promise with its result.
+     */
+    function queueReaction(reaction /*:object*/, state /*:string*/, value /*:any*/) /*:void*/ {
+        enqueueJob(function() {
+            var handler = state === 'fulfilled' ? reaction.onFulfilled : reaction.onRejected
+                , result;
+
+            if(typeof handler !== 'function') {
+                if(reaction.capability != null)
+                    (state === 'fulfilled' ? reaction.capability.resolve : reaction.capability.reject)(value);
+
+                return;
+            }
+
+            try {
+                result = handler(value);
+            } catch(error) {
+                if(reaction.capability != null)
+                    reaction.capability.reject(error);
+
+                return;
+            }
+
+            if(reaction.capability != null)
+                reaction.capability.resolve(result);
+        });
+    }
+
+    /*
+     * performThen
+     * PerformPromiseThen (§27.2.5.4.1).
+     */
+    function performThen(promise /*:object*/, onFulfilled /*:any*/, onRejected /*:any*/, capability /*:?object*/) /*:void*/ {
+        var reaction = { onFulfilled: onFulfilled, onRejected: onRejected, capability: capability }
+            , state    = promise['\x01bl\x01state'];
+
+        if(state === 'pending')
+            promise['\x01bl\x01reactions'].push(reaction);
+        else
+            queueReaction(reaction, state, promise['\x01bl\x01result']);
+    }
+
+    /*
+     * newCapability
+     * NewPromiseCapability(%Promise%) (§27.2.1.5).
+     */
+    function newCapability() /*:object*/ {
+        var capability = {};
+
+        capability.promise = new PromiseFunction(function(resolve, reject) {
+            capability.resolve = resolve;
+            capability.reject  = reject;
+        });
+
+        return capability;
+    }
+
+    /*
+     * promiseResolve
+     * PromiseResolve(%Promise%, x) (§27.2.4.7.1): a promise of ours stays as it is.
+     */
+    function promiseResolve(value /*:any*/) /*:object*/ {
+        var capability;
+
+        if(isPromise(value) && value.constructor === PromiseFunction)
+            return value;
+
+        capability = newCapability();
+        capability.resolve(value);
+
+        return capability.promise;
+    }
+
+    install(PromiseFunction.prototype, 'then', function(onFulfilled /*:any*/, onRejected /*:any*/) /*:object*/ {
+        var capability;
+
+        if(!isPromise(this))
+            throw new TypeError("Promise.prototype.then called on an incompatible receiver");
+
+        capability = newCapability();
+        performThen(this, onFulfilled, onRejected, capability);
+
+        return capability.promise;
+    });
+
+    install(PromiseFunction.prototype, 'catch', function(onRejected /*:any*/) /*:object*/ {
+        return layerGet(this, 'then').call(this, void null, onRejected);
+    });
+
+    install(PromiseFunction.prototype, 'finally', function(onFinally /*:any*/) /*:object*/ {
+        if(typeof onFinally !== 'function')
+            return this.then(onFinally, onFinally);
+
+        return this.then(function(value) {
+            return promiseResolve(onFinally()).then(function() {
+                return value;
+            });
+        }, function(reason) {
+            return promiseResolve(onFinally()).then(function() {
+                throw reason;
+            });
+        });
+    });
+
+    install(PromiseFunction.prototype, SymbolToStringTag.key, 'Promise');
+
+    install(PromiseFunction, 'resolve', function(value /*:any*/) /*:object*/ {
+        return promiseResolve(value);
+    });
+
+    install(PromiseFunction, 'reject', function(reason /*:any*/) /*:object*/ {
+        var capability = newCapability();
+
+        capability.reject(reason);
+
+        return capability.promise;
+    });
+
+    install(PromiseFunction, 'withResolvers', function() /*:object*/ {
+        var capability = newCapability();
+
+        return { promise: capability.promise, resolve: capability.resolve, reject: capability.reject };
+    });
+
+    install(PromiseFunction, 'try', function(fn /*:any*/) /*:object*/ {
+        var capability = newCapability()
+            , args       = [];
+
+        for(var index = 1; index < arguments.length; ++index)
+            args.push(arguments[index]);
+
+        try {
+            capability.resolve(functionApply.call(callable(fn, "Promise.try"), void null, args));
+        } catch(error) {
+            capability.reject(error);
+        }
+
+        return capability.promise;
+    });
+
+    /*
+     * combinator
+     * Promise.all / allSettled / any / race (§27.2.4): each element through
+     * Promise.resolve and then, in order; `settle` decides per kind.
+     */
+    function combinator(iterable /*:any*/, kind /*:string*/) /*:object*/ {
+        var capability = newCapability()
+            , values     = []
+            , remaining  = 1
+            , record, index;
+
+        try {
+            record = runtime.iterator(iterable);
+
+            for(index = 0; record.step(); ++index) {
+                (function(position /*:number*/, item /*:any*/) {
+                    var called = false
+                        , next   = layerGet(PromiseFunction, 'resolve').call(PromiseFunction, item);
+
+                    if(kind !== 'race') {
+                        values.push(void null);
+                        ++remaining;
+                    }
+
+                    layerGet(next, 'then').call(next, function(value) {
+                        if(called)
+                            return;
+
+                        called = true;
+
+                        if(kind === 'race') {
+                            capability.resolve(value);
+                        } else if(kind === 'any') {
+                            capability.resolve(value);
+                        } else {
+                            values[position] = kind === 'allSettled' ? { status: 'fulfilled', value: value } : value;
+
+                            if(--remaining === 0)
+                                capability.resolve(values);
+                        }
+                    }, function(reason) {
+                        if(called)
+                            return;
+
+                        called = true;
+
+                        if(kind === 'race' || kind === 'all') {
+                            capability.reject(reason);
+                        } else if(kind === 'allSettled') {
+                            values[position] = { status: 'rejected', reason: reason };
+
+                            if(--remaining === 0)
+                                capability.resolve(values);
+                        } else {
+                            values[position] = reason;
+
+                            if(--remaining === 0)
+                                capability.reject(aggregateError(values, "All promises were rejected"));
+                        }
+                    });
+                })(index, record.value);
+            }
+
+            if(kind !== 'race' && --remaining === 0)
+                kind === 'any' ? capability.reject(aggregateError(values, "All promises were rejected")) : capability.resolve(values);
+        } catch(error) {
+            if(record != null)
+                record.abort();
+
+            capability.reject(error);
+        }
+
+        return capability.promise;
+    }
+
+    install(PromiseFunction, 'all', function(iterable) { return combinator(iterable, 'all'); });
+    install(PromiseFunction, 'allSettled', function(iterable) { return combinator(iterable, 'allSettled'); });
+    install(PromiseFunction, 'any', function(iterable) { return combinator(iterable, 'any'); });
+    install(PromiseFunction, 'race', function(iterable) { return combinator(iterable, 'race'); });
+    install(global, 'Promise', PromiseFunction);
+
+    /*
+     * AggregateErrorFunction / aggregateError
+     * AggregateError (§20.5.7): an Error with an `errors` list.
+     */
+    var AggregateErrorFunction = function(errors /*:any*/, message /*:any*/) {
+        var error = new Error(message === void null ? '' : String(message));
+
+        error.name   = 'AggregateError';
+        error.errors = runtime.spreadInto([], errors);
+
+        return error;
+    };
+
+    function aggregateError(errors /*:Array*/, message /*:string*/) /*:Error*/ {
+        return new AggregateErrorFunction(errors, message);
+    }
+
+    install(global, 'AggregateError', AggregateErrorFunction);
+
+    // -- Generators (§27.5) and async functions (§27.7) --
+
+    /*
+     * Context
+     * The state of one coroutine activation, driven through its step function
+     * (the design of regenerator-runtime). `next` is where to resume, `prev` the
+     * location now running; each try entry is [try, catch, finally, after] with a
+     * completion record.
+     */
+    function Context(entries /*:Array*/) {
+        this.prev     = 0;
+        this.next     = 0;
+        this.sent     = void null;
+        this.done     = false;
+        this.rval     = void null;
+        this.mode     = 'yield';
+        this.entries  = [{ tryLoc: -1, completion: { type: 'normal' } }];
+
+        for(var index = 0; index < entries.length; ++index)
+            this.entries.push({ tryLoc: entries[index][0], catchLoc: entries[index][1], finallyLoc: entries[index][2], afterLoc: entries[index][3], completion: { type: 'normal' } });
+    }
+
+    var CONTINUE = {};
+
+    /*
+     * Context.prototype.awaiting / delegating
+     * Tag a value the step function returns: an await (async functions) or a
+     * yield* delegation.
+     */
+    Context.prototype.awaiting = function(value /*:any*/) /*:any*/ {
+        this.mode = 'await';
+
+        return value;
+    };
+
+    Context.prototype.delegating = function(iterable /*:any*/) /*:any*/ {
+        this.mode = 'delegate';
+
+        return iterable;
+    };
+
+    /*
+     * Context.prototype.stop
+     * The body finished: the return value, or the throw that escaped.
+     */
+    Context.prototype.stop = function() /*:any*/ {
+        var root = this.entries[0].completion;
+
+        this.done = true;
+
+        if(root.type === 'throw')
+            throw root.arg;
+
+        return this.rval;
+    };
+
+    /*
+     * Context.prototype.abrupt
+     * A break / continue / return: through the innermost finally between here and
+     * the target, else directly (§14.15.3).
+     */
+    Context.prototype.abrupt = function(type /*:string*/, arg /*:any*/) /*:any*/ {
+        var finallyEntry = null
+            , record;
+
+        for(var index = this.entries.length - 1; index > 0; --index) {
+            var entry = this.entries[index];
+
+            if(entry.tryLoc <= this.prev && entry.finallyLoc != null && this.prev < entry.finallyLoc) {
+                finallyEntry = entry;
+
+                break;
+            }
+        }
+
+        if(finallyEntry != null && (type === 'break' || type === 'continue') && finallyEntry.tryLoc <= arg && arg <= finallyEntry.finallyLoc)
+            finallyEntry = null;
+
+        record = finallyEntry != null ? finallyEntry.completion : {};
+        record.type = type;
+        record.arg  = arg;
+
+        if(finallyEntry != null) {
+            this.next = finallyEntry.finallyLoc;
+
+            return CONTINUE;
+        }
+
+        return this.complete(record, null);
+    };
+
+    /*
+     * Context.prototype.complete
+     * Carries out a completion record.
+     */
+    Context.prototype.complete = function(record /*:object*/, afterLoc /*:?number*/) /*:any*/ {
+        if(record.type === 'throw')
+            throw record.arg;
+
+        if(record.type === 'break' || record.type === 'continue') {
+            this.next = record.arg;
+        } else if(record.type === 'return') {
+            this.rval = record.arg;
+            this.next = -1;
+            this.returning = true;
+        } else if(afterLoc != null) {
+            this.next = afterLoc;
+        }
+
+        return CONTINUE;
+    };
+
+    /*
+     * Context.prototype.finish
+     * The end of a finally block: resume the completion that entered it.
+     */
+    Context.prototype.finish = function(finallyLoc /*:number*/) /*:any*/ {
+        for(var index = this.entries.length - 1; index > 0; --index) {
+            var entry = this.entries[index];
+
+            if(entry.finallyLoc === finallyLoc) {
+                var record = entry.completion;
+
+                entry.completion = { type: 'normal' };
+
+                return this.complete(record, entry.afterLoc);
+            }
+        }
+
+        throw internalError("finish without a matching finally");
+    };
+
+    /*
+     * Context.prototype.caught
+     * The exception a catch block receives.
+     */
+    Context.prototype.caught = function(tryLoc /*:number*/) /*:any*/ {
+        for(var index = this.entries.length - 1; index > 0; --index) {
+            var entry = this.entries[index];
+
+            if(entry.tryLoc === tryLoc) {
+                var record = entry.completion;
+
+                entry.completion = { type: 'normal' };
+
+                return record.type === 'throw' ? record.arg : void null;
+            }
+        }
+
+        throw internalError("catch without a matching try");
+    };
+
+    /*
+     * Context.prototype.dispatch
+     * A throw at `prev`: to the innermost catch or finally covering it, else out
+     * of the body. Returns false when nothing handles it.
+     */
+    Context.prototype.dispatch = function(error /*:any*/) /*:boolean*/ {
+        for(var index = this.entries.length - 1; index > 0; --index) {
+            var entry = this.entries[index];
+
+            if(entry.tryLoc > this.prev)
+                continue;
+
+            if(entry.catchLoc != null && this.prev < entry.catchLoc) {
+                entry.completion = { type: 'throw', arg: error };
+                this.next = entry.catchLoc;
+
+                return true;
+            }
+
+            if(entry.finallyLoc != null && this.prev < entry.finallyLoc) {
+                entry.completion = { type: 'throw', arg: error };
+                this.next = entry.finallyLoc;
+
+                return true;
+            }
+        }
+
+        this.entries[0].completion = { type: 'throw', arg: error };
+        this.done = true;
+
+        return false;
+    };
+
+    /*
+     * runStep
+     * Runs the step function until it yields, awaits, delegates, returns, or
+     * throws out. Returns { kind: 'yield' | 'await' | 'delegate' | 'return',
+     * value }.
+     */
+    function runStep(context /*:Context*/, step /*:function*/, self /*:any*/) /*:object*/ {
+        var value;
+
+        running: while(true) {
+            if(context.returning) {
+                context.done = true;
+
+                return { kind: 'return', value: context.rval };
+            }
+
+            try {
+                context.mode = 'yield';
+                value = step.call(self, context);
+            } catch(error) {
+                if(context.dispatch(error))
+                    continue running;
+
+                throw error;
+            }
+
+            if(value === CONTINUE)
+                continue running;
+
+            if(context.done)
+                return { kind: 'return', value: value };
+
+            return { kind: context.mode, value: value };
+        }
+    }
+
+    /*
+     * resumeWith
+     * How a suspended coroutine resumes: next(v), throw(e), or return(v).
+     */
+    function resumeWith(context /*:Context*/, kind /*:string*/, value /*:any*/) /*:void*/ {
+        if(kind === 'next') {
+            context.sent = value;
+        } else if(kind === 'throw') {
+            if(!context.dispatch(value))
+                throw value;
+        } else {
+            context.prev = context.next;
+            context.abrupt('return', value);
+        }
+    }
+
+    /*
+     * makeArity
+     * A function with `length` set to `count` that forwards to `impl`
+     * (JScript cannot change a function's length after it is created).
+     */
+    function makeArity(count /*:number*/, impl /*:function*/) /*:function*/ {
+        var names = [];
+
+        for(var index = 0; index < count; ++index)
+            names.push('a' + index);
+
+        return new Function('impl', 'return function(' + names.join(', ') + ') { return impl.apply(this, arguments); };')(impl);
+    }
+
+    var GeneratorPrototype = {};
+
+    install(GeneratorPrototype, SymbolIterator.key, function() {
+        return this;
+    });
+
+    install(GeneratorPrototype, SymbolToStringTag.key, 'Generator');
+
+    /*
+     * generatorResume
+     * GeneratorResume / GeneratorResumeAbrupt (§27.5.3.3, §27.5.3.4), including
+     * yield* delegation (§15.5.5 step 7).
+     */
+    function generatorResume(generator /*:object*/, kind /*:string*/, value /*:any*/) /*:object*/ {
+        var state = generator['\x01bl\x01gen']
+            , outcome, delegate, result;
+
+        if(state.running)
+            throw new TypeError("Generator is already running");
+
+        if(state.finished) {
+            if(kind === 'throw')
+                throw value;
+
+            return { value: kind === 'return' ? value : void null, done: true };
+        }
+
+        if(!state.started && kind !== 'next') {
+            state.finished = true;
+
+            if(kind === 'throw')
+                throw value;
+
+            return { value: value, done: true };
+        }
+
+        state.running = true;
+
+        try {
+            // A delegation in progress forwards the request to the inner iterator.
+            delegating: while(state.delegate != null) {
+                delegate = state.delegate;
+
+                if(kind === 'next') {
+                    result = delegate.next.call(delegate.iterator, value);
+                } else if(kind === 'throw') {
+                    var thrower = layerGet(delegate.iterator, 'throw');
+
+                    if(thrower == null) {
+                        state.delegate = null;
+                        new IteratorRecord(delegate.iterator, null).close();
+
+                        throw new TypeError("The iterator does not provide a 'throw' method");
+                    }
+
+                    result = thrower.call(delegate.iterator, value);
+                } else {
+                    var returner = layerGet(delegate.iterator, 'return');
+
+                    if(returner == null) {
+                        state.delegate = null;
+
+                        break delegating;
+                    }
+
+                    result = returner.call(delegate.iterator, value);
+                }
+
+                if(!(result instanceof Object))
+                    throw new TypeError("Iterator result is not an object");
+
+                if(!layerGet(result, 'done')) {
+                    state.running = false;
+
+                    return result;
+                }
+
+                state.delegate = null;
+                value = layerGet(result, 'value');
+
+                if(kind === 'return')
+                    break delegating;
+
+                kind = 'next';
+            }
+
+            if(state.started)
+                resumeWith(state.context, kind, value);
+
+            state.started = true;
+
+            resume: while(true) {
+                outcome = runStep(state.context, state.step, state.self);
+
+                if(outcome.kind === 'delegate') {
+                    var record = runtime.iterator(outcome.value);
+
+                    state.delegate = { iterator: record.iterator, next: record.next };
+                    result = record.next.call(record.iterator, void null);
+
+                    if(!(result instanceof Object))
+                        throw new TypeError("Iterator result is not an object");
+
+                    if(!layerGet(result, 'done')) {
+                        state.running = false;
+
+                        return result;
+                    }
+
+                    state.delegate = null;
+                    state.context.sent = layerGet(result, 'value');
+
+                    continue resume;
+                }
+
+                break resume;
+            }
+        } catch(error) {
+            state.running  = false;
+            state.finished = true;
+
+            throw error;
+        }
+
+        state.running = false;
+
+        if(outcome.kind === 'return') {
+            state.finished = true;
+
+            return { value: outcome.value, done: true };
+        }
+
+        return { value: outcome.value, done: false };
+    }
+
+    install(GeneratorPrototype, 'next', function(value) { return generatorResume(checkGenerator(this), 'next', value); });
+    install(GeneratorPrototype, 'throw', function(error) { return generatorResume(checkGenerator(this), 'throw', error); });
+    install(GeneratorPrototype, 'return', function(value) { return generatorResume(checkGenerator(this), 'return', value); });
+
+    /*
+     * checkGenerator
+     * The receiver of a generator method must be a generator.
+     */
+    function checkGenerator(object /*:any*/) /*:object*/ {
+        if(!(object instanceof Object) || !own(object, '\x01bl\x01gen'))
+            throw new TypeError("next method called on an incompatible receiver");
+
+        return object;
+    }
+
+    /*
+     * runtime.generator
+     * R-GEN-4: a generator function. Calling it runs the parameter prologue
+     * (outer) and returns a suspended generator object (§27.5.3.1).
+     */
+    runtime.generator = function(outer /*:function*/, count /*:number*/) /*:function*/ {
+        var prototype = runtime.withPrototype({}, GeneratorPrototype)
+            , fn;
+
+        fn = makeArity(count, function() {
+            var parts     = outer.apply(this, arguments)
+                , generator = runtime.withPrototype({}, layerGet(fn, 'prototype') instanceof Object ? fn.prototype : prototype);
+
+            generator['\x01bl\x01gen'] = { step: parts[0], context: new Context(parts[1]), self: this, started: false, running: false, finished: false, delegate: null };
+            hide(generator, '\x01bl\x01gen');
+
+            return generator;
+        });
+
+        fn.prototype = prototype;
+        fn[NOT_CONSTRUCTOR] = true;
+
+        return fn;
+    };
+
+    /*
+     * runtime.async
+     * R-ASYNC-1: an async function (§27.7.5.1 AsyncFunctionStart). Each await
+     * resumes from a promise job: Await(v) is PromiseResolve then PerformPromiseThen
+     * (§27.7.5.3), so the number of job ticks matches the spec.
+     */
+    runtime.async = function(outer /*:function*/, count /*:number*/) /*:function*/ {
+        var fn = makeArity(count, function() {
+            var capability = newCapability()
+                , parts, context, step, self = this;
+
+            try {
+                parts = outer.apply(this, arguments);
+            } catch(error) {
+                capability.reject(error);
+
+                return capability.promise;
+            }
+
+            context = new Context(parts[1]);
+            step    = parts[0];
+
+            /*
+             * advance
+             * Runs until the next await (scheduling the resume) or the end.
+             */
+            function advance(kind /*:string*/, value /*:any*/) /*:void*/ {
+                var outcome;
+
+                try {
+                    if(kind != null)
+                        resumeWith(context, kind, value);
+
+                    outcome = runStep(context, step, self);
+                } catch(error) {
+                    capability.reject(error);
+
+                    return;
+                }
+
+                if(outcome.kind === 'return') {
+                    capability.resolve(outcome.value);
+
+                    return;
+                }
+
+                performThen(promiseResolve(outcome.value), function(result) {
+                    advance('next', result);
+                }, function(reason) {
+                    advance('throw', reason);
+                }, null);
+            }
+
+            advance(null, null);
+
+            return capability.promise;
+        });
+
+        fn[NOT_CONSTRUCTOR] = true;
+
+        return fn;
+    };
+
+    var AsyncGeneratorPrototype = {};
+
+    install(AsyncGeneratorPrototype, SymbolAsyncIterator.key, function() {
+        return this;
+    });
+
+    /*
+     * runtime.asyncGenerator
+     * R-ASYNC-2: an async generator (§27.6). Requests queue up; each runs the body
+     * to its next yield, awaiting where it awaits, and settles that request's
+     * promise with { value, done }. A yielded value is awaited first (§27.6.3.8).
+     */
+    runtime.asyncGenerator = function(outer /*:function*/, count /*:number*/) /*:function*/ {
+        var prototype = runtime.withPrototype({}, AsyncGeneratorPrototype)
+            , fn;
+
+        fn = makeArity(count, function() {
+            var parts  = outer.apply(this, arguments)
+                , object = runtime.withPrototype({}, prototype)
+                , state  = { step: parts[0], context: new Context(parts[1]), self: this, queue: [], busy: false, started: false, finished: false };
+
+            object['\x01bl\x01agen'] = state;
+            hide(object, '\x01bl\x01agen');
+
+            return object;
+        });
+
+        fn.prototype = prototype;
+        fn[NOT_CONSTRUCTOR] = true;
+
+        return fn;
+    };
+
+    /*
+     * asyncGeneratorRequest
+     * AsyncGeneratorEnqueue (§27.6.3.2): queue a request; start it if idle.
+     */
+    function asyncGeneratorRequest(object /*:any*/, kind /*:string*/, value /*:any*/) /*:object*/ {
+        var capability = newCapability()
+            , state;
+
+        if(!(object instanceof Object) || !own(object, '\x01bl\x01agen')) {
+            capability.reject(new TypeError("Not an async generator"));
+
+            return capability.promise;
+        }
+
+        state = object['\x01bl\x01agen'];
+        state.queue.push({ kind: kind, value: value, capability: capability });
+
+        if(!state.busy)
+            asyncGeneratorDrain(state);
+
+        return capability.promise;
+    }
+
+    /*
+     * asyncGeneratorDrain
+     * Runs queued requests one at a time.
+     */
+    function asyncGeneratorDrain(state /*:object*/) /*:void*/ {
+        var request, outcome;
+
+        if(state.busy || !state.queue.length)
+            return;
+
+        request = state.queue[0];
+
+        if(state.finished || (!state.started && request.kind !== 'next')) {
+            state.finished = true;
+            state.queue.shift();
+
+            if(request.kind === 'throw') {
+                request.capability.reject(request.value);
+            } else if(request.kind === 'return') {
+                state.busy = true;
+                performThen(promiseResolve(request.value), function(value) {
+                    state.busy = false;
+                    request.capability.resolve({ value: value, done: true });
+                    asyncGeneratorDrain(state);
+                }, function(reason) {
+                    state.busy = false;
+                    request.capability.reject(reason);
+                    asyncGeneratorDrain(state);
+                }, null);
+
+                return;
+            } else {
+                request.capability.resolve({ value: void null, done: true });
+            }
+
+            asyncGeneratorDrain(state);
+
+            return;
+        }
+
+        state.busy = true;
+
+        /*
+         * advance
+         * Runs the body until it yields (settling the request) or ends.
+         */
+        function advance(kind /*:?string*/, value /*:any*/) /*:void*/ {
+            try {
+                if(kind != null)
+                    resumeWith(state.context, kind, value);
+
+                outcome = runStep(state.context, state.step, state.self);
+            } catch(error) {
+                finish(false, error);
+
+                return;
+            }
+
+            if(outcome.kind === 'await') {
+                performThen(promiseResolve(outcome.value), function(result) {
+                    advance('next', result);
+                }, function(reason) {
+                    advance('throw', reason);
+                }, null);
+
+                return;
+            }
+
+            if(outcome.kind === 'return') {
+                performThen(promiseResolve(outcome.value), function(result) {
+                    finish(true, { value: result, done: true });
+                }, function(reason) {
+                    finish(false, reason);
+                }, null);
+
+                return;
+            }
+
+            // A yield: await the value, then settle this request.
+            performThen(promiseResolve(outcome.value), function(result) {
+                state.busy = false;
+                state.queue.shift().capability.resolve({ value: result, done: false });
+                asyncGeneratorDrain(state);
+            }, function(reason) {
+                advance('throw', reason);
+            }, null);
+        }
+
+        /*
+         * finish
+         * The body completed: settle the request and refuse later ones.
+         */
+        function finish(fulfilled /*:boolean*/, value /*:any*/) /*:void*/ {
+            state.finished = true;
+            state.busy = false;
+
+            var current = state.queue.shift();
+
+            if(fulfilled)
+                current.capability.resolve(value);
+            else
+                current.capability.reject(value);
+
+            asyncGeneratorDrain(state);
+        }
+
+        if(!state.started) {
+            state.started = true;
+            advance(null, null);
+        } else {
+            advance(request.kind, request.value);
+        }
+    }
+
+    install(AsyncGeneratorPrototype, 'next', function(value) { return asyncGeneratorRequest(this, 'next', value); });
+    install(AsyncGeneratorPrototype, 'throw', function(error) { return asyncGeneratorRequest(this, 'throw', error); });
+    install(AsyncGeneratorPrototype, 'return', function(value) { return asyncGeneratorRequest(this, 'return', value); });
+
+    /*
+     * runtime.asyncIterator
+     * GetIterator(value, async) (§7.4.3): an async iterator, or a sync one wrapped
+     * so each result's value is awaited (CreateAsyncFromSyncIterator, §27.1.6.1).
+     */
+    runtime.asyncIterator = function(value /*:any*/) /*:object*/ {
+        var method = value == null ? null : layerGet(value, SymbolAsyncIterator.key)
+            , record;
+
+        if(method != null) {
+            var iterator = method.call(value);
+
+            return { iterator: iterator, next: layerGet(iterator, 'next'), done: false };
+        }
+
+        record = runtime.iterator(value);
+
+        var wrapper = {
+            next: function(argument) {
+                var result = record.next.call(record.iterator, argument);
+
+                return promiseResolve(layerGet(result, 'value')).then(function(resolved) {
+                    return { value: resolved, done: !!layerGet(result, 'done') };
+                });
+            }
+            , 'return': function() {
+                record.close();
+
+                return promiseResolve({ value: void null, done: true });
+            }
+        };
+
+        return { iterator: wrapper, next: wrapper.next, done: false };
+    };
+
+    /*
+     * runtime.asyncNext / asyncDone / asyncClose
+     * The steps of for-await (§14.7.5.7): call next(), check the awaited result is
+     * an object and whether it is done; close with return() on an early exit.
+     */
+    runtime.asyncNext = function(record /*:object*/) /*:any*/ {
+        return record.next.call(record.iterator);
+    };
+
+    runtime.asyncDone = function(record /*:object*/, result /*:any*/) /*:boolean*/ {
+        if(!(result instanceof Object))
+            throw new TypeError("Iterator result is not an object");
+
+        record.done = !!layerGet(result, 'done');
+        record.value = record.done ? void null : layerGet(result, 'value');
+
+        return record.done;
+    };
+
+    runtime.asyncClose = function(record /*:object*/) /*:any*/ {
+        var closer;
+
+        if(record.done)
+            return void null;
+
+        record.done = true;
+        closer = layerGet(record.iterator, 'return');
+
+        return closer == null ? void null : closer.call(record.iterator);
     };
 
     // ================================================================
@@ -14362,21 +15608,887 @@
         });
     };
 
+    // ---- The state-machine pass (R-GEN-…) ----
+    // Turns each generator and async function of the lowered tree into an outer
+    // function (its parameters and variables) that returns a step function: a
+    // `switch` over resumption points inside a loop. The runtime's Context
+    // (section 9) drives it, as regenerator does; locations are numbered in the
+    // order they are marked, so a try statement's region is a range of numbers.
+
+    /*
+     * Loc
+     * A resumption point, numbered when it is marked.
+     */
+    function Loc() {
+        this.value = -1;
+    }
+
+    /*
+     * Emitter
+     * Builds one step function. `ctx` names the runtime context parameter.
+     */
+    function Emitter(prefix /*:string*/, ctx /*:string*/, temps /*:Array*/) {
+        this.prefix   = prefix;
+        this.ctx      = ctx;
+        this.temps    = temps;
+        this.cases    = [];
+        this.current  = [];
+        this.marked   = [];
+        this.entries  = [];
+        this.targets  = [];
+        this.counter  = 0;
+        this.cases.push({ loc: { value: 0 }, body: this.current });
+    }
+
+    Emitter.prototype.loc = function() /*:Loc*/ {
+        return new Loc();
+    };
+
+    Emitter.prototype.temp = function() /*:string*/ {
+        var name = this.prefix + 'g' + (++this.counter) + '_' + this.temps.length;
+
+        this.temps.push(name);
+
+        return name;
+    };
+
+    /*
+     * Emitter.prototype.mark
+     * Ends the current case and starts the one `loc` names.
+     */
+    Emitter.prototype.mark = function(loc /*:Loc*/) /*:Loc*/ {
+        loc.value    = this.cases.length;
+        this.current = [];
+        this.cases.push({ loc: loc, body: this.current });
+
+        return loc;
+    };
+
+    Emitter.prototype.emit = function(statement /*:object*/) /*:void*/ {
+        this.current.push(statement);
+    };
+
+    Emitter.prototype.ctxMember = function(name /*:string*/) /*:object*/ {
+        return esMember(esId(this.ctx), name);
+    };
+
+    /*
+     * Emitter.prototype.locValue
+     * A location as an expression, resolved when the step function is printed.
+     */
+    Emitter.prototype.locValue = function(loc /*:Loc*/) /*:object*/ {
+        return { type: 'LocLiteral', loc: loc };
+    };
+
+    /*
+     * Emitter.prototype.jump
+     * Continues at `loc` (an internal jump that never leaves a try region).
+     */
+    Emitter.prototype.jump = function(loc /*:Loc*/) /*:void*/ {
+        this.emit(esStatement(esAssign(this.ctxMember('next'), this.locValue(loc))));
+        this.emit({ type: 'ContinueStatement', label: esId(this.prefix + 'machine') });
+    };
+
+    /*
+     * Emitter.prototype.jumpUnless
+     * Continues at `loc` when `test` is false.
+     */
+    Emitter.prototype.jumpUnless = function(test /*:object*/, loc /*:Loc*/) /*:void*/ {
+        this.emit(esIf(esUnary('!', test), esBlock([
+            esStatement(esAssign(this.ctxMember('next'), this.locValue(loc)))
+            , { type: 'ContinueStatement', label: esId(this.prefix + 'machine') }
+        ])));
+    };
+
+    /*
+     * containsYield
+     * Whether a lowered node contains a yield or await outside nested functions.
+     */
+    function containsYield(node /*:any*/) /*:boolean*/ {
+        var fields, child;
+
+        if(node == null || typeof node !== 'object')
+            return false;
+
+        if(isArray(node)) {
+            for(var index = 0; index < node.length; ++index)
+                if(containsYield(node[index]))
+                    return true;
+
+            return false;
+        }
+
+        if(node.type === 'YieldExpression' || node.type === 'AwaitExpression')
+            return true;
+
+        if(node.type === 'FunctionExpression' || node.type === 'FunctionDeclaration')
+            return false;
+
+        for(var key in node) {
+            if(!own(node, key) || key === 'loc' || key === 'scope')
+                continue;
+
+            child = node[key];
+
+            if(child != null && typeof child === 'object' && containsYield(child))
+                return true;
+        }
+
+        return false;
+    }
+
+    /*
+     * Emitter.prototype.statement
+     * R-GEN-1: one statement. One without a yield is emitted as it is, with its
+     * break / continue / return rewritten to complete through the context; one
+     * with a yield is broken into resumption points.
+     */
+    Emitter.prototype.statement = function(node /*:object*/) /*:void*/ {
+        var loc, after, test, index;
+
+        if(!containsYield(node)) {
+            this.emit(this.rewriteJumps(node, 0));
+
+            return;
+        }
+
+        switch(node.type) {
+            case 'ExpressionStatement': {
+                this.emit(esStatement(this.expression(node.expression, true)))
+            } break;
+
+            case 'BlockStatement': {
+                for(index = 0; index < node.body.length; ++index)
+                    this.statement(node.body[index]);
+            } break;
+
+            case 'VariableDeclaration': {
+                for(index = 0; index < node.declarations.length; ++index)
+                    if(node.declarations[index].init != null)
+                        this.emit(esStatement(esAssign(esId(node.declarations[index].id.name), this.expression(node.declarations[index].init, false))));
+            } break;
+
+            case 'ReturnStatement': {
+                this.emit(esReturn(esCall(this.ctxMember('abrupt'), [esString('return'), node.argument != null ? this.expression(node.argument, false) : esUndefined()])))
+            } break;
+
+            case 'ThrowStatement': {
+                this.emit(esThrow(this.expression(node.argument, false)))
+            } break;
+
+            case 'IfStatement': {
+                after = this.loc();
+                loc   = node.alternate != null ? this.loc() : after;
+                this.jumpUnless(this.expression(node.test, false), loc);
+                this.statement(node.consequent);
+
+                if(node.alternate != null) {
+                    this.jump(after);
+                    this.mark(loc);
+                    this.statement(node.alternate);
+                }
+
+                this.mark(after);
+            } break;
+
+            case 'LabeledStatement': {
+                after = this.loc();
+                this.targets.push({ label: node.label.name, breakLoc: after, continueLoc: null, labelOnly: true });
+
+                if(node.body.type === 'WhileStatement' || node.body.type === 'DoWhileStatement' || node.body.type === 'ForStatement')
+                    this.pendingLabel = node.label.name;
+
+                this.statement(node.body);
+                this.targets.pop();
+                this.mark(after);
+            } break;
+
+            case 'WhileStatement': {
+                loc   = this.loc();
+                after = this.loc();
+                this.mark(loc);
+                this.jumpUnless(this.expression(node.test, false), after);
+                this.loopBody(node.body, after, loc);
+                this.jump(loc);
+                this.mark(after);
+            } break;
+
+            case 'DoWhileStatement': {
+                loc   = this.loc();
+                after = this.loc();
+                test  = this.loc();
+                this.mark(loc);
+                this.loopBody(node.body, after, test);
+                this.mark(test);
+                this.jumpUnless(esUnary('!', this.expression(node.test, false)), loc);
+                this.jump(after);
+                this.mark(after);
+            } break;
+
+            case 'ForStatement': {
+                var update = this.loc();
+
+                loc   = this.loc();
+                after = this.loc();
+
+                if(node.init != null)
+                    this.emit(esStatement(node.init.type === 'VariableDeclaration' ? this.declarationsToAssignments(node.init) : this.expression(node.init, true)));
+
+                this.mark(loc);
+
+                if(node.test != null)
+                    this.jumpUnless(this.expression(node.test, false), after);
+
+                this.loopBody(node.body, after, update);
+                this.mark(update);
+
+                if(node.update != null)
+                    this.emit(esStatement(this.expression(node.update, true)));
+
+                this.jump(loc);
+                this.mark(after);
+            } break;
+
+            case 'SwitchStatement': {
+                this.switchStatement(node)
+            } break;
+
+            case 'TryStatement': {
+                this.tryStatement(node)
+            } break;
+
+            default: {
+                throw internalError("the state-machine pass met " + node.type + " with a yield");
+            } break;
+        } // :switch node.type
+    };
+
+    /*
+     * Emitter.prototype.declarationsToAssignments
+     * A var declaration's initializers as one assignment expression.
+     */
+    Emitter.prototype.declarationsToAssignments = function(node /*:object*/) /*:object*/ {
+        var list = [];
+
+        for(var index = 0; index < node.declarations.length; ++index)
+            if(node.declarations[index].init != null)
+                list.push(esAssign(esId(node.declarations[index].id.name), this.expression(node.declarations[index].init, false)));
+
+        return list.length ? esSequence(list) : esUndefined();
+    };
+
+    /*
+     * Emitter.prototype.loopBody
+     * A loop body, with break and continue (labeled or not) targeting `breakLoc`
+     * and `continueLoc`.
+     */
+    Emitter.prototype.loopBody = function(body /*:object*/, breakLoc /*:Loc*/, continueLoc /*:Loc*/) /*:void*/ {
+        this.targets.push({ label: this.pendingLabel || null, breakLoc: breakLoc, continueLoc: continueLoc, labelOnly: false });
+        this.pendingLabel = null;
+        this.statement(body);
+        this.targets.pop();
+    };
+
+    /*
+     * Emitter.prototype.switchStatement
+     * A switch with a yield: the discriminant is stored, each case test is
+     * compared in order, then the case bodies run from the matching one.
+     */
+    Emitter.prototype.switchStatement = function(node /*:object*/) /*:void*/ {
+        var discriminant = this.temp()
+            , after        = this.loc()
+            , locs         = []
+            , fallback     = after
+            , index;
+
+        this.emit(esStatement(esAssign(esId(discriminant), this.expression(node.discriminant, false))));
+
+        for(index = 0; index < node.cases.length; ++index) {
+            locs.push(this.loc());
+
+            if(node.cases[index].test == null)
+                fallback = locs[index];
+        }
+
+        for(index = 0; index < node.cases.length; ++index) {
+            if(node.cases[index].test == null)
+                continue;
+
+            this.emit(esIf(esBinary('===', esId(discriminant), this.expression(node.cases[index].test, false)), esBlock([
+                esStatement(esAssign(this.ctxMember('next'), this.locValue(locs[index])))
+                , { type: 'ContinueStatement', label: esId(this.prefix + 'machine') }
+            ])));
+        }
+
+        this.jump(fallback);
+        this.targets.push({ label: null, breakLoc: after, continueLoc: null, labelOnly: true, isSwitch: true });
+
+        for(index = 0; index < node.cases.length; ++index) {
+            this.mark(locs[index]);
+
+            for(var statement = 0; statement < node.cases[index].consequent.length; ++statement)
+                this.statement(node.cases[index].consequent[statement]);
+        }
+
+        this.targets.pop();
+        this.mark(after);
+    };
+
+    /*
+     * Emitter.prototype.tryStatement
+     * R-GEN-2: a try statement with a yield registers [try, catch, finally, after]
+     * locations; the context routes a throw to the catch or the finally, and the
+     * finally finishes whatever completion was pending (regenerator's design).
+     */
+    Emitter.prototype.tryStatement = function(node /*:object*/) /*:void*/ {
+        var tryLoc     = this.loc()
+            , after      = this.loc()
+            , catchLoc   = node.handler != null ? this.loc() : null
+            , finallyLoc = node.finalizer != null ? this.loc() : null
+            , entry      = { tryLoc: tryLoc, catchLoc: catchLoc, finallyLoc: finallyLoc, afterLoc: after }
+            , index;
+
+        this.entries.push(entry);
+        this.mark(tryLoc);
+
+        // Control can fall into the try region without re-entering the switch, so
+        // `prev` is set here, where a throw must count as inside the region.
+        this.emit(esStatement(esAssign(this.ctxMember('prev'), this.locValue(tryLoc))));
+
+        if(node.handler != null)
+            this.temps.push(node.handler.param.name);
+
+        for(index = 0; index < node.block.body.length; ++index)
+            this.statement(node.block.body[index]);
+
+        if(catchLoc != null) {
+            this.jump(finallyLoc != null ? finallyLoc : after);
+            this.mark(catchLoc);
+            this.emit(esStatement(esAssign(this.ctxMember('prev'), this.locValue(catchLoc))));
+            this.emit(esStatement(esAssign(esId(node.handler.param.name), esCall(this.ctxMember('caught'), [this.locValue(tryLoc)]))));
+
+            for(index = 0; index < node.handler.body.body.length; ++index)
+                this.statement(node.handler.body.body[index]);
+        }
+
+        if(finallyLoc != null) {
+            this.mark(finallyLoc);
+            this.emit(esStatement(esAssign(this.ctxMember('prev'), this.locValue(finallyLoc))));
+
+            for(index = 0; index < node.finalizer.body.length; ++index)
+                this.statement(node.finalizer.body[index]);
+
+            this.emit(esReturn(esCall(this.ctxMember('finish'), [this.locValue(finallyLoc)])));
+        }
+
+        this.mark(after);
+    };
+
+    /*
+     * Emitter.prototype.findTarget
+     * The location a break / continue reaches, or null when its target is a
+     * statement inside the code being rewritten.
+     */
+    Emitter.prototype.findTarget = function(node /*:object*/) /*:?Loc*/ {
+        var isBreak = node.type === 'BreakStatement';
+
+        for(var index = this.targets.length - 1; index >= 0; --index) {
+            var target = this.targets[index];
+
+            if(node.label != null) {
+                if(target.label === node.label.name)
+                    return isBreak ? target.breakLoc : target.continueLoc;
+
+                continue;
+            }
+
+            if(isBreak && (!target.labelOnly || target.isSwitch))
+                return target.breakLoc;
+
+            if(!isBreak && !target.labelOnly)
+                return target.continueLoc;
+        }
+
+        return null;
+    };
+
+    /*
+     * Emitter.prototype.rewriteJumps
+     * A statement emitted as it is: `return` and the break / continue statements
+     * that leave it (to a target outside) complete through the context, so
+     * finally blocks between run (§14.15.3).
+     */
+    Emitter.prototype.rewriteJumps = function(node /*:object*/, depth /*:number*/) /*:object*/ {
+        var self = this
+            , copy, key, loc;
+
+        if(node == null || typeof node !== 'object')
+            return node;
+
+        if(isArray(node)) {
+            copy = [];
+
+            for(var index = 0; index < node.length; ++index)
+                copy.push(this.rewriteJumps(node[index], depth));
+
+            return copy;
+        }
+
+        switch(node.type) {
+            case 'FunctionExpression':
+            case 'FunctionDeclaration': {
+                return node
+            } break;
+
+            case 'ReturnStatement': {
+                return esReturn(esCall(this.ctxMember('abrupt'), [esString('return'), node.argument != null ? node.argument : esUndefined()]))
+            } break;
+
+            case 'BreakStatement':
+            case 'ContinueStatement': {
+                // Jumps to a loop inside the copied statement stay as they are.
+                if(node.label == null && depth > 0)
+                    return node;
+
+                if(node.label != null && own(this.innerLabels || {}, node.label.name))
+                    return node;
+
+                loc = this.findTarget(node);
+
+                if(loc == null)
+                    return node;
+
+                return esReturn(esCall(this.ctxMember('abrupt'), [esString(node.type === 'BreakStatement' ? 'break' : 'continue'), this.locValue(loc)]));
+            } break;
+
+            case 'WhileStatement':
+            case 'DoWhileStatement':
+            case 'ForStatement':
+            case 'ForInStatement': {
+                copy = {};
+
+                for(key in node)
+                    if(own(node, key))
+                        copy[key] = key === 'body' ? this.rewriteJumps(node[key], depth + 1) : node[key];
+
+                return copy;
+            } break;
+
+            case 'SwitchStatement': {
+                copy = {};
+
+                for(key in node)
+                    if(own(node, key))
+                        copy[key] = key === 'cases' ? this.rewriteJumps(node[key], depth + 1) : node[key];
+
+                return copy;
+            } break;
+
+            case 'LabeledStatement': {
+                this.innerLabels = this.innerLabels || {};
+                this.innerLabels[node.label.name] = true;
+                copy = { type: 'LabeledStatement', label: node.label, body: this.rewriteJumps(node.body, depth), start: node.start, line: node.line, end: node.end };
+                delete this.innerLabels[node.label.name];
+
+                return copy;
+            } break;
+        } // :switch node.type
+
+        copy = {};
+
+        for(key in node) {
+            if(!own(node, key))
+                continue;
+
+            copy[key] = (node[key] != null && typeof node[key] === 'object') ? this.rewriteJumps(node[key], depth) : node[key];
+        }
+
+        return copy;
+    };
+
+    /*
+     * Emitter.prototype.expression
+     * R-GEN-3: an expression with yields, broken into resumption points. Every
+     * operand evaluated before a later yield is stored in a temp first, so the
+     * evaluation order is unchanged; &&, ||, ?: and sequences keep their short
+     * circuits as control flow. Returns an expression without yields.
+     */
+    Emitter.prototype.expression = function(node /*:object*/, ignored /*:boolean*/) /*:object*/ {
+        var loc, after, temp, result, index, value;
+
+        if(!containsYield(node))
+            return node;
+
+        switch(node.type) {
+            case 'YieldExpression':
+            case 'AwaitExpression': {
+                value = node.argument != null ? this.expression(node.argument, false) : esUndefined();
+                loc   = this.loc();
+
+                if(node.type === 'AwaitExpression')
+                    value = esCall(this.ctxMember('awaiting'), [value]);
+                else if(node.delegate)
+                    value = esCall(this.ctxMember('delegating'), [value]);
+
+                this.emit(esStatement(esAssign(this.ctxMember('next'), this.locValue(loc))));
+                this.emit(esReturn(value));
+                this.mark(loc);
+
+                if(ignored)
+                    return esUndefined();
+
+                temp = this.temp();
+                this.emit(esStatement(esAssign(esId(temp), this.ctxMember('sent'))));
+
+                return esId(temp);
+            } break;
+
+            case 'SequenceExpression': {
+                for(index = 0; index < node.expressions.length - 1; ++index)
+                    this.emit(esStatement(this.expression(node.expressions[index], true)));
+
+                return this.expression(node.expressions[node.expressions.length - 1], ignored);
+            } break;
+
+            case 'LogicalExpression': {
+                after = this.loc();
+                temp  = this.temp();
+                this.emit(esStatement(esAssign(esId(temp), this.expression(node.left, false))));
+
+                if(node.operator === '&&')
+                    this.jumpUnless(esId(temp), after);
+                else
+                    this.jumpUnless(esUnary('!', esId(temp)), after);
+
+                this.emit(esStatement(esAssign(esId(temp), this.expression(node.right, false))));
+                this.mark(after);
+
+                return esId(temp);
+            } break;
+
+            case 'ConditionalExpression': {
+                var otherwise = this.loc();
+
+                after = this.loc();
+                temp  = this.temp();
+                this.jumpUnless(this.expression(node.test, false), otherwise);
+                this.emit(esStatement(esAssign(esId(temp), this.expression(node.consequent, false))));
+                this.jump(after);
+                this.mark(otherwise);
+                this.emit(esStatement(esAssign(esId(temp), this.expression(node.alternate, false))));
+                this.mark(after);
+
+                return esId(temp);
+            } break;
+
+            case 'AssignmentExpression': {
+                // The target's parts are evaluated before the value (§13.15.2).
+                if(node.left.type === 'MemberExpression') {
+                    var object = this.stored(node.left.object, containsYield(node.left.property) || containsYield(node.right));
+                    var key    = node.left.computed ? this.stored(node.left.property, containsYield(node.right)) : node.left.property;
+
+                    return esAssign({ type: 'MemberExpression', object: object, property: key, computed: node.left.computed }, this.expression(node.right, false), node.operator);
+                }
+
+                return esAssign(node.left, this.expression(node.right, false), node.operator);
+            } break;
+        } // :switch node.type
+
+        // Any other node: its children in evaluation order, stored while a later
+        // child still has a yield.
+        return this.children(node);
+    };
+
+    /*
+     * Emitter.prototype.stored
+     * An operand's value, kept in a temp when `keep` (a later operand yields).
+     */
+    Emitter.prototype.stored = function(node /*:object*/, keep /*:boolean*/) /*:object*/ {
+        var value = this.expression(node, false)
+            , temp;
+
+        if(!keep || value.type === 'Identifier' && value.name.slice(0, this.prefix.length) === this.prefix || value.type === 'StringLiteral' || value.type === 'NumericLiteral')
+            return value;
+
+        temp = this.temp();
+        this.emit(esStatement(esAssign(esId(temp), value)));
+
+        return esId(temp);
+    };
+
+    /*
+     * Emitter.prototype.children
+     * Rebuilds `node` from its children (CHILDREN order), each exploded and stored
+     * while a later sibling still yields.
+     */
+    Emitter.prototype.children = function(node /*:object*/) /*:object*/ {
+        var fields = CHILDREN[node.type]
+            , copy   = {}
+            , flat   = []
+            , key, field, item;
+
+        if(fields == null)
+            throw internalError("the state-machine pass cannot split a " + node.type);
+
+        for(key in node)
+            if(own(node, key))
+                copy[key] = node[key];
+
+        // Flatten the operands in order, to know which come before a later yield.
+        for(var index = 0; index < fields.length; ++index) {
+            field = node[fields[index]];
+
+            if(field == null)
+                continue;
+
+            if(isArray(field)) {
+                for(item = 0; item < field.length; ++item)
+                    flat.push({ field: fields[index], position: item, node: field[item] });
+            } else {
+                flat.push({ field: fields[index], position: -1, node: field });
+            }
+        }
+
+        for(index = 0; index < flat.length; ++index) {
+            var laterYields = false;
+
+            for(var later = index + 1; later < flat.length; ++later)
+                if(containsYield(flat[later].node))
+                    laterYields = true;
+
+            // A member's non-computed name is not an operand.
+            if(node.type === 'MemberExpression' && flat[index].field === 'property' && !node.computed)
+                continue;
+
+            var value = flat[index].node == null ? null : this.stored(flat[index].node, laterYields);
+
+            if(flat[index].position < 0) {
+                copy[flat[index].field] = value;
+            } else {
+                if(copy[flat[index].field] === node[flat[index].field])
+                    copy[flat[index].field] = node[flat[index].field].slice(0);
+
+                copy[flat[index].field][flat[index].position] = value;
+            }
+        }
+
+        return copy;
+    };
+
+    /*
+     * Emitter.prototype.stepFunction
+     * The finished step function: `machine: while(1) switch(ctx.prev = ctx.next)`
+     * over the cases, ending with `return ctx.stop()`.
+     */
+    Emitter.prototype.stepFunction = function() /*:object*/ {
+        var cases = []
+            , end   = this.loc();
+
+        this.mark(end);
+        this.emit(esReturn(esCall(this.ctxMember('stop'), [])));
+
+        for(var index = 0; index < this.cases.length; ++index)
+            cases.push({ type: 'SwitchCase', test: esNumber(this.cases[index].loc.value), consequent: resolveLocs(this.cases[index].body), synthetic: true });
+
+        return esFunction([this.ctx], [{
+            type: 'LabeledStatement'
+            , label: esId(this.prefix + 'machine')
+            , body: {
+                type: 'WhileStatement'
+                , test: esNumber(1)
+                , body: { type: 'SwitchStatement', discriminant: esAssign(this.ctxMember('prev'), this.ctxMember('next')), cases: cases, synthetic: true }
+                , synthetic: true
+            }
+            , synthetic: true
+        }]);
+    };
+
+    /*
+     * Emitter.prototype.entryList
+     * The try entries as an array literal for the runtime:
+     * [[try, catch, finally, after], …] (null for a missing part).
+     */
+    Emitter.prototype.entryList = function() /*:object*/ {
+        var elements = [];
+
+        for(var index = 0; index < this.entries.length; ++index) {
+            var entry = this.entries[index];
+
+            elements.push({ type: 'ArrayExpression', elements: [
+                esNumber(entry.tryLoc.value)
+                , entry.catchLoc != null ? esNumber(entry.catchLoc.value) : esNull()
+                , entry.finallyLoc != null ? esNumber(entry.finallyLoc.value) : esNull()
+                , esNumber(entry.afterLoc.value)
+            ] });
+        }
+
+        return { type: 'ArrayExpression', elements: elements };
+    };
+
+    /*
+     * resolveLocs
+     * Replaces LocLiteral placeholders with their numbers (they are known once
+     * every case is marked).
+     */
+    function resolveLocs(node /*:any*/) /*:any*/ {
+        var copy;
+
+        if(node == null || typeof node !== 'object')
+            return node;
+
+        if(isArray(node)) {
+            copy = [];
+
+            for(var index = 0; index < node.length; ++index)
+                copy.push(resolveLocs(node[index]));
+
+            return copy;
+        }
+
+        if(node.type === 'LocLiteral')
+            return esNumber(node.loc.value);
+
+        if(node.type === 'FunctionExpression' || node.type === 'FunctionDeclaration')
+            return node;
+
+        copy = {};
+
+        for(var key in node)
+            if(own(node, key))
+                copy[key] = resolveLocs(node[key]);
+
+        return copy;
+    }
+
+    /*
+     * replaceThis
+     * In a coroutine body the step function is a nested function, so `this` and
+     * `arguments` (outside nested functions) are read from the outer function's
+     * aliases.
+     */
+    function replaceThis(node /*:any*/, thisName /*:string*/, argumentsName /*:string*/, found /*:object*/) /*:any*/ {
+        if(node == null || typeof node !== 'object')
+            return node;
+
+        if(isArray(node)) {
+            for(var index = 0; index < node.length; ++index)
+                node[index] = replaceThis(node[index], thisName, argumentsName, found);
+
+            return node;
+        }
+
+        if(node.type === 'FunctionExpression' || node.type === 'FunctionDeclaration')
+            return node;
+
+        if(node.type === 'ThisExpression') {
+            found.self = true;
+
+            return esId(thisName);
+        }
+
+        if(node.type === 'Identifier' && node.name === 'arguments') {
+            found.args = true;
+
+            return esId(argumentsName);
+        }
+
+        for(var key in node)
+            if(own(node, key) && node[key] != null && typeof node[key] === 'object')
+                node[key] = replaceThis(node[key], thisName, argumentsName, found);
+
+        return node;
+    }
+
     /*
      * lowerCoroutines
-     * The state-machine pass for generator and async functions (section 6, part
-     * h). Until it lands, a program that still holds one is unsupported.
+     * R-GEN-4: every generator / async function (innermost first) becomes
+     *   bl$.generator(outer) / bl$.async(outer) / bl$.asyncGenerator(outer)
+     * where `outer` runs the parameter prologue at call time and returns
+     * [step function, try entries]; function declarations inside the body move
+     * to the outer function, where JScript hoists them anyway.
      */
     function lowerCoroutines(program /*:object*/, source /*:string*/) /*:object*/ {
-        var found = null;
+        var prefix = program.prefix;
 
-        new Lowerer({ program: program, names: {} }, source, { use: {}, ban: {} }).eachNode({ type: 'Program', body: program.body }, function(node) {
-            if(found == null && (node.generator || node.async))
-                found = node;
-        });
+        /*
+         * visit
+         * Rewrites coroutines in a subtree, returning the replacement node.
+         */
+        function visit(node /*:any*/) /*:any*/ {
+            if(node == null || typeof node !== 'object')
+                return node;
 
-        if(found != null)
-            throw inputError(UnsupportedError, "Generator and async functions are not supported by this build yet", source, null, null, null);
+            if(isArray(node)) {
+                for(var index = 0; index < node.length; ++index)
+                    node[index] = visit(node[index]);
+
+                return node;
+            }
+
+            for(var key in node)
+                if(own(node, key) && node[key] != null && typeof node[key] === 'object')
+                    node[key] = visit(node[key]);
+
+            if(node.type === 'FunctionExpression' && (node.generator || node.async))
+                return transform(node);
+
+            return node;
+        }
+
+        /*
+         * transform
+         * One coroutine function.
+         */
+        function transform(fn /*:object*/) /*:object*/ {
+            var statements = fn.body.body
+                , prologue   = []
+                , body       = []
+                , temps      = []
+                , found      = {}
+                , thisName   = prefix + 'self'
+                , argsName   = prefix + 'args'
+                , ctx        = prefix + 'ctx'
+                , emitter, step, outer, wrapper, index, declarations;
+
+            // The first statement is the lowered prologue (vars and temps); the
+            // parameter destructuring statements follow it until the body starts.
+            for(index = 0; index < statements.length; ++index) {
+                if(index < (fn.prologueLength || 0) || (index === 0 && statements[0].type === 'VariableDeclaration' && statements[0].synthetic))
+                    prologue.push(statements[index]);
+                else if(statements[index].type === 'FunctionDeclaration')
+                    prologue.push(statements[index]);
+                else
+                    body.push(statements[index]);
+            }
+
+            replaceThis(body, thisName, argsName, found);
+            emitter = new Emitter(prefix, ctx, temps);
+
+            for(index = 0; index < body.length; ++index)
+                emitter.statement(body[index]);
+
+            step = emitter.stepFunction();
+            declarations = [];
+
+            for(index = 0; index < temps.length; ++index)
+                declarations.push(esDeclarator(temps[index], null));
+
+            if(found.self)
+                declarations.push(esDeclarator(thisName, { type: 'ThisExpression' }));
+
+            if(found.args)
+                declarations.push(esDeclarator(argsName, esId('arguments')));
+
+            outer = esFunction(fn.params, (declarations.length ? [esVar(declarations)] : []).concat(prologue, [esReturn({ type: 'ArrayExpression', elements: [step, emitter.entryList()] })]));
+            outer.body.start = fn.body.start;
+            outer.body.end   = fn.body.end;
+            outer.body.line  = fn.body.line;
+            wrapper = fn.async ? (fn.generator ? 'asyncGenerator' : 'async') : 'generator';
+
+            return esCall(esMember(esId(prefix), wrapper), [outer, esNumber(fn.params.length)]);
+        }
+
+        program.body = visit(program.body);
 
         return program;
     }
