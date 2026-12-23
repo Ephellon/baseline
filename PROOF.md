@@ -167,7 +167,7 @@ Each lemma states what a runtime helper computes, in spec terms. Both engines ca
 
 **R4 — Function objects.**
 - `makeArity(n, impl)` makes a function whose `length` is `n` (§10.2.10 SetFunctionLength) and that forwards to `impl`.
-- `runtime.named` is SetFunctionName (§10.2.9): `name` becomes `"#x"`, `"[description]"`, or `"get x"` / `"set x"`, non-enumerable.
+- `runtime.named` is SetFunctionName (§10.2.9): `name` becomes `"#x"`, `"[description]"`, or `"get x"` / `"set x"`, non-enumerable. An anonymous function gets `""` where it is made (§15.2.5, §15.3.4): `runtime.arrow`, `generator`, `async` and `asyncGenerator` set it, and a plain function expression is wrapped in `named(…, "")`. `install` names each built-in by the key it is first installed under (§10.3.4).
 - `NOT_CONSTRUCTOR` marks functions without [[Construct]]: arrows, methods, accessors and coroutines (§10.2.1, §15.5). `runtime.constructor` raises the TypeError that EvaluateNew step 7 requires.
 
 **R5 — Enumeration.**
@@ -215,15 +215,31 @@ Each lemma states what a runtime helper computes, in spec terms. Both engines ca
 - `superConstruct` constructs through the parent: a native parent initializes the instance; Error parents set `message` and `cause` directly; `Array` is refused (`CONTRACT.md` §5).
 - `derivedReturn` is [[Construct]] steps 10–12 for a derived class.
 
-**R10 — Disposal.** `disposalStack` (compiled) and the interpreter's `disposeStep` implement AddDisposableResource and DisposeResources:
-- reverse order;
-- an error during disposal becomes the completion, wrapped as `SuppressedError(error, earlier)` over an earlier throw.
-- `await using` awaits each result, including for `null` and `undefined`.
+**R10 — Disposal.** One `DisposeCapability` serves compiled `using` (`disposalStack`), the interpreter (`addDisposable`, `disposeStep`) and `DisposableStack` / `AsyncDisposableStack`:
+- `add` is AddDisposableResource and CreateDisposableResource (§9.5.5–6), with GetDisposeMethod (§9.5.7): under `async`, a sync `[Symbol.dispose]` is wrapped so its result is not awaited and its throw becomes a rejection; a `null` or `undefined` value is skipped under `sync` and kept under `async`.
+- `next()` runs DisposeResources (§9.5.8) up to its next Await and reports what to await; `fail` records a throw, each later error wrapping the earlier as `SuppressedError(error, earlier)`; `end()` throws the result. So the caller awaits exactly where the spec does: an `async` resource's result, and one `Await(undefined)` for a run of `null` resources unless an awaited result already gave the boundary (`needsAwait` / `hasAwaited`).
+- Compiled `await using` drives it from the `finally` block (R-USING-2), the interpreter through its machine's `await`, `AsyncDisposableStack.prototype.disposeAsync` through `performThen`. All three start disposing synchronously at block exit.
+- **Tested:** `await-using-order` compares the job interleaving of six cases with Node.
 
 **R11 — Modules.** `runtime.importModule` evaluates each resolved path once and returns its namespace.
 - A cycle sees the namespace as it is so far.
 - Exports are accessors (`exportLive`, `reexport`, `exportAll`), so reads are live (§16.2.1.6.2).
 - Compiled modules run through `runtime.globalEval`, in a function scope of their own, as a module's declarations should (§16.2.1.6.4).
+
+**R12 — Iterators.** `IteratorPrototype` is %Iterator.prototype% (§27.1.4); each built-in iterator kind has one prototype inheriting it, with a shared `next` over the instance's hidden step function.
+- The lazy helpers (`map`, `filter`, `take`, `drop`, `flatMap`) return an `IteratorHelper` whose step function is the spec's closure (§27.1.4.2–12): states start / suspended / running / done as GeneratorState; `return()` closes the underlying iterator directly before the first `next()`, and at a yield closes flatMap's inner iterator before the outer one (IfAbruptCloseIterator); a callback's throw closes the iterator.
+- Argument validation closes the receiver before throwing (the ES2025 steps 3–4 of each helper). `Iterator.from` is GetIteratorFlattenable plus OrdinaryHasInstance (§27.1.3.2.1).
+- **Tested:** `iterator-helpers` against Node, including the closing order.
+
+**R13 — Regular expressions.** `regexProgram(source, flags)` parses with the front end's PatternParser (F4) and decides `native`: flags within `gim`, no ES2018+ syntax, and no capture group under an alternative, a quantifier with minimum 0, or a negative lookaround. For such a pattern every capture group takes part in every successful match, so JScript's two capture quirks (`regex-unmatched-group`, `regex-quantified-group-reset`) cannot show. Any other pattern gets a matcher from `RegexCompiler`, which is §22.2.2 written as continuation-passing closures: Disjunction, Alternative (reversed for a backward match), RepeatMatcher (captures cleared per iteration, the empty check past the minimum; a single-character atom without groups repeats in a loop, the same search), CharacterSetMatcher with Canonicalize, BackreferenceMatcher (one of a name's groups at most has taken part), lookarounds, modifiers (UpdateModifiers) and v-flag class set operations. `engineExec` is RegExpBuiltinExec (§22.2.7.2) with `groups` and `indices`.
+- RegExp.prototype's Symbol methods (§22.2.6.8–14) go through RegExpExec, and the String methods dispatch to them. A native RegExp with the built-in `exec` takes JScript's matcher, whose results are the spec's for native patterns, with `GetSubstitution` still expanding templates and `lastIndex` repaired after an empty match.
+- **Tested:** `regex-engine` and `set-methods`-style fixtures against Node in both engines; D12 lists what remains.
+
+**R14 — Function.** `dynamicSource` is CreateDynamicFunction steps 6–24 (§20.2.1.1.1): ToString of each argument in order, the parameters joined by commas, the body between line feeds, one parse as a Script function expression. Steps 17–21 (each part valid alone) hold because the body's `{` must be the one placed after the parameters and the function must end at the `}` placed after the body: a comment, string or template that crossed the boundary, or a part that closed the function early, moves one of them. The compiled function closes over the global scope (step 26); the interpreter runs the same text as indirect eval code, whose function expression closes over the global environment.
+
+**R15 — Weak references and stacks.** `WeakRef` and `FinalizationRegistry` never see a target collected, which §9.9.3 allows: `deref()` returns the target, cleanup never runs, `unregister` removes the cells whose token matches (§26.1, §26.2). CanBeHeldWeakly (§9.13) rejects symbols Symbol.for registered. `DisposableStack` / `AsyncDisposableStack` keep a DisposeCapability (R10) and follow §27.3–4: once disposed, every method but dispose throws a ReferenceError; `move` hands the capability over.
+
+**R16 — Decorations (proposal, compiled only).** `Decoration` holds one decorated class's evaluation (`GRAMMAR.md` §6.6): `element` records each decorated element; `apply` decorates them in the groups and order §6.6 gives, each element's decorators last to first with a fresh context, checking every result, then applies the class decorators and sets `Symbol.metadata`; `initializer` / `after` wrap a field's initializer and run its added initializers after `defineField`; `start` runs non-static method initializers in `initFields`; `finish` runs the class initializers and gives the final class. There is no tc39.es spec text for this design yet (`GRAMMAR.md` §6.6), so this lemma is stated against the proposal's README and checked only against a hand-written desugaring.
 
 ---
 
@@ -448,7 +464,10 @@ Methods' home objects record the parent that `super` reads from (`superParent`).
 - **Direct eval** (`directEval`, PerformEval with direct true, §19.2.1.1): the code runs in a new declarative environment under the caller's.
   - Its vars and functions go to the caller's var environment, or stay in its own if it is strict (EvalDeclarationInstantiation, §19.2.1.3).
 - **Indirect eval** (`indirectEval`) does the same in the global environment, with `this` the global object.
-- Both parse with the caller's strictness and run `checkSupported`. One check is not done: §19.2.1.3 step 3 makes a var declared by sloppy eval code clash with a lexical name in an enclosing block (D24).
+- Both parse with the caller's strictness and run `checkSupported`.
+- **The var / lexical clash** (§19.2.1.3 step 3): before declaring, `evalVarClash` walks from the eval's environment to its var environment. A lexical binding of a var's name in a declarative environment on the way (not a `with` object, not a catch parameter's, §B.3.4), a lexical name the function's own environment marks, or a global lexical binding when the vars go to the global object, is a SyntaxError before any of the code runs. A name only Annex B functions declare is left unhoisted instead (§B.3.2.3).
+- **`Function(…)`** reached from interpreted code (directly, or through `call` / `apply`) makes an interpreted function (R14).
+- **Throw expressions** (proposal): the `ThrowExpression` step evaluates its operand and throws its value, which the machine turns into a throw completion.
 
 ### 5.11 Where `baseline.eval` deviates
 
@@ -456,7 +475,8 @@ The ΔE deviations:
 - D1–D3, D5, D7, D8, D11, D12, D14, D15, D17: shared runtime representations;
 - D13 and D20: native callers;
 - D21: the `"use es3"` path;
-- D24 and D25: the two declaration-instantiation details §5.10 and E5 name.
+- D25: the parameter environment E5 names;
+- decorators and auto-accessors, which the feature check refuses (`CONTRACT.md` §5).
 
 Everything else in §5 is the spec's algorithm.
 
@@ -635,9 +655,17 @@ In every other case the check is emitted, so the output throws exactly where E2 
 - **Lowered to:** `bl$.bigint("digits")`, an interned value.
 - **Matches** the `BigIntLiteral` step (D5).
 
-**R-REGEX-1 — regular expression literals** (`regexLiteral`).
-- **Lowered to:** a pattern F4 allowed, emitted as written.
-- **Matches** the `RegExpLiteral` step: the same JScript engine (D12).
+**R-REGEX-1 / R-REGEX-2 — regular expression literals** (`regexLiteral`).
+- **Lowered to:** a pattern `regexProgram` marks native, emitted as written (R-REGEX-1); any other, `runtime.regex(pattern, flags)`, a new engine RegExp at each evaluation (R-REGEX-2, §13.2.7.3). `checkRegexLiteral` built the program in the feature check, so an UnsupportedError or a v-class SyntaxError was raised before lowering.
+- **Matches** the `RegExpLiteral` step, which calls `createRegExp` with the same decision (R13).
+
+**R-PROP-4 — RegExp fields** (`memberRead`).
+- **Lowered to:** a non-computed read of `global`, `ignoreCase`, `multiline` or `source` becomes `runtime.regexField(object, name)`: an engine RegExp answers from its state (JScript's RegExp.prototype holds those four read-only, so no inheriting object can carry them), any other value is read through the layer as R-PROP-1 would.
+- **Matches** the interpreter's `getV`, which does the same for those names.
+
+**R-THROW-1 — throw expressions** (proposal; `expression`).
+- **Lowered to:** `runtime.raise(operand)`.
+- **Matches** the `ThrowExpression` step: the operand is evaluated, then thrown (`38-throw-expressions`).
 
 **R-FOR-1 / R-FOR-2 / R-FOR-3 / R-FOR-4 — loops** (`forStatement`, `forInStatement`, `forOfStatement`, `forAwaitStatement`).
 - **Lowered to:**
@@ -688,10 +716,23 @@ In every other case the check is emitted, so the output throws exactly where E2 
 **R-USING-1 / R-USING-2 — `using`** (`usingDeclaration`, `usingBlock`).
 - **Lowered to:** a block with `using` runs inside
   ```
-  try { … } catch (e) { stack.fail(e) } finally { [await] stack.dispose() }
+  try { … } catch (e) { stack.fail(e) } finally { stack.dispose() }
   ```
-  and each declaration registers its value.
-- **Matches** `addDisposable` plus `beginDisposal` (R10).
+  or, with `await using`, a `finally` block that awaits where DisposeResources does:
+  ```
+  while(stack.next()) try { await stack.value } catch (e) { stack.fail(e) }
+  stack.end()
+  ```
+  Each declaration registers its value (`use`).
+- **Matches** `addDisposable` plus `beginDisposal` / `disposeStep`, which drive the same DisposeCapability (R10).
+
+**R-GLOBAL-1 — `"use global-scope"`** (`lowerProgram`, `functionDeclaration`).
+- **Lowered to:** a Script's own names leave the prelude's `var` list; `runtime.declareGlobals([names])` makes each a global property (undefined unless it exists, CreateGlobalVarBinding §9.1.1.4.17) before anything runs, and top-level functions are assigned on entry (CreateGlobalFunctionBinding). Code that names them then resolves to the global object, wherever the host evaluates the output.
+- **Matches** `instantiateProgram`, which gives every interpreted Script these semantics (`37-global-scope`, run wrapped in a function).
+
+**R-DECO-1 / R-DECO-2 — decorators and auto-accessors** (proposal; `classValue`).
+- **Lowered to:** the class function takes the class decorators (evaluated first) before the heritage; it creates a Decoration (R16) after `classSetup`; each element's decorators are evaluated into a var before its computed key, and the element is registered after it is defined; fields get `initializer` / `after`; the static elements begin with `apply()`, which the inner class name follows to the final class; the function returns `finish()`. `accessor x = v` is `autoAccessor` over private storage plus a field for that storage (R-DECO-2).
+- **Matches** the proposal's semantics as `GRAMMAR.md` §6.6 states them; the interpreter refuses decorators, so this rule is checked against a hand-written desugaring (`39-decorators`), not against `baseline.eval`.
 
 ### 6.3 Generators and async functions
 
@@ -801,15 +842,16 @@ Before this document was written, it found one reachable `InternalError`: top-le
 
 ### 9.1 What runs
 
-- **Fixtures** (`node tests/run.js`): 63 programs.
-  - 36 in `corpus/`: one per feature, plus combinations, control flow, advanced generators, async iteration, advanced classes, modules across files, function names, and the eval-only features.
-  - 16 in `regressions/`, one per defect found.
-  - 11 in `errors/`.
-- **How each runs.** Every program runs three ways: Node as the reference, compiled under `cscript`, and `baseline.eval` under `cscript`. Its output must match Node's exactly. The current result is **113/113 PASS**.
-- **Parser checks:** `parse-check` 369/0 (33 skipped), `pattern-check` 128/0, `lex-check` 129,418 tokens.
+- **Fixtures** (`node tests/run.js`):
+  - `corpus/`: one per feature, plus combinations, control flow, advanced generators, async iteration, advanced classes, modules across files, function names, the eval-only features, `"use global-scope"`, throw expressions and decorators;
+  - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels;
+  - `regressions/`, one per defect found;
+  - `errors/`.
+- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **144/144 PASS**.
+- **Parser checks:** `parse-check` 369/0 (33 skipped), `pattern-check` 79/0, `lex-check` over `baseline.js` and every fixture.
 - **Printer:** `roundtrip-check` re-prints ES3 sources.
-- **Internal errors:** `internal-check` 465/0.
-- **Probes:** `jscript-quirks.js` (41 checks, including `eval-scope`), `reserved-words.js`, `numbers.js`, `com-guard.js`, `accessor-cost.js`.
+- **Internal errors:** `internal-check` 484/0.
+- **Probes:** `jscript-quirks.js` (43 checks, including `eval-scope`, `eval-function-expression` and `error-to-string`), `reserved-words.js`, `numbers.js`, `com-guard.js`, `accessor-cost.js`.
 
 ### 9.2 Which fixtures exercise which rules
 
@@ -836,7 +878,12 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-CLASS-1…4 | 06-classes, class-private-getter, 33-classes-advanced, 35-function-names |
 | R-SWITCH-1, R-TRY-1 | 30-control-flow |
 | R-MOD-1 | 04-modules (compile check), 34-modules |
-| R-USING-1/2 | 29-using |
+| R-USING-1/2 | 29-using, await-using-order, disposable-stack |
+| R-REGEX-1/2, R-PROP-4 | regex-engine |
+| R-GLOBAL-1 | 37-global-scope |
+| R-THROW-1 | 38-throw-expressions |
+| R-DECO-1/2 | 39-decorators (compiled only) |
+| R12, R14, R15 | iterator-helpers, set-methods, function-constructor, weak-references, disposable-stack |
 | lexer additions | 02-numeric-separators, 25-radix-literals, 28-raw-assign |
 | eval-only (§5.10, `with`) | 36-eval-only |
 
@@ -856,14 +903,17 @@ Ten defects in the compiler (T2 failures), each fixed with a fixture:
 
 Two defects in the interpreter, a missing `this` binding and the indirect eval scope, were also caught against Node (T1).
 
+Later work (2026-12-23) found three more in the compiler, each fixed with a fixture: a class extending a class that extends `Error` skipped its parent's constructor body; an Annex B block function's var binding was never declared (`annexb-var-binding`); `await using` deferred its first disposal by a job (`await-using-order`).
+
 ---
 
 ## 10. Open obligations
 
 What this document does not establish, so that nothing above is read as more than it is:
 
-1. **The shared parts are tested, not proved.** The front end and the runtime (F1–F3, R1–R11) are shared by both engines, so T2 cannot see their defects. Their evidence is the comparison with Node in §9.
+1. **The shared parts are tested, not proved.** The front end and the runtime (F1–F3, R1–R16) are shared by both engines, so T2 cannot see their defects. Their evidence is the comparison with Node in §9.
 2. **Hand-written, not machine-checked.** A machine-checked proof would need a formal model of ESX, which is out of scope.
 3. **Built-ins (D8).** Each runtime-replaced built-in is argued only through the fixtures that use it. Phase 4 adds a per-built-in coverage list.
-4. **Known small gaps.** EvalDeclarationInstantiation's var / lexical clash (§5.10) and the separate parameter environment of §10.2.11 step 28 (E5) are not implemented. They are deviations D24 and D25.
+4. **Known small gaps.** The separate parameter environment of §10.2.11 step 28 (E5) is not implemented (D25). Unicode property escapes need tables (`CONTRACT.md` §5).
+6. **Decorators.** R16 and R-DECO-1/2 rest on the proposal's README, not on a tc39.es spec text, and the interpreter does not run them, so T2 does not cover them.
 5. **The engine.** JScript is assumed to run ES3 as the probes measured (`CONTRACT.md` §7, assumption 2).

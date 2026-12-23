@@ -1,6 +1,6 @@
 // ESX raw-string assignment ~= (GRAMMAR.md §6.4). 28-raw-assign.ref.js is the reference.
 var path;
-path ~= "C:\Users\ephel\Development";
+path ~= "C:\Users\Public\Documents";
 log(path, path.length);
 
 var text;

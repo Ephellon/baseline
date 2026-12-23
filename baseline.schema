@@ -27,7 +27,7 @@ description: Ground-up rewrite of baseline, the ESX → ES3 transpiler and inter
 > 316 KB April 2026 snapshot (formerly baseline.js): bundled UMD JS library (global/globalThis shim + parser).
 
 * baseline.2026-11-26.js
-> Backup of the Nov 26 2026 build (the Ghetto95/CCR hard-linked copy, never committed), kept before the ground-up rewrite.
+> Backup of the Nov 26 2026 build (the copy deployed to host projects, never committed), kept before the ground-up rewrite.
 
 * .gitattributes
 > Line-ending normalization (text=auto).

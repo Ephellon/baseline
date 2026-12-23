@@ -52,13 +52,13 @@ Flags are ordinary `Directive`s (ECMA-262 §11.2.1 *Directive Prologues*), so a 
 - A leading U+FEFF is skipped. A leading `#!` line (Hashbang, §12.5) is accepted and is not part of the output.
 
 ### 5.2 Punctuators
-ESX adds three punctuators to §12.8:
+ESX adds four punctuators to §12.8:
 
 ```
-OtherPunctuator :: … | |> | .= | ~=
+OtherPunctuator :: … | |> | .= | ~= | @
 ```
 
-None of the three can appear in valid standard code, so adding them changes the meaning of no existing program. A number's own `.` is read first: `1.=2` is `1.` followed by `=`.
+None of them can appear in valid standard code, so adding them changes the meaning of no existing program. `@` starts a decorator (§6.6). A number's own `.` is read first: `1.=2` is `1.` followed by `=`.
 
 `%` serves both as the modulo operator and as the pipe topic (§6.1). The lexer always emits `%`; the parser decides from position. Where an operator is expected, `%` is modulo and `%=` is compound assignment. Where an operand is expected, `%` is a `TopicReference`.
 
@@ -195,14 +195,58 @@ RawDoubleStringCharacter :: SourceCharacter but not one of " or LineTerminator
 RawSingleStringCharacter :: SourceCharacter but not one of ' or LineTerminator
 ```
 
-- **Meaning:** `target ~= "…"` assigns exactly the characters written between the quotes. A backslash is an ordinary character there, so `path ~= "C:\Users\ephel"` stores `C:\Users\ephel`, and `a ~= "hello\nworld"` stores a backslash followed by `n`.
+- **Meaning:** `target ~= "…"` assigns exactly the characters written between the quotes. A backslash is an ordinary character there, so `path ~= "C:\Users\Public"` stores `C:\Users\Public`, and `a ~= "hello\nworld"` stores a backslash followed by `n`.
 - The literal ends at the first matching quote, so a path may end in `\`. To include the quote character, use the other quote style.
 - The right side must be a raw string literal; `a ~= b` is a `SyntaxError`. The target follows the same rules as `.=`.
 - Only the `~=` punctuator makes a string raw. `path = ~"…"` is the ordinary `~` operator applied to an ordinary string, and baseline leaves it alone.
 
-### 6.5 Not in ESX
-- Decorators (`@dec`). The Nov 26 build tokenized `@` and gave it no meaning. It is a `SyntaxError` until it is added here.
-- Any other proposal not listed in this section.
+### 6.5 Throw expressions (`throw-expressions`, tagged `proposals`)
+
+From the TC39 proposal (stage 2), whose primary text is https://tc39.es/proposal-throw-expressions/ (Stage 2 Draft, January 19, 2024):
+
+```
+UnaryExpression[Yield, Await] :
+    …
+    throw UnaryExpression[?Yield, ?Await] [lookahead ∉ ThrowExpressionInvalidPunctuator]
+
+ThrowExpressionInvalidPunctuator :: one of
+    , < > <= >= == != === !== + - * / % ** << >> >>> & | ^ && || ?? = += -= *= /= %= **= <<= >>= >>>= &= |= ^= &&= ||= ??= ?
+
+ExpressionStatement[Yield, Await] :
+    [lookahead ∉ { {, function, async function, class, let [, throw }] Expression[+In, ?Yield, ?Await] ;
+```
+
+- `in` and `instanceof` may not follow the operand either. The proposal's README forbids every binary operator there, but its punctuator set omits the two keyword operators; baseline takes the README's rule, so `throw a in b` must be written `(throw a) in b` or `throw (a in b)`.
+- **Meaning:** evaluate the operand and throw its value, as a `throw` statement does. A statement that starts with `throw` is always a `ThrowStatement`.
+
+### 6.6 Decorators and auto-accessors (`decorators`, tagged `proposals`)
+
+The TC39 Decorators proposal (stage 2.7) with Decorator Metadata (stage 2.7). **Source:** the primary text should be on https://tc39.es/, but on 2026-12-23 https://tc39.es/proposal-decorators/ still served the 2019 draft (element descriptors and hooks) and https://tc39.es/proposal-decorator-metadata/ an empty template. baseline follows the current design in the proposals' READMEs, and where they are silent, the order TypeScript 5 implements. That choice is open for review.
+
+```
+DecoratorList : Decorator | DecoratorList Decorator
+Decorator :
+    @ DecoratorMemberExpression
+    @ DecoratorMemberExpression Arguments
+    @ ( Expression[+In] )
+DecoratorMemberExpression :
+    IdentifierReference
+    DecoratorMemberExpression . IdentifierName
+ClassDeclaration / ClassExpression : DecoratorList? class …    (also before `export`, or after it)
+ClassElement : DecoratorList? MethodDefinition | DecoratorList? static MethodDefinition | DecoratorList? FieldDefinition ; | …
+FieldDefinition : … | accessor [no LineTerminator here] ClassElementName Initializer?
+```
+
+- A constructor or a static block cannot be decorated (`SyntaxError`). `accessor` followed by a line break is a field named `accessor`.
+- **Evaluation:** class decorator expressions before the heritage; each element's decorator expressions before its computed key, in body order.
+- **Application** (at the start of the class's static elements): static methods, getters, setters and auto-accessors; then non-static ones; then static fields; then non-static fields (each group in body order); then the class decorators. An element's decorators apply last to first, each with a fresh context `{ kind, name, static, private, access: { has, get, set }, metadata, addInitializer }`; a private element's name is `"#name"`.
+- **Results:** a method, getter or setter decorator returns a replacement function or `undefined`; a field decorator an initializer `(value) => value'` or `undefined`, the outermost decorator's running first; an accessor decorator `{ get, set, init }` (each a function or absent) or `undefined`; a class decorator a replacement class or `undefined`. Anything else, `null` included, is a `TypeError`.
+- **Initializers** added with `addInitializer`: a non-static method's run at construction before the fields; a static method's right after decoration, before the static fields; a field's or auto-accessor's right after it is defined; the class's after the static fields and blocks, with `this` the final class. Inside the class body the class's own name is the final class; static fields are defined on the original.
+- **Metadata:** one object per decorated class, inheriting the superclass's `Symbol.metadata`, shared by every decorator of the class and set as the final class's `Symbol.metadata`.
+- `accessor x = v` is a getter and setter (on the prototype, or the class when static) over private storage initialized like a field.
+
+### 6.7 Not in ESX
+- Any proposal not listed in this section.
 
 ---
 
@@ -293,6 +337,8 @@ Each syntax feature has a tag. `"ban TAG"` makes that syntax a `SyntaxError` in 
 | `radix-fractions` | *proposal* | fractional `0x` / `0o` / `0b` / `0_` literals (§5.3) |
 | `dot-assign` | *proposal* | `.=` (§6.3) |
 | `raw-assign` | *proposal* | `~=` (§6.4) |
+| `throw-expressions` | *proposal* | `throw` as an expression (§6.5) |
+| `decorators` | *proposal* | `@decorators` and `accessor` (§6.6) |
 
 ---
 
@@ -308,7 +354,7 @@ The printer emits only the ES3 grammar (ECMA-262, 3rd edition, Annex A), and wit
 | Trailing commas and trailing elisions | `[1, 2,]` has length 3, `[,]` has length 2, `{ a: 1, }` is a syntax error | no trailing comma; holes spelled out explicitly |
 | Reserved words as property names | `o.class` and `{ class: 1 }` are syntax errors (`keyword-property-*`) | `o['class']`, `{ 'class': 1 }` |
 | `\v` | read as the letter `v` (`vertical-tab-escape`) | `\x0B` |
-| Comments starting with `@` | conditional compilation runs code inside `/*@…@*/` and `//@…` (`conditional-compilation-*`) | `/* @…`, `// @…`; the magic comments `//@ sourceURL=` and `//@ sourceMappingURL=` become their current form `//# …` instead, since a magic comment's marker must follow `//` or `/*` with no space |
+| Comments starting with `@` | conditional compilation runs code inside `/*@…@*/` and `//@…` (`conditional-compilation-*`) | `/* @…`, `// @…`; the magic comments `//@ sourceURL=` and `//@ sourceMappingURL=` become `//# …` instead, the only form generators may emit (ECMA-426 §11.1.2.1.1), whose marker must follow `//` with no space |
 | String indexing `s[i]` | `undefined` (`string-index`) | `s.charAt(i)` where the string-ness is known |
 | `/[/]/`-style unescaped `/` in a class | accepted by this engine, but not by the ES3 grammar | `/[\/]/` |
 

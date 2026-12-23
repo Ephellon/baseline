@@ -28,7 +28,8 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 ## Writing a fixture
 
 - Put it in `fixtures/<group>/NAME.esx.js`. Groups so far:
-  - `corpus` — `xscript/test.esx.js`, one section per file;
+  - `corpus` — the language, one feature (or one ESX addition) per file;
+  - `builtins` — the runtime's spec'd globals (Iterator, the Set methods, disposable stacks, weak references, `Function`, `RegExp`);
   - `regressions` — every defect found, one file each;
   - `errors` — inputs baseline must reject.
 - Report results with `log(a, b, …)`. Each argument is printed by `harness/describe.js` as one line of ASCII.
@@ -40,12 +41,15 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
   - `// @expect-error SyntaxError` — compiling must throw that error (the program is never run);
   - `// @compile-only` — only check that compiling succeeds and JScript can parse the output;
   - `// @module` — run as a Module from its own path, so relative imports resolve beside it. Node runs it with `vm.SourceTextModule`; the compiled run loads it through `baseline.importModule`, and the evaluated run through `baseline.eval(source, { use: ['module'], path })`. Put the files it imports in a subfolder with the extension `.mod.js`, so they are not taken for fixtures;
-  - `// @eval-only` — run under `baseline.eval` only, for what compiled code refuses (`CONTRACT.md` §5: `with`, direct eval).
+  - `// @eval-only` — run under `baseline.eval` only, for what compiled code refuses (`CONTRACT.md` §5: `with`, direct eval);
+  - `// @compiled-only` — run compiled only, for what `baseline.eval` refuses (`CONTRACT.md` §5: decorators, auto-accessors);
+  - `// @wrapped` — the compiled run evaluates the output inside a function, as a REPL helper or script loader might (`"use global-scope"`).
+- A directive is a plain comment with a space after `//`, so it is never a magic comment: those (`//#`, `//@`) put their marker right after the `//` (ECMA-426 §11.1.2.1.1).
 
 ## Probes
 
 `probes/` measures JScript itself rather than baseline:
-- `jscript-quirks.js` — where JScript differs from the spec (41 checks, among them `eval-scope`: eval runs in its caller's scope even when called indirectly; Node confirms the expected column);
+- `jscript-quirks.js` — where JScript differs from the spec (43 checks, among them `eval-scope`: eval runs in its caller's scope even when called indirectly; `eval-function-expression`: eval completes `(function() {})` with undefined; Node confirms the expected column);
 - `accessor-cost.js`, `com-guard.js` — how COM objects react to the property layer's check, and what the check costs.
 
 Run each with `cscript //nologo tests\probes\NAME.js`. `CONTRACT.md` and `GRAMMAR.md` cite them by check name.

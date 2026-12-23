@@ -9529,7 +9529,7 @@
     Lowerer.prototype.memberRead = function(object /*:object*/, key /*:any*/, computed /*:boolean*/) /*:object*/ {
         var target, value, keyTemp = null, access, native, result;
 
-        // R-PROP-3: JScript's RegExp.prototype holds global, ignoreCase,
+        // R-PROP-4: JScript's RegExp.prototype holds global, ignoreCase,
         // multiline and source read-only, so an engine RegExp cannot have them
         // as properties; a read of those names asks the runtime.
         if(!computed && own(REGEX_FIELDS, key))
@@ -11588,9 +11588,10 @@
      * Prints every comment that starts before `offset` and has not been printed,
      * each on its own source line where possible. A comment starting with '@'
      * could run under JScript's conditional compilation, so it is changed: the
-     * magic comments `//@ sourceURL=` and `//@ sourceMappingURL=` take their
-     * current form `//#`, which must also follow the `//` or `/*` with no space
-     * between; any other gets a space after the `//` or `/*`.
+     * magic comments `//@ sourceURL=` and `//@ sourceMappingURL=` take the
+     * `//#` form generators must emit (ECMA-426 §11.1, §11.1.2.1.1), whose
+     * marker follows the `//` with no space; any other gets a space after the
+     * `//` or `/*`.
      */
     Printer.prototype.flushComments = function(offset /*:number*/) /*:void*/ {
         var comment, text;
@@ -12901,7 +12902,7 @@
         if(base == null)
             throw new TypeError("Cannot read properties of " + base + " (reading '" + key + "')");
 
-        // An engine RegExp's flags and source (R-PROP-3, runtime.regexField).
+        // An engine RegExp's flags and source (R-PROP-4, runtime.regexField).
         if(own(REGEX_FIELDS, key))
             return runtime.regexField(base, key);
 
@@ -21992,7 +21993,7 @@
 
     /*
      * runtime.regexField
-     * R-PROP-3: global, ignoreCase, multiline or source of any value. JScript's
+     * R-PROP-4: global, ignoreCase, multiline or source of any value. JScript's
      * RegExp.prototype has them as read-only properties, which no object that
      * inherits it can shadow, so an engine RegExp answers from its state; any
      * other value is read through the property layer. (Native code reading them
@@ -23643,7 +23644,7 @@
 
     /*
      * runtime.wait
-     * A synchronous await for hosts that need one (WSH scripts, polyfills.js
+     * A synchronous await for hosts that need one (WSH scripts, script loaders
      * await()): runs the event loop until `value` settles, then returns its
      * result or throws its reason. A value that is not a thenable comes back as
      * it is. Not a spec'd function. A promise nothing can settle any more (no

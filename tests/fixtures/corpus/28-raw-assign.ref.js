@@ -1,6 +1,6 @@
 // Reference for 28-raw-assign.esx.js in standard JS: every backslash is doubled.
 var path;
-path = "C:\\Users\\ephel\\Development";
+path = "C:\\Users\\Public\\Documents";
 log(path, path.length);
 
 var text;
