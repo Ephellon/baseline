@@ -17866,9 +17866,22 @@
         return value;
     };
 
+    var StringValueOf = String.prototype.valueOf;
+
+    /*
+     * stringData
+     * The text of a String object, whose indices the spec makes its characters
+     * (§10.4.3 String exotic objects) but JScript does not expose; null for any
+     * other value.
+     */
+    function stringData(object /*:any*/) /*:?string*/ {
+        return object instanceof String ? StringValueOf.call(object) : null;
+    }
+
     /*
      * runtime.get
-     * [[Get]] through the property layer, for runtime code.
+     * [[Get]] through the property layer, for runtime code. A String object's
+     * indices read its characters.
      */
     function layerGet(object /*:any*/, key /*:string*/) /*:any*/ {
         var value;
@@ -17886,6 +17899,9 @@
         }
 
         value = object[key];
+
+        if(value === void null && stringData(object) != null)
+            value = runtime.stringIndex(stringData(object), key);
 
         return value instanceof Accessor ? value.read(object) : value;
     }
@@ -17972,13 +17988,18 @@
      * An object's own enumerable string keys in spec order (§10.1.11.1
      * OrdinaryOwnPropertyKeys): array indices ascending, then the rest in
      * insertion order — JScript enumerates in insertion order (CONTRACT.md D10).
+     * A String object's character indices come first (§10.4.3.3).
      */
     function ownKeys(object /*:object*/) /*:Array*/ {
         var indices = []
-            , names   = [];
+            , names   = []
+            , text    = stringData(object);
+
+        for(var index = 0; text != null && index < text.length; ++index)
+            indices.push(index);
 
         for(var key in object) {
-            if(!own(object, key) || !isEnumerable(object, key))
+            if(!own(object, key) || !isEnumerable(object, key) || (text != null && /^(0|[1-9][0-9]*)$/.test(key) && +key < text.length))
                 continue;
 
             if(/^(0|[1-9][0-9]*)$/.test(key) && +key < 4294967295)
@@ -18057,11 +18078,22 @@
      * runtime.copyData
      * CopyDataProperties (§7.3.25) for object spread and rest: own enumerable
      * keys (Symbols included), values read through getters. `excluded` lists keys
-     * to skip.
+     * to skip. With `assign`, each key is stored by [[Set]] instead, as
+     * Object.assign does (§20.1.2.1): a setter on the target runs, and a
+     * getter-only accessor throws.
      */
-    runtime.copyData = function(target /*:object*/, source /*:any*/, excluded /*:?Array*/) /*:object*/ {
+    runtime.copyData = function(target /*:object*/, source /*:any*/, excluded /*:?Array*/, assign /*:?boolean*/) /*:object*/ {
         var skip = {}
             , keys, index;
+
+        function store(key /*:string*/, value /*:any*/) /*:void*/ {
+            var current = assign ? target[key] : null;
+
+            if(current instanceof Accessor)
+                current.write(target, value, true);
+            else
+                target[key] = value;
+        }
 
         if(source == null)
             return target;
@@ -18073,7 +18105,7 @@
         if(typeof source === 'string') {
             for(index = 0; index < source.length; ++index)
                 if(!own(skip, '$' + index))
-                    target[String(index)] = source.charAt(index);
+                    store(String(index), source.charAt(index));
 
             return target;
         }
@@ -18085,12 +18117,12 @@
 
         for(index = 0; index < keys.length; ++index)
             if(!own(skip, '$' + keys[index]))
-                target[keys[index]] = layerGet(source, keys[index]);
+                store(keys[index], layerGet(source, keys[index]));
 
         // Symbol-keyed properties are hidden from ownKeys but still copied.
         for(var key in source)
             if(own(source, key) && key.slice(0, 5) === '\x01sym\x01' && !own(skip, '$' + key) && isSymbolEnumerable(source, key))
-                target[key] = layerGet(source, key);
+                store(key, layerGet(source, key));
 
         return target;
     };
@@ -20634,7 +20666,9 @@
     }
 
     function hasElement(object /*:any*/, index /*:number*/) /*:boolean*/ {
-        return typeof object === 'string' ? index < object.length : String(index) in object;
+        var text = typeof object === 'string' ? object : stringData(object);
+
+        return (text != null && index < text.length) || (typeof object !== 'string' && String(index) in object);
     }
 
     /*
@@ -21005,21 +21039,36 @@
         return out;
     });
 
-    install(Object, 'assign', function(target /*:any*/) /*:object*/ {
+    install(Object, 'assign', function(target /*:any*/, source /*:any*/) /*:object*/ {
         var to = toObject(target, "Object.assign");
 
         for(var index = 1; index < arguments.length; ++index)
-            runtime.copyData(to, arguments[index], null);
+            runtime.copyData(to, arguments[index], null, true);
 
         return to;
     });
 
     install(Object, 'fromEntries', function(iterable /*:any*/) /*:object*/ {
         var out    = {}
-            , record = runtime.iterator(iterable);
+            , record = runtime.iterator(iterable)
+            , key, value;
 
-        while(record.step())
-            out[runtime.toKey(layerGet(record.value, '0'))] = layerGet(record.value, '1');
+        // AddEntriesFromIterable (§24.1.1.2): an entry must be an object, its
+        // "0" and "1" are read before the key is converted, and the iterator is
+        // closed before any error leaves.
+        while(record.step()) {
+            try {
+                if(!isObject(record.value))
+                    throw new TypeError("Object.fromEntries: an entry is not an object");
+
+                key   = layerGet(record.value, '0');
+                value = layerGet(record.value, '1');
+                out[runtime.toKey(key)] = value;
+            } catch(error) {
+                record.abort();
+                throw error;
+            }
+        }
 
         return out;
     });
@@ -23845,43 +23894,228 @@
         return x < 0 ? Math.ceil(x) : Math.floor(x);
     });
     install(Math, 'sign', function(x) { x = +x; return x > 0 ? 1 : x < 0 ? -1 : x; });
-    install(Math, 'cbrt', function(x) { x = +x; return x < 0 ? -Math.pow(-x, 1 / 3) : Math.pow(x, 1 / 3); });
-    install(Math, 'log2', function(x) { return Math.log(x) / Math.LN2; });
-    install(Math, 'log10', function(x) { return Math.log(x) / Math.LN10; });
-    install(Math, 'log1p', function(x) { x = +x; return Math.abs(x) < 1e-5 ? x - x * x / 2 + x * x * x / 3 : Math.log(1 + x); });
-    install(Math, 'expm1', function(x) { x = +x; return Math.abs(x) < 1e-5 ? x + x * x / 2 + x * x * x / 6 : Math.exp(x) - 1; });
-    install(Math, 'hypot', function() { var sum = 0; for(var index = 0; index < arguments.length; ++index) sum += arguments[index] * arguments[index]; return Math.sqrt(sum); });
+    // The Math functions below may approximate (§21.3.2), but each keeps the
+    // exact cases its section lists (the sign of zero, the infinities), the
+    // logarithms are exact on exact powers, and near zero log1p, expm1, sinh
+    // and tanh avoid the cancellation of the direct formulas.
+
+    /*
+     * expm1 / log1p
+     * e^x - 1 and ln(1 + x), accurate for small x by Kahan's correction: the
+     * rounding error of u = e^x (or u = 1 + x) is divided back out.
+     */
+    function expm1(x /*:number*/) /*:number*/ {
+        var u = Math.exp(x);
+
+        // u rounds to 1 for ±0 (keeping its sign) and wherever e^x - 1 rounds to x.
+        if(u === 1)
+            return x;
+
+        if(u === Infinity || u - 1 === -1)
+            return u - 1;
+
+        return (u - 1) * (x / Math.log(u));
+    }
+
+    function log1p(x /*:number*/) /*:number*/ {
+        var u = 1 + x;
+
+        if(u === 1 || x === Infinity)
+            return x;
+
+        return Math.log(u) * (x / (u - 1));
+    }
+
+    /*
+     * exactPower
+     * Whether `x` is exactly base^n. Powers of 10 up to 10^22 are built by
+     * multiplying, which is exact; powers of 2 are exact in Math.pow.
+     */
+    function exactPower(x /*:number*/, base /*:number*/, n /*:number*/) /*:boolean*/ {
+        var power = 1;
+
+        if(base === 2)
+            return Math.pow(2, n) === x;
+
+        if(n !== n || Math.abs(n) > 22)
+            return false;
+
+        for(var index = 0; index < Math.abs(n); ++index)
+            power *= base;
+
+        return n < 0 ? 1 / power === x : power === x;
+    }
+
+    /*
+     * hyperbolicGrowth
+     * e^|x| / 2 for |x| > 21, where e^-|x| is below half an ulp of it: halving
+     * the exponent first keeps it finite up to where the result itself
+     * overflows (sinh(710) is finite, e^710 is not).
+     */
+    function hyperbolicGrowth(size /*:number*/) /*:number*/ {
+        var half;
+
+        if(size < 709)
+            return Math.exp(size) / 2;
+
+        half = Math.exp(size / 2);
+
+        return half * (half / 2);
+    }
+
+    install(Math, 'cbrt', function(x) {
+        var size = Math.abs(x = +x)
+            , root;
+
+        if(x !== x || x === 0 || size === Infinity)
+            return x;
+
+        // One Newton step on root^3 = size corrects Math.pow's error, so exact
+        // cubes come out exact; size / root^2 cannot overflow as root^3 could.
+        root = Math.pow(size, 1 / 3);
+        root = root - (root - size / (root * root)) / 3;
+
+        return x < 0 ? -root : root;
+    });
+    install(Math, 'log2', function(x) {
+        var raw = Math.log(x = +x) / Math.LN2;
+
+        return exactPower(x, 2, Math.round(raw)) ? Math.round(raw) : raw;
+    });
+    install(Math, 'log10', function(x) {
+        var raw = Math.log(x = +x) / Math.LN10;
+
+        return exactPower(x, 10, Math.round(raw)) ? Math.round(raw) : raw;
+    });
+    install(Math, 'log1p', function(x) { return log1p(+x); });
+    install(Math, 'expm1', function(x) { return expm1(+x); });
+    install(Math, 'hypot', function(value1, value2) {
+        var values    = []
+            , largest   = 0
+            , sum       = 0
+            , notNumber = false;
+
+        // Every argument is converted before any is examined (§21.3.2.18 step 2);
+        // an infinity wins over NaN, and scaling by the largest keeps the squares finite.
+        for(var index = 0; index < arguments.length; ++index)
+            values.push(toNumber(arguments[index]));
+
+        for(index = 0; index < values.length; ++index) {
+            if(Math.abs(values[index]) === Infinity)
+                return Infinity;
+
+            if(values[index] !== values[index])
+                notNumber = true;
+            else
+                largest = Math.max(largest, Math.abs(values[index]));
+        }
+
+        if(notNumber)
+            return NaN;
+
+        if(largest === 0)
+            return 0;
+
+        for(index = 0; index < values.length; ++index)
+            sum += (values[index] / largest) * (values[index] / largest);
+
+        return largest * Math.sqrt(sum);
+    });
     install(Math, 'clz32', function(x) { x = x >>> 0; for(var bits = 0; bits < 32 && !(x & 0x80000000); ++bits) x <<= 1; return bits; });
     install(Math, 'imul', multiply32);
-    install(Math, 'sinh', function(x) { return (Math.exp(x) - Math.exp(-x)) / 2; });
-    install(Math, 'cosh', function(x) { return (Math.exp(x) + Math.exp(-x)) / 2; });
-    install(Math, 'tanh', function(x) { var a = Math.exp(+x), b = Math.exp(-x); return a === Infinity ? 1 : b === Infinity ? -1 : (a - b) / (a + b); });
+    install(Math, 'sinh', function(x) {
+        var size = Math.abs(x = +x)
+            , grown;
+
+        if(x !== x || x === 0)
+            return x;
+
+        // sinh |x| = (E + E / (E + 1)) / 2 with E = e^|x| - 1.
+        if(size > 21) {
+            grown = hyperbolicGrowth(size);
+        } else {
+            grown = expm1(size);
+            grown = (grown + grown / (grown + 1)) / 2;
+        }
+
+        return x < 0 ? -grown : grown;
+    });
+    install(Math, 'cosh', function(x) {
+        var size = Math.abs(+x);
+
+        return size > 21 ? hyperbolicGrowth(size) : (Math.exp(size) + Math.exp(-size)) / 2;
+    });
+    install(Math, 'tanh', function(x) {
+        var size = Math.abs(x = +x)
+            , grown;
+
+        if(x !== x || x === 0)
+            return x;
+
+        // tanh |x| = E / (E + 2) with E = e^(2|x|) - 1; beyond 22 it rounds to 1.
+        if(size > 22) {
+            grown = 1;
+        } else {
+            grown = expm1(2 * size);
+            grown = grown / (grown + 2);
+        }
+
+        return x < 0 ? -grown : grown;
+    });
 
     install(Date, 'now', function() { return +new Date; });
 
+    var boundMakers = [];
+
+    /*
+     * boundMaker
+     * A function that wraps `call` in a function of `count` formal parameters.
+     * JScript gives a function the length of its formal parameter list and lets
+     * nothing change it, so a bound function's length (§20.2.3.2 step 5) has to
+     * be built in; makers are kept per count.
+     */
+    function boundMaker(count /*:number*/) /*:function*/ {
+        var names = [];
+
+        if(boundMakers[count] == null) {
+            for(var index = 0; index < count; ++index)
+                names.push('a' + index);
+
+            boundMakers[count] = new NativeFunction('call', 'return function(' + names.join(', ') + ') { return call(this, arguments); };');
+        }
+
+        return boundMakers[count];
+    }
+
     // Function.prototype.bind (§20.2.3.2): a bound function constructs like the
-    // target when called with `new`.
+    // target when called with `new`, and is named "bound " + the target's name,
+    // with the target's length less the bound arguments.
     install(Function.prototype, 'bind', function(self /*:any*/) /*:function*/ {
         var target = callable(this, "Function.prototype.bind")
             , bound  = []
+            , length = layerGet(target, 'length')
+            , name   = layerGet(target, 'name')
             , result;
 
         for(var index = 1; index < arguments.length; ++index)
             bound.push(arguments[index]);
 
-        result = function() {
+        length = typeof length === 'number' && isFinite(length) ? Math.max(0, toInteger(length) - bound.length) : 0;
+
+        result = boundMaker(length)(function(receiver /*:any*/, given /*:object*/) /*:any*/ {
             var args = bound.slice(0);
 
-            for(var item = 0; item < arguments.length; ++item)
-                args.push(arguments[item]);
+            for(var item = 0; item < given.length; ++item)
+                args.push(given[item]);
 
-            if(this instanceof result)
+            if(receiver instanceof result)
                 return runtime.construct(target, args);
 
             return functionApply.call(target, self, args);
-        };
+        });
 
         result.prototype = target.prototype;
+        runtime.named(result, typeof name === 'string' ? name : '', 'bound');
 
         return result;
     });
@@ -26762,18 +26996,30 @@
     });
 
     install(Math, 'asinh', function(x) {
-        x = +x;
+        var size = Math.abs(x = +x)
+            , result;
 
-        if(x === 0 || x !== x || !isFinite(x))
+        if(x === 0 || x !== x || size === Infinity)
             return x;
 
-        return x < 0 ? -Math.asinh(-x) : x > 268435456 ? Math.log(x) + Math.LN2 : Math.log(x + Math.sqrt(x * x + 1));
+        // asinh a = log1p(a + a^2 / (1 + sqrt(1 + a^2))), which stays accurate
+        // near 0 where log(a + sqrt(a^2 + 1)) loses every digit.
+        result = size > 268435456 ? Math.log(size) + Math.LN2 : log1p(size + size * size / (1 + Math.sqrt(1 + size * size)));
+
+        return x < 0 ? -result : result;
     });
 
     install(Math, 'atanh', function(x) {
-        x = +x;
+        var size = Math.abs(x = +x)
+            , result;
 
-        return x === 0 ? x : 0.5 * Math.log((1 + x) / (1 - x));
+        if(x === 0 || x !== x)
+            return x;
+
+        // atanh a = log1p(2a / (1 - a)) / 2, accurate near 0 for the same reason.
+        result = size > 1 ? NaN : size === 1 ? Infinity : log1p(2 * size / (1 - size)) / 2;
+
+        return x < 0 ? -result : result;
     });
 
     function roundBinary(x /*:number*/, mantissa /*:number*/, minExponent /*:number*/, max /*:number*/) /*:number*/ {

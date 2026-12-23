@@ -2,7 +2,7 @@
 // (§7.1.13) with StringToBigInt (§7.1.14) for everything else.
 
 const show = (value) => typeof value + ':' + String(value);
-const strings = ['', '   ', '12', ' 12 ', '+5', '-5', '-0', '+0', '007', '-007', '0x1f', '0X1F', '0o17', '0O17', '0b101', '0B101', '  42  ', '\t\n9\r', '123456789012345678901234567890'];
+const strings = ['', '   ', '12', ' 12 ', '+5', '-5', '-0', '+0', '007', '-007', '0x1f', '0X1F', '0o17', '0O17', '0b101', '0B101', '\u00a0 42 \u2028', '\t\n9\r', '123456789012345678901234567890'];
 
 log(strings.map((text) => show(BigInt(text))).join());
 log(BigInt('-0') === BigInt(0), BigInt('-000') === 0n, BigInt('0x10') === 16n);

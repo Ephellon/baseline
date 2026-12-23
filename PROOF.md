@@ -848,14 +848,16 @@ Before this document was written, it found one reachable `InternalError`: top-le
 
 - **Fixtures** (`node tests/run.js`):
   - `corpus/`: one per feature, plus combinations, control flow, advanced generators, async iteration, advanced classes, modules across files, function names, the eval-only features, `"use global-scope"`, throw expressions and decorators;
-  - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels, `JSON`, `Reflect` and the smaller members, `normalize`, `BigInt.asIntN` / `asUintN`, `Number.prototype.toString(radix)`, `toFixed` / `toExponential` / `toPrecision`;
+  - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels, `JSON`, `Reflect` and the smaller members, `normalize`, `BigInt.asIntN` / `asUintN`, `Number.prototype.toString(radix)`, `toFixed` / `toExponential` / `toPrecision`, and the members no other fixture reached: Array, String, Number and Math, Object and Reflect, the keyed collections, Promise and the timers;
   - `regressions/`, one per defect found;
   - `errors/`.
-- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **164/164 PASS**.
+- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **176/176 PASS**.
 - **Parser checks:** `parse-check` 369/0 (33 skipped), `pattern-check` 79/0, `lex-check` over `baseline.js` and every fixture.
 - **Printer:** `roundtrip-check` re-prints ES3 sources.
-- **Internal errors:** `internal-check` 494/0.
+- **Internal errors:** `internal-check` 500/0.
+- **Built-in coverage:** `coverage.js` writes `COVERAGE.md`. Each of the 270 functions and accessors the runtime installs is called by a passing fixture in both modes, counting only the program's own calls (none made while the compiler runs or the harness logs). Each of the 33 data properties holds the value Node's has.
 - **Normalization:** `normalize-check.js`, every code point in all four forms and 200 000 random sequences against Node, 0 failures.
+- **Math:** `math-check.js`, the installed Math functions against Node's: the exact cases bit for bit, exact powers and cubes, and 200 000 random inputs each, all within 3 ulps.
 - **Probes:** `jscript-quirks.js` (43 checks, including `eval-scope`, `eval-function-expression` and `error-to-string`), `reserved-words.js`, `numbers.js`, `com-guard.js`, `accessor-cost.js`.
 
 ### 9.2 Which fixtures exercise which rules
@@ -890,6 +892,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-DECO-1/2 | 39-decorators |
 | R12, R14, R15 | iterator-helpers, set-methods, function-constructor, weak-references, disposable-stack |
 | R17 | normalize, and `normalize-check.js` |
+| each installed built-in (D8) | the fixtures `COVERAGE.md` lists beside it |
 | lexer additions | 02-numeric-separators, 25-radix-literals, 28-raw-assign |
 | eval-only (§5.10, `with`) | 36-eval-only |
 
@@ -911,6 +914,20 @@ Two defects in the interpreter, a missing `this` binding and the indirect eval s
 
 Later work (2026-12-23) found three more in the compiler, each fixed with a fixture: a class extending a class that extends `Error` skipped its parent's constructor body; an Annex B block function's var binding was never declared (`annexb-var-binding`); `await using` deferred its first disposal by a job (`await-using-order`). A review of the runtime found one in a built-in shared by both engines: `BigInt()` read strings with JScript's `\s` and a bare optional minus, so it refused `0x` / `0o` / `0b` and `+` forms, made a separate `-0n`, and threw `SyntaxError` where ToBigInt throws `TypeError` (`bigint-conversion`). The same review found JScript's radix `toString` writing large values with a parenthesized exponent; the runtime now uses V8's algorithm (`number-radix`), which agreed with V8 on 100 000 random doubles and radices, and under cscript on all 2 914 non-decimal cases of a 3 000-case sample (radix 10 stays native; CONTRACT.md §6 explains its last digit). It also found JScript's `toFixed`, `toExponential` and `toPrecision` rounding a 17-digit approximation instead of the exact value, wrong in 387 of 4 000 random cases; the runtime's versions expand the exact value (`number-format`) and agreed with V8 on 200 000 random cases in a vm and on all 4 000 under cscript.
 
+Writing the coverage list (2026-12-23) found 96 installed built-ins that no fixture called. The fixtures written for them found these defects, all in the shared runtime and all now fixed:
+- **String objects.** A String object's characters were invisible to `Object.keys` / `values` / `entries`, spread and `String.raw`, because JScript gives it no index properties. The runtime's reads and key lists now treat it as the spec's String exotic object (`object-members`, `string-methods`). Compiled code's own reads still do not (D29).
+- **`Object.assign`** stored each value directly, so a setter on the target never ran.
+- **`Object.fromEntries`** accepted an entry that is not an object, read the key before the value, and left the iterator open on an error.
+- **`Function.prototype.bind`** gave its result no `name` (`"bound f"`) and a `length` of 0.
+- **Math.** These failed at the cases §21.3.2 makes exact, or lost all accuracy where their formulas cancel (`number-math`):
+  - `log10(1000)` was 2.9999999999999995, and `cbrt(64)` was 3.9999999999999995;
+  - `cbrt`, `expm1`, `sinh` and `tanh` dropped the sign of `-0`;
+  - `hypot` overflowed and underflowed, ranked NaN above an infinity, and had `length` 0;
+  - `sinh` and `cosh` overflowed early (`sinh(710)` is finite);
+  - `sinh`, `tanh`, `asinh` and `atanh` were inaccurate near 0 (`asinh(1e-300)` was 0).
+
+  `math-check.js` now holds them to Node's results.
+
 ---
 
 ## 10. Open obligations
@@ -919,6 +936,6 @@ What this document does not establish, so that nothing above is read as more tha
 
 1. **The shared parts are tested, not proved.** The front end and the runtime (F1–F3, R1–R17) are shared by both engines, so T2 cannot see their defects. Their evidence is the comparison with Node in §9.
 2. **Hand-written, not machine-checked.** A machine-checked proof would need a formal model of ESX, which is out of scope.
-3. **Built-ins (D8).** Each runtime-replaced built-in is argued only through the fixtures that use it. A per-built-in coverage list, mapping each one to its evidence, is the next planned work.
+3. **Built-ins (D8).** `COVERAGE.md` maps every built-in the runtime installs to its evidence: the passing fixtures that call it, in both modes, and the checks that go further (`normalize-check.js`, `math-check.js`). A row shows that the built-in ran inside a correct program, not that every input gives the right result. Built-ins JScript provides itself are not listed; their known defects are repaired (`jscript-quirks.js`) or stated (D12, D29).
 4. **Known small gap.** In compiled code a body var that repeats a parameter's name is the parameter itself, not the copy §10.2.11 step 28 makes (D25); `baseline.eval` has the copy (E5).
 5. **The engine.** JScript is assumed to run ES3 as the probes measured (`CONTRACT.md` §7, assumption 2).

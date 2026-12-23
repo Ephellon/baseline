@@ -73,6 +73,19 @@ var log = makeLog(function(line /*:string*/) {
     WScript.Echo(line);
 });
 
+hostCode = readText(hostFixture);
+
+// The directives are read before anything is loaded, so the host's own string
+// and regex calls stay JScript's rather than the build's
+// (tests/tools/coverage.js counts the build's calls).
+var hostHead      = hostCode.split(/\r?\n/).slice(0, 5).join('\n')
+    , hostWrapped = /^\/\/ @wrapped/m.test(hostHead);
+
+// A `// @module` fixture runs as a Module from its own path, so its relative
+// imports resolve beside it: compiled through the runtime's loader, or
+// interpreted with the path passed along.
+var hostModule = /^\/\/ @module/m.test(hostHead);
+
 for(var hostIndex = 0; hostIndex < hostPreloads.length; ++hostIndex)
     eval(readText(hostPreloads[hostIndex]));
 
@@ -81,13 +94,6 @@ for(var hostIndex = 0; hostIndex < hostPreloads.length; ++hostIndex)
 var hostNativeFunction = Function;
 
 eval(readText(hostBaseline));
-
-hostCode = readText(hostFixture);
-
-// A `// @module` fixture runs as a Module from its own path, so its relative
-// imports resolve beside it: compiled through the runtime's loader, or
-// interpreted with the path passed along.
-var hostModule = /^\/\/ @module/m.test(hostCode.split(/\r?\n/).slice(0, 5).join('\n'));
 
 if(hostMode === 'eval') {
     if(typeof baseline.eval != 'function') {
@@ -142,7 +148,7 @@ if(hostMode === 'eval') {
     // as a REPL helper or script loader might, so its declarations are that function's
     // unless "use global-scope" makes them global.
     try {
-        if(/^\/\/ @wrapped/m.test(readText(hostFixture).split(/\r?\n/).slice(0, 5).join('\n')))
+        if(hostWrapped)
             (function() { eval(hostCode); })();
         else
             eval(hostCode);

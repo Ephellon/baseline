@@ -10,6 +10,8 @@
 //   --jobs=N           processes run at once (default: 4)
 //   --timeout=SECONDS  per-process limit under cscript (default: 30)
 //   --report=FILE      also write the results as a Markdown table
+//   --coverage=DIR     for an instrumented build (tests/tools/coverage.js): each
+//                      JScript run lists the built-ins it calls in a file in DIR
 //
 // Fixture conventions (see tests/README.md):
 //   NAME.esx.js        the program; it reports what it sees with log(...)
@@ -52,6 +54,7 @@ function readOptions(argv) {
         , jobs: '4'
         , timeout: '30'
         , report: ''
+        , coverage: ''
     };
 
     for(const argument of argv) {
@@ -70,6 +73,7 @@ function readOptions(argv) {
     options.modes    = options.modes.split(',');
     options.jobs     = Math.max(1, parseInt(options.jobs, 10));
     options.timeout  = Math.max(1, parseInt(options.timeout, 10));
+    options.coverage = options.coverage ? path.resolve(options.coverage) : '';
 
     return options;
 }
@@ -119,9 +123,9 @@ function findFixtures(filter) {
  * Spawns a process and resolves with its stdout lines, killing it if it outlives
  * the limit (cscript's own //T limit normally fires first).
  */
-function run(command, args, limitSeconds) {
+function run(command, args, limitSeconds, env = process.env) {
     return new Promise((resolve) => {
-        const child = spawn(command, args, { windowsHide: true });
+        const child = spawn(command, args, { windowsHide: true, env });
         let   out   = '';
         let   timedOut = false;
 
@@ -223,7 +227,10 @@ async function main() {
                 const expected = (fixture.compileOnly || fixture.expectError)
                     ? []
                     : await run(process.execPath, (fixture.module ? ['--experimental-vm-modules', '--no-warnings'] : []).concat([NODE_HOST, fixture.reference]), options.timeout);
-                const actual   = await run('cscript', ['//nologo', `//T:${options.timeout}`, WSH_HOST, wshMode, options.baseline, options.preload, fixture.file], options.timeout);
+                const env      = options.coverage
+                    ? { ...process.env, BL_COVERAGE_FILE: path.join(options.coverage, `${fixture.name.replace(/\//g, '~')}.${mode}.txt`) }
+                    : process.env;
+                const actual   = await run('cscript', ['//nologo', `//T:${options.timeout}`, WSH_HOST, wshMode, options.baseline, options.preload, fixture.file], options.timeout, env);
                 const verdict  = (expected.length && expected[expected.length - 1] !== '@@done' && !expected[expected.length - 1].startsWith('@@uncaught'))
                     ? { status: 'REF-ERROR', detail: expected.join(' | ') }
                     : compare(fixture, expected, actual);
