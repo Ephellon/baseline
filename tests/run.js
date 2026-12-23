@@ -17,6 +17,8 @@
 //                      ESX syntax no engine has (pipe, radix-36 literals)
 //   // @expect-error NAME   first-line directive: compiling must throw NAME
 //   // @compile-only        first-line directive: only check the output parses
+//   // @module              first-line directive: run as a Module from its file,
+//                           so relative imports resolve beside it
 //
 // Exit code: 0 when every result is PASS or SKIP, 1 otherwise.
 
@@ -98,6 +100,7 @@ function findFixtures(filter) {
                 , name: path.relative(FIXTURES, file).replace(/\\/g, '/').replace(/\.esx\.js$/, '')
                 , expectError: expect ? expect[1] : null
                 , compileOnly: /^\/\/ @compile-only/m.test(head)
+                , module: /^\/\/ @module/m.test(head)
                 , reference: fs.existsSync(reference) ? reference : file
             };
         });
@@ -209,7 +212,7 @@ async function main() {
                 const wshMode  = mode;
                 const expected = (fixture.compileOnly || fixture.expectError)
                     ? []
-                    : await run(process.execPath, [NODE_HOST, fixture.reference], options.timeout);
+                    : await run(process.execPath, (fixture.module ? ['--experimental-vm-modules', '--no-warnings'] : []).concat([NODE_HOST, fixture.reference]), options.timeout);
                 const actual   = await run('cscript', ['//nologo', `//T:${options.timeout}`, WSH_HOST, wshMode, options.baseline, options.preload, fixture.file], options.timeout);
                 const verdict  = (expected.length && expected[expected.length - 1] !== '@@done' && !expected[expected.length - 1].startsWith('@@uncaught'))
                     ? { status: 'REF-ERROR', detail: expected.join(' | ') }

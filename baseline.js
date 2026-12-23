@@ -7762,6 +7762,13 @@
         fn.strict = !!program.strict;
         this.prepareScope(program.scope);
         this.enterFunctionBody(program.scope, body, program.body);
+
+        // Imports are bound before any code is lowered, so a function declared
+        // above an import reads it through its namespace (§16.2.1.6.4).
+        for(var item = 0; item < program.body.length; ++item)
+            if(program.body[item].type === 'ImportDeclaration')
+                this.moduleStatement(program.body[item], body);
+
         this.statements(program.body, body);
         prelude = [esDeclarator(this.prefix, esId('baseline'))];
         prelude.push(esDeclarator(this.prefix + 'A', esMember(esId(this.prefix), 'Accessor')));
@@ -8120,9 +8127,11 @@
             return true;
 
         // Inside a closure: safe only when no function on the way from the read up
-        // to the binding's function is a hoisted declaration created earlier.
+        // to the binding's function is a hoisted declaration created earlier. A
+        // declaration is created where the scope holding it starts, so it can be
+        // called before a later binding is initialized.
         for(var scope = readScope.fn; scope != null && scope !== binding.scope.fn; scope = scope.parent != null ? scope.parent.fn : null) {
-            if(scope.node.type === 'FunctionDeclaration' && scope.node.start < declared)
+            if(scope.node.type === 'FunctionDeclaration' && (scope.parent == null || scope.parent.node.start == null || scope.parent.node.start < declared))
                 return true;
 
             if(scope.node.type === 'FunctionDeclaration' && (scope.parent == null || scope.parent.loop))
@@ -8263,7 +8272,10 @@
                 throw inputError(UnsupportedError, "'with' is not supported: name lookup through it would bypass the property layer (CONTRACT.md §5)", this.source, node.start, node.line, node.column);
             } break;
 
-            case 'ImportDeclaration':
+            case 'ImportDeclaration': {
+                // Bound by lowerProgram before anything else (bindImports).
+            } break;
+
             case 'ExportNamedDeclaration':
             case 'ExportDefaultDeclaration':
             case 'ExportAllDeclaration': {
@@ -8932,8 +8944,10 @@
         if(node.body.type === 'BlockStatement') {
             this.enterFunctionBody(scope, body, node.body.body);
 
+            // Declarations at the top of a function stay where they are
+            // (functionDeclaration, R-FN-1); only a block's are hoisted.
             var self = this
-                , list = this.withoutHoisted(node.body.body);
+                , list = node.body.body;
 
             body.push.apply(body, this.usingBlock(list, function() {
                 var inner = [];
@@ -9247,7 +9261,8 @@
             return esAssign(esId(id.name), value);
         }
 
-        if(!declaring && (binding.kind === 'const' || binding.kind === 'class-name' || binding.kind === 'using'))
+        // An import is immutable too (§16.2.1.6.2 CreateImportBinding).
+        if(!declaring && (binding.kind === 'const' || binding.kind === 'class-name' || binding.kind === 'using' || binding.kind === 'import'))
             return esSequence([value, this.call('constWrite', [esString(binding.name)])]);
 
         // The value is evaluated first; only then does the uninitialized binding
@@ -10573,7 +10588,7 @@
         this.home = { constructor: ctorName, superName: superName, isStatic: true };
         this.prepareScope(member.scope);
         this.enterFunctionBody(member.scope, out, member.body);
-        this.statements(this.withoutHoisted(member.body), out);
+        this.statements(member.body, out);
         result = esFunction([], this.functionPrologue(fn).concat(out));
         this.exitFunction();
         this.home = null;
@@ -10759,7 +10774,9 @@
 
     /*
      * Lowerer.prototype.programPrologue
-     * A statement placed at the very start of the program.
+     * A statement placed at the very start of the program, after the ones
+     * placed there before it: the namespace first, then its exports, then the
+     * imports (so a cycle back to this module finds its exports defined).
      */
     Lowerer.prototype.programPrologue = function(statement /*:object*/) /*:void*/ {
         var fn = this.fn;
@@ -10767,7 +10784,9 @@
         while(fn.outer != null)
             fn = fn.outer;
 
-        fn.prologue.unshift(statement);
+        fn.headCount = fn.headCount || 0;
+        fn.prologue.splice(fn.headCount, 0, statement);
+        ++fn.headCount;
     };
 
     /*
@@ -14415,7 +14434,7 @@
 
         try {
             closer = layerGet(record.iterator, 'return');
-            result = closer == null ? void null : this.call(closer, record.iterator, [], null);
+            result = closer == null ? void null : machine.interpreter.call(closer, record.iterator, [], null);
         } catch(error) {
             if(completion.type !== 'throw')
                 throw error;
@@ -17697,10 +17716,12 @@
         moduleStack.push(record);
 
         try {
+            // Without the header's footer: draining jobs belongs to the program
+            // that imported it, after it ends.
             if(evaluator != null)
                 evaluator(source, record);
             else
-                (0, eval)(String(baseline(source, { use: ['module'] })));
+                (0, eval)(String(baseline(source, { use: ['module'], ban: ['headers'] })));
         } finally {
             moduleStack.pop();
         }
@@ -20488,7 +20509,7 @@
     function newAsyncGenerator(prototype /*:object*/, coroutine /*:object*/) /*:object*/ {
         var object = runtime.withPrototype({}, prototype);
 
-        object['\x01bl\x01agen'] = { coroutine: coroutine, queue: [], busy: false, started: false, finished: false };
+        object['\x01bl\x01agen'] = { coroutine: coroutine, queue: [], busy: false, started: false, finished: false, delegate: null };
         hide(object, '\x01bl\x01agen');
 
         return object;
@@ -20630,12 +20651,97 @@
                 return;
             }
 
+            // A compiled yield*: the inner async iterator takes the requests.
+            if(outcome.kind === 'delegate') {
+                try {
+                    state.delegate = runtime.asyncIterator(outcome.value);
+                } catch(error) {
+                    advance('throw', error);
+
+                    return;
+                }
+
+                forward('next', void null);
+
+                return;
+            }
+
             // A yield: await the value, then settle this request.
             performThen(promiseResolve(outcome.value), function(result) {
                 state.busy = false;
                 state.queue.shift().capability.resolve({ value: result, done: false });
                 asyncGeneratorDrain(state);
             }, function(reason) {
+                advance('throw', reason);
+            }, null);
+        }
+
+        /*
+         * forward
+         * yield* in an async generator (§15.5.5 step 7): a request goes to the
+         * inner iterator; its awaited result settles the request unawaited, until
+         * it is done and the body resumes with its value. Without a throw()
+         * method the iterator is closed and the body gets a TypeError; without
+         * return(), the generator returns.
+         */
+        function forward(kind /*:string*/, value /*:any*/) /*:void*/ {
+            var delegate = state.delegate
+                , method, result;
+
+            try {
+                if(kind === 'next') {
+                    result = delegate.next.call(delegate.iterator, value);
+                } else {
+                    method = layerGet(delegate.iterator, kind);
+
+                    if(method == null) {
+                        state.delegate = null;
+
+                        if(kind === 'return') {
+                            advance('return', value);
+
+                            return;
+                        }
+
+                        method = layerGet(delegate.iterator, 'return');
+
+                        if(method != null)
+                            method.call(delegate.iterator);
+
+                        advance('throw', new TypeError("The iterator does not provide a 'throw' method"));
+
+                        return;
+                    }
+
+                    result = method.call(delegate.iterator, value);
+                }
+            } catch(error) {
+                state.delegate = null;
+                advance('throw', error);
+
+                return;
+            }
+
+            performThen(promiseResolve(result), function(inner) {
+                if(!(inner instanceof Object)) {
+                    state.delegate = null;
+                    advance('throw', new TypeError("Iterator result is not an object"));
+
+                    return;
+                }
+
+                if(layerGet(inner, 'done')) {
+                    state.delegate = null;
+                    advance(kind === 'return' ? 'return' : 'next', layerGet(inner, 'value'));
+
+                    return;
+                }
+
+                state.busy = false;
+                state.queue.shift().capability.resolve({ value: layerGet(inner, 'value'), done: false });
+                asyncGeneratorDrain(state);
+            }, function(reason) {
+                state.delegate = null;
                 advance('throw', reason);
             }, null);
         }
@@ -20661,6 +20767,8 @@
         if(!state.started) {
             state.started = true;
             advance(null, null);
+        } else if(state.delegate != null) {
+            forward(request.kind, request.value);
         } else {
             advance(request.kind, request.value);
         }
@@ -20742,11 +20850,13 @@
 
     /*
      * readOptions
-     * Validates the caller's options: { use: [names], ban: [names] }. The old
-     * option names are a TypeError naming the new form (CONTRACT.md §4).
+     * Validates the caller's options: { use: [names], ban: [names], path }. The
+     * old option names are a TypeError naming the new form (CONTRACT.md §4).
+     * `path` is where the source was read from: baseline.eval resolves a module's
+     * relative imports, and import.meta.url, from it.
      */
     function readOptions(options /*:any*/) /*:object*/ {
-        var out    = { use: {}, ban: {} }
+        var out    = { use: {}, ban: {}, path: null }
             , legacy = {
                 treat_nan_as_undefined: "use: ['nan-nullish']"
                 , allow_proposals: "use / ban: ['proposals']"
@@ -20767,6 +20877,15 @@
 
             if(own(legacy, key))
                 throw new TypeError("The '" + key + "' option was replaced by " + legacy[key] + " (CONTRACT.md §4)");
+
+            if(key === 'path') {
+                if(typeof options.path !== 'string')
+                    throw new TypeError("The 'path' option must be a string");
+
+                out.path = options.path;
+
+                continue;
+            }
 
             if(key !== 'use' && key !== 'ban')
                 throw new TypeError("Unknown baseline option '" + key + "'");
@@ -20883,6 +21002,11 @@
 
             if(!useFlags.ban.headers)
                 output = output + '\n;' + lowered.prefix + '.drain();';
+
+            // A module's declarations are its own (§16.2.1.6.4), not globals: its
+            // code runs inside a function, opened on line 1 so lines still match.
+            if(program.sourceType === 'module')
+                output = '(function() { ' + output + '\n})();';
         }
 
         if(!useFlags.ban.headers) {
@@ -20982,10 +21106,15 @@
 
         checkRegexes(program.body, source);
 
+        // A module read from a file joins the registry, so a cycle back to it
+        // finds this evaluation.
         if(program.sourceType === 'module') {
-            record = { path: '', exports: runtime.withPrototype({}, null) };
+            record = { path: flags.path || '', exports: runtime.withPrototype({}, null) };
             record.exports[SymbolToStringTag.key] = 'Module';
             hide(record.exports, SymbolToStringTag.key);
+
+            if(flags.path != null)
+                modules['$' + flags.path] = record;
         }
 
         interpreter = new Interpreter(program, source, useFlags, record);

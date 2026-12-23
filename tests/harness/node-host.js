@@ -54,9 +54,40 @@ process.on('exit', () => {
         emit('@@done');
 });
 
-try {
-    vm.runInContext(fs.readFileSync(file, 'utf8'), context, { filename: path.basename(file) });
-} catch(error) {
-    failed = true;
-    emit('@@uncaught ' + errorName(error));
+/*
+ * runModule
+ * A `// @module` fixture runs as a Module (vm.SourceTextModule, so node needs
+ * --experimental-vm-modules), its imports read relative to the importing file
+ * and each file evaluated once.
+ */
+async function runModule(entry) {
+    const cache = new Map();
+
+    function load(file) {
+        if(!cache.has(file))
+            cache.set(file, new vm.SourceTextModule(fs.readFileSync(file, 'utf8'), { context, identifier: file }));
+
+        return cache.get(file);
+    }
+
+    const root = load(entry);
+
+    await root.link((specifier, referrer) => load(path.resolve(path.dirname(referrer.identifier), specifier)));
+    await root.evaluate();
+}
+
+const source = fs.readFileSync(file, 'utf8');
+
+if(/^\/\/ @module/m.test(source.split(/\r?\n/).slice(0, 5).join('\n'))) {
+    runModule(file).catch((error) => {
+        failed = true;
+        emit('@@uncaught ' + errorName(error));
+    });
+} else {
+    try {
+        vm.runInContext(source, context, { filename: path.basename(file) });
+    } catch(error) {
+        failed = true;
+        emit('@@uncaught ' + errorName(error));
+    }
 }

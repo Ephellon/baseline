@@ -80,6 +80,11 @@ eval(readText(hostBaseline));
 
 hostCode = readText(hostFixture);
 
+// A `// @module` fixture runs as a Module from its own path, so its relative
+// imports resolve beside it: compiled through the runtime's loader, or
+// interpreted with the path passed along.
+var hostModule = /^\/\/ @module/m.test(hostCode.split(/\r?\n/).slice(0, 5).join('\n'));
+
 if(hostMode === 'eval') {
     if(typeof baseline.eval != 'function') {
         WScript.Echo('@@no-eval');
@@ -87,7 +92,17 @@ if(hostMode === 'eval') {
     }
 
     try {
-        baseline.eval(hostCode);
+        if(hostModule)
+            baseline.eval(hostCode, { use: ['module'], path: hostFixture });
+        else
+            baseline.eval(hostCode);
+    } catch(hostError) {
+        WScript.Echo('@@uncaught ' + errorName(hostError));
+        WScript.Quit(0);
+    }
+} else if(hostModule && hostMode === 'compiled') {
+    try {
+        baseline.importModule(hostFixture);
     } catch(hostError) {
         WScript.Echo('@@uncaught ' + errorName(hostError));
         WScript.Quit(0);
