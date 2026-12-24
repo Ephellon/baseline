@@ -3529,14 +3529,16 @@
 
     /*
      * Parser.prototype.parseLabeled
-     * `name: statement`. A label applied directly to a loop also lets `continue`
-     * target it.
+     * `name: statement`. The labels written on one statement form a chain
+     * (`a: b: for …`); when the statement is a loop, every label of the chain
+     * is in its label set, so `continue` may target any of them (§8.3.3).
      */
     Parser.prototype.parseLabeled = function() /*:object*/ {
         var token  = this.peek()
             , node   = this.begin(token)
             , labels = this.fn.labels
-            , next, kind;
+            , chain  = (this.labelChain != null && this.labelChain.start === token.start) ? this.labelChain.entries : []
+            , next, entry;
 
         node.label = this.identifier(false);
         this.expect(':');
@@ -3545,10 +3547,17 @@
             if(labels[index].name === node.label.name)
                 this.fail("Label '" + node.label.name + "' is already declared", node.label);
 
-        next = this.token(true);
-        kind = (next.type === 'name' && !next.escaped && (next.value === 'for' || next.value === 'while' || next.value === 'do')) ? 'loop' : 'other';
+        next  = this.token(true);
+        entry = { name: node.label.name, kind: 'other' };
+        chain.push(entry);
 
-        labels.push({ name: node.label.name, kind: kind });
+        if(next.type === 'name' && !next.escaped && (next.value === 'for' || next.value === 'while' || next.value === 'do'))
+            for(index = 0; index < chain.length; ++index)
+                chain[index].kind = 'loop';
+
+        // A label that starts this statement's body continues the chain.
+        this.labelChain = { start: next.start, entries: chain };
+        labels.push(entry);
 
         if(next.type === 'name' && next.value === 'function' && !next.escaped) {
             if(this.fn.strict)
@@ -8094,6 +8103,9 @@
         if(this.usesProxy)
             prelude.push(esDeclarator(this.prefix + 'P', esMember(esId(this.prefix), 'PROXY')));
 
+        if(this.usesSymbolKey)
+            prelude.push(esDeclarator(this.prefix + 'SK', esMember(esId(this.prefix), 'SYMBOL_KEY')));
+
         for(var index = 0; index < fn.temps.length; ++index)
             prelude.push(esDeclarator(fn.temps[index], null));
 
@@ -8557,7 +8569,7 @@
      * One statement into zero or more ES3 statements.
      */
     Lowerer.prototype.statement = function(node /*:object*/, out /*:Array*/) /*:void*/ {
-        var lowered;
+        var lowered, inner, labels;
 
         switch(node.type) {
             case 'ExpressionStatement': {
@@ -8613,23 +8625,33 @@
             } break;
 
             case 'LabeledStatement': {
-                lowered = [];
-                this.statement(node.body, lowered);
-                out.push(place({ type: 'LabeledStatement', label: esId(node.label.name), body: lowered.length === 1 ? lowered[0] : esBlock(lowered) }, node));
+                // A chain of labels on a loop goes onto the native loop its
+                // lowering makes (Lowerer.prototype.labeled).
+                for(inner = node, labels = []; inner.type === 'LabeledStatement'; inner = inner.body)
+                    labels.push(inner.label.name);
+
+                if(own(LOOP_STATEMENTS, inner.type)) {
+                    inner.loopLabels = labels;
+                    this.statement(inner, out);
+                } else {
+                    lowered = [];
+                    this.statement(node.body, lowered);
+                    out.push(place({ type: 'LabeledStatement', label: esId(node.label.name), body: lowered.length === 1 ? lowered[0] : esBlock(lowered) }, node));
+                }
             } break;
 
             case 'WhileStatement': {
-                out.push(this.loop(node, function(self) {
+                out.push(this.labeled(node, this.loop(node, function(self) {
                     return place({ type: 'WhileStatement', test: self.expression(node.test, true), body: self.loopBody(node.body, node) }, node);
-                }))
+                })))
             } break;
 
             case 'DoWhileStatement': {
-                out.push(this.loop(node, function(self) {
+                out.push(this.labeled(node, this.loop(node, function(self) {
                     var body = self.loopBody(node.body, node);
 
                     return place({ type: 'DoWhileStatement', body: body, test: self.expression(node.test, true) }, node);
-                }))
+                })))
             } break;
 
             case 'ForStatement': {
@@ -9034,13 +9056,13 @@
         if(env != null)
             update = esSequence([this.envCopy(scope, env), update]);
 
-        out.push(place({
+        out.push(this.labeled(node, place({
             type: 'ForStatement'
             , init: init
             , test: node.test != null ? this.expression(node.test, true) : null
             , update: update
-            , body: this.labeled(node, this.loopBody(node.body, node))
-        }, node));
+            , body: this.loopBody(node.body, node)
+        }, node)));
     };
 
     /*
@@ -9053,12 +9075,22 @@
                 this.hoistVar(scope.bindings[key].output);
     };
 
+    var LOOP_STATEMENTS = wordSet('ForStatement ForInStatement ForOfStatement WhileStatement DoWhileStatement');
+
     /*
      * Lowerer.prototype.labeled
-     * Placeholder hook: labels are applied by the LabeledStatement case.
+     * `loop`, the native loop a lowering made for `node`, with the labels the
+     * LabeledStatement case gave `node` (`loopLabels`). They go on the loop
+     * itself, not on the statements set up around it, since JScript lets
+     * `continue` target only the label of a loop.
      */
-    Lowerer.prototype.labeled = function(node /*:object*/, body /*:object*/) /*:object*/ {
-        return body;
+    Lowerer.prototype.labeled = function(node /*:object*/, loop /*:object*/) /*:object*/ {
+        var labels = node.loopLabels || [];
+
+        for(var index = labels.length - 1; index >= 0; --index)
+            loop = { type: 'LabeledStatement', label: esId(labels[index]), body: loop };
+
+        return loop;
     };
 
     /*
@@ -9126,13 +9158,13 @@
         body.push(esStatement(this.forHeadAssign(node, esMember(esId(keys), esId(index)), env)));
         body.push(this.loopBody(node.body, node));
 
-        out.push(place({
+        out.push(this.labeled(node, place({
             type: 'ForStatement'
             , init: esAssign(esId(index), esNumber(0))
             , test: esBinary('<', esId(index), esMember(esId(keys), 'length'))
             , update: { type: 'UpdateExpression', operator: '++', prefix: true, argument: esId(index) }
             , body: esBlock(body)
-        }, node));
+        }, node)));
     };
 
     /*
@@ -9145,7 +9177,6 @@
         var scope    = node.scope
             , iterator = this.fresh('iterator')
             , error    = this.fresh('error')
-            , label    = node.loopLabel
             , env, body, loop;
 
         if(node['await'])
@@ -9157,10 +9188,7 @@
         this.hoistVar(iterator);
 
         body = [esStatement(this.forHeadAssign(node, esMember(esId(iterator), 'value'), env)), this.loopBody(node.body, node)];
-        loop = place({ type: 'WhileStatement', test: esCall(esMember(esId(iterator), 'step'), []), body: esBlock(body) }, node);
-
-        if(label != null)
-            loop = { type: 'LabeledStatement', label: esId(label), body: loop };
+        loop = this.labeled(node, place({ type: 'WhileStatement', test: esCall(esMember(esId(iterator), 'step'), []), body: esBlock(body) }, node));
 
         out.push(esStatement(esAssign(esId(iterator), this.call('iterator', [this.expression(node.right, true)])), node));
         out.push({
@@ -9743,6 +9771,26 @@
     };
 
     /*
+     * Lowerer.prototype.namesToString / symbolToStringRead
+     * R-PROP-7: a read of `toString` (by name, or by a string literal key) that
+     * finds the function native code converts a Symbol with (its internal key)
+     * gives Symbol.prototype.toString instead, unless "ban assists":
+     * `t === bl$SK ? bl$.SYMBOL_TO_STRING : found`.
+     */
+    Lowerer.prototype.namesToString = function(key /*:any*/) /*:boolean*/ {
+        return key === 'toString' || (key != null && key.type === 'StringLiteral' && key.value === 'toString');
+    };
+
+    Lowerer.prototype.symbolToStringRead = function(temp /*:string*/, found /*:object*/) /*:object*/ {
+        if(this.flags.ban.assists)
+            return found;
+
+        this.usesSymbolKey = true;
+
+        return esConditional(esBinary('===', esId(temp), esId(this.prefix + 'SK')), esMember(esId(this.prefix), 'SYMBOL_TO_STRING'), found);
+    };
+
+    /*
      * Lowerer.prototype.memberRead
      * R-PROP-1: reads `object[key]` through the property layer (CONTRACT.md §8).
      * `object` is an ES3 expression; `key` is a string or an ES3 key expression.
@@ -9785,6 +9833,9 @@
             found = esConditional(esBinary('&&', esBinary('===', esId(value), esUndefined()), this.proxyBrand(target)), this.call('proxyRead', [esId(target), typeof access === 'string' ? esString(access) : access]), esId(value));
         else
             found = esId(value);
+
+        if(this.namesToString(key))
+            found = this.symbolToStringRead(value, found);
 
         result = esSequence([
             esAssign(esId(target), object)
@@ -9915,7 +9966,7 @@
      * methods can only be invoked directly (com-guard.js).
      */
     Lowerer.prototype.methodCall = function(callee /*:object*/, args /*:Array*/) /*:object*/ {
-        var parts, target, method, marker, access, list, lowered, native, key;
+        var parts, target, method, marker, access, list, lowered, native, key, found;
 
         if(callee.object.type === 'Super')
             return esCall(esMember(esId(this.prefix + 'C'), 'call'), [this.superRead(callee)].concat([this.thisValue()], this.argumentList(args)));
@@ -9949,10 +10000,16 @@
             access = parts.key;
         }
 
+        found = this.proxyChecks()
+            ? esConditional(esBinary('&&', esBinary('===', esId(marker), esUndefined()), this.proxyBrand(target)), this.call('proxyRead', [esId(target), typeof access === 'string' ? esString(access) : access]), esId(marker))
+            : esId(marker);
+
+        if(this.namesToString(parts.key))
+            found = this.symbolToStringRead(marker, found);
+
         list.push(esAssign(esId(method), esConditional(
             esBinary('instanceof', esId(target), esId('Object'))
-            , esConditional(esBinary('instanceof', esAssign(esId(marker), esMember(esId(target), access)), esId(this.prefix + 'A')), esCall(esMember(esId(marker), 'read'), [esId(target)])
-                , this.proxyChecks() ? esConditional(esBinary('&&', esBinary('===', esId(marker), esUndefined()), this.proxyBrand(target)), this.call('proxyRead', [esId(target), typeof access === 'string' ? esString(access) : access]), esId(marker)) : esId(marker))
+            , esConditional(esBinary('instanceof', esAssign(esId(marker), esMember(esId(target), access)), esId(this.prefix + 'A')), esCall(esMember(esId(marker), 'read'), [esId(target)]), found)
             , esId(this.prefix + 'H')
         )));
 
@@ -11914,14 +11971,11 @@
         this.hoistVar(iterator);
 
         body = [esStatement(this.forHeadAssign(node, esMember(esId(iterator), 'value'), env)), this.loopBody(node.body, node)];
-        loop = place({
+        loop = this.labeled(node, place({
             type: 'WhileStatement'
             , test: esUnary('!', this.call('asyncDone', [esId(iterator), { type: 'AwaitExpression', argument: this.call('asyncNext', [esId(iterator)]) }]))
             , body: esBlock(body)
-        }, node);
-
-        if(node.loopLabel != null)
-            loop = { type: 'LabeledStatement', label: esId(node.loopLabel), body: loop };
+        }, node));
 
         out.push(esStatement(esAssign(esId(iterator), this.call('asyncIterator', [this.expression(node.right, true)])), node));
         out.push({
@@ -18622,7 +18676,10 @@
         if(value === void null && stringData(object) != null)
             value = runtime.stringIndex(stringData(object), key);
 
-        return value instanceof Accessor ? value.read(object) : value;
+        if(value instanceof Accessor)
+            return value.read(object);
+
+        return value === symbolKey ? symbolToString : value;
     }
 
     runtime.get = layerGet;
@@ -19359,6 +19416,45 @@
 
         return !name.length ? message : !message.length ? name : name + ': ' + message;
     });
+
+    /*
+     * errorFunction
+     * Error (§20.5.1.1) and the NativeErrors (§20.5.6.1.1) take (message,
+     * options), where JScript's own take (number, description). Each made here
+     * makes JScript's own error object, so the errors the engine throws and the
+     * ones a program makes share a prototype and pass instanceof alike, then
+     * gives it the message and cause the spec does (initError). Called or
+     * constructed, it makes the object.
+     */
+    function errorFunction(Native /*:function*/, name /*:string*/) /*:function*/ {
+        var Constructor = function(message /*:any*/) /*:object*/ {
+            var self = new Native();
+
+            // JScript gives every error an own, empty message.
+            delete self.message;
+            initError(self, message, arguments[1]);
+
+            if(message !== void null)
+                self.description = self.message;
+
+            return self;
+        };
+
+        runtime.named(Constructor, name, null);
+        Constructor.prototype = Native.prototype;
+        install(Native.prototype, 'constructor', Constructor);
+        install(global, name, Constructor);
+
+        return Constructor;
+    }
+
+    errorFunction(Error, 'Error');
+    errorFunction(TypeError, 'TypeError');
+    errorFunction(RangeError, 'RangeError');
+    errorFunction(SyntaxError, 'SyntaxError');
+    errorFunction(ReferenceError, 'ReferenceError');
+    errorFunction(EvalError, 'EvalError');
+    errorFunction(URIError, 'URIError');
 
     // -- using (Explicit Resource Management) --
 
@@ -20318,9 +20414,33 @@
         symbolsByKey[this.key] = this;
     }
 
-    SymbolValue.prototype.toString = function() /*:string*/ {
+    /*
+     * symbolKey / symbolToString
+     * A Symbol's toString as native code sees it: the internal key, so that
+     * native property access with a Symbol as the key works. Reads through the
+     * property layer give Symbol.prototype.toString (§20.4.3.3) in its place:
+     * layerGet, and compiled reads of `toString` (R-PROP-7).
+     */
+    function symbolKey() /*:string*/ {
         return this.key;
-    };
+    }
+
+    function symbolToString() /*:string*/ {
+        if(!(this instanceof SymbolValue))
+            throw new TypeError("Symbol.prototype.toString requires that 'this' be a Symbol");
+
+        return symbolDescriptiveString(this);
+    }
+
+    // SymbolDescriptiveString (§20.4.3.3.1).
+    function symbolDescriptiveString(symbol /*:SymbolValue*/) /*:string*/ {
+        return 'Symbol(' + (symbol.description === void null ? '' : symbol.description) + ')';
+    }
+
+    runtime.named(symbolToString, 'toString', null);
+    SymbolValue.prototype.toString = symbolKey;
+    runtime.SYMBOL_KEY       = symbolKey;
+    runtime.SYMBOL_TO_STRING = symbolToString;
 
     /*
      * isSymbolEnumerable
@@ -22004,6 +22124,17 @@
         object[PROTOTYPE_KEY] = proto;
         hide(object, PROTOTYPE_KEY);
     }
+
+    // The NativeError constructors inherit Error, and their prototypes
+    // Error.prototype (§20.5.6.2-3); so does SuppressedError.
+    (function() {
+        var kinds = [TypeError, RangeError, SyntaxError, ReferenceError, EvalError, URIError, SuppressedErrorFunction];
+
+        for(var index = 0; index < kinds.length; ++index) {
+            recordPrototype(kinds[index], Error);
+            recordPrototype(kinds[index].prototype, Error.prototype);
+        }
+    })();
 
     install(Object, 'getPrototypeOf', function(object /*:any*/) /*:any*/ {
         var target = toObject(object, "Object.getPrototypeOf")
@@ -24318,7 +24449,7 @@
             return '';
 
         if(value instanceof SymbolValue)
-            return 'Symbol(' + (value.description === void null ? '' : value.description) + ')';
+            return symbolDescriptiveString(value);
 
         return runtime.toString(value);
     };
@@ -26014,6 +26145,25 @@
     };
 
     /*
+     * runtime.promiseState
+     * A promise's [[PromiseState]] and [[PromiseResult]] (§27.2.6), for hosts
+     * that inspect values, as Node's util.inspect does: { state: 'pending' }, or
+     * { state: 'fulfilled' or 'rejected', value }. Null for anything that is not
+     * one of this runtime's promises. Not a spec'd function: a program cannot
+     * read a promise's state.
+     */
+    runtime.promiseState = function(value /*:any*/) /*:?object*/ {
+        var state;
+
+        if(!isPromise(value))
+            return null;
+
+        state = value['\x01bl\x01state'];
+
+        return state === 'pending' ? { state: state } : { state: state, value: value['\x01bl\x01result'] };
+    };
+
+    /*
      * addTimer
      * setTimeout / setInterval (HTML §8.6): a callback, a delay of at least 0 ms,
      * and extra arguments. Returns the timer's id.
@@ -26419,6 +26569,7 @@
     };
 
     errorPrototype(AggregateErrorFunction, 'AggregateError');
+    recordPrototype(AggregateErrorFunction, Error);
 
     function aggregateError(errors /*:Array*/, message /*:string*/) /*:Error*/ {
         return new AggregateErrorFunction(errors, message);

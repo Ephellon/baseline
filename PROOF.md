@@ -148,6 +148,7 @@ Each lemma states what a runtime helper computes, in spec terms. Both engines ca
 **R1 — [[Get]].** Under PL, `layerGet(o, k)` is `o.[[Get]](k, o)` (§10.1.8.1 OrdinaryGet).
 - JScript's native `o[k]` walks the prototype chain to the nearest own property. A marker found there is the nearest property, so shadowing is the spec's.
 - If the value found is an `Accessor`, `read(o)` calls the getter with the original receiver, as OrdinaryGet step 7 does.
+- If it is the function native code converts a Symbol with (its internal key, D1), the value read is Symbol.prototype.toString (§20.4.3.3) instead, which is the property the spec's Symbol prototype holds (R-PROP-7).
 - A primitive reads its prototype's properties natively, with `stringIndex` for string indices. A getter found there is called with the primitive as `this`, though JScript boxes it (D13).
 - A host object is read natively and nothing else (D3).
 - **Proved** for objects that satisfy PL.
@@ -252,6 +253,8 @@ Each lemma states what a runtime helper computes, in spec terms. Both engines ca
 - **Elements.** Given the invariant, the property layer's check turns a read of a valid index into the marker's `read`, which is TypedArrayGetElement (§10.4.5.17), and a write into TypedArraySetElement (§10.4.5.18): the value converts first, and is stored only if the index is still valid. A key with no marker is an ordinary property (D30).
 - **Bytes.** NumericToRawBytes and RawBytesToNumeric (§25.1.3.17, .14) are computed exactly: integers modulo 2^*bits*, ToUint8Clamp's ties to even, IEEE 754 binary16 / 32 / 64 through exact scaling by powers of two, BigInts modulo 2^64. The methods follow §23.2.3, §25.1–25.4 and the base64 proposal, step by step, re-checking bounds where user code may have run.
 - **Evidence.** `binary-check.js` compares the conversions with Node's in both byte orders and both store layouts: every binary16 pattern, 100 000 random binary32 and binary64 patterns and values, 64-bit BigInt patterns, and the integer types at their edges (1 862 824 checks). The fixtures `array-buffer`, `typed-arrays`, `data-view`, `atomics` and `base64-hex` cover the methods in both engines.
+
+**R20 — Errors.** `errorFunction` makes Error and the six NativeErrors (§20.5.1.1, §20.5.6.1.1). Each makes JScript's own error object, removes the empty message JScript gives it, and runs `initError`: the message when it is not undefined (step 3), and the cause when the options have one (InstallErrorCause, §20.5.8.1), both non-enumerable. Its `prototype` is JScript's, so an error the engine throws and one a program makes share the prototype, and `instanceof` agrees for both; `constructor` is the new function, and the recorded prototypes give §20.5.6.2–3's chain to `Object.getPrototypeOf`. A subclass's `super(message, options)` runs `initError` on the instance (`runtime.superConstruct`). Evidence: `error-cause`.
 
 ---
 
@@ -652,6 +655,10 @@ In every other case the check is emitted, so the output throws exactly where E2 
 - **Lowered to:** in R-PROP-1, a read that finds undefined on an object tests `t1[bl$P] !== void 0` and then calls `bl$.proxyRead(t1, key)`; R-PROP-3's method read does the same. In R-PROP-2, a write over undefined calls `bl$.proxyWrite(t1, key, value, strict)` instead. `key in object` and `delete object[key]` test the object first and call `bl$.proxyHas` / `bl$.proxyDelete`. `"ban assists"` leaves all four native.
 - **Matches** R1 and R2 for proxies (R19). The hidden record is an own property of every shell, so the test is true of a proxy and of each object that inherits one. On a proxy the native read finds nothing but a marker (for the names Object.prototype would give it, which reaches the trap through R-PROP-1's marker branch) or a forwarding `toString` / `valueOf` (D34). On an object that inherits a proxy, the runtime asks the proxy only when the object holds nothing under the key, which is OrdinaryGet and OrdinarySet reaching the parent's [[Get]] and [[Set]] (§10.1.8.1, §10.1.9.2) with the object as receiver.
 
+**R-PROP-7 — a Symbol's toString** (`namesToString`, `symbolToStringRead`).
+- **Lowered to:** in R-PROP-1 and R-PROP-3, a read of `toString` by name or by a string literal key whose value is not an Accessor tests `t2 === bl$SK` (the function native code converts a Symbol with, `runtime.SYMBOL_KEY`) and gives `bl$.SYMBOL_TO_STRING` in its place. `"ban assists"` leaves the read as it is.
+- **Matches** R1 for Symbols. A Symbol is an object whose prototype's `toString` returns its internal key, so native property access with it as the key works (D1). The spec's Symbol.prototype.toString (§20.4.3.3) is what a read through the property layer must give, and the test finds exactly that one function: `layerGet` makes the same exchange (R1), so the interpreter and the runtime's built-ins agree. A read by a key held in a variable is not tested (D1).
+
 **R-PRIM-1 — Symbol.toPrimitive at operators** (`findPrimitiveBindings`, `convertedPair`, `looseEquality`, `runtime.toOperand`).
 - **Lowered to:** each operand of a converting operator that is not provably primitive is checked: `t instanceof Object && t[bl$TP] != null ? bl$.toOperand(t, hint) : t`, with the operator's hint (`OPERATOR_HINTS`: "default" for `+`, "number" for the arithmetic, bitwise and relational operators, unary `+ - ~`, `++` / `--` and the compound assignments). When the left operand is checked, both are first evaluated into temps, so neither converts before both are evaluated: `(t1 = a, t2 = b, check(t1)) op check(t2)`. `==` and `!=` call `runtime.looseEqual` when a checked side has the method. `**`, templates and the runtime's conversions (`toString`, `toNumber`, `toKey`) check inside the runtime. `"ban assists"` leaves the operators native.
 - **Provably primitive:** a literal, a template, the result of an operator, or a read of a binding `findPrimitiveBindings` keeps. It keeps a var, let or const of a function or Module whose every write is provably primitive, starting from all of them and removing any with a write that is not, until nothing changes; a binding written by a pattern, by for-of or by an Annex B function, a parameter's copy, and anything at a Script's top level (which other scripts can write) are removed at once. Since every write to a kept binding is in the program and gives a primitive, given that the kept bindings hold primitives, induction on the steps of a run shows each read of one gives a primitive, so skipping its check changes nothing.
@@ -708,6 +715,7 @@ In every other case the check is emitted, so the output throws exactly where E2 
   - `for`-`in` walks `forInKeys` and checks `hasKey` (R5).
   - `for`-`of` runs `IteratorRecord.step`, closes on early exit, and aborts on a throw from the body, through a try statement around the body. It does not close when `next()` throws (R6).
   - `for await` awaits each `next()` and `return()`.
+  - The labels on a loop (`a: b: for …`, the loop's label set, §14.13.4) go onto the native loop each lowering makes (`Lowerer.prototype.labeled`), inside the statements set up around it, so `break` and `continue` target the same statement as in ESX. A label on any other statement stays on its lowered statement or block.
 - **Matches** `forInOfStep` and `ForStatement`.
 
 **R-SWITCH-1 — switch** (`switchStatement`).
@@ -900,6 +908,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-BLOCK-3, R-FN-1/2/3 | 12-default-params, 13-rest-params, hoisted-function-tdz, 35-function-names |
 | R-FN-4 | parameter-environment, parameter-scope |
 | R-LOOP-1, R-FOR-1 | 20-for-of, for-of-closure, 30-control-flow |
+| labels on loops (R-FOR-1 … 4) | labelled-loops |
 | R-FOR-2 | 33-classes-advanced (for-in over an instance), 35-function-names |
 | R-FOR-3, R-PAT-1/2 | 07-, 08-destructuring, 20-for-of, 31-generators-advanced |
 | R-FOR-4, R-ASYNC-1/2 | 19-async, 32-async-iteration |
@@ -914,6 +923,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-LOGIC-1, R-ASSIGN-1 | 16-logical-assignment, 18-nullish, nullish-precedence, nullish-unary |
 | R-PRIM-1 | to-primitive, and `host-check.js` (`"ban assists"`) |
 | R-PROP-6, R19 | proxy, and `host-check.js` (`"ban assists"`, native reads of a shell) |
+| R-PROP-7 | symbol-to-string, and `host-check.js` (`"ban assists"`) |
 | R-BINARY-1, R-UNARY-1, R-UPDATE-1 | 15-typeof, 17-exponent, 26-combinations, instanceof-has-instance |
 | R-NEW-1, R-CALL-1 | new-order, every fixture |
 | R-TPL-1/2 | 01-templates |
@@ -931,6 +941,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R12, R14, R15 | iterator-helpers, set-methods, function-constructor, weak-references, disposable-stack |
 | R17 | normalize, and `normalize-check.js` |
 | R18 | array-buffer, typed-arrays, data-view, atomics, base64-hex, and `binary-check.js` |
+| R20 | error-cause |
 | each installed built-in (D8) | the fixtures `COVERAGE.md` lists beside it |
 | lexer additions | 02-numeric-separators, 25-radix-literals, 28-raw-assign |
 | eval-only (§5.10, `with`) | 36-eval-only |
@@ -1001,6 +1012,12 @@ Planning a host's rewrite (2026-12-24, R7, R11) found these in how programs are 
 - An interpreted importer read a precompiled module as module source and failed with a ReferenceError. Precompiled files now run natively under either engine.
 - Replacing `baseline.loader` did nothing, since imports called the runtime's own copy.
 - Code that `runtime.globalEval` ran, such as a `"use es3"` program under `baseline.eval`, saw `baseline` as its `this`, where a Script's is the global object.
+
+Writing a host's console and its AUTO language (2026-12-24) found these, all fixed:
+- A label on a `for`-`of`, `for`-`in` or `for await` loop was put on the block the lowering set up around the loop, so compiled output JScript refuses for a `continue` to it, or `for await` lost it. The labels now go onto the native loop (R-FOR-1 … 4; `labelled-loops`).
+- The parser refused `continue a` in `a: b: for …`, where the spec puts both labels in the loop's label set (§8.3.3; `labelled-loops`).
+- `symbol.toString()` returned the internal key in both engines (R-PROP-7; `symbol-to-string`).
+- `Error`, `TypeError` and the other NativeErrors were JScript's, which take (number, description): `new Error(message, { cause })` made the message `"[object Object]"` and no cause. They are the runtime's now (R20; `error-cause`).
 
 ---
 

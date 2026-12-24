@@ -86,6 +86,14 @@ var checks = [
     , ['the footer leaves jobs to globalEval\'s caller', "const seen = []; globalThis.hostSeen = seen; baseline.globalEval(String(baseline(\"const s = hostSeen; Promise.resolve().then(() => s.push('job')); s.push('ran');\"))); seen.push('after'); const before = seen.join(); baseline.drain(); before + '/' + seen.join()", 'ran,after/ran,after,job']
     , ['a precompiled module, through a host loader', "const seen = []; globalThis.hostSeen = seen; const name = 'precompiled-' + (globalThis.hostModules = (globalThis.hostModules || 0) + 1); const files = { [name]: String(baseline(\"hostSeen.push('module'); export const x = 1;\", { use: ['module'] })) }; const loader = baseline.loader; baseline.loader = (path) => files[path]; let ns; try { Promise.resolve().then(() => seen.push('job')); const pending = import(name); seen.push('imported'); ns = baseline.wait(pending); } finally { baseline.loader = loader; } seen.join() + ':' + ns.x", 'module,imported,job:1']
     , ['globalEval\'s this is the global object', "String(baseline.globalEval('this') === globalThis) + ':' + String(baseline.eval('\"use es3\"; this') === globalThis)", 'true:true']
+
+    // A Symbol's toString through the property layer, and what "ban assists"
+    // leaves of it in compiled code (R-PROP-7, D1).
+    , ['"ban assists" and a Symbol\'s toString', "const s = Symbol('d'); String(s.toString() === 'Symbol(d)') + ':' + String(Symbol.prototype.toString.call(s) === 'Symbol(d)') + ':' + String(s)", 'false:false:Symbol(d)', { ban: ['assists'] }, 'true:true:Symbol(d)']
+
+    // baseline.promiseState, which no program can compute and Node has no
+    // counterpart for in the language.
+    , ['baseline.promiseState', "let late; const pending = new Promise((resolve) => { late = resolve; }); const before = baseline.promiseState(pending).state; late(5); baseline.drain(); const rejected = Promise.reject(new Error('no')); rejected.catch(() => {}); baseline.drain(); [before, baseline.promiseState(pending).state, baseline.promiseState(pending).value, baseline.promiseState(rejected).state, baseline.promiseState(rejected).value.message, 'value' in baseline.promiseState(new Promise(() => {})), baseline.promiseState(5), baseline.promiseState({ then() {} })].join()", 'pending,fulfilled,5,rejected,no,false,,']
 ];
 
 var failures = 0;
