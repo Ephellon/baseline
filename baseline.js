@@ -8100,6 +8100,9 @@
         if(this.usesToPrimitive)
             prelude.push(esDeclarator(this.prefix + 'TP', esMember(esId(this.prefix), 'TO_PRIMITIVE')));
 
+        if(this.usesBigInt)
+            prelude.push(esDeclarator(this.prefix + 'BI', esMember(esId(this.prefix), 'BIGINT')));
+
         if(this.usesProxy)
             prelude.push(esDeclarator(this.prefix + 'P', esMember(esId(this.prefix), 'PROXY')));
 
@@ -8412,6 +8415,9 @@
             if(node.name === 'arguments' && (this.fn.isArrow || this.nonArrow().strict) && this.nonArrow().scope != null && this.nonArrow().scope.node.type !== 'Program')
                 return esId(this.argumentsAlias());
 
+            if(this.globalArguments(node.name, null))
+                return this.call('getGlobal', [esString(node.name)]);
+
             if(node.name === 'undefined')
                 return esId('undefined');
 
@@ -8441,6 +8447,20 @@
             return esMember(esId(binding.env), binding.output);
 
         return esId(binding.output);
+    };
+
+    /*
+     * Lowerer.prototype.globalArguments
+     * R-ARROW-4: whether a name is an undeclared `arguments` used by an arrow
+     * at a program's top level, where it means the global object's property
+     * of that name, or a ReferenceError (§9.1.1.4): the ES3 function the arrow
+     * becomes has an `arguments` of its own. A sloppy Script's own top-level
+     * `arguments` is D31.
+     */
+    Lowerer.prototype.globalArguments = function(name /*:string*/, binding /*:?object*/) /*:boolean*/ {
+        var fn = this.nonArrow();
+
+        return binding == null && name === 'arguments' && this.fn.isArrow && fn.scope != null && fn.scope.node.type === 'Program';
     };
 
     /*
@@ -9729,6 +9749,10 @@
             if(this.fn.strict)
                 return this.call('setGlobal', [esString(id.name), value]);
 
+            // R-ARROW-4: the global `arguments`, not the arrow's own.
+            if(this.globalArguments(id.name, binding))
+                return this.call('putGlobal', [esString(id.name), value]);
+
             return esAssign(esId(id.name), value);
         }
 
@@ -10643,11 +10667,15 @@
             case 'StringLiteral':
             case 'BooleanLiteral':
             case 'NullLiteral':
-            case 'BigIntLiteral':
             case 'TemplateLiteral':
-            case 'UnaryExpression':
             case 'UpdateExpression': {
                 return true
+            } break;
+
+            // A BigInt is an object at run time (R-BIGINT-1), so a BigInt literal
+            // and a negated one are not.
+            case 'UnaryExpression': {
+                return !(node.operator === '-' && node.argument.type === 'BigIntLiteral')
             } break;
 
             case 'Identifier': {
@@ -10711,6 +10739,85 @@
     Lowerer.prototype.checked = function(temp /*:string*/, hint /*:string*/) /*:object*/ {
         return esConditional(this.hasCheck(temp), this.call('toOperand', [esId(temp), esString(hint)]), esId(temp));
     };
+
+    /*
+     * Lowerer.prototype.addCheck
+     * R-PRIM-2 on a temp: R-PRIM-1's check, or a BigInt, which `+` also leaves
+     * to the runtime: `t instanceof Object && (t[bl$TP] != null || t instanceof bl$BI)`.
+     */
+    Lowerer.prototype.addCheck = function(temp /*:string*/) /*:object*/ {
+        this.usesToPrimitive = true;
+        this.usesBigInt      = true;
+
+        return esBinary('&&', esBinary('instanceof', esId(temp), esId('Object'))
+            , esBinary('||', esBinary('!=', esMember(esId(temp), esId(this.prefix + 'TP')), esNull()), esBinary('instanceof', esId(temp), esId(this.prefix + 'BI'))));
+    };
+
+    /*
+     * Lowerer.prototype.addition
+     * R-PRIM-2: `a + b` when an operand is not provably primitive. JScript's own
+     * `+` drops the TypeError a BigInt's conversion throws and gives undefined
+     * (CONTRACT.md D5), so an operand that is a BigInt, or has a
+     * Symbol.toPrimitive method, sends both to runtime.add:
+     * `(t1 = a, t2 = b, addCheck(t1) || addCheck(t2) ? bl$.add(t1, t2) : t1 + t2)`.
+     * Only the operands that need it are checked; one that needs no check and
+     * is a literal stays where it is. `leftTemp`, when given, holds the left
+     * operand (a compound assignment's read).
+     */
+    Lowerer.prototype.addition = function(leftNode /*:object*/, left /*:object*/, rightNode /*:object*/, right /*:object*/, leftTemp /*:?string*/) /*:object*/ {
+        var checkLeft  = this.needsCheck(leftNode)
+            , checkRight = this.needsCheck(rightNode)
+            , steps      = []
+            , test       = null
+            , self       = this;
+
+        if(!checkLeft && !checkRight && leftTemp == null)
+            return esBinary('+', left, right);
+
+        // Each operand, as a function that makes a fresh node for each place it
+        // is used.
+        function operand(node /*:object*/, value /*:object*/, check /*:boolean*/, temp /*:?string*/) /*:function*/ {
+            if(temp == null && !check && isLiteralNode(node))
+                return function() {
+                    return copyNode(value);
+                };
+
+            if(temp == null)
+                temp = self.temp();
+
+            steps.push(esAssign(esId(temp), value));
+
+            if(check)
+                test = test == null ? self.addCheck(temp) : esBinary('||', test, self.addCheck(temp));
+
+            return function() {
+                return esId(temp);
+            };
+        }
+
+        left  = operand(leftNode, left, checkLeft, leftTemp);
+        right = operand(rightNode, right, checkRight, null);
+
+        steps.push(test == null
+            ? esBinary('+', left(), right())
+            : esConditional(test, this.call('add', [left(), right()]), esBinary('+', left(), right())));
+
+        return esSequence(steps);
+    };
+
+    /*
+     * copyNode
+     * A shallow copy of a lowered literal, so it can appear twice in the output.
+     */
+    function copyNode(node /*:object*/) /*:object*/ {
+        var copy = {};
+
+        for(var key in node)
+            if(own(node, key))
+                copy[key] = node[key];
+
+        return copy;
+    }
 
     /*
      * Lowerer.prototype.convertedOperand
@@ -10799,6 +10906,9 @@
             , temp, result;
 
         if(node.operator === 'typeof') {
+            if(argument.type === 'Identifier' && this.globalArguments(argument.name, argument.binding))
+                return this.call('typeOfGlobal', [esString(argument.name)]);
+
             if(argument.type === 'Identifier' && argument.binding == null) {
                 temp = this.temp();
                 result = esConditional(esBinary('==', esAssign(esId(temp), esUnary('typeof', esId(argument.name))), esString('object')), this.call('typeOf', [esId(argument.name)]), esId(temp));
@@ -10848,11 +10958,24 @@
             return esSequence([this.expression(argument, false), esBoolean(true)]);
         }
 
+        // R-BIGINT-1: `-10n` is a negative BigInt; minus on any other BigInt
+        // throws (CONTRACT.md D5).
+        if(node.operator === '-' && argument.type === 'BigIntLiteral')
+            return this.call('bigint', [esString(negatedDigits(argument.value))]);
+
         if(node.operator === '-' || node.operator === '+' || node.operator === '~')
             return esUnary(node.operator, this.convertedOperand(argument, this.expression(argument, true), 'number'));
 
         return esUnary(node.operator, this.expression(argument, true));
     };
+
+    /*
+     * negatedDigits
+     * A BigInt literal's digits with a minus sign, except for 0 (-0n is 0n).
+     */
+    function negatedDigits(digits /*:string*/) /*:string*/ {
+        return digits === '0' ? digits : '-' + digits;
+    }
 
     /*
      * Lowerer.prototype.update
@@ -10947,6 +11070,9 @@
                 , esConditional(esBinary('&&', esBinary('instanceof', esId(objectTemp), esId('Object')), this.proxyBrand(objectTemp)), this.call('proxyHas', [esId(objectTemp), esId(keyTemp)]), esBinary('in', esId(keyTemp), esId(objectTemp)))
             ]);
         }
+
+        if(node.operator === '+')
+            return this.addition(node.left, this.expression(node.left, true), node.right, this.expression(node.right, true), null);
 
         if(own(OPERATOR_HINTS, node.operator)) {
             var pair = this.convertedPair(node.left, this.expression(node.left, true), node.right, this.expression(node.right, true), OPERATOR_HINTS[node.operator]);
@@ -11116,6 +11242,12 @@
 
             if(binaryOp === '**') {
                 combined = this.call('pow', [esAssign(esId(temp), read), this.expression(node.right, true)]);
+            } else if(node.prefixUpdate != null) {
+                // R-UPDATE-1: ++ and -- on a super or private target convert the
+                // old value to a number first (§13.4.2.1, ToNumeric).
+                combined = esBinary(binaryOp, esAssign(esId(temp), esUnary('+', this.convertedOperand(left, read, 'number'))), esNumber(1));
+            } else if(binaryOp === '+' && (this.needsCheck(left) || this.needsCheck(node.right))) {
+                combined = this.addition(left, read, node.right, this.expression(node.right, true), temp);
             } else if(own(OPERATOR_HINTS, binaryOp) && (this.needsCheck(left) || this.needsCheck(node.right))) {
                 var rightTemp = this.temp();
 
@@ -16465,6 +16597,13 @@
         if(node.operator === 'delete')
             return this.deleteStep(machine, frame);
 
+        // R-BIGINT-1: `-10n` is a negative BigInt, as compiled code makes it.
+        if(node.operator === '-' && argument.type === 'BigIntLiteral') {
+            machine.yieldValue(runtime.bigint(negatedDigits(argument.value)));
+
+            return null;
+        }
+
         if(frame.state === 0) {
             frame.state = 1;
 
@@ -16717,6 +16856,10 @@
      * with a Symbol.toPrimitive method converts through it first (R-PRIM-1).
      */
     Interpreter.prototype.binaryOperation = function(operator /*:string*/, left /*:any*/, right /*:any*/) /*:any*/ {
+        // R-PRIM-2: JScript's `+` would drop a BigInt's TypeError.
+        if(operator === '+' && (isAddOperand(left) || isAddOperand(right)))
+            return runtime.add(left, right);
+
         if(own(OPERATOR_HINTS, operator)) {
             left  = operandValue(left, OPERATOR_HINTS[operator]);
             right = operandValue(right, OPERATOR_HINTS[operator]);
@@ -18341,6 +18484,30 @@
     };
 
     /*
+     * runtime.getGlobal / typeOfGlobal / putGlobal
+     * R-ARROW-4: the global `arguments` that an arrow at a program's top level
+     * reads and writes, as Env.prototype.lookup and assign find it for
+     * baseline.eval: a read of a missing one throws, typeof gives
+     * "undefined", and a sloppy write makes one.
+     */
+    runtime.getGlobal = function(name /*:string*/) /*:any*/ {
+        if(!(name in global))
+            throw new ReferenceError(name + " is not defined");
+
+        return global[name];
+    };
+
+    runtime.typeOfGlobal = function(name /*:string*/) /*:string*/ {
+        return name in global ? runtime.typeOf(global[name]) : 'undefined';
+    };
+
+    runtime.putGlobal = function(name /*:string*/, value /*:any*/) /*:any*/ {
+        global[name] = value;
+
+        return value;
+    };
+
+    /*
      * runtime.declareGlobals
      * R-GLOBAL-1: CreateGlobalVarBinding (§9.1.1.4.16) for each name a
      * "use globals" Script declares: a property of the global object,
@@ -18548,6 +18715,50 @@
 
         return result;
     };
+
+    /*
+     * isAddOperand
+     * Whether `+` leaves an operand to runtime.add (R-PRIM-2): one with a
+     * Symbol.toPrimitive method, or a BigInt, whose conversion error JScript's
+     * own `+` would drop (CONTRACT.md D5).
+     */
+    function isAddOperand(value /*:any*/) /*:boolean*/ {
+        return value instanceof Object && (value[SymbolToPrimitive.key] != null || value instanceof BigIntValue);
+    }
+
+    /*
+     * runtime.add
+     * R-PRIM-2: `+` (§13.15.3 ApplyStringOrNumericBinaryOperator) when an
+     * operand has a Symbol.toPrimitive method or is a BigInt. Both convert with
+     * no hint, left first. When either is then a string, both become strings, a
+     * BigInt its digits. Otherwise a Symbol throws, and so does a BigInt: beside
+     * a Number, as the spec says; beside another BigInt, because BigInt
+     * arithmetic is not supported (CONTRACT.md D5).
+     */
+    runtime.add = function(a /*:any*/, b /*:any*/) /*:any*/ {
+        var left  = runtime.toPrimitive(a)
+            , right = runtime.toPrimitive(b);
+
+        if(typeof left === 'string' || typeof right === 'string')
+            return addString(left) + addString(right);
+
+        if(left instanceof SymbolValue || right instanceof SymbolValue)
+            throw new TypeError("Cannot convert a Symbol value to a number");
+
+        if(left instanceof BigIntValue && right instanceof BigIntValue)
+            throw new TypeError("BigInt arithmetic is not supported (docs/CONTRACT.md D5)");
+
+        if(left instanceof BigIntValue || right instanceof BigIntValue)
+            throw new TypeError("Cannot mix BigInt and other types, use explicit conversions");
+
+        return left + right;
+    };
+
+    // ToString (§7.1.17) of a primitive: a BigInt gives its digits, whatever
+    // BigInt.prototype.toString has become.
+    function addString(value /*:any*/) /*:string*/ {
+        return value instanceof BigIntValue ? value.digits : runtime.toString(value);
+    }
 
     /*
      * runtime.looseEqual
@@ -20503,6 +20714,9 @@
     // (R-PROP-6) for.
     runtime.TO_PRIMITIVE = SymbolToPrimitive.key;
     runtime.PROXY        = PROXY_KEY;
+
+    // What compiled `+` checks an operand for besides (R-PRIM-2).
+    runtime.BIGINT = BigIntValue;
 
     /*
      * BigIntValue

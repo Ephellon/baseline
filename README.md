@@ -186,7 +186,7 @@ A file that starts with `"ban proposals";` refuses the extras.
 
 | Thing | What happens |
 |---|---|
-| BigInt arithmetic | `10n * 5n` and `10n < 5n` throw a `TypeError`, and `10n + 5n` gives `undefined` (JScript loses that error). BigInt values, `BigInt()`, `===`, `!==`, `toString` and the BigInt methods work. |
+| BigInt arithmetic | `10n + 5n`, `10n * 5n` and `10n < 5n` throw a `TypeError`. BigInt values (`-10n` too), `BigInt()`, `===`, `!==`, `toString`, joining to a string (`'total ' + 10n`) and the BigInt methods work. |
 | `console` | missing unless the `console` folder is next to `run.js` |
 | `Intl`, `fetch`, `structuredClone`, the DOM | missing (they aren't part of the language; Windows objects cover most of what they do) |
 | Getters, setters and Symbol keys | work in your code, but plain JScript code and Windows objects can't see them: pass plain data to `ActiveXObject` methods |
@@ -270,7 +270,7 @@ A file can set flags itself with directives at its top: `"use module";`, `"ban p
 | A pop-up window for every line | You ran `wscript`; use `cscript`. |
 | `Invalid procedure call or argument` when output goes to a file | Add `//U` (`cscript //nologo //U run.js …`) so non-English text can be written. |
 | `?` instead of accented or box-drawing characters | The console's code page; output is right when written to a file with `//U`. |
-| `BigInt arithmetic is not supported`, or a BigInt sum that is `undefined` | Work with Numbers (exact up to 2^53), or keep BigInts for storing and comparing (`BigInt()`, `toString`, `===`). |
+| `BigInt arithmetic is not supported`, or `Cannot mix BigInt and other types` | Work with Numbers (exact up to 2^53), or keep BigInts for storing and comparing (`BigInt()`, `toString`, `===`). |
 | Strange characters like `←[33m` | The console is printing colors it can't show. Set `NO_COLOR=1` before running, or turn on `VirtualTerminalLevel` (search for it) to see the colors. |
 | A compiled file behaves differently after an update | Compile it again with the new `baseline.js`. |
 

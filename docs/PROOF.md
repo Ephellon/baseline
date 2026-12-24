@@ -584,7 +584,11 @@ In every other case the check is emitted, so the output throws exactly where E2 
 
 **R-ARROW-1 / R-ARROW-2 / R-ARROW-3 — arrows** (`thisValue`, `argumentsAlias`, `functionValue`).
 - **Lowered to:** `this`, `arguments` and `new.target` inside an arrow are the enclosing function's, aliased into vars of it. Arrows are marked non-constructible.
-- **Matches** E4's arrow rule and R4. At a program's top level there is no enclosing function to alias, so an arrow's `arguments` stays its own (D31).
+- **Matches** E4's arrow rule and R4. At a program's top level there is no enclosing function to alias: R-ARROW-4 covers an undeclared `arguments` there, and D31 a declared one.
+
+**R-ARROW-4 — `arguments` in an arrow at a program's top level** (`globalArguments`, `runtime.getGlobal`, `typeOfGlobal`, `putGlobal`).
+- **Lowered to:** an undeclared `arguments` that an arrow at the top level reads becomes `bl$.getGlobal("arguments")`. `typeof arguments` becomes `bl$.typeOfGlobal("arguments")`, and a sloppy write becomes `bl$.putGlobal("arguments", value)`.
+- **Matches** §9.1.1.4 through the global object, as the interpreter's `Env.prototype.lookup` and `assign` do: a read of a missing property throws a ReferenceError, typeof gives "undefined", and a sloppy write makes the property. A strict write is `setGlobal`, as for any unresolved name. The ES3 function an arrow becomes would otherwise find its own arguments object.
 
 **R-META-1 — `new.target` and `import.meta`** (`metaProperty`).
 - **Lowered to:** `new.target` reads a var of the nearest non-arrow function, set once as it starts by `runtime.newTarget(this, callee)`: the constructor `new` was applied to, else undefined. `import.meta` reads a var of the module, set once as the module starts by `runtime.importMeta()`, which makes the module record's object the first time: a null prototype and `url`, the path the module was imported from.
@@ -644,7 +648,7 @@ In every other case the check is emitted, so the output throws exactly where E2 
 - **Matches** `typeofStep` and `deleteStep`, except where deleting re-exposes an enumerable flag (D2).
 
 **R-UPDATE-1 — `++` / `--`** (`update`).
-- **Lowered to:** the target is read once and converted with unary `+` (ToNumeric), then written back through R-NAME-2 or R-PROP-2. Postfix yields the old number.
+- **Lowered to:** the target is read once and converted with unary `+` (ToNumeric), then written back through R-NAME-2 or R-PROP-2. A super or private target goes through R-ASSIGN-1's compound form, which converts the old value the same way. Postfix yields the old number.
 - **Matches** the `UpdateExpression` step.
 
 **R-BINARY-1 / R-LOGIC-1 — operators** (`binary`, `logical`).
@@ -666,7 +670,11 @@ In every other case the check is emitted, so the output throws exactly where E2 
 **R-PRIM-1 — Symbol.toPrimitive at operators** (`findPrimitiveBindings`, `convertedPair`, `looseEquality`, `runtime.toOperand`).
 - **Lowered to:** each operand of a converting operator that is not provably primitive is checked: `t instanceof Object && t[bl$TP] != null ? bl$.toOperand(t, hint) : t`, with the operator's hint (`OPERATOR_HINTS`: "default" for `+`, "number" for the arithmetic, bitwise and relational operators, unary `+ - ~`, `++` / `--` and the compound assignments). When the left operand is checked, both are first evaluated into temps, so neither converts before both are evaluated: `(t1 = a, t2 = b, check(t1)) op check(t2)`. `==` and `!=` call `runtime.looseEqual` when a checked side has the method. `**`, templates and the runtime's conversions (`toString`, `toNumber`, `toKey`) check inside the runtime. `"ban assists"` leaves the operators native.
 - **Provably primitive:** a literal, a template, the result of an operator, or a read of a binding `findPrimitiveBindings` keeps. It keeps a var, let or const of a function or Module whose every write is provably primitive, starting from all of them and removing any with a write that is not, until nothing changes; a binding written by a pattern, by for-of or by an Annex B function, a parameter's copy, and anything at a Script's top level (which other scripts can write) are removed at once. Since every write to a kept binding is in the program and gives a primitive, given that the kept bindings hold primitives, induction on the steps of a run shows each read of one gives a primitive, so skipping its check changes nothing.
-- **Matches** §7.1.1 ToPrimitive and the operator steps (§13.15.3 ApplyStringOrNumericBinaryOperator, §7.2.12 IsLessThan, §7.2.13 IsLooselyEqual): an object without the method converts as JScript's operator converts it, with valueOf and toString in the hint's order, which is OrdinaryToPrimitive; one with the method converts through `runtime.toPrimitive`. A Symbol reaches `toOperand`, through `Symbol.prototype[Symbol.toPrimitive]`, and throws. The interpreter's `binaryOperation`, unary and update steps make the same conversions (D33 lists where conversions stay JScript's).
+- **Matches** §7.1.1 ToPrimitive and the operator steps (§13.15.3 ApplyStringOrNumericBinaryOperator, §7.2.12 IsLessThan, §7.2.13 IsLooselyEqual): an object without the method converts as JScript's operator converts it, with valueOf and toString in the hint's order, which is OrdinaryToPrimitive; one with the method converts through `runtime.toPrimitive`. A Symbol reaches `toOperand`, through `Symbol.prototype[Symbol.toPrimitive]`, and throws. The interpreter's `binaryOperation`, unary and update steps make the same conversions (D33 lists where conversions stay JScript's). `+` takes R-PRIM-2 instead.
+
+**R-PRIM-2 — `+` with a BigInt or a Symbol.toPrimitive method** (`addition`, `addCheck`, `runtime.add`).
+- **Lowered to:** `a + b` with an operand that is not provably primitive becomes `(t1 = a, t2 = b, check(t1) || check(t2) ? bl$.add(t1, t2) : t1 + t2)`, where each check is `t instanceof Object && (t[bl$TP] != null || t instanceof bl$BI)` and `bl$BI` is the runtime's BigInt constructor. Only the operands that need it are checked, and an unchecked literal stays in place. A compound `+=` does the same with its read. A BigInt literal, and a negated one, are not provably primitive (R-BIGINT-1). `"ban assists"` leaves `+` native.
+- **Matches** §13.15.3 ApplyStringOrNumericBinaryOperator: `runtime.add` converts both with no hint, left first. If either is then a string, both become strings, and a BigInt becomes its digits. Otherwise a Symbol throws, a BigInt beside a Number throws, and two BigInts throw because their arithmetic is not supported (D5). Every other pair has no BigInt and no method to call, so JScript's `+` gives the spec's result. JScript's own `+` drops the TypeError a BigInt's valueOf throws and gives undefined, which is why `+` cannot use R-PRIM-1's per-operand conversion. The interpreter's `binaryOperation` calls `runtime.add` for the same operands (`isAddOperand`).
 
 **R-ASSIGN-2 — a call as an assignment target** (`assignment`, `runtime.callTarget`).
 - **Lowered to:** `t = callTarget(object, key), callArgs(t, [args]), hostPut(t, value)`, with `hostRead(t)` for a compound operator. A host base is kept for JScript's native `o[k](…) = v`; any other base reads the method, evaluates the arguments, makes the call and throws the ReferenceError before the right side.
@@ -694,8 +702,8 @@ In every other case the check is emitted, so the output throws exactly where E2 
 - **Matches** the template steps and `templateObject`.
 
 **R-BIGINT-1 — BigInt literals.**
-- **Lowered to:** `bl$.bigint("digits")`, an interned value.
-- **Matches** the `BigIntLiteral` step (D5).
+- **Lowered to:** `bl$.bigint("digits")`, an interned value. A literal negated in place (`-10n`) becomes `bl$.bigint("-10")`, and `-0n` becomes `0n`.
+- **Matches** the `BigIntLiteral` step and the `UnaryExpression` step's same fold (D5). Unary minus on any other BigInt throws in both.
 
 **R-REGEX-1 / R-REGEX-2 — regular expression literals** (`regexLiteral`).
 - **Lowered to:** a pattern `regexProgram` marks native, emitted as written (R-REGEX-1); any other, `runtime.regex(pattern, flags)`, a new engine RegExp at each evaluation (R-REGEX-2, §13.2.7.3). `checkRegexLiteral` built the program in the feature check, so an UnsupportedError or a v-class SyntaxError was raised before lowering.
@@ -897,7 +905,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
 - **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **197/197 PASS**.
 - **Parser checks:** `parse-check` 387/0 (33 skipped), `pattern-check` 79/0, `lex-check` over `baseline.js` and every fixture.
 - **Printer:** `roundtrip-check` re-prints ES3 sources.
-- **Internal errors:** `internal-check` 534/0, each fixture's output also recognized as precompiled and not once one character changes.
+- **Internal errors:** `internal-check` 537/0, each fixture's output also recognized as precompiled and not once one character changes.
 - **Built-in coverage:** `coverage.js` writes `COVERAGE.md`. Each of the 456 functions and accessors the runtime installs is called by a passing fixture in both modes, counting only the program's own calls (none made while the compiler runs or the harness logs). Each of the 67 data properties holds the value Node's has.
 - **Normalization:** `normalize-check.js`, every code point in all four forms and 200 000 random sequences against Node, 0 failures.
 - **Binary data:** `binary-check.js`, the runtime's conversions against Node's in both byte orders and both store layouts (R18), 0 failures in 1 862 824 checks.
@@ -927,12 +935,14 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-OPT-1 | 10-optional-chaining, optional-chain-short-circuit |
 | R-LOGIC-1, R-ASSIGN-1 | 16-logical-assignment, 18-nullish, nullish-precedence, nullish-unary |
 | R-PRIM-1 | to-primitive, and `host-check.js` (`"ban assists"`) |
+| R-PRIM-2 | bigint-add, to-primitive |
+| R-ARROW-4 | arguments-top-level, arguments-top-level-module |
 | R-PROP-6, R19 | proxy, and `host-check.js` (`"ban assists"`, native reads of a shell) |
 | R-PROP-7 | symbol-to-string, and `host-check.js` (`"ban assists"`) |
-| R-BINARY-1, R-UNARY-1, R-UPDATE-1 | 15-typeof, 17-exponent, 26-combinations, instanceof-has-instance |
+| R-BINARY-1, R-UNARY-1, R-UPDATE-1 | 15-typeof, 17-exponent, 26-combinations, instanceof-has-instance, bigint-add |
 | R-NEW-1, R-CALL-1 | new-order, every fixture |
 | R-TPL-1/2 | 01-templates |
-| R-BIGINT-1 | 03-bigint |
+| R-BIGINT-1 | 03-bigint, bigint-add |
 | R-PIPE-1, R-DOT-1 | 24-pipeline, 27-dot-assign |
 | R-CLASS-1…4 | 06-classes, class-private-getter, 33-classes-advanced, 35-function-names |
 | R-SWITCH-1, R-TRY-1 | 30-control-flow |
@@ -1028,6 +1038,12 @@ Writing a host's console and its AUTO language (2026-12-24) found these, all fix
 Checking the documents before publishing (2026-12-24, `tests/tools/docs-check.js`, and running the README's examples) found these, fixed:
 - `++`, `--` and compound assignment on a private field (`++this.#count`, `this.#n += 1`) failed in compiled code: the object's temp was passed to `privSet` before the read inside its value had set it. The object is now evaluated once, ahead of the read and the write (R-ASSIGN-1; `private-update`).
 - Compiled `import.meta` made a new object at each read, from whichever module was being imported at that moment, so `import.meta === import.meta` was false and a function called after its module had finished saw another module's. A module now reads it once as it starts (R-META-1; `import-meta`).
+
+After publishing (2026-12-24), these were found and fixed (`bigint-add`, which fails in both modes on the build before):
+- `+` with a BigInt operand gave a wrong value in both engines, because JScript's `+` drops the TypeError the BigInt's valueOf throws. `'total ' + 10n` gave `"total "`, and `10n + 1` gave undefined where the spec throws. `+` now sends a BigInt operand to `runtime.add` (R-PRIM-2).
+- A negative BigInt literal (`-5n`) threw, as unary minus on any BigInt does (D5). It is now folded into the literal (R-BIGINT-1).
+- `++` and `--` on a private field or a super property holding a string joined "1" to it (`"5"` became `"51"`), because the compound form they borrow converted with `+`'s hint. They convert to a number first now (R-UPDATE-1).
+- In compiled code, an arrow at a program's top level read and wrote its own arguments object as `arguments`, where the spec has the global one or a ReferenceError. It now uses the global object (R-ARROW-4; `arguments-top-level` and `arguments-top-level-module`, which fail compiled on the build before). D31 keeps only a sloppy Script's own `var arguments`.
 
 ---
 
