@@ -29,7 +29,7 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 
 - Put it in `fixtures/<group>/NAME.esx.js`. Groups so far:
   - `corpus` — the language, one feature (or one ESX addition) per file;
-  - `builtins` — the runtime's spec'd globals (Iterator, the Set methods, disposable stacks, weak references, `Function`, `RegExp`, `JSON`, `Reflect`, `normalize`, `BigInt()` conversion and `asIntN` / `asUintN`, radix `toString`, `toFixed` / `toExponential` / `toPrecision`, one fixture each for the Array, String, Number and Math, Object and Reflect, keyed-collection, and Promise and timer members, String objects (`string-objects`), and the binary data: `array-buffer`, `typed-arrays`, `data-view`, `atomics`, `base64-hex`); `COVERAGE.md` shows which fixtures run each built-in;
+  - `builtins` — the runtime's spec'd globals (Iterator, the Set methods, disposable stacks, weak references, `Function`, `RegExp`, `JSON`, `Reflect`, `normalize`, `BigInt()` conversion and `asIntN` / `asUintN`, radix `toString`, `toFixed` / `toExponential` / `toPrecision`, one fixture each for the Array, String, Number and Math, Object and Reflect, keyed-collection, and Promise and timer members, String objects (`string-objects`), the deprecated features that stay (`deprecated`), and the binary data: `array-buffer`, `typed-arrays`, `data-view`, `atomics`, `base64-hex`); `COVERAGE.md` shows which fixtures run each built-in;
   - `regressions` — every defect found, one file each;
   - `errors` — inputs baseline must reject.
 - Report results with `log(a, b, …)`. Each argument is printed by `harness/describe.js` as one line of ASCII.
@@ -50,7 +50,7 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 ## Probes
 
 `probes/` measures JScript itself rather than baseline:
-- `jscript-quirks.js` — where JScript differs from the spec (45 checks, among them `host-call-assignment` and `typeof-unknown`, `eval-scope`: eval runs in its caller's scope even when called indirectly; `eval-function-expression`: eval completes `(function() {})` with undefined; Node confirms the expected column);
+- `jscript-quirks.js` — where JScript differs from the spec (51 checks, among them `host-call-assignment` and `typeof-unknown`, `eval-scope`: eval runs in its caller's scope even when called indirectly; `eval-function-expression`: eval completes `(function() {})` with undefined; Node confirms the expected column);
 - `accessor-cost.js`, `com-guard.js` — how COM objects react to the property layer's check, and what the check costs.
 
 `tools/unicode-tables.js` regenerates the Unicode tables inside `baseline.js` (identifier characters, the property-escape tables with their names, and the normalization tables) from Node's Unicode data; run it when the Unicode version changes.

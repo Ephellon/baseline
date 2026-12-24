@@ -106,6 +106,39 @@ probe('split-string-empty-input', "1", function() {
 probe('substr-negative', "c", function() {
     return "abc".substr(-1);
 });
+
+// ---- Annex B members JScript has, which the runtime repairs or states ----
+probe('html-method-case', '<a name="&quot;">x</a>', function() {
+    return "x".anchor('"');
+});
+probe('getYear-after-1999', "109", function() {
+    return new Date(2009, 0, 1).getYear();
+});
+probe('toUTCString-format', "Thu, 01 Jan 1970 00:00:00 GMT", function() {
+    return new Date(0).toUTCString();
+});
+probe('toGMTString-identity', "true", function() {
+    return Date.prototype.toGMTString === Date.prototype.toUTCString;
+});
+probe('compile-unsupported', "true", function() {
+    var regex = /a/;
+
+    regex.compile("(?<=x)b");
+
+    return regex.test("xb");
+});
+// A function's own caller and arguments are read-only (assignment does
+// nothing), so they cannot be replaced with the throwing accessors the spec
+// gives strict functions (CONTRACT.md D32).
+probe('function-caller-readonly', "true", function() {
+    var marker = {};
+
+    function f() {}
+
+    f.caller = marker;
+
+    return f.caller === marker;
+});
 probe('parseInt-leading-zero', "8", function() {
     return parseInt("08");
 });

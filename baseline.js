@@ -18498,8 +18498,11 @@
     /*
      * runtime.unlinkedArguments
      * A strict function's arguments object (§10.4.4.6 CreateUnmappedArguments
-     * Object): the same values, not linked to the parameters.
+     * Object): the same values, not linked to the parameters, and a `callee`
+     * that throws (step 8). All copies share that accessor's marker.
      */
+    var THROWING_CALLEE = new Accessor(throwCallee, throwCallee, false);
+
     runtime.unlinkedArguments = function(args /*:object*/) /*:object*/ {
         var copy = {};
 
@@ -18510,6 +18513,8 @@
         hide(copy, 'length');
         copy[SymbolIterator.key] = arrayValues;
         hide(copy, SymbolIterator.key);
+        copy.callee = THROWING_CALLEE;
+        hide(copy, 'callee');
 
         return copy;
     };
@@ -21664,6 +21669,37 @@
         return length === void null ? nativeSubstr.call(text, begin) : nativeSubstr.call(text, begin, length);
     });
 
+    // Repair: Annex B's HTML methods (§B.2.2.2-14) through CreateHTML
+    // (§B.2.2.2.1). JScript's own write the tags in upper case and leave a `"`
+    // in the attribute's value unescaped.
+    (function() {
+        var methods = [['anchor', 'a', 'name'], ['big', 'big', ''], ['blink', 'blink', ''], ['bold', 'b', ''], ['fixed', 'tt', ''], ['fontcolor', 'font', 'color'], ['fontsize', 'font', 'size'], ['italics', 'i', ''], ['link', 'a', 'href'], ['small', 'small', ''], ['strike', 'strike', ''], ['sub', 'sub', ''], ['sup', 'sup', '']];
+
+        function createHTML(string /*:any*/, name /*:string*/, tag /*:string*/, attribute /*:string*/, value /*:any*/) /*:string*/ {
+            var text = thisString(string, name)
+                , open = '<' + tag;
+
+            if(attribute !== '')
+                open += ' ' + attribute + '="' + runtime.toString(value).split('"').join('&quot;') + '"';
+
+            return open + '>' + text + '</' + tag + '>';
+        }
+
+        function htmlMethod(name /*:string*/, tag /*:string*/, attribute /*:string*/) /*:function*/ {
+            if(attribute === '')
+                return function() /*:string*/ {
+                    return createHTML(this, name, tag, '', void null);
+                };
+
+            return function(value /*:any*/) /*:string*/ {
+                return createHTML(this, name, tag, attribute, value);
+            };
+        }
+
+        for(var index = 0; index < methods.length; ++index)
+            install(StringProto, methods[index][0], htmlMethod(methods[index][0], methods[index][1], methods[index][2]));
+    })();
+
     /*
      * nativeRegExpSplit
      * RegExp.prototype[Symbol.split] for a native RegExp (§22.2.6.14), on
@@ -23168,6 +23204,49 @@
         return '/' + runtime.toString(runtime.regexField(this, 'source')) + '/' + runtime.toString(layerGet(this, 'flags'));
     });
 
+    /*
+     * RegExp.prototype.compile
+     * Annex B's compile (§B.2.4.1): RegExpInitialize in place, from a pattern
+     * and flags or from another RegExp's. JScript's own compile refuses an
+     * engine RegExp, and cannot run a pattern only the matcher runs, so a
+     * native RegExp keeps JScript's matcher only while its pattern allows it;
+     * otherwise it takes the matcher's state, as an engine RegExp does
+     * (CONTRACT.md D12).
+     */
+    var nativeCompile = RegExpPrototype.compile;
+
+    install(RegExpPrototype, 'compile', function(pattern /*:any*/, flags /*:any*/) /*:object*/ {
+        var state = regexState(this)
+            , source;
+
+        if(state == null && !isNativeRegExp(this))
+            throw new TypeError("RegExp.prototype.compile called on an incompatible receiver");
+
+        if(regexState(pattern) != null || isNativeRegExp(pattern)) {
+            if(flags !== void null)
+                throw new TypeError("Cannot supply flags when compiling one RegExp from another");
+
+            source = regexState(pattern) != null ? regexState(pattern).source : pattern.source;
+            flags  = regexFlags(pattern);
+        } else {
+            source = pattern === void null ? '' : runtime.toString(pattern);
+            flags  = flags === void null ? '' : runtime.toString(flags);
+        }
+
+        checkRegexFlags(flags);
+
+        if(state == null && regexProgram(source, flags).native) {
+            nativeCompile.call(this, source, flags);
+            this.lastIndex = 0;
+
+            return this;
+        }
+
+        createRegExp(source, flags, this);
+
+        return this;
+    });
+
     runtime.defineAccessor(RegExpPrototype, 'flags', function() { return regexFlags(this); }, null, false);
 
     (function() {
@@ -24183,6 +24262,67 @@
         method = layerGet(object, 'toISOString');
 
         return callable(method, "toISOString").call(object);
+    });
+
+    /*
+     * thisDate
+     * A Date method's receiver, which must have a time value.
+     */
+    function thisDate(value /*:any*/, what /*:string*/) /*:Date*/ {
+        if(objectToString.call(value) !== '[object Date]')
+            throw new TypeError("Date.prototype." + what + " called on an incompatible receiver");
+
+        return value;
+    }
+
+    // Repair: toUTCString in the spec's form (§21.4.4.43), "Thu, 01 Jan 1970
+    // 00:00:00 GMT", where JScript writes "Thu, 1 Jan 1970 00:00:00 UTC"; and
+    // Annex B's toGMTString, which is the same function (§B.2.3.3).
+    var WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+        , MONTH_NAMES   = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    function utcString() /*:string*/ {
+        var date = thisDate(this, 'toUTCString')
+            , year;
+
+        if(!isFinite(date.getTime()))
+            return 'Invalid Date';
+
+        year = date.getUTCFullYear();
+
+        return WEEKDAY_NAMES[date.getUTCDay()] + ', ' + pad(date.getUTCDate(), 2) + ' ' + MONTH_NAMES[date.getUTCMonth()] + ' ' + (year < 0 ? '-' : '') + pad(Math.abs(year), 4)
+            + ' ' + pad(date.getUTCHours(), 2) + ':' + pad(date.getUTCMinutes(), 2) + ':' + pad(date.getUTCSeconds(), 2) + ' GMT';
+    }
+
+    install(Date.prototype, 'toUTCString', utcString);
+    install(Date.prototype, 'toGMTString', utcString);
+
+    // Repair: Annex B's getYear and setYear (§B.2.3.1-2). JScript's getYear
+    // gives the full year after 1999.
+    install(Date.prototype, 'getYear', function() /*:number*/ {
+        var date = thisDate(this, 'getYear');
+
+        return isFinite(date.getTime()) ? date.getFullYear() - 1900 : NaN;
+    });
+
+    install(Date.prototype, 'setYear', function(year /*:any*/) /*:number*/ {
+        var date  = thisDate(this, 'setYear')
+            , value = toNumber(year)
+            , whole;
+
+        if(value !== value) {
+            date.setTime(NaN);
+
+            return NaN;
+        }
+
+        // A date with no time value starts from +0 as a local time (step 5).
+        if(!isFinite(date.getTime()))
+            date.setTime(new Date(1970, 0, 1).getTime());
+
+        whole = toInteger(value);
+
+        return date.setFullYear(whole >= 0 && whole <= 99 ? 1900 + whole : value);
     });
 
     // Number and Math (§21.1, §21.3)
