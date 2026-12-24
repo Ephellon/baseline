@@ -4,8 +4,9 @@
 // "FILE.md §N" names a heading of that file, every deviation (D12) and rule
 // (R-GEN-3, R11) cited in the documents, baseline.js or the tests is defined in
 // docs/CONTRACT.md or docs/PROOF.md, every name in PROOF.md's evidence table
-// is a fixture, probe or tool, and PROOF.md §5.11 lists exactly the deviations
-// CONTRACT.md marks E.
+// is a fixture, probe or tool, PROOF.md §5.11 lists exactly the deviations
+// CONTRACT.md marks E, and every URL into this repository names a file and
+// heading that exist.
 //
 // Usage: node tests/tools/docs-check.js
 
@@ -239,6 +240,24 @@ for(const file of [...files].filter((each) => each.endsWith('.js'))) {
                 if(!fixtures.has(name) && !scripts.has(name) && !scripts.has(name + '.js'))
                     report('docs/PROOF.md', text, start + match.index, `evidence names neither a fixture nor a script: ${name}`);
             }
+}
+
+// The repository's own URLs, in the code's messages and in the documents: each
+// names a file that exists and, after '#', one of its headings.
+for(const file of new Set([...files, 'run.js', 'compile.js', ...walk('console')])) {
+    const text = /\.(js|md)$/.test(file) ? read(file) : null;
+
+    if(text === null)
+        continue;
+
+    for(const match of text.matchAll(/https:\/\/github\.com\/Ephellon\/baseline\/blob\/master\/([\w./-]+?)(?:#([\w-]+))?(?=[)\s"'`,;]|$)/g)) {
+        const [, target, anchor] = match;
+
+        if(!fs.existsSync(path.join(ROOT, target)))
+            report(file, text, match.index, `a URL names a missing file: ${target}`);
+        else if(anchor && target.endsWith('.md') && !headings(read(target)).some((heading) => heading.anchor === anchor))
+            report(file, text, match.index, `a URL names a missing heading: ${target}#${anchor}`);
+    }
 }
 
 // PROOF.md §5.11 lists exactly the deviations CONTRACT.md marks E (baseline.eval).

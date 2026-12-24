@@ -140,7 +140,9 @@ for(let a = 65; a <= 90; a++) for(let b = 97; b <= 122; b++) for(let c = 97; c <
 
     try {
         long = display.of(code).replace(/[ -]/g, '_');
-    } catch(error) {}
+    } catch(error) {
+        /* INTENTIONALLY LEFT BLANK */
+    }
 
     for(const [property, short] of [['Script', 'sc'], ['Script_Extensions', 'scx']]) {
         const key = short + ':' + code;

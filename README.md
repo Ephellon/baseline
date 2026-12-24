@@ -192,6 +192,7 @@ A file that starts with `"ban proposals";` refuses the extras.
 | Getters, setters and Symbol keys | work in your code, but plain JScript code and Windows objects can't see them: pass plain data to `ActiveXObject` methods |
 | `Object.freeze`, read-only properties | reported (`Object.isFrozen` says true) but not enforced: writes still go through |
 | `Object.getPrototypeOf` | answers from the object's constructor, so `Object.create(null)` objects report `Object.prototype` |
+| `class List extends Array` | throws a `TypeError`. Subclasses of `Date`, `String`, `Number` and `Boolean` throw when their inherited methods run. Extending `Map`, `Set`, `Error`, `Promise`, `RegExp`, typed arrays and your own classes works. |
 | `eval(…)` that sees your local variables | works when interpreted (`run.js` on a source file); `compile.js` refuses it, and suggests `(0, eval)(…)`, `new Function` or `baseline.eval` |
 | `with` | not allowed in modules, as in standard JavaScript; `baseline.eval` runs it in a non-module script |
 | Speed | interpreted code is many times slower than plain JScript; compiled code is much faster, though code heavy with property reads is still two to three times slower than plain JScript. See below. |

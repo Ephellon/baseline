@@ -284,6 +284,23 @@ Unless a rule says otherwise, it governs the **source** of `baseline.js`. The ru
 ### Inline Comments
 - Comments explain **why**, not just what. Reserve them for non-obvious logic — spec corner cases, JScript workarounds, sentinel values, evaluation-order constraints.
 
+### Intentionally Blank Statements
+- An empty block, function body or loop body that is meant to be empty says so with `/* INTENTIONALLY LEFT BLANK */`, after any comment that explains why:
+  ```javascript
+  } catch(ignored) {
+      // A throw completion wins over errors from return() (§7.4.11 step 5).
+      /* INTENTIONALLY LEFT BLANK */
+  }
+
+  while(runNextTimer())
+      /* INTENTIONALLY LEFT BLANK */;
+
+  function ProxyShell() { /* INTENTIONALLY LEFT BLANK */ }
+  ```
+
+### Documentation in Strings
+- A message that points at the documents gives a complete URL into the repository, such as `https://github.com/Ephellon/baseline/blob/master/docs/CONTRACT.md#6-deviations`, never a relative path; `tests/tools/docs-check.js` checks that each file and heading exists. Otherwise a string carries no documentation.
+
 ### Closing Brace Breadcrumbs
 - Closing braces for labeled and nested blocks carry a trailing breadcrumb comment tracing the full nesting path **only when any of the following are true:**
   - The deepest loop or case is more than **three blocks deep**, OR

@@ -43,7 +43,7 @@ context.clearInterval  = clearInterval;
 context.queueMicrotask = queueMicrotask;
 
 // Unhandled rejections are not observable in WSH either; ignore them here.
-process.on('unhandledRejection', () => {});
+process.on('unhandledRejection', () => { /* INTENTIONALLY LEFT BLANK */ });
 process.on('uncaughtException', (error) => {
     failed = true;
     emit('@@uncaught ' + errorName(error));

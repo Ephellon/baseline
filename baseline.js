@@ -2431,7 +2431,7 @@
      */
     Parser.prototype.feature = function(tag /*:string*/, at /*:object*/) /*:void*/ {
         if(own(this.bans, tag))
-            this.fail("'" + tag + "' syntax is banned by " + this.bans[tag] + " (docs/CONTRACT.md \u00A74)", at);
+            this.fail("'" + tag + "' syntax is banned by " + this.bans[tag] + " (https://github.com/Ephellon/baseline/blob/master/docs/CONTRACT.md#4-flags-and-options)", at);
 
         this.features[tag] = true;
     };
@@ -2739,7 +2739,7 @@
 
         if(!isProgram) {
             if(own(FLAG_WORDS, words[2]))
-                this.fail("Flags belong at the top of the file, not in a function (docs/GRAMMAR.md \u00A74)", statement);
+                this.fail("Flags belong at the top of the file, not in a function (https://github.com/Ephellon/baseline/blob/master/docs/GRAMMAR.md#4-flag-directives)", statement);
 
             return;
         }
@@ -2810,7 +2810,7 @@
         words = /^(use|ban) ([a-z][a-z0-9-]*)$/.exec(statement.expression.raw.slice(1, -1));
 
         if(words != null && words[2] !== 'strict' && own(FLAG_WORDS, words[2]))
-            this.fail("Flags must come before the first statement (docs/GRAMMAR.md \u00A74)", statement);
+            this.fail("Flags must come before the first statement (https://github.com/Ephellon/baseline/blob/master/docs/GRAMMAR.md#4-flag-directives)", statement);
     };
 
     // -- Statements --
@@ -7105,6 +7105,7 @@
 
             case 'BreakStatement':
             case 'ContinueStatement': {
+                /* INTENTIONALLY LEFT BLANK */
             } break;
 
             case 'ThisExpression': {
@@ -7149,6 +7150,7 @@
             case 'ImportSpecifier':
             case 'ImportDefaultSpecifier':
             case 'ImportNamespaceSpecifier': {
+                /* INTENTIONALLY LEFT BLANK */
             } break;
 
             case 'ExportSpecifier': {
@@ -7165,6 +7167,7 @@
 
             case 'ExportAllDeclaration':
             case 'ImportDeclaration': {
+                /* INTENTIONALLY LEFT BLANK */
             } break;
 
             default: {
@@ -7979,6 +7982,7 @@
     };
 
     Lowerer.prototype.release = function(count /*:number*/) /*:void*/ {
+        /* INTENTIONALLY LEFT BLANK */
     };
 
     /*
@@ -8673,6 +8677,7 @@
 
             case 'ImportDeclaration': {
                 // Bound by lowerProgram before anything else (bindImports).
+                /* INTENTIONALLY LEFT BLANK */
             } break;
 
             case 'ExportNamedDeclaration':
@@ -14386,7 +14391,7 @@
      * The class of interpreted arguments objects, so a write to one can be told
      * apart cheaply (putValue).
      */
-    function ArgumentsObject() {}
+    function ArgumentsObject() { /* INTENTIONALLY LEFT BLANK */ }
 
     /*
      * Interpreter.prototype.argumentsObject
@@ -16125,7 +16130,7 @@
 
             // Importing is synchronous here, so an imported module cannot wait.
             if(own(program.features, 'top-level-await'))
-                throw inputError(UnsupportedError, "Top-level await in an imported module is not supported (docs/CONTRACT.md \u00A75)", source, 0, 1, 1);
+                throw inputError(UnsupportedError, "Top-level await in an imported module is not supported (https://github.com/Ephellon/baseline/blob/master/docs/CONTRACT.md#5-what-raises-baselineunsupportederror)", source, 0, 1, 1);
 
             interpreter = new Interpreter(program, source, flags, record);
             outcome     = interpreter.runProgram();
@@ -18080,7 +18085,9 @@
 
             protoParent = layerGet(heritage, 'prototype');
 
-            if(protoParent !== null && !(protoParent instanceof Object))
+            // Any object will do (§15.7.14 step 8.h.ii), Object.prototype included,
+            // which is not `instanceof Object`.
+            if(protoParent !== null && !isObject(protoParent))
                 throw new TypeError("Class extends value does not have valid prototype property " + protoParent);
 
             constructorParent = heritage;
@@ -18719,7 +18726,7 @@
             throw new TypeError("Cannot convert a Symbol value to a number");
 
         if(left instanceof BigIntValue && right instanceof BigIntValue)
-            throw new TypeError("BigInt arithmetic is not supported (docs/CONTRACT.md D5)");
+            throw new TypeError("BigInt arithmetic is not supported (D5, https://github.com/Ephellon/baseline/blob/master/docs/CONTRACT.md#6-deviations)");
 
         if(left instanceof BigIntValue || right instanceof BigIntValue)
             throw new TypeError("Cannot mix BigInt and other types, use explicit conversions");
@@ -19151,7 +19158,7 @@
         if(proto !== null && !(proto instanceof Object) && typeof proto !== 'function')
             return object;
 
-        Maker = function() {};
+        Maker = function() { /* INTENTIONALLY LEFT BLANK */ };
         Maker.prototype = proto === null ? NULL_PROTO : proto;
         result = new Maker();
 
@@ -19342,7 +19349,8 @@
                 if(typeof Super !== 'function' || Super[NOT_CONSTRUCTOR] === true)
                     throw new TypeError("Class extends value " + Super + " is not a constructor or null");
 
-                if(Super.prototype !== null && !(Super.prototype instanceof Object))
+                // Any object will do (§15.7.14 step 8.h.ii), Object.prototype included.
+                if(Super.prototype !== null && !isObject(Super.prototype))
                     throw new TypeError("Class extends value does not have a valid prototype");
 
                 proto = runtime.withPrototype({}, Super.prototype);
@@ -19481,8 +19489,9 @@
      * instance. JScript's own Error constructors return a new object instead of
      * initializing `this`, so their message and cause are set directly; every
      * other superclass, including a class that extends Error and the runtime's
-     * AggregateError, runs on the instance. Arrays cannot be subclassed in ES3
-     * (CONTRACT.md §5).
+     * AggregateError, runs on the instance. Object's instance is `this`. Arrays
+     * cannot be subclassed in ES3, and JScript's Date, String, Number and Boolean
+     * leave the instance an ordinary object (CONTRACT.md D35).
      */
     runtime.superConstruct = function(Super /*:any*/, self /*:object*/, args /*:Array*/) /*:object*/ {
         var result;
@@ -19491,7 +19500,13 @@
             throw new TypeError("Super constructor null of anonymous class is not a constructor");
 
         if(Super === Array)
-            throw new TypeError("Subclassing Array is not supported in ES3 (docs/CONTRACT.md \u00A75)");
+            throw new TypeError("Subclassing Array is not supported in ES3 (D35, https://github.com/Ephellon/baseline/blob/master/docs/CONTRACT.md#6-deviations)");
+
+        // Object(value) under a subclass's new makes an object from the
+        // subclass's prototype (\u00A720.1.1.1 step 1), which is `this` here;
+        // JScript's Object called as a function would make a plain one.
+        if(Super === Object)
+            return self;
 
         if(Super === Error || Super === TypeError || Super === RangeError || Super === SyntaxError || Super === ReferenceError || Super === EvalError || Super === URIError)
             return initError(self, args[0], args[1]);
@@ -20581,6 +20596,7 @@
                 closer.call(this.iterator);
         } catch(ignored) {
             // A throw completion wins over errors from return() (§7.4.11 step 5).
+            /* INTENTIONALLY LEFT BLANK */
         }
     };
 
@@ -20708,7 +20724,7 @@
     };
 
     BigIntValue.prototype.valueOf = function() /*:void*/ {
-        throw new TypeError("BigInt arithmetic is not supported (docs/CONTRACT.md D5)");
+        throw new TypeError("BigInt arithmetic is not supported (D5, https://github.com/Ephellon/baseline/blob/master/docs/CONTRACT.md#6-deviations)");
     };
 
     var bigints = {};
@@ -22232,7 +22248,7 @@
         var name, get, set;
 
         if(!(object instanceof Object) && typeof object !== 'function')
-            throw new TypeError("Object.defineProperty called on a non-object or a host object (docs/CONTRACT.md D3)");
+            throw new TypeError("Object.defineProperty called on a non-object or a host object (D3, https://github.com/Ephellon/baseline/blob/master/docs/CONTRACT.md#6-deviations)");
 
         name = runtime.toKey(key);
 
@@ -23099,7 +23115,7 @@
 
         if(key == null) {
             if(own(UNICODE_STRING_PROPERTIES, node.name) || /^(Script|sc|Script_Extensions|scx)=/.test(node.name))
-                throw inputError(UnsupportedError, "The Unicode property " + node.name + " is not in the runtime's tables (docs/CONTRACT.md \u00A75)", null, null, null, null);
+                throw inputError(UnsupportedError, "The Unicode property " + node.name + " is not in the runtime's tables (https://github.com/Ephellon/baseline/blob/master/docs/CONTRACT.md#5-what-raises-baselineunsupportederror)", null, null, null, null);
 
             throw new SyntaxError("Invalid regular expression: unknown Unicode property name or value '" + node.name + "'");
         }
@@ -23276,7 +23292,7 @@
             }
 
             if(raw.charAt(pos) === '\\' && raw.charAt(pos + 1) === 'q')
-                throw inputError(UnsupportedError, "Strings in v-flag classes (\\q{\u2026}) are not supported yet (docs/CONTRACT.md \u00A75)", null, null, null, null);
+                throw inputError(UnsupportedError, "Strings in v-flag classes (\\q{\u2026}) are not supported yet (https://github.com/Ephellon/baseline/blob/master/docs/CONTRACT.md#5-what-raises-baselineunsupportederror)", null, null, null, null);
 
             set = new CharSet();
             cp  = character();
@@ -23786,7 +23802,7 @@
      * multiline, lastIndex) and the newer flags beside them. `self` is a
      * subclass instance to initialize instead.
      */
-    function EngineRegExp() {}
+    function EngineRegExp() { /* INTENTIONALLY LEFT BLANK */ }
 
     EngineRegExp.prototype = NativeRegExp.prototype;
 
@@ -26292,7 +26308,7 @@
         runJobs();
 
         while(runNextTimer())
-            ;
+            /* INTENTIONALLY LEFT BLANK */;
     };
 
     /*
@@ -29410,7 +29426,7 @@
      * toString and valueOf, which forward to the get trap and call what it
      * gives, so JScript's own conversion of a proxy reaches the handler.
      */
-    function ProxyShell() {}
+    function ProxyShell() { /* INTENTIONALLY LEFT BLANK */ }
 
     ProxyShell.prototype = {};
 
@@ -32514,11 +32530,11 @@
             checkRegexLiteral(node, source);
 
         if(compiling && node.type === 'WithStatement')
-            problem = "'with' is not supported: name lookup through it would bypass the property layer (docs/CONTRACT.md \u00A75)";
+            problem = "'with' is not supported: name lookup through it would bypass the property layer (https://github.com/Ephellon/baseline/blob/master/docs/CONTRACT.md#5-what-raises-baselineunsupportederror)";
         else if(compiling && node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'eval' && node.callee.binding == null)
-            problem = "Direct eval is not supported in compiled code (docs/CONTRACT.md \u00A75); use (0, eval)(\u2026), new Function, or baseline.eval";
+            problem = "Direct eval is not supported in compiled code; use (0, eval)(\u2026), new Function, or baseline.eval (https://github.com/Ephellon/baseline/blob/master/docs/CONTRACT.md#5-what-raises-baselineunsupportederror)";
         else if(compiling && !nested && (node.type === 'AwaitExpression' || (node.type === 'ForOfStatement' && node['await']) || (node.type === 'VariableDeclaration' && node.kind === 'await using')))
-            problem = "Top-level await is not supported in compiled code (docs/CONTRACT.md \u00A75); baseline.eval runs it";
+            problem = "Top-level await is not supported in compiled code; baseline.eval runs it (https://github.com/Ephellon/baseline/blob/master/docs/CONTRACT.md#5-what-raises-baselineunsupportederror)";
 
         if(problem != null)
             throw inputError(UnsupportedError, problem, source, node.start, node.line, node.column);
