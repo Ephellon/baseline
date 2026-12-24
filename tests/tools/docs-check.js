@@ -3,8 +3,9 @@
 // link and anchor resolves, every repository path in backquotes exists, every
 // "FILE.md §N" names a heading of that file, every deviation (D12) and rule
 // (R-GEN-3, R11) cited in the documents, baseline.js or the tests is defined in
-// docs/CONTRACT.md or docs/PROOF.md, and every name in PROOF.md's evidence table
-// is a fixture, probe or tool.
+// docs/CONTRACT.md or docs/PROOF.md, every name in PROOF.md's evidence table
+// is a fixture, probe or tool, and PROOF.md §5.11 lists exactly the deviations
+// CONTRACT.md marks E.
 //
 // Usage: node tests/tools/docs-check.js
 
@@ -238,6 +239,37 @@ for(const file of [...files].filter((each) => each.endsWith('.js'))) {
                 if(!fixtures.has(name) && !scripts.has(name) && !scripts.has(name + '.js'))
                     report('docs/PROOF.md', text, start + match.index, `evidence names neither a fixture nor a script: ${name}`);
             }
+}
+
+// PROOF.md §5.11 lists exactly the deviations CONTRACT.md marks E (baseline.eval).
+{
+    const contract = read('docs/CONTRACT.md') ?? ''
+        , proof    = read('docs/PROOF.md') ?? ''
+        , start    = proof.search(/^### 5\.11 /m)
+        , marked   = new Set()
+        , listed   = new Set();
+
+    for(const match of contract.matchAll(/^\|\s*(D\d+)\s*\|([^|\n]*)\|/gm))
+        if(/\bE\b/.test(match[2]))
+            marked.add(match[1]);
+
+    if(start >= 0) {
+        const body    = proof.indexOf('\n', start) + 1
+            , next    = proof.slice(body).search(/^#/m)
+            , section = proof.slice(body, next < 0 ? undefined : body + next);
+
+        for(const match of section.matchAll(/\bD(\d+)(?:\s*[–-]\s*D(\d+))?/g))
+            for(let number = +match[1]; number <= +(match[2] ?? match[1]); ++number)
+                listed.add('D' + number);
+
+        for(const name of marked)
+            if(!listed.has(name))
+                report('docs/PROOF.md', proof, start, `§5.11 leaves out ${name}, which CONTRACT.md marks E`);
+
+        for(const name of listed)
+            if(!marked.has(name))
+                report('docs/PROOF.md', proof, start, `§5.11 lists ${name}, which CONTRACT.md does not mark E`);
+    }
 }
 
 for(const problem of problems)

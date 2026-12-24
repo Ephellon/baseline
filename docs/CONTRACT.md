@@ -81,8 +81,7 @@ Flags are directive strings at the top of a file (`GRAMMAR.md` §4). The same na
 
 - **Combining:** caller options and file flags combine as a union. If they contradict each other (one says `use`, the other `ban`), that is a `TypeError` naming both.
 - **`path`:** a third option, `{ path: "C:\\…\\main.js" }`, says where the source was read from. `baseline.eval` resolves a module's relative imports, and `import.meta.url`, against it; a module evaluated with a path joins the module registry, so a cycle back to it finds it.
-- **Old option names** (`treat_nan_as_undefined`, `allow_proposals`, `include_headers_and_footers`, `explicitly_assign_top_scope_to_global`, `automatically_dispose_using`) are a `TypeError` whose message gives the new form. `automatically_dispose_using` has no replacement: `using` always disposes at block exit, as specified.
-- **Removed flag names** are a `SyntaxError` in a file (a `TypeError` in the caller's options) whose message gives the new form: `"use nan-nullish"` is now `"use nanish"`, `"use global-scope"` is `"use globals"`, `"ban force-index"` is `"ban assists"`, and `"ban TAG"` for one feature tag is gone, since features are banned only in groups (`"ban bloat"`, `"ban proposals"`, `"use es3"`).
+- **Unknown names:** an unknown flag is a `SyntaxError` in a file and a `TypeError` in the caller's options, and so is an unknown option. Features are banned only in groups (`"ban bloat"`, `"ban proposals"`, `"use es3"`), never one feature tag at a time.
 - **Verification:** a flag may restrict what baseline does, or claim something about the file. baseline checks every claim. A flag can never make baseline skip a check that §2 depends on.
 
 ### 4.1 The `"use es3"` check

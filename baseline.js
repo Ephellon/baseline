@@ -2174,36 +2174,8 @@
     // in parentheses.
     var THROW_INVALID_AFTER = wordSet(', < > <= >= == != === !== + - * / % ** << >> >>> & | ^ && || ?? = += -= *= /= %= **= <<= >>= >>>= &= |= ^= &&= ||= ??= ? in instanceof');
 
-    // Flag names and the directive word each accepts (CONTRACT.md §4), and the
-    // names that were flags before, with the flag that replaces each.
-    var FLAG_WORDS = { 'strict': 'use', 'module': 'use', 'es3': 'use', 'proposals': 'both', 'bloat': 'ban', 'nanish': 'use', 'assists': 'ban', 'globals': 'use', 'eval': 'ban', 'headers': 'ban' }
-        , RENAMED_FLAGS = { 'nan-nullish': 'use nanish', 'global-scope': 'use globals', 'force-index': 'ban assists' };
-
-    /*
-     * removedFlag
-     * Why a flag name is no longer one (CONTRACT.md §4): renamed, or a feature
-     * tag, which is now banned only with its group. Null for any other name.
-     */
-    function removedFlag(word /*:string*/, name /*:string*/) /*:?string*/ {
-        var flag = '"' + word + ' ' + name + '"';
-
-        if(own(RENAMED_FLAGS, name))
-            return flag + " is now \"" + RENAMED_FLAGS[name] + "\"";
-
-        if(name === 'radix-36')
-            name = 'base36';
-
-        if(!own(FEATURE_TAGS, name))
-            return null;
-
-        if(own(BLOAT_TAGS, name))
-            return flag + " is no longer a flag; \"ban bloat\" bans '" + name + "' with the other features whose output grows the most";
-
-        if(own(PROPOSAL_TAGS, name))
-            return flag + " is no longer a flag; \"ban proposals\" bans '" + name + "' with the other additions to ESX";
-
-        return flag + " is no longer a flag: features are banned in groups (\"ban bloat\", \"ban proposals\", \"use es3\")";
-    }
+    // Flag names and the directive word each accepts (CONTRACT.md §4).
+    var FLAG_WORDS = { 'strict': 'use', 'module': 'use', 'es3': 'use', 'proposals': 'both', 'bloat': 'ban', 'nanish': 'use', 'assists': 'ban', 'globals': 'use', 'eval': 'ban', 'headers': 'ban' };
 
     var FOREIGN_DIRECTIVES = { 'use asm': true, 'use client': true, 'use server': true };
 
@@ -2773,7 +2745,7 @@
         }
 
         if(!own(FLAG_WORDS, words[2]))
-            this.fail(removedFlag(words[1], words[2]) || "Unknown flag \"" + text + "\"", statement);
+            this.fail("Unknown flag \"" + text + "\"", statement);
 
         if(FLAG_WORDS[words[2]] !== 'both' && FLAG_WORDS[words[2]] !== words[1])
             this.fail("\"" + text + "\" is not a flag; did you mean \"" + FLAG_WORDS[words[2]] + " " + words[2] + "\"?", statement);
@@ -32171,20 +32143,12 @@
 
     /*
      * readOptions
-     * Validates the caller's options: { use: [names], ban: [names], path }. The
-     * old option names are a TypeError naming the new form (CONTRACT.md §4).
-     * `path` is where the source was read from: baseline.eval resolves a module's
-     * relative imports, and import.meta.url, from it.
+     * Validates the caller's options: { use: [names], ban: [names], path }
+     * (CONTRACT.md §4). `path` is where the source was read from: baseline.eval
+     * resolves a module's relative imports, and import.meta.url, from it.
      */
     function readOptions(options /*:any*/) /*:object*/ {
-        var out    = { use: {}, ban: {}, path: null }
-            , legacy = {
-                treat_nan_as_undefined: "use: ['nanish']"
-                , allow_proposals: "use / ban: ['proposals']"
-                , include_headers_and_footers: "ban: ['headers']"
-                , explicitly_assign_top_scope_to_global: "use: ['globals']"
-                , automatically_dispose_using: "nothing (using always disposes at block exit)"
-            };
+        var out = { use: {}, ban: {}, path: null };
 
         if(options == null)
             return out;
@@ -32195,9 +32159,6 @@
         for(var key in options) {
             if(!own(options, key))
                 continue;
-
-            if(own(legacy, key))
-                throw new TypeError("The '" + key + "' option was replaced by " + legacy[key] + " (docs/CONTRACT.md \u00A74)");
 
             if(key === 'path') {
                 if(typeof options.path !== 'string')
@@ -32218,7 +32179,7 @@
                 var name = options[key][index];
 
                 if(typeof name !== 'string' || !own(FLAG_WORDS, name))
-                    throw new TypeError((typeof name === 'string' && removedFlag(key, name)) || "Unknown flag '" + name + "' in the '" + key + "' option");
+                    throw new TypeError("Unknown flag '" + name + "' in the '" + key + "' option");
 
                 if(FLAG_WORDS[name] !== 'both' && FLAG_WORDS[name] !== key)
                     throw new TypeError("'" + name + "' cannot be passed in '" + key + "'; use '" + FLAG_WORDS[name] + "'");

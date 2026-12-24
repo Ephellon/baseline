@@ -50,9 +50,8 @@ Let `ΔC`, `ΔE`, `ΔN` be the deviations marked C, E and N in `CONTRACT.md` §6
 - **T1.** `⟦P⟧E ≈ΔE ⟦P⟧S`: the interpreter implements source semantics. Proved in §5, construct by construct, against spec sections.
 - **T2.** `⟦P⟧C ≈(ΔC ∪ ΔE) ⟦P⟧E`: compiled code behaves as the interpreter does. Proved in §6, one lowering rule at a time.
 
-**G2 from T1 and T2.** By T2 then T1, `⟦P⟧C ≈(ΔC ∪ ΔE) ⟦P⟧S`. The E-only deviations are D21, D24 and the interpreter half of D13. None of them can occur in a compiled run:
+**G2 from T1 and T2.** By T2 then T1, `⟦P⟧C ≈(ΔC ∪ ΔE) ⟦P⟧S`. The E-only deviations are D21 and the interpreter half of D13. Neither can occur in a compiled run:
 - D21 is about `baseline.eval`'s own native path.
-- D24 needs a direct eval, which compiling refuses (F4).
 - D13's compiled half is the wider one.
 
 So the tolerance reduces to `ΔC`, which is G2's third clause.
@@ -69,7 +68,7 @@ The interpreter and the compiler are independent implementations of the same sem
 - **Shared:** the front end (§3) and the runtime (§4).
 - **Not shared:** how statements and expressions are evaluated, how scopes become storage, and how generators suspend. The interpreter uses an explicit frame stack; compiled code uses ES3 control flow and a regenerator-style state machine.
 
-A defect in one shows up as a difference from the other. T2 is checked on every fixture, and that check has already found ten defects in the compiler (§9.3).
+A defect in one shows up as a difference from the other. T2 is checked on every fixture, and most of the compiler's defects in §9.3 were found that way.
 
 A defect in a **shared** part cannot show up that way. That is why §3 and §4 are argued on their own and tested against Node, the independent reference.
 
@@ -488,8 +487,9 @@ Methods' home objects record the parent that `super` reads from (`superParent`).
 ### 5.11 Where `baseline.eval` deviates
 
 The ΔE deviations:
-- D1–D3, D5, D7, D8, D11, D12, D14, D15, D17: shared runtime representations;
+- D1–D3, D5, D7, D8, D11, D12, D14, D15, D17, D26, D27, D29, D30, D33, D34: shared runtime representations;
 - D13 and D20: native callers;
+- D28 and D32: host values and JScript's own function objects;
 - D21: the `"use es3"` path.
 
 Everything else in §5 is the spec's algorithm.
@@ -576,7 +576,7 @@ In every other case the check is emitted, so the output throws exactly where E2 
   - A function expression is an ES3 function expression.
   - Parameters after the first default, rest or pattern are read from `arguments`, so `length` is ExpectedArgumentCount (§15.1.5).
   - A named function expression whose body uses its name gets a wrapper that declares it, so the name is visible only inside (§15.2.5) and JScript cannot leak it (`nfe-leak`).
-  - NamedEvaluation sites are named (`named`); others stay unnamed (D19).
+  - NamedEvaluation sites are named (`named`); every other anonymous function gets its own `name` of `""` (D19, closed).
 - **Matches** `makeFunction` and E5, given R4.
 
 **R-FN-4 — the parameters' environment** (`splitParameters`, `copyParameters`).
@@ -904,9 +904,9 @@ Before this document was written, it found one reachable `InternalError`: top-le
   - `regressions/`, one per defect found;
   - `errors/`.
 - **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **215/215 PASS**.
-- **Parser checks:** `parse-check` 387/0 (33 skipped), `pattern-check` 270/0 over `baseline.js` and every fixture, `lex-check` 203,566 tokens over `baseline.js` and the corpus, 0 problems.
+- **Parser checks:** `parse-check` 380/0 (33 skipped), `pattern-check` 270/0 over `baseline.js` and every fixture, `lex-check` 203,566 tokens over `baseline.js` and the corpus, 0 problems.
 - **Printer:** `roundtrip-check` re-prints ES3 sources.
-- **Internal errors:** `internal-check` 537/0, each fixture's output also recognized as precompiled and not once one character changes.
+- **Internal errors:** `internal-check` 530/0, each fixture's output also recognized as precompiled and not once one character changes.
 - **Built-in coverage:** `coverage.js` writes `COVERAGE.md`. Each of the 456 functions and accessors the runtime installs is called by a passing fixture in both modes, counting only the program's own calls (none made while the compiler runs or the harness logs). Each of the 67 data properties holds the value Node's has.
 - **Normalization:** `normalize-check.js`, every code point in all four forms and 200 000 random sequences against Node, 0 failures.
 - **Binary data:** `binary-check.js`, the runtime's conversions against Node's in both byte orders and both store layouts (R18), 0 failures in 1 862 824 checks.
@@ -1052,7 +1052,7 @@ After publishing (2026-12-24), these were found and fixed (`bigint-add`, which f
 
 What this document does not establish, so that nothing above is read as more than it is:
 
-1. **The shared parts are tested, not proved.** The front end and the runtime (F1–F3, R1–R19) are shared by both engines, so T2 cannot see their defects. Their evidence is the comparison with Node in §9.
+1. **The shared parts are tested, not proved.** The front end and the runtime (F1–F4, R1–R20) are shared by both engines, so T2 cannot see their defects. Their evidence is the comparison with Node in §9.
 2. **Hand-written, not machine-checked.** A machine-checked proof would need a formal model of the source semantics, which is out of scope.
 3. **Built-ins (D8).** `COVERAGE.md` maps every built-in the runtime installs to its evidence: the passing fixtures that call it, in both modes, and the checks that go further (`normalize-check.js`, `math-check.js`). A row shows that the built-in ran inside a correct program, not that every input gives the right result. Built-ins JScript provides itself are not listed; their known defects are repaired (`jscript-quirks.js`) or stated (D12, D29).
 4. **The engine.** JScript is assumed to run ES3 as the probes measured (`CONTRACT.md` §7, assumption 2).
