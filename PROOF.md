@@ -243,6 +243,12 @@ Each lemma states what a runtime helper computes, in spec terms. Both engines ca
 
 **R17 — Normalization.** `normalize` follows UAX #15 (Unicode §3.11): each code point's full canonical or compatibility decomposition (Hangul syllables arithmetically, §3.12), the Canonical Ordering Algorithm (a stable insertion sort of each run of non-starters by class), and, for NFC and NFKC, the Canonical Composition Algorithm, where a character joins the last starter when nothing between blocks it and the two form a primary composite. The tables come from Node's own normalization at the pinned Unicode version: a class is stored as its rank, the order NFD's swaps of adjacent marks show, which orders and compares as the class does; a canonical entry says whether its code point is a primary composite and, if so, the pair it composes from (`unicode-tables.js` checks that the pair composes back). The evidence is exhaustive for single code points: `normalize-check.js` compares every code point in all four forms with Node, then 200 000 random sequences of the code points that decompose, compose or combine.
 
+**R18 — Binary data.** A buffer's bytes are a hidden record; each typed array has a record of its buffer, element type, byte offset and length (or none, tracking the buffer).
+- **Invariant.** A typed array's own index properties are exactly 0 … *n* − 1, where *n* is TypedArrayLength (§10.4.5.13, 0 when out of bounds), each holding the shared marker for its index. Making the array sets them, and every change to the buffer's length (`resize`, `grow`, `transfer`, detaching) resets them on every typed array over it.
+- **Elements.** Given the invariant, the property layer's check turns a read of a valid index into the marker's `read`, which is TypedArrayGetElement (§10.4.5.17), and a write into TypedArraySetElement (§10.4.5.18): the value converts first, and is stored only if the index is still valid. A key with no marker is an ordinary property (D30).
+- **Bytes.** NumericToRawBytes and RawBytesToNumeric (§25.1.3.17, .14) are computed exactly: integers modulo 2^*bits*, ToUint8Clamp's ties to even, IEEE 754 binary16 / 32 / 64 through exact scaling by powers of two, BigInts modulo 2^64. The methods follow §23.2.3, §25.1–25.4 and the base64 proposal, step by step, re-checking bounds where user code may have run.
+- **Evidence.** `binary-check.js` compares the conversions with Node's in both byte orders and both store layouts: every binary16 pattern, 100 000 random binary32 and binary64 patterns and values, 64-bit BigInt patterns, and the integer types at their edges (1 862 824 checks). The fixtures `array-buffer`, `typed-arrays`, `data-view`, `atomics` and `base64-hex` cover the methods in both engines.
+
 ---
 
 ## 5. T1 — `baseline.eval` implements ESX semantics
@@ -848,15 +854,16 @@ Before this document was written, it found one reachable `InternalError`: top-le
 
 - **Fixtures** (`node tests/run.js`):
   - `corpus/`: one per feature, plus combinations, control flow, advanced generators, async iteration, advanced classes, modules across files, function names, the eval-only features, `"use global-scope"`, throw expressions and decorators;
-  - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels, `JSON`, `Reflect` and the smaller members, `normalize`, `BigInt.asIntN` / `asUintN`, `Number.prototype.toString(radix)`, `toFixed` / `toExponential` / `toPrecision`, and the members no other fixture reached: Array, String, Number and Math, Object and Reflect, the keyed collections, Promise and the timers;
+  - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels, `JSON`, `Reflect` and the smaller members, `normalize`, `BigInt.asIntN` / `asUintN`, `Number.prototype.toString(radix)`, `toFixed` / `toExponential` / `toPrecision`, the members no other fixture reached: Array, String, Number and Math, Object and Reflect, the keyed collections, Promise and the timers; and the binary data: `ArrayBuffer`, the typed arrays, `DataView`, `Atomics`, base64 and hex;
   - `regressions/`, one per defect found;
   - `errors/`.
-- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **176/176 PASS**.
+- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **186/186 PASS**.
 - **Parser checks:** `parse-check` 369/0 (33 skipped), `pattern-check` 79/0, `lex-check` over `baseline.js` and every fixture.
 - **Printer:** `roundtrip-check` re-prints ES3 sources.
-- **Internal errors:** `internal-check` 500/0.
-- **Built-in coverage:** `coverage.js` writes `COVERAGE.md`. Each of the 270 functions and accessors the runtime installs is called by a passing fixture in both modes, counting only the program's own calls (none made while the compiler runs or the harness logs). Each of the 33 data properties holds the value Node's has.
+- **Internal errors:** `internal-check` 505/0.
+- **Built-in coverage:** `coverage.js` writes `COVERAGE.md`. Each of the 423 functions and accessors the runtime installs is called by a passing fixture in both modes, counting only the program's own calls (none made while the compiler runs or the harness logs). Each of the 62 data properties holds the value Node's has.
 - **Normalization:** `normalize-check.js`, every code point in all four forms and 200 000 random sequences against Node, 0 failures.
+- **Binary data:** `binary-check.js`, the runtime's conversions against Node's in both byte orders and both store layouts (R18), 0 failures in 1 862 824 checks.
 - **Math:** `math-check.js`, the installed Math functions against Node's: the exact cases bit for bit, exact powers and cubes, and 200 000 random inputs each, all within 3 ulps.
 - **Probes:** `jscript-quirks.js` (43 checks, including `eval-scope`, `eval-function-expression` and `error-to-string`), `reserved-words.js`, `numbers.js`, `com-guard.js`, `accessor-cost.js`.
 
@@ -892,6 +899,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-DECO-1/2 | 39-decorators |
 | R12, R14, R15 | iterator-helpers, set-methods, function-constructor, weak-references, disposable-stack |
 | R17 | normalize, and `normalize-check.js` |
+| R18 | array-buffer, typed-arrays, data-view, atomics, base64-hex, and `binary-check.js` |
 | each installed built-in (D8) | the fixtures `COVERAGE.md` lists beside it |
 | lexer additions | 02-numeric-separators, 25-radix-literals, 28-raw-assign |
 | eval-only (§5.10, `with`) | 36-eval-only |
@@ -934,7 +942,7 @@ Writing the coverage list (2026-12-23) found 96 installed built-ins that no fixt
 
 What this document does not establish, so that nothing above is read as more than it is:
 
-1. **The shared parts are tested, not proved.** The front end and the runtime (F1–F3, R1–R17) are shared by both engines, so T2 cannot see their defects. Their evidence is the comparison with Node in §9.
+1. **The shared parts are tested, not proved.** The front end and the runtime (F1–F3, R1–R18) are shared by both engines, so T2 cannot see their defects. Their evidence is the comparison with Node in §9.
 2. **Hand-written, not machine-checked.** A machine-checked proof would need a formal model of ESX, which is out of scope.
 3. **Built-ins (D8).** `COVERAGE.md` maps every built-in the runtime installs to its evidence: the passing fixtures that call it, in both modes, and the checks that go further (`normalize-check.js`, `math-check.js`). A row shows that the built-in ran inside a correct program, not that every input gives the right result. Built-ins JScript provides itself are not listed; their known defects are repaired (`jscript-quirks.js`) or stated (D12, D29).
 4. **Known small gap.** In compiled code a body var that repeats a parameter's name is the parameter itself, not the copy §10.2.11 step 28 makes (D25); `baseline.eval` has the copy (E5).

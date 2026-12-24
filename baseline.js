@@ -21128,6 +21128,13 @@
         if(!(descriptor instanceof Object))
             throw new TypeError("Property description must be an object");
 
+        if(elementView(object) != null && elementIndexOf(name) !== null) {
+            if(!defineElement(elementView(object), elementIndexOf(name), descriptor))
+                throw new TypeError("Cannot redefine the typed array element " + name);
+
+            return object;
+        }
+
         get = layerGet(descriptor, 'get');
         set = layerGet(descriptor, 'set');
 
@@ -21172,6 +21179,10 @@
 
         value = target[name];
 
+        // A typed array's element is a data property (§10.4.5.2).
+        if(value instanceof ElementMarker)
+            return { value: value.read(target), writable: true, enumerable: true, configurable: true };
+
         if(value instanceof Accessor)
             return { get: value.get == null ? void null : value.get, set: value.set == null ? void null : value.set, enumerable: isEnumerable(target, name), configurable: true };
 
@@ -21187,9 +21198,25 @@
         return object;
     });
 
+    /*
+     * recordPrototype
+     * Notes the [[Prototype]] the runtime gave an object whose constructor cannot
+     * say it: a built-in prototype object, or a constructor that inherits from
+     * another (the typed arrays and %TypedArray%).
+     */
+    var PROTOTYPE_KEY = '\x01bl\x01proto';
+
+    function recordPrototype(object /*:object*/, proto /*:object*/) /*:void*/ {
+        object[PROTOTYPE_KEY] = proto;
+        hide(object, PROTOTYPE_KEY);
+    }
+
     install(Object, 'getPrototypeOf', function(object /*:any*/) /*:any*/ {
         var target = toObject(object, "Object.getPrototypeOf")
             , ctor   = target.constructor;
+
+        if(own(target, PROTOTYPE_KEY))
+            return target[PROTOTYPE_KEY];
 
         // ES3 has no [[Prototype]] access; the constructor's prototype is the best
         // available answer (CONTRACT.md D14).
@@ -21218,6 +21245,9 @@
     }
 
     function setIntegrity(object /*:any*/, level /*:number*/) /*:any*/ {
+        if(elementView(object) != null)
+            typedArrayIntegrity(elementView(object), level);
+
         if((object instanceof Object || typeof object === 'function') && integrity(object) < level) {
             object[INTEGRITY] = level;
             hide(object, INTEGRITY);
@@ -27084,18 +27114,38 @@
         return isObject(result) ? result : object;
     });
 
+    // A typed array's numeric keys follow its own internal methods (§10.4.5):
+    // only valid indices exist, and they cannot be deleted.
     install(ReflectObject, 'defineProperty', function(target, key, descriptor) {
-        Object.defineProperty(reflectTarget(target, 'defineProperty'), key, descriptor);
+        var name = runtime.toKey(key);
+
+        if(elementView(reflectTarget(target, 'defineProperty')) != null && elementIndexOf(name) !== null) {
+            if(!(descriptor instanceof Object))
+                throw new TypeError("Property description must be an object");
+
+            return defineElement(elementView(target), elementIndexOf(name), descriptor);
+        }
+
+        Object.defineProperty(target, key, descriptor);
 
         return true;
     });
 
     install(ReflectObject, 'deleteProperty', function(target, key) {
-        return delete reflectTarget(target, 'deleteProperty')[runtime.toKey(key)];
+        var name = runtime.toKey(key);
+
+        if(elementView(reflectTarget(target, 'deleteProperty')) != null && elementIndexOf(name) !== null)
+            return !validIndex(elementView(target), elementIndexOf(name));
+
+        return delete target[name];
     });
 
     install(ReflectObject, 'get', function(target, key) {
-        var value = reflectTarget(target, 'get')[runtime.toKey(key)];
+        var name  = runtime.toKey(key)
+            , value = reflectTarget(target, 'get')[name];
+
+        if(elementView(target) != null && elementIndexOf(name) !== null && !(value instanceof ElementMarker))
+            return void null;
 
         return value instanceof Accessor ? value.read(arguments.length > 2 ? arguments[2] : target) : value;
     });
@@ -27104,6 +27154,21 @@
         var name     = runtime.toKey(key)
             , receiver = arguments.length > 3 ? arguments[3] : target
             , current  = reflectTarget(target, 'set')[name];
+
+        if(current instanceof ElementMarker) {
+            current.write(receiver, value, false);
+
+            return true;
+        }
+
+        // An index that is not valid: the value is still converted on the
+        // typed array itself, and nothing is stored (§10.4.5.6).
+        if(elementView(target) != null && elementIndexOf(name) !== null) {
+            if(receiver === target)
+                elementView(target).type.convert(value);
+
+            return true;
+        }
 
         if(current instanceof Accessor) {
             if(current.set == null)
@@ -27138,7 +27203,12 @@
     });
 
     install(ReflectObject, 'has', function(target, key) {
-        return runtime.toKey(key) in reflectTarget(target, 'has');
+        var name = runtime.toKey(key);
+
+        if(elementView(reflectTarget(target, 'has')) != null && elementIndexOf(name) !== null)
+            return validIndex(elementView(target), elementIndexOf(name));
+
+        return name in target;
     });
 
     install(ReflectObject, 'isExtensible', function(target) {
@@ -27146,7 +27216,10 @@
     });
 
     install(ReflectObject, 'preventExtensions', function(target) {
-        Object.preventExtensions(reflectTarget(target, 'preventExtensions'));
+        if(elementView(reflectTarget(target, 'preventExtensions')) != null && !elementView(target).fixedLength())
+            return false;
+
+        Object.preventExtensions(target);
 
         return true;
     });
@@ -27184,6 +27257,2506 @@
         hide(RegExpFunction, LEGACY_STATICS[legacyIndex]);
 
     syncLegacyStatics();
+
+    // -- Binary data (§25.1 ArrayBuffer, §25.2 SharedArrayBuffer, §25.3 DataView,
+    //    §25.4 Atomics, §23.2 TypedArray objects) --
+    // A buffer's bytes live in a hidden BufferRecord. A typed array's elements
+    // are own properties, each holding the one ElementMarker for its index, so
+    // the property layer's check on every read and write (CONTRACT.md §8) sends
+    // them to the bytes, in compiled code and baseline.eval alike (CONTRACT.md
+    // D30). runtime.packedBytes, on by default, keeps four bytes in each slot of
+    // a record; turned off, later buffers give each byte a slot of its own,
+    // which is faster and four times larger.
+
+    var BUFFER           = '\x01bl\x01buffer'
+        , VIEW             = '\x01bl\x01view'
+        , MAX_BUFFER_BYTES = 0x7FFFFFFF
+        , POW2             = []
+        , ELEMENT_MARKERS  = []
+        , TYPED_ARRAYS     = {};
+
+    runtime.packedBytes = true;
+
+    // POW2[k + 1074] is 2^k for every k a double can hold, built by doubling and
+    // halving, which are exact.
+    (function() {
+        POW2[1074] = 1;
+
+        for(var k = 1; k <= 1023; ++k)
+            POW2[1074 + k] = POW2[1073 + k] * 2;
+
+        for(k = 1; k <= 1074; ++k)
+            POW2[1074 - k] = POW2[1075 - k] / 2;
+    })();
+
+    /*
+     * scale
+     * x * 2^k, exact whenever the result is a double: a k above 1023 is applied
+     * in steps, so no step overflows before the last.
+     */
+    function scale(x /*:number*/, k /*:number*/) /*:number*/ {
+        while(k > 1023) {
+            x *= POW2[2097];
+            k -= 1023;
+        }
+
+        return x * POW2[k + 1074];
+    }
+
+    /*
+     * binaryExponent
+     * floor(log2(magnitude)) for a positive finite double, exactly.
+     */
+    function binaryExponent(magnitude /*:number*/) /*:number*/ {
+        var exponent = Math.max(-1074, Math.min(1023, Math.floor(Math.log(magnitude) / Math.LN2)));
+
+        while(exponent > -1074 && POW2[exponent + 1074] > magnitude)
+            --exponent;
+
+        while(exponent < 1023 && POW2[exponent + 1075] <= magnitude)
+            ++exponent;
+
+        return exponent;
+    }
+
+    /*
+     * BufferRecord
+     * The data block and slots of an ArrayBuffer or SharedArrayBuffer (§25.1.3.1,
+     * §25.2.2.1). `data` holds four bytes per slot, low byte first, when `packed`,
+     * and one byte per slot otherwise. `views` lists the typed arrays over it,
+     * whose index properties follow its length.
+     */
+    function BufferRecord(byteLength /*:number*/, maxByteLength /*:?number*/, shared /*:boolean*/) {
+        this.packed        = runtime.packedBytes !== false;
+        this.data          = [];
+        this.byteLength    = 0;
+        this.maxByteLength = maxByteLength;
+        this.shared        = shared;
+        this.detached      = false;
+        this.views         = [];
+        this.waiters       = [];
+        this.owner         = null;
+        this.resizeTo(byteLength);
+    }
+
+    BufferRecord.prototype.byteAt = function(index /*:number*/) /*:number*/ {
+        return this.packed ? (this.data[index >> 2] >>> ((index & 3) << 3)) & 0xFF : this.data[index];
+    };
+
+    BufferRecord.prototype.setByte = function(index /*:number*/, byte /*:number*/) /*:void*/ {
+        var shift;
+
+        if(!this.packed) {
+            this.data[index] = byte;
+
+            return;
+        }
+
+        shift = (index & 3) << 3;
+        this.data[index >> 2] = (this.data[index >> 2] & ~(0xFF << shift)) | (byte << shift);
+    };
+
+    /*
+     * BufferRecord.prototype.resizeTo
+     * A new byte length: added bytes read as zero, and bytes cut off are cleared
+     * first, so growing again shows zeros (ArrayBuffer.prototype.resize, §25.1.6.6).
+     */
+    BufferRecord.prototype.resizeTo = function(byteLength /*:number*/) /*:void*/ {
+        var slots = this.packed ? (byteLength + 3) >> 2 : byteLength;
+
+        for(var index = byteLength; this.packed && index < this.byteLength && (index & 3) !== 0; ++index)
+            this.setByte(index, 0);
+
+        if(slots < this.data.length)
+            this.data.length = slots;
+
+        for(index = this.data.length; index < slots; ++index)
+            this.data[index] = 0;
+
+        this.byteLength = byteLength;
+    };
+
+    /*
+     * BufferRecord.prototype.detach
+     * DetachArrayBuffer (§25.1.3.5): no data, length 0, and every view out of
+     * bounds.
+     */
+    BufferRecord.prototype.detach = function() /*:void*/ {
+        this.data       = [];
+        this.byteLength = 0;
+        this.detached   = true;
+        syncViews(this);
+    };
+
+    /*
+     * copyBytes
+     * Copies `count` bytes between records, back to front when the ranges overlap
+     * with the target after the source.
+     */
+    function copyBytes(source /*:BufferRecord*/, from /*:number*/, target /*:BufferRecord*/, to /*:number*/, count /*:number*/) /*:void*/ {
+        var index;
+
+        if(source === target && from < to && to < from + count) {
+            for(index = count - 1; index >= 0; --index)
+                target.setByte(to + index, source.byteAt(from + index));
+        } else {
+            for(index = 0; index < count; ++index)
+                target.setByte(to + index, source.byteAt(from + index));
+        }
+    }
+
+    /*
+     * bufferOf
+     * The record behind an ArrayBuffer (`shared` false), a SharedArrayBuffer
+     * (true) or either (null), or a TypeError (RequireInternalSlot).
+     */
+    function bufferOf(value /*:any*/, shared /*:?boolean*/, what /*:string*/) /*:BufferRecord*/ {
+        var record = value instanceof Object && own(value, BUFFER) ? value[BUFFER] : null;
+
+        if(!(record instanceof BufferRecord) || (shared != null && record.shared !== shared))
+            throw new TypeError(what + " called on an incompatible receiver");
+
+        return record;
+    }
+
+    /*
+     * allocateBuffer
+     * AllocateArrayBuffer / AllocateSharedArrayBuffer (§25.1.3.1, §25.2.2.1) on an
+     * object already made from the constructor. A maximum makes it resizable.
+     */
+    function allocateBuffer(object /*:object*/, byteLength /*:number*/, maximum /*:?number*/, shared /*:boolean*/) /*:object*/ {
+        if(maximum != null && byteLength > maximum)
+            throw new RangeError("byteLength exceeds maxByteLength");
+
+        if(byteLength > MAX_BUFFER_BYTES || (maximum != null && maximum > MAX_BUFFER_BYTES))
+            throw new RangeError("Array buffer allocation failed");
+
+        object[BUFFER] = new BufferRecord(byteLength, maximum, shared);
+        object[BUFFER].owner = object;
+        hide(object, BUFFER);
+
+        return object;
+    }
+
+    /*
+     * maxByteLengthOption
+     * GetArrayBufferMaxByteLengthOption (§25.1.3.7): null for none.
+     */
+    function maxByteLengthOption(options /*:any*/) /*:?number*/ {
+        var maximum;
+
+        if(!isObject(options))
+            return null;
+
+        maximum = layerGet(options, 'maxByteLength');
+
+        return maximum === void null ? null : toIndex(maximum);
+    }
+
+    /*
+     * getter
+     * A built-in accessor property with only a getter, named "get " + key.
+     */
+    function getter(object /*:object*/, key /*:string*/, get /*:function*/) /*:void*/ {
+        runtime.defineAccessor(object, key, get, null, false, true);
+    }
+
+    /*
+     * speciesGetter
+     * get [Symbol.species]() { return this } on a constructor; `get` passes the
+     * function another constructor already has, as the typed arrays share
+     * %TypedArray%'s.
+     */
+    function speciesGetter(Constructor /*:function*/, get /*:?function*/) /*:function*/ {
+        get = get || runtime.named(function() { return this; }, SymbolSpecies.key, 'get');
+        runtime.defineAccessor(Constructor, SymbolSpecies.key, get, null, false);
+
+        return get;
+    }
+
+    /*
+     * speciesConstructor
+     * SpeciesConstructor (§7.3.22).
+     */
+    function speciesConstructor(object /*:object*/, fallback /*:function*/) /*:function*/ {
+        var C = layerGet(object, 'constructor')
+            , species;
+
+        if(C === void null)
+            return fallback;
+
+        if(!isObject(C))
+            throw new TypeError("The constructor property is not an object");
+
+        species = layerGet(C, SymbolSpecies.key);
+
+        if(species == null)
+            return fallback;
+
+        if(typeof species === 'function' && species[NOT_CONSTRUCTOR] !== true)
+            return species;
+
+        throw new TypeError("Symbol.species is not a constructor");
+    }
+
+    function isConstructor(value /*:any*/) /*:boolean*/ {
+        return typeof value === 'function' && value[NOT_CONSTRUCTOR] !== true;
+    }
+
+    // ArrayBuffer (§25.1)
+
+    var ArrayBufferFunction = function(length /*:any*/) {
+        var byteLength;
+
+        if(!(this instanceof ArrayBufferFunction) || own(this, BUFFER))
+            throw new TypeError("Constructor ArrayBuffer requires 'new'");
+
+        byteLength = toIndex(length);
+
+        return allocateBuffer(this, byteLength, maxByteLengthOption(arguments[1]), false);
+    };
+
+    var ArrayBufferPrototype = ArrayBufferFunction.prototype;
+
+    /*
+     * newArrayBuffer
+     * A new %ArrayBuffer% of a byte length, and its record.
+     */
+    function newArrayBuffer(byteLength /*:number*/, maximum /*:?number*/) /*:BufferRecord*/ {
+        return allocateBuffer(runtime.withPrototype({}, ArrayBufferPrototype), byteLength, maximum, false)[BUFFER];
+    }
+
+    install(ArrayBufferFunction, 'isView', function(value /*:any*/) /*:boolean*/ {
+        return value instanceof Object && own(value, VIEW) && value[VIEW] instanceof ViewRecord;
+    });
+
+    speciesGetter(ArrayBufferFunction);
+
+    getter(ArrayBufferPrototype, 'byteLength', function() {
+        return bufferOf(this, false, "ArrayBuffer.prototype.byteLength").byteLength;
+    });
+
+    getter(ArrayBufferPrototype, 'maxByteLength', function() {
+        var record = bufferOf(this, false, "ArrayBuffer.prototype.maxByteLength");
+
+        return record.detached ? 0 : record.maxByteLength != null ? record.maxByteLength : record.byteLength;
+    });
+
+    getter(ArrayBufferPrototype, 'resizable', function() {
+        return bufferOf(this, false, "ArrayBuffer.prototype.resizable").maxByteLength != null;
+    });
+
+    getter(ArrayBufferPrototype, 'detached', function() {
+        return bufferOf(this, false, "ArrayBuffer.prototype.detached").detached;
+    });
+
+    install(ArrayBufferPrototype, 'resize', function(newLength /*:any*/) /*:void*/ {
+        var record = bufferOf(this, false, "ArrayBuffer.prototype.resize")
+            , byteLength;
+
+        if(record.maxByteLength == null)
+            throw new TypeError("ArrayBuffer.prototype.resize: the buffer is not resizable");
+
+        byteLength = toIndex(newLength);
+
+        if(record.detached)
+            throw new TypeError("ArrayBuffer.prototype.resize: the buffer is detached");
+
+        if(byteLength > record.maxByteLength)
+            throw new RangeError("ArrayBuffer.prototype.resize: the length exceeds maxByteLength");
+
+        record.resizeTo(byteLength);
+        syncViews(record);
+    });
+
+    /*
+     * sliceBuffer
+     * ArrayBuffer.prototype.slice and SharedArrayBuffer.prototype.slice
+     * (§25.1.6.7, §25.2.5.6): a new buffer from the species constructor,
+     * checked, then filled with the bytes still there.
+     */
+    function sliceBuffer(self /*:any*/, start /*:any*/, end /*:any*/, shared /*:boolean*/) /*:object*/ {
+        var what   = shared ? "SharedArrayBuffer.prototype.slice" : "ArrayBuffer.prototype.slice"
+            , record = bufferOf(self, shared, what)
+            , length, first, final, count, created, target;
+
+        if(record.detached)
+            throw new TypeError(what + ": the buffer is detached");
+
+        length  = record.byteLength;
+        first   = clampIndex(start, length, 0);
+        final   = clampIndex(end, length, length);
+        count   = Math.max(final - first, 0);
+        created = runtime.construct(speciesConstructor(self, shared ? SharedArrayBufferFunction : ArrayBufferFunction), [count]);
+        target  = bufferOf(created, shared, what);
+
+        if(target.detached)
+            throw new TypeError(what + ": the new buffer is detached");
+
+        if(created === self)
+            throw new TypeError(what + ": the species constructor returned the same buffer");
+
+        if(target.byteLength < count)
+            throw new TypeError(what + ": the new buffer is too small");
+
+        if(record.detached)
+            throw new TypeError(what + ": the buffer is detached");
+
+        if(first < record.byteLength)
+            copyBytes(record, first, target, 0, Math.min(count, record.byteLength - first));
+
+        return created;
+    }
+
+    install(ArrayBufferPrototype, 'slice', function(start /*:any*/, end /*:any*/) /*:object*/ {
+        return sliceBuffer(this, start, end, false);
+    });
+
+    /*
+     * transferBuffer
+     * ArrayBufferCopyAndDetach (§25.1.3.3): a new buffer with the bytes, resizable
+     * only when `fixed` is false and the old one was, then the old one detached.
+     */
+    function transferBuffer(self /*:any*/, newLength /*:any*/, fixed /*:boolean*/, what /*:string*/) /*:object*/ {
+        var record = bufferOf(self, false, what)
+            , byteLength, target;
+
+        byteLength = newLength === void null ? record.byteLength : toIndex(newLength);
+
+        if(record.detached)
+            throw new TypeError(what + ": the buffer is detached");
+
+        target = newArrayBuffer(byteLength, fixed ? null : record.maxByteLength);
+        copyBytes(record, 0, target, 0, Math.min(byteLength, record.byteLength));
+        record.detach();
+
+        return target.owner;
+    }
+
+    install(ArrayBufferPrototype, 'transfer', function() /*:object*/ {
+        return transferBuffer(this, arguments[0], false, "ArrayBuffer.prototype.transfer");
+    });
+
+    install(ArrayBufferPrototype, 'transferToFixedLength', function() /*:object*/ {
+        return transferBuffer(this, arguments[0], true, "ArrayBuffer.prototype.transferToFixedLength");
+    });
+
+    install(ArrayBufferPrototype, SymbolToStringTag.key, 'ArrayBuffer');
+    install(global, 'ArrayBuffer', ArrayBufferFunction);
+
+    // SharedArrayBuffer (§25.2). There is one agent, so shared memory is never
+    // seen by another thread; growing is the only change of length.
+
+    var SharedArrayBufferFunction = function(length /*:any*/) {
+        var byteLength;
+
+        if(!(this instanceof SharedArrayBufferFunction) || own(this, BUFFER))
+            throw new TypeError("Constructor SharedArrayBuffer requires 'new'");
+
+        byteLength = toIndex(length);
+
+        return allocateBuffer(this, byteLength, maxByteLengthOption(arguments[1]), true);
+    };
+
+    var SharedArrayBufferPrototype = SharedArrayBufferFunction.prototype;
+
+    speciesGetter(SharedArrayBufferFunction);
+
+    getter(SharedArrayBufferPrototype, 'byteLength', function() {
+        return bufferOf(this, true, "SharedArrayBuffer.prototype.byteLength").byteLength;
+    });
+
+    getter(SharedArrayBufferPrototype, 'growable', function() {
+        return bufferOf(this, true, "SharedArrayBuffer.prototype.growable").maxByteLength != null;
+    });
+
+    getter(SharedArrayBufferPrototype, 'maxByteLength', function() {
+        var record = bufferOf(this, true, "SharedArrayBuffer.prototype.maxByteLength");
+
+        return record.maxByteLength != null ? record.maxByteLength : record.byteLength;
+    });
+
+    install(SharedArrayBufferPrototype, 'grow', function(newLength /*:any*/) /*:void*/ {
+        var record = bufferOf(this, true, "SharedArrayBuffer.prototype.grow")
+            , byteLength;
+
+        if(record.maxByteLength == null)
+            throw new TypeError("SharedArrayBuffer.prototype.grow: the buffer is not growable");
+
+        byteLength = toIndex(newLength);
+
+        if(byteLength > record.maxByteLength)
+            throw new RangeError("SharedArrayBuffer.prototype.grow: the length exceeds maxByteLength");
+
+        if(byteLength < record.byteLength)
+            throw new RangeError("SharedArrayBuffer.prototype.grow: a shared buffer cannot shrink");
+
+        record.resizeTo(byteLength);
+        syncViews(record);
+    });
+
+    install(SharedArrayBufferPrototype, 'slice', function(start /*:any*/, end /*:any*/) /*:object*/ {
+        return sliceBuffer(this, start, end, true);
+    });
+
+    install(SharedArrayBufferPrototype, SymbolToStringTag.key, 'SharedArrayBuffer');
+    install(global, 'SharedArrayBuffer', SharedArrayBufferFunction);
+
+    // Element types and their raw bytes (§25.1.3.14 RawBytesToNumeric, §25.1.3.17
+    // NumericToRawBytes). A typed array uses little-endian bytes; a DataView may
+    // ask for big-endian.
+
+    var FLOAT_FORMATS = {
+        2: { exponentBits: 5, mantissaBits: 10, round: function(x) { return roundBinary(x, 10, -14, 65504); } }
+        , 4: { exponentBits: 8, mantissaBits: 23, round: function(x) { return roundBinary(x, 23, -126, 3.4028234663852886e38); } }
+        , 8: { exponentBits: 11, mantissaBits: 52, round: function(x) { return x; } }
+    };
+
+    /*
+     * wordOf
+     * The unsigned value of up to four little-endian bytes from `start`.
+     */
+    function wordOf(bytes /*:Array*/, start /*:number*/, count /*:number*/) /*:number*/ {
+        var word = 0;
+
+        for(var index = count - 1; index >= 0; --index)
+            word = word * 256 + bytes[start + index];
+
+        return word;
+    }
+
+    /*
+     * wordBytes
+     * The little-endian bytes of a low and a high 32-bit word, cut to `size`.
+     */
+    function wordBytes(low /*:number*/, high /*:number*/, size /*:number*/) /*:Array*/ {
+        var bytes = [];
+
+        for(var index = 0; index < size; ++index)
+            bytes.push(((index < 4 ? low : high) >>> ((index & 3) << 3)) & 0xFF);
+
+        return bytes;
+    }
+
+    /*
+     * floatBytes / floatValue
+     * A Number as IEEE 754 binary16, binary32 or binary64 bytes, rounded to the
+     * format first (ties to even), and back. NaN is written as the quiet NaN
+     * without payload that V8 writes; any NaN pattern reads as NaN.
+     */
+    function floatBytes(value /*:number*/, size /*:number*/) /*:Array*/ {
+        var format    = FLOAT_FORMATS[size]
+            , mantissaBits = format.mantissaBits
+            , top       = POW2[format.exponentBits + 1074] - 1
+            , bias      = (top - 1) / 2
+            , negative  = value < 0 || (value === 0 && 1 / value < 0)
+            , magnitude = Math.abs(format.round(value))
+            , exponent, mantissa, low, high;
+
+        if(magnitude !== magnitude) {
+            exponent = top;
+            mantissa = POW2[mantissaBits - 1 + 1074];
+            negative = false;
+        } else if(magnitude === Infinity || magnitude === 0) {
+            exponent = magnitude === 0 ? 0 : top;
+            mantissa = 0;
+        } else {
+            exponent = binaryExponent(magnitude);
+
+            if(exponent < 1 - bias) {
+                mantissa = scale(magnitude, mantissaBits + bias - 1);
+                exponent = 0;
+            } else {
+                mantissa = scale(magnitude, mantissaBits - exponent) - POW2[mantissaBits + 1074];
+                exponent += bias;
+            }
+        }
+
+        if(size === 8) {
+            low  = mantissa % 4294967296;
+            high = (mantissa - low) / 4294967296 + exponent * 1048576 + (negative ? 2147483648 : 0);
+        } else {
+            low  = mantissa + exponent * POW2[mantissaBits + 1074] + (negative ? POW2[size * 8 - 1 + 1074] : 0);
+            high = 0;
+        }
+
+        return wordBytes(low, high, size);
+    }
+
+    function floatValue(bytes /*:Array*/, size /*:number*/) /*:number*/ {
+        var format  = FLOAT_FORMATS[size]
+            , mantissaBits = format.mantissaBits
+            , top     = POW2[format.exponentBits + 1074] - 1
+            , bias    = (top - 1) / 2
+            , low     = wordOf(bytes, 0, Math.min(size, 4))
+            , high    = size === 8 ? wordOf(bytes, 4, 4) : 0
+            , negative, exponent, mantissa, value;
+
+        if(size === 8) {
+            negative = high >= 2147483648;
+            exponent = (high >>> 20) & 0x7FF;
+            mantissa = (high & 0xFFFFF) * 4294967296 + low;
+        } else {
+            negative = low >= POW2[size * 8 - 1 + 1074];
+            exponent = Math.floor(low / POW2[mantissaBits + 1074]) % (top + 1);
+            mantissa = low % POW2[mantissaBits + 1074];
+        }
+
+        if(exponent === top)
+            value = mantissa === 0 ? Infinity : NaN;
+        else if(exponent === 0)
+            value = scale(mantissa, 1 - bias - mantissaBits);
+        else
+            value = scale(POW2[mantissaBits + 1074] + mantissa, exponent - bias - mantissaBits);
+
+        return negative && value === value ? -value : value;
+    }
+
+    /*
+     * bigintBytes / bigintValue
+     * A BigInt as the 8 little-endian bytes of its value modulo 2^64, and back,
+     * signed or not.
+     */
+    function bigintBytes(value /*:BigIntValue*/) /*:Array*/ {
+        var binary   = bigToRadix(value.digits, 2)
+            , negative = binary.charAt(0) === '-'
+            , bits     = negative ? binary.slice(1) : binary
+            , bytes    = [];
+
+        bits = bits.length > 64 ? bits.slice(bits.length - 64) : new Array(65 - bits.length).join('0') + bits;
+
+        if(negative)
+            bits = twosComplement(bits);
+
+        for(var index = 0; index < 8; ++index)
+            bytes.push(parseInt(bits.substr(56 - index * 8, 8), 2));
+
+        return bytes;
+    }
+
+    function bigintValue(bytes /*:Array*/, signed /*:boolean*/) /*:BigIntValue*/ {
+        var bits = ''
+            , negative;
+
+        for(var index = 7; index >= 0; --index)
+            bits += ('0000000' + bytes[index].toString(2)).slice(-8);
+
+        negative = signed && bits.charAt(0) === '1';
+
+        if(negative)
+            bits = twosComplement(bits);
+
+        bits = natToDecimal(natFromDigits(bits, 2));
+
+        return runtime.bigint(negative && bits !== '0' ? '-' + bits : bits);
+    }
+
+    /*
+     * toUint8Clamp
+     * ToUint8Clamp (§7.1.12): clamped to 0-255, rounding half to even.
+     */
+    function toUint8Clamp(number /*:number*/) /*:number*/ {
+        var floor;
+
+        if(number !== number || number <= 0)
+            return 0;
+
+        if(number >= 255)
+            return 255;
+
+        floor = Math.floor(number);
+
+        if(floor + 0.5 !== number)
+            return floor + 0.5 < number ? floor + 1 : floor;
+
+        return floor % 2 === 0 ? floor : floor + 1;
+    }
+
+    /*
+     * ElementType
+     * One element type of Table 73: its name, its size in bytes, and whether its
+     * content is BigInt. A value reaches write() already numeric (a Number or
+     * BigInt); the type's conversion (ToInt8 and the rest) happens here.
+     */
+    function ElementType(name /*:string*/, size /*:number*/) {
+        this.name   = name;
+        this.size   = size;
+        this.bigint = name === 'BigInt64' || name === 'BigUint64';
+        this.float  = name.slice(0, 5) === 'Float';
+    }
+
+    ElementType.prototype.convert = function(value /*:any*/) /*:any*/ {
+        return this.bigint ? toBigInt(value) : toNumber(value);
+    };
+
+    ElementType.prototype.toBytes = function(value /*:any*/) /*:Array*/ {
+        if(this.bigint)
+            return bigintBytes(value);
+
+        if(this.float)
+            return floatBytes(value, this.size);
+
+        // ToInt8, ToUint16 and the rest are the value modulo 2^bits, which the low
+        // bytes of ToUint32 already are.
+        return this.name === 'Uint8Clamped' ? [toUint8Clamp(value)] : wordBytes(value >>> 0, 0, this.size);
+    };
+
+    ElementType.prototype.fromBytes = function(bytes /*:Array*/) /*:any*/ {
+        var word;
+
+        if(this.bigint)
+            return bigintValue(bytes, this.name === 'BigInt64');
+
+        if(this.float)
+            return floatValue(bytes, this.size);
+
+        word = wordOf(bytes, 0, this.size);
+
+        return this.name.charAt(0) === 'I' && word >= POW2[this.size * 8 - 1 + 1074] ? word - POW2[this.size * 8 + 1074] : word;
+    };
+
+    ElementType.prototype.read = function(record /*:BufferRecord*/, byteIndex /*:number*/, littleEndian /*:boolean*/) /*:any*/ {
+        var bytes = []
+            , byte;
+
+        if(this.size === 1) {
+            byte = record.byteAt(byteIndex);
+
+            return this.name === 'Int8' && byte > 127 ? byte - 256 : byte;
+        }
+
+        for(var index = 0; index < this.size; ++index)
+            bytes.push(record.byteAt(byteIndex + (littleEndian ? index : this.size - 1 - index)));
+
+        return this.fromBytes(bytes);
+    };
+
+    ElementType.prototype.write = function(record /*:BufferRecord*/, byteIndex /*:number*/, value /*:any*/, littleEndian /*:boolean*/) /*:void*/ {
+        var bytes;
+
+        if(this.size === 1) {
+            record.setByte(byteIndex, this.name === 'Uint8Clamped' ? toUint8Clamp(value) : value & 0xFF);
+
+            return;
+        }
+
+        bytes = this.toBytes(value);
+
+        for(var index = 0; index < this.size; ++index)
+            record.setByte(byteIndex + (littleEndian ? index : this.size - 1 - index), bytes[index]);
+    };
+
+    var ELEMENT_TYPES = [
+        new ElementType('Int8', 1), new ElementType('Uint8', 1), new ElementType('Uint8Clamped', 1)
+        , new ElementType('Int16', 2), new ElementType('Uint16', 2), new ElementType('Int32', 4), new ElementType('Uint32', 4)
+        , new ElementType('BigInt64', 8), new ElementType('BigUint64', 8)
+        , new ElementType('Float16', 2), new ElementType('Float32', 4), new ElementType('Float64', 8)
+    ];
+
+    /*
+     * ViewRecord
+     * The slots of a typed array or a DataView (§23.2.8, §25.3.5): its buffer
+     * record, its element type (null for a DataView), its byte offset, and its
+     * length (in elements, or bytes for a DataView), null when it tracks the
+     * buffer. `attached` counts the index properties a typed array holds.
+     */
+    function ViewRecord(buffer /*:BufferRecord*/, type /*:?ElementType*/, byteOffset /*:number*/, length /*:?number*/, owner /*:object*/) {
+        this.buffer     = buffer;
+        this.type       = type;
+        this.byteOffset = byteOffset;
+        this.length     = length;
+        this.owner      = owner;
+        this.attached   = 0;
+    }
+
+    /*
+     * ViewRecord.prototype.outOfBounds
+     * IsTypedArrayOutOfBounds / IsViewOutOfBounds (§10.4.5.14, §25.3.1.4).
+     */
+    ViewRecord.prototype.outOfBounds = function() /*:boolean*/ {
+        var size = this.type == null ? 1 : this.type.size;
+
+        if(this.buffer.detached || this.byteOffset > this.buffer.byteLength)
+            return true;
+
+        return this.length != null && this.byteOffset + this.length * size > this.buffer.byteLength;
+    };
+
+    /*
+     * ViewRecord.prototype.currentLength
+     * TypedArrayLength / GetViewByteLength (§10.4.5.13, §25.3.1.3), or 0 when out
+     * of bounds.
+     */
+    ViewRecord.prototype.currentLength = function() /*:number*/ {
+        var size = this.type == null ? 1 : this.type.size;
+
+        if(this.outOfBounds())
+            return 0;
+
+        return this.length != null ? this.length : Math.floor((this.buffer.byteLength - this.byteOffset) / size);
+    };
+
+    /*
+     * ViewRecord.prototype.fixedLength
+     * IsTypedArrayFixedLength (§10.4.5.15).
+     */
+    ViewRecord.prototype.fixedLength = function() /*:boolean*/ {
+        return this.length != null && (this.buffer.maxByteLength == null || this.buffer.shared);
+    };
+
+    /*
+     * ElementMarker
+     * The marker every typed array holds at one index. The property layer calls
+     * read() and write() with the object it reads or writes, which is the typed
+     * array or inherits from it.
+     */
+    function ElementMarker(index /*:number*/) {
+        this.index = index;
+    }
+
+    ElementMarker.prototype = new Accessor(null, null, true);
+
+    function elementMarker(index /*:number*/) /*:ElementMarker*/ {
+        return ELEMENT_MARKERS[index] || (ELEMENT_MARKERS[index] = new ElementMarker(index));
+    }
+
+    /*
+     * ElementMarker.prototype.read
+     * [[Get]] of an index (§10.4.5.5): TypedArrayGetElement (§10.4.5.17).
+     */
+    ElementMarker.prototype.read = function(receiver /*:any*/) /*:any*/ {
+        var view = receiver instanceof Object ? receiver[VIEW] : null;
+
+        return view instanceof ViewRecord && view.type != null ? getElement(view, this.index) : void null;
+    };
+
+    /*
+     * ElementMarker.prototype.write
+     * [[Set]] of an index (§10.4.5.6): on the typed array itself, the converted
+     * value is stored if the index is still valid; an object inheriting from it
+     * gets a property of its own, unless the index is not valid there.
+     */
+    ElementMarker.prototype.write = function(receiver /*:any*/, value /*:any*/, strict /*:boolean*/) /*:any*/ {
+        var view = receiver instanceof Object ? receiver[VIEW] : null;
+
+        if(!(view instanceof ViewRecord) || view.type == null)
+            return value;
+
+        if(own(receiver, VIEW))
+            setElement(view, this.index, value);
+        else if(this.index < view.currentLength())
+            receiver[String(this.index)] = value;
+
+        return value;
+    };
+
+    function getElement(view /*:ViewRecord*/, index /*:number*/) /*:any*/ {
+        return index < view.currentLength() ? view.type.read(view.buffer, view.byteOffset + index * view.type.size, true) : void null;
+    }
+
+    /*
+     * setElement
+     * TypedArraySetElement (§10.4.5.18): the value is converted even when the
+     * index is no longer valid.
+     */
+    function setElement(view /*:ViewRecord*/, index /*:number*/, value /*:any*/) /*:void*/ {
+        var number = view.type.convert(value);
+
+        if(index < view.currentLength())
+            view.type.write(view.buffer, view.byteOffset + index * view.type.size, number, true);
+    }
+
+    /*
+     * syncIndices / syncViews
+     * Keeps a typed array's own index properties exactly 0 .. length - 1, each
+     * holding its marker, after its buffer changes length or is detached.
+     */
+    function syncIndices(view /*:ViewRecord*/) /*:void*/ {
+        var length = view.currentLength()
+            , index;
+
+        for(index = view.attached; index < length; ++index)
+            view.owner[index] = elementMarker(index);
+
+        for(index = length; index < view.attached; ++index)
+            delete view.owner[index];
+
+        view.attached = length;
+    }
+
+    function syncViews(record /*:BufferRecord*/) /*:void*/ {
+        for(var index = 0; index < record.views.length; ++index)
+            syncIndices(record.views[index]);
+    }
+
+    /*
+     * viewOf / typedArrayOf
+     * RequireInternalSlot for a typed array (or, with `dataView`, a DataView),
+     * and ValidateTypedArray (§23.2.4.4), which also refuses one out of bounds.
+     */
+    function viewOf(value /*:any*/, dataView /*:boolean*/, what /*:string*/) /*:ViewRecord*/ {
+        var view = value instanceof Object && own(value, VIEW) ? value[VIEW] : null;
+
+        if(!(view instanceof ViewRecord) || (view.type == null) !== dataView)
+            throw new TypeError(what + " called on an incompatible receiver");
+
+        return view;
+    }
+
+    function typedArrayOf(value /*:any*/, what /*:string*/) /*:ViewRecord*/ {
+        var view = viewOf(value, false, what);
+
+        if(view.outOfBounds())
+            throw new TypeError(what + ": the typed array is detached or out of bounds");
+
+        return view;
+    }
+
+    /*
+     * elementIndexOf
+     * The index a typed array's property key names, when it is a canonical numeric
+     * string (CanonicalNumericIndexString, §7.1.21), or null.
+     */
+    function elementIndexOf(key /*:string*/) /*:?number*/ {
+        var number;
+
+        if(key === '-0')
+            return -0;
+
+        number = +key;
+
+        return String(number) === key ? number : null;
+    }
+
+    /*
+     * validIndex
+     * IsValidIntegerIndex (§10.4.5.16).
+     */
+    function validIndex(view /*:ViewRecord*/, number /*:number*/) /*:boolean*/ {
+        return number === Math.floor(number) && !(number === 0 && 1 / number < 0) && number >= 0 && number < view.currentLength();
+    }
+
+    /*
+     * elementView
+     * The record of a value that is a typed array, or null; for the property
+     * functions that treat its numeric keys apart.
+     */
+    function elementView(value /*:any*/) /*:?ViewRecord*/ {
+        var view = value instanceof Object && own(value, VIEW) ? value[VIEW] : null;
+
+        return view instanceof ViewRecord && view.type != null ? view : null;
+    }
+
+    /*
+     * defineElement
+     * [[DefineOwnProperty]] of a typed array's numeric key (§10.4.5.4): only a
+     * valid index, only as a writable, enumerable, configurable data property,
+     * whose value is stored. The descriptor's fields are read in
+     * ToPropertyDescriptor's order (§6.2.6.5).
+     */
+    function defineElement(view /*:ViewRecord*/, number /*:number*/, descriptor /*:object*/) /*:boolean*/ {
+        var names  = ['enumerable', 'configurable', 'value', 'writable', 'get', 'set']
+            , fields = {};
+
+        for(var index = 0; index < names.length; ++index)
+            if(names[index] in descriptor)
+                fields['$' + names[index]] = layerGet(descriptor, names[index]);
+
+        if((own(fields, '$get') && fields.$get !== void null && typeof fields.$get !== 'function') || (own(fields, '$set') && fields.$set !== void null && typeof fields.$set !== 'function'))
+            throw new TypeError("A getter or setter must be a function");
+
+        if((own(fields, '$get') || own(fields, '$set')) && (own(fields, '$value') || own(fields, '$writable')))
+            throw new TypeError("A property cannot be both an accessor and have a value");
+
+        if(!validIndex(view, number) || own(fields, '$get') || own(fields, '$set'))
+            return false;
+
+        if((own(fields, '$configurable') && !fields.$configurable) || (own(fields, '$enumerable') && !fields.$enumerable) || (own(fields, '$writable') && !fields.$writable))
+            return false;
+
+        if(own(fields, '$value'))
+            setElement(view, number, fields.$value);
+
+        return true;
+    }
+
+    /*
+     * typedArrayIntegrity
+     * Object.preventExtensions, seal and freeze on a typed array: refused unless
+     * its length is fixed (§10.4.5.1), and seal and freeze also while it has
+     * elements, which stay configurable (and writable).
+     */
+    function typedArrayIntegrity(view /*:ViewRecord*/, level /*:number*/) /*:void*/ {
+        if(!view.fixedLength())
+            throw new TypeError("Cannot prevent extensions of a typed array whose length can change");
+
+        if(level >= 2 && view.currentLength() > 0)
+            throw new TypeError("Cannot " + (level === 2 ? "seal" : "freeze") + " a typed array with elements");
+    }
+
+    // Typed arrays (§23.2)
+
+    /*
+     * clampIndex
+     * A relative position clamped to [0, length], from ToIntegerOrInfinity.
+     */
+    function clampIndex(value /*:any*/, length /*:number*/, missing /*:number*/) /*:number*/ {
+        var relative = value === void null ? missing : toInteger(toNumber(value));
+
+        return relative < 0 ? Math.max(length + relative, 0) : Math.min(relative, length);
+    }
+
+    /*
+     * initTypedArray
+     * Gives a new typed array its slots over a buffer record and its index
+     * properties.
+     */
+    function initTypedArray(object /*:object*/, type /*:ElementType*/, buffer /*:BufferRecord*/, byteOffset /*:number*/, length /*:?number*/) /*:object*/ {
+        var view = new ViewRecord(buffer, type, byteOffset, length, object);
+
+        object[VIEW] = view;
+        hide(object, VIEW);
+        buffer.views.push(view);
+        syncIndices(view);
+
+        return object;
+    }
+
+    function allocateTypedArray(object /*:object*/, type /*:ElementType*/, length /*:number*/) /*:object*/ {
+        if(length * type.size > MAX_BUFFER_BYTES)
+            throw new RangeError("Invalid typed array length: " + length);
+
+        return initTypedArray(object, type, newArrayBuffer(length * type.size, null), 0, length);
+    }
+
+    /*
+     * fromTypedArray
+     * InitializeTypedArrayFromTypedArray (§23.2.5.1.2): a copy of the source's
+     * elements, byte for byte when the types match, converted otherwise.
+     */
+    function fromTypedArray(object /*:object*/, type /*:ElementType*/, source /*:ViewRecord*/) /*:object*/ {
+        var length, buffer;
+
+        if(source.outOfBounds())
+            throw new TypeError("The source typed array is detached or out of bounds");
+
+        length = source.currentLength();
+
+        if(length * type.size > MAX_BUFFER_BYTES)
+            throw new RangeError("Invalid typed array length: " + length);
+
+        buffer = newArrayBuffer(length * type.size, null);
+
+        if(source.type === type) {
+            copyBytes(source.buffer, source.byteOffset, buffer, 0, length * type.size);
+        } else {
+            if(source.type.bigint !== type.bigint)
+                throw new TypeError("Cannot mix BigInt and other types in a typed array");
+
+            for(var index = 0; index < length; ++index)
+                type.write(buffer, index * type.size, getElement(source, index), true);
+        }
+
+        return initTypedArray(object, type, buffer, 0, length);
+    }
+
+    /*
+     * fromBuffer
+     * InitializeTypedArrayFromArrayBuffer (§23.2.5.1.3).
+     */
+    function fromBuffer(object /*:object*/, type /*:ElementType*/, buffer /*:BufferRecord*/, byteOffset /*:any*/, length /*:any*/) /*:object*/ {
+        var offset = toIndex(byteOffset)
+            , fixed  = buffer.maxByteLength == null
+            , count, byteLength;
+
+        if(offset % type.size !== 0)
+            throw new RangeError("Start offset of " + type.name + "Array should be a multiple of " + type.size);
+
+        if(length !== void null)
+            count = toIndex(length);
+
+        if(buffer.detached)
+            throw new TypeError("Cannot construct a typed array on a detached ArrayBuffer");
+
+        if(length === void null && !fixed) {
+            if(offset > buffer.byteLength)
+                throw new RangeError("Start offset " + offset + " is outside the bounds of the buffer");
+
+            return initTypedArray(object, type, buffer, offset, null);
+        }
+
+        if(length === void null) {
+            if(buffer.byteLength % type.size !== 0)
+                throw new RangeError("Byte length of " + type.name + "Array should be a multiple of " + type.size);
+
+            byteLength = buffer.byteLength - offset;
+
+            if(byteLength < 0)
+                throw new RangeError("Start offset " + offset + " is outside the bounds of the buffer");
+        } else {
+            byteLength = count * type.size;
+
+            if(offset + byteLength > buffer.byteLength)
+                throw new RangeError("Invalid typed array length: " + count);
+        }
+
+        return initTypedArray(object, type, buffer, offset, byteLength / type.size);
+    }
+
+    /*
+     * initFrom
+     * The typed array constructors' cases (§23.2.5.1): no argument or a length,
+     * another typed array, a buffer, an iterable, or an array-like.
+     */
+    function initFrom(object /*:object*/, type /*:ElementType*/, count /*:number*/, first /*:any*/, second /*:any*/, third /*:any*/) /*:object*/ {
+        var method, iterator, values, view, length;
+
+        if(count === 0 || !isObject(first))
+            return allocateTypedArray(object, type, count === 0 ? 0 : toIndex(first));
+
+        if(own(first, VIEW) && first[VIEW] instanceof ViewRecord && first[VIEW].type != null)
+            return fromTypedArray(object, type, first[VIEW]);
+
+        if(own(first, BUFFER) && first[BUFFER] instanceof BufferRecord)
+            return fromBuffer(object, type, first[BUFFER], second, third);
+
+        method = layerGet(first, SymbolIterator.key);
+
+        if(method != null) {
+            iterator = callable(method, "Symbol.iterator").call(first);
+
+            if(!isObject(iterator))
+                throw new TypeError("Result of the Symbol.iterator method is not an object");
+
+            values = new IteratorRecord(iterator, layerGet(iterator, 'next')).rest();
+            view   = allocateTypedArray(object, type, values.length)[VIEW];
+
+            for(var index = 0; index < values.length; ++index)
+                setElement(view, index, values[index]);
+
+            return object;
+        }
+
+        length = lengthOf(first);
+        view   = allocateTypedArray(object, type, length)[VIEW];
+
+        for(index = 0; index < length; ++index)
+            setElement(view, index, layerGet(first, String(index)));
+
+        return object;
+    }
+
+    /*
+     * typedArrayCreate
+     * TypedArrayCreateFromConstructor (§23.2.4.2): a new typed array from a
+     * constructor, validated, at least as long as a length argument asked for.
+     */
+    function typedArrayCreate(Constructor /*:function*/, args /*:Array*/) /*:ViewRecord*/ {
+        var view = typedArrayOf(runtime.construct(Constructor, args), "TypedArray constructor");
+
+        if(args.length === 1 && typeof args[0] === 'number' && view.currentLength() < args[0])
+            throw new TypeError("The derived typed array is too small");
+
+        return view;
+    }
+
+    /*
+     * speciesCreate / createSameType
+     * TypedArraySpeciesCreate and TypedArrayCreateSameType (§23.2.4.1, .3).
+     */
+    function speciesCreate(exemplar /*:ViewRecord*/, args /*:Array*/) /*:ViewRecord*/ {
+        var view = typedArrayCreate(speciesConstructor(exemplar.owner, TYPED_ARRAYS[exemplar.type.name]), args);
+
+        if(view.type.bigint !== exemplar.type.bigint)
+            throw new TypeError("Cannot mix BigInt and other types in a typed array");
+
+        return view;
+    }
+
+    function createSameType(exemplar /*:ViewRecord*/, length /*:number*/) /*:ViewRecord*/ {
+        return typedArrayCreate(TYPED_ARRAYS[exemplar.type.name], [length]);
+    }
+
+    var TypedArrayFunction = function() {
+        throw new TypeError("Abstract class TypedArray not directly constructable");
+    };
+
+    var TypedArrayPrototype = TypedArrayFunction.prototype;
+
+    runtime.named(TypedArrayFunction, 'TypedArray', null);
+
+    /*
+     * fillFrom
+     * The shared tail of %TypedArray%.from: a typed array of the values' length
+     * from the constructor, each value mapped first when there is a mapper.
+     */
+    function fillFrom(Constructor /*:function*/, values /*:object*/, read /*:function*/, length /*:number*/, mapper /*:?function*/, self /*:any*/) /*:object*/ {
+        var view = typedArrayCreate(Constructor, [length])
+            , value;
+
+        for(var index = 0; index < length; ++index) {
+            value = read(values, index);
+            setElement(view, index, mapper != null ? mapper.call(self, value, index) : value);
+        }
+
+        return view.owner;
+    }
+
+    install(TypedArrayFunction, 'from', function(source /*:any*/) /*:object*/ {
+        var Constructor = this
+            , mapper      = arguments[1]
+            , self        = arguments[2]
+            , method, iterator, values;
+
+        if(!isConstructor(Constructor))
+            throw new TypeError("%TypedArray%.from: this is not a constructor");
+
+        if(mapper !== void null)
+            callable(mapper, "%TypedArray%.from");
+
+        if(source == null)
+            throw new TypeError("%TypedArray%.from called with null or undefined");
+
+        method = layerGet(source, SymbolIterator.key);
+
+        if(method != null) {
+            iterator = callable(method, "Symbol.iterator").call(source);
+
+            if(!isObject(iterator))
+                throw new TypeError("Result of the Symbol.iterator method is not an object");
+
+            values = new IteratorRecord(iterator, layerGet(iterator, 'next')).rest();
+
+            return fillFrom(Constructor, values, function(list, index) { return list[index]; }, values.length, mapper, self);
+        }
+
+        values = toObject(source, "%TypedArray%.from");
+
+        return fillFrom(Constructor, values, elementAt, lengthOf(values), mapper, self);
+    });
+
+    install(TypedArrayFunction, 'of', function() /*:object*/ {
+        if(!isConstructor(this))
+            throw new TypeError("%TypedArray%.of: this is not a constructor");
+
+        return fillFrom(this, arguments, function(list, index) { return list[index]; }, arguments.length, null, null);
+    });
+
+    var typedArraySpecies = speciesGetter(TypedArrayFunction, null);
+
+    getter(TypedArrayPrototype, 'buffer', function() {
+        return viewOf(this, false, "%TypedArray%.prototype.buffer").buffer.owner;
+    });
+
+    getter(TypedArrayPrototype, 'byteLength', function() {
+        var view = viewOf(this, false, "%TypedArray%.prototype.byteLength");
+
+        return view.currentLength() * view.type.size;
+    });
+
+    getter(TypedArrayPrototype, 'byteOffset', function() {
+        var view = viewOf(this, false, "%TypedArray%.prototype.byteOffset");
+
+        return view.outOfBounds() ? 0 : view.byteOffset;
+    });
+
+    getter(TypedArrayPrototype, 'length', function() {
+        return viewOf(this, false, "%TypedArray%.prototype.length").currentLength();
+    });
+
+    getter(TypedArrayPrototype, SymbolToStringTag.key, function() {
+        var view = this instanceof Object && own(this, VIEW) ? this[VIEW] : null;
+
+        return view instanceof ViewRecord && view.type != null ? view.type.name + 'Array' : void null;
+    });
+
+    install(TypedArrayPrototype, 'at', function(index /*:any*/) /*:any*/ {
+        var view     = typedArrayOf(this, "%TypedArray%.prototype.at")
+            , length   = view.currentLength()
+            , relative = toInteger(toNumber(index))
+            , position = relative >= 0 ? relative : length + relative;
+
+        return position < 0 || position >= length ? void null : getElement(view, position);
+    });
+
+    install(TypedArrayPrototype, 'copyWithin', function(target /*:any*/, start /*:any*/) /*:object*/ {
+        var view   = typedArrayOf(this, "%TypedArray%.prototype.copyWithin")
+            , length = view.currentLength()
+            , to     = clampIndex(target, length, 0)
+            , from   = clampIndex(start, length, 0)
+            , final  = clampIndex(arguments[2], length, length)
+            , count  = Math.min(final - from, length - to)
+            , size, limit, fromByte, toByte;
+
+        if(count > 0) {
+            if(view.outOfBounds())
+                throw new TypeError("%TypedArray%.prototype.copyWithin: the typed array is detached or out of bounds");
+
+            // The buffer may have shrunk while the arguments converted. The spec
+            // copies byte by byte until one index passes the new end: going
+            // forward that truncates the copy, going backward (an overlap with
+            // the target after the source) it starts past the end and copies none.
+            size     = view.type.size;
+            limit    = view.currentLength() * size + view.byteOffset;
+            fromByte = view.byteOffset + from * size;
+            toByte   = view.byteOffset + to * size;
+            count   *= size;
+
+            if(fromByte < toByte && toByte < fromByte + count)
+                count = fromByte + count <= limit && toByte + count <= limit ? count : 0;
+            else
+                count = Math.max(0, Math.min(count, limit - fromByte, limit - toByte));
+
+            copyBytes(view.buffer, fromByte, view.buffer, toByte, count);
+        }
+
+        return this;
+    });
+
+    /*
+     * typedArrayIterator
+     * CreateArrayIterator over a typed array (§23.1.5.1): each step checks the
+     * array is still in bounds and reads its length again.
+     */
+    function typedArrayIterator(view /*:ViewRecord*/, kind /*:string*/) /*:object*/ {
+        var index = 0;
+
+        return new ArrayIterator(function() /*:object*/ {
+            var position;
+
+            if(view == null)
+                return { value: void null, done: true };
+
+            if(view.outOfBounds())
+                throw new TypeError("The typed array is detached or out of bounds");
+
+            if(index >= view.currentLength()) {
+                view = null;
+
+                return { value: void null, done: true };
+            }
+
+            position = index++;
+
+            return { value: kind === 'keys' ? position : kind === 'values' ? getElement(view, position) : [position, getElement(view, position)], done: false };
+        });
+    }
+
+    function typedArrayValues() /*:object*/ {
+        return typedArrayIterator(typedArrayOf(this, "%TypedArray%.prototype.values"), 'values');
+    }
+
+    install(TypedArrayPrototype, 'entries', function() { return typedArrayIterator(typedArrayOf(this, "%TypedArray%.prototype.entries"), 'entries'); });
+    install(TypedArrayPrototype, 'keys', function() { return typedArrayIterator(typedArrayOf(this, "%TypedArray%.prototype.keys"), 'keys'); });
+    install(TypedArrayPrototype, 'values', typedArrayValues);
+    install(TypedArrayPrototype, SymbolIterator.key, typedArrayValues);
+
+    /*
+     * searchElements
+     * every, some, find, findIndex, findLast, findLastIndex and forEach (§23.2.3):
+     * each element once, in order or from the end, until `stop` says so.
+     */
+    function searchElements(self /*:any*/, fn /*:any*/, thisArg /*:any*/, what /*:string*/, fromEnd /*:boolean*/, stop /*:function*/) /*:object*/ {
+        var view   = typedArrayOf(self, what)
+            , length = view.currentLength()
+            , value;
+
+        callable(fn, what);
+
+        for(var step = 0; step < length; ++step) {
+            var index = fromEnd ? length - 1 - step : step;
+
+            value = getElement(view, index);
+
+            if(stop(fn.call(thisArg, value, index, self)))
+                return { found: true, value: value, index: index };
+        }
+
+        return { found: false, value: void null, index: -1 };
+    }
+
+    function isTruthy(result /*:any*/) /*:boolean*/ { return !!result; }
+    function isFalsy(result /*:any*/) /*:boolean*/ { return !result; }
+    function never() /*:boolean*/ { return false; }
+
+    install(TypedArrayPrototype, 'every', function(fn /*:any*/) { return !searchElements(this, fn, arguments[1], "%TypedArray%.prototype.every", false, isFalsy).found; });
+    install(TypedArrayPrototype, 'some', function(fn /*:any*/) { return searchElements(this, fn, arguments[1], "%TypedArray%.prototype.some", false, isTruthy).found; });
+    install(TypedArrayPrototype, 'find', function(fn /*:any*/) { return searchElements(this, fn, arguments[1], "%TypedArray%.prototype.find", false, isTruthy).value; });
+    install(TypedArrayPrototype, 'findIndex', function(fn /*:any*/) { return searchElements(this, fn, arguments[1], "%TypedArray%.prototype.findIndex", false, isTruthy).index; });
+    install(TypedArrayPrototype, 'findLast', function(fn /*:any*/) { return searchElements(this, fn, arguments[1], "%TypedArray%.prototype.findLast", true, isTruthy).value; });
+    install(TypedArrayPrototype, 'findLastIndex', function(fn /*:any*/) { return searchElements(this, fn, arguments[1], "%TypedArray%.prototype.findLastIndex", true, isTruthy).index; });
+    install(TypedArrayPrototype, 'forEach', function(fn /*:any*/) { searchElements(this, fn, arguments[1], "%TypedArray%.prototype.forEach", false, never); });
+
+    install(TypedArrayPrototype, 'fill', function(value /*:any*/) /*:object*/ {
+        var view   = typedArrayOf(this, "%TypedArray%.prototype.fill")
+            , length = view.currentLength()
+            , number = view.type.convert(value)
+            , start  = clampIndex(arguments[1], length, 0)
+            , end    = clampIndex(arguments[2], length, length);
+
+        if(view.outOfBounds())
+            throw new TypeError("%TypedArray%.prototype.fill: the typed array is detached or out of bounds");
+
+        end = Math.min(end, view.currentLength());
+
+        for(var index = start; index < end; ++index)
+            view.type.write(view.buffer, view.byteOffset + index * view.type.size, number, true);
+
+        return this;
+    });
+
+    install(TypedArrayPrototype, 'filter', function(fn /*:any*/) /*:object*/ {
+        var what   = "%TypedArray%.prototype.filter"
+            , view   = typedArrayOf(this, what)
+            , length = view.currentLength()
+            , kept   = []
+            , value, result;
+
+        callable(fn, what);
+
+        for(var index = 0; index < length; ++index) {
+            value = getElement(view, index);
+
+            if(fn.call(arguments[1], value, index, this))
+                kept.push(value);
+        }
+
+        result = speciesCreate(view, [kept.length]);
+
+        for(index = 0; index < kept.length; ++index)
+            setElement(result, index, kept[index]);
+
+        return result.owner;
+    });
+
+    /*
+     * searchValue
+     * includes, indexOf and lastIndexOf (§23.2.3.16, .17, .20). Only includes
+     * reads past an index that is no longer valid, where it finds undefined.
+     */
+    function searchValue(self /*:any*/, search /*:any*/, from /*:any*/, fromGiven /*:boolean*/, kind /*:string*/) /*:any*/ {
+        var view   = typedArrayOf(self, "%TypedArray%.prototype." + kind)
+            , length = view.currentLength()
+            , start, index;
+
+        if(length === 0)
+            return kind === 'includes' ? false : -1;
+
+        if(kind === 'lastIndexOf') {
+            start = fromGiven ? toInteger(toNumber(from)) : length - 1;
+
+            if(start === -Infinity)
+                return -1;
+
+            for(index = start >= 0 ? Math.min(start, length - 1) : length + start; index >= 0; --index)
+                if(index < view.currentLength() && getElement(view, index) === search)
+                    return index;
+
+            return -1;
+        }
+
+        start = toInteger(toNumber(from));
+
+        if(start === Infinity)
+            return kind === 'includes' ? false : -1;
+
+        for(index = start >= 0 ? start : Math.max(length + start, 0); index < length; ++index) {
+            if(kind === 'includes' ? sameValueZero(getElement(view, index), search) : index < view.currentLength() && getElement(view, index) === search)
+                return kind === 'includes' ? true : index;
+        }
+
+        return kind === 'includes' ? false : -1;
+    }
+
+    install(TypedArrayPrototype, 'includes', function(search /*:any*/) { return searchValue(this, search, arguments[1], arguments.length > 1, 'includes'); });
+    install(TypedArrayPrototype, 'indexOf', function(search /*:any*/) { return searchValue(this, search, arguments[1], arguments.length > 1, 'indexOf'); });
+    install(TypedArrayPrototype, 'lastIndexOf', function(search /*:any*/) { return searchValue(this, search, arguments[1], arguments.length > 1, 'lastIndexOf'); });
+
+    install(TypedArrayPrototype, 'join', function(separator /*:any*/) /*:string*/ {
+        var view   = typedArrayOf(this, "%TypedArray%.prototype.join")
+            , length = view.currentLength()
+            , out    = ''
+            , glue, value;
+
+        if(separator instanceof SymbolValue)
+            throw new TypeError("Cannot convert a Symbol value to a string");
+
+        glue = separator === void null ? ',' : String(separator);
+
+        for(var index = 0; index < length; ++index) {
+            value = getElement(view, index);
+            out  += (index > 0 ? glue : '') + (value === void null ? '' : String(value));
+        }
+
+        return out;
+    });
+
+    install(TypedArrayPrototype, 'map', function(fn /*:any*/) /*:object*/ {
+        var what   = "%TypedArray%.prototype.map"
+            , view   = typedArrayOf(this, what)
+            , length = view.currentLength()
+            , result;
+
+        callable(fn, what);
+        result = speciesCreate(view, [length]);
+
+        for(var index = 0; index < length; ++index)
+            setElement(result, index, fn.call(arguments[1], getElement(view, index), index, this));
+
+        return result.owner;
+    });
+
+    /*
+     * reduceElements
+     * reduce and reduceRight (§23.2.3.23, .24).
+     */
+    function reduceElements(self /*:any*/, fn /*:any*/, args /*:object*/, fromEnd /*:boolean*/, what /*:string*/) /*:any*/ {
+        var view   = typedArrayOf(self, what)
+            , length = view.currentLength()
+            , step   = 0
+            , total;
+
+        callable(fn, what);
+
+        if(args.length < 2 && length === 0)
+            throw new TypeError(what + " of empty array with no initial value");
+
+        if(args.length >= 2) {
+            total = args[1];
+        } else {
+            total = getElement(view, fromEnd ? length - 1 : 0);
+            step  = 1;
+        }
+
+        for(; step < length; ++step) {
+            var index = fromEnd ? length - 1 - step : step;
+
+            total = fn.call(void null, total, getElement(view, index), index, self);
+        }
+
+        return total;
+    }
+
+    install(TypedArrayPrototype, 'reduce', function(fn /*:any*/) { return reduceElements(this, fn, arguments, false, "%TypedArray%.prototype.reduce"); });
+    install(TypedArrayPrototype, 'reduceRight', function(fn /*:any*/) { return reduceElements(this, fn, arguments, true, "%TypedArray%.prototype.reduceRight"); });
+
+    install(TypedArrayPrototype, 'reverse', function() /*:object*/ {
+        var view   = typedArrayOf(this, "%TypedArray%.prototype.reverse")
+            , length = view.currentLength()
+            , low, high;
+
+        for(var lower = 0, upper = length - 1; lower < upper; ++lower, --upper) {
+            low  = getElement(view, lower);
+            high = getElement(view, upper);
+            setElement(view, lower, high);
+            setElement(view, upper, low);
+        }
+
+        return this;
+    });
+
+    /*
+     * setFromTypedArray / setFromArrayLike
+     * %TypedArray%.prototype.set's two cases (§23.2.3.26.1, .2). A source over the
+     * same buffer is copied out first, so overlapping ranges read the old bytes.
+     */
+    function setFromTypedArray(target /*:ViewRecord*/, offset /*:number*/, source /*:ViewRecord*/) /*:void*/ {
+        var targetLength, sourceLength, copy, sourceStart;
+
+        if(target.outOfBounds() || source.outOfBounds())
+            throw new TypeError("%TypedArray%.prototype.set: a typed array is detached or out of bounds");
+
+        targetLength = target.currentLength();
+        sourceLength = source.currentLength();
+
+        if(offset === Infinity || sourceLength + offset > targetLength)
+            throw new RangeError("offset is out of bounds");
+
+        if(target.type.bigint !== source.type.bigint)
+            throw new TypeError("Cannot mix BigInt and other types in a typed array");
+
+        copy        = source.buffer;
+        sourceStart = source.byteOffset;
+
+        if(source.buffer === target.buffer) {
+            copy        = new BufferRecord(sourceLength * source.type.size, null, false);
+            sourceStart = 0;
+            copyBytes(source.buffer, source.byteOffset, copy, 0, sourceLength * source.type.size);
+        }
+
+        if(source.type === target.type) {
+            copyBytes(copy, sourceStart, target.buffer, target.byteOffset + offset * target.type.size, sourceLength * source.type.size);
+
+            return;
+        }
+
+        for(var index = 0; index < sourceLength; ++index)
+            target.type.write(target.buffer, target.byteOffset + (offset + index) * target.type.size, source.type.read(copy, sourceStart + index * source.type.size, true), true);
+    }
+
+    function setFromArrayLike(target /*:ViewRecord*/, offset /*:number*/, source /*:any*/) /*:void*/ {
+        var values, length;
+
+        if(target.outOfBounds())
+            throw new TypeError("%TypedArray%.prototype.set: the typed array is detached or out of bounds");
+
+        values = toObject(source, "%TypedArray%.prototype.set");
+        length = lengthOf(values);
+
+        if(offset === Infinity || length + offset > target.currentLength())
+            throw new RangeError("offset is out of bounds");
+
+        for(var index = 0; index < length; ++index)
+            setElement(target, offset + index, elementAt(values, index));
+    }
+
+    install(TypedArrayPrototype, 'set', function(source /*:any*/) /*:void*/ {
+        var target = viewOf(this, false, "%TypedArray%.prototype.set")
+            , offset = toInteger(toNumber(arguments[1]));
+
+        if(offset < 0)
+            throw new RangeError("offset is out of bounds");
+
+        if(source instanceof Object && own(source, VIEW) && source[VIEW] instanceof ViewRecord && source[VIEW].type != null)
+            setFromTypedArray(target, offset, source[VIEW]);
+        else
+            setFromArrayLike(target, offset, source);
+    });
+
+    install(TypedArrayPrototype, 'slice', function(start /*:any*/, end /*:any*/) /*:object*/ {
+        var view   = typedArrayOf(this, "%TypedArray%.prototype.slice")
+            , length = view.currentLength()
+            , first  = clampIndex(start, length, 0)
+            , final  = clampIndex(end, length, length)
+            , count  = Math.max(final - first, 0)
+            , result = speciesCreate(view, [count]);
+
+        if(count > 0) {
+            if(view.outOfBounds())
+                throw new TypeError("%TypedArray%.prototype.slice: the typed array is detached or out of bounds");
+
+            final = Math.min(final, view.currentLength());
+            count = Math.max(final - first, 0);
+
+            if(result.type === view.type) {
+                copyBytes(view.buffer, view.byteOffset + first * view.type.size, result.buffer, result.byteOffset, count * view.type.size);
+            } else {
+                for(var index = 0; index < count; ++index)
+                    setElement(result, index, getElement(view, first + index));
+            }
+        }
+
+        return result.owner;
+    });
+
+    /*
+     * compareBigInts
+     * The order of two BigInts, from their decimal digits.
+     */
+    function compareBigInts(a /*:BigIntValue*/, b /*:BigIntValue*/) /*:number*/ {
+        var x = a.digits, y = b.digits
+            , negative = x.charAt(0) === '-';
+
+        if(negative !== (y.charAt(0) === '-'))
+            return negative ? -1 : 1;
+
+        if(x === y)
+            return 0;
+
+        if(x.length !== y.length)
+            return (x.length < y.length) !== negative ? -1 : 1;
+
+        return (x < y) !== negative ? -1 : 1;
+    }
+
+    /*
+     * compareElements
+     * CompareTypedArrayElements (§23.2.4.7): the comparator's answer (NaN as 0),
+     * or numeric order with NaN last and -0 before +0.
+     */
+    function compareElements(x /*:any*/, y /*:any*/, comparator /*:?function*/) /*:number*/ {
+        var result;
+
+        if(comparator != null) {
+            result = toNumber(comparator.call(void null, x, y));
+
+            return result !== result ? 0 : result;
+        }
+
+        if(x instanceof BigIntValue)
+            return compareBigInts(x, y);
+
+        if(x !== x || y !== y)
+            return x !== x && y !== y ? 0 : x !== x ? 1 : -1;
+
+        if(x < y)
+            return -1;
+
+        if(x > y)
+            return 1;
+
+        if(x === 0 && y === 0 && 1 / x !== 1 / y)
+            return 1 / x < 0 ? -1 : 1;
+
+        return 0;
+    }
+
+    /*
+     * mergeSort
+     * A stable sort (SortIndexedProperties requires one, §23.1.3.30.1).
+     */
+    function mergeSort(list /*:Array*/, compare /*:function*/) /*:Array*/ {
+        var middle, left, right, out = [];
+
+        if(list.length < 2)
+            return list;
+
+        middle = list.length >> 1;
+        left   = mergeSort(list.slice(0, middle), compare);
+        right  = mergeSort(list.slice(middle), compare);
+
+        while(left.length && right.length)
+            out.push(compare(right[0], left[0]) < 0 ? right.shift() : left.shift());
+
+        return out.concat(left, right);
+    }
+
+    function sortedElements(view /*:ViewRecord*/, comparator /*:?function*/) /*:Array*/ {
+        var list = [];
+
+        for(var index = 0, length = view.currentLength(); index < length; ++index)
+            list.push(getElement(view, index));
+
+        return mergeSort(list, function(x, y) { return compareElements(x, y, comparator); });
+    }
+
+    install(TypedArrayPrototype, 'sort', function(comparator /*:any*/) /*:object*/ {
+        var view, sorted;
+
+        if(comparator !== void null)
+            callable(comparator, "%TypedArray%.prototype.sort");
+
+        view   = typedArrayOf(this, "%TypedArray%.prototype.sort");
+        sorted = sortedElements(view, comparator === void null ? null : comparator);
+
+        for(var index = 0; index < sorted.length; ++index)
+            setElement(view, index, sorted[index]);
+
+        return this;
+    });
+
+    install(TypedArrayPrototype, 'subarray', function(start /*:any*/, end /*:any*/) /*:object*/ {
+        var view   = viewOf(this, false, "%TypedArray%.prototype.subarray")
+            , length = view.currentLength()
+            , first  = clampIndex(start, length, 0)
+            , begin  = view.byteOffset + first * view.type.size
+            , args;
+
+        if(view.length == null && end === void null)
+            args = [view.buffer.owner, begin];
+        else
+            args = [view.buffer.owner, begin, Math.max(clampIndex(end, length, length) - first, 0)];
+
+        return speciesCreate(view, args).owner;
+    });
+
+    install(TypedArrayPrototype, 'toLocaleString', function() /*:string*/ {
+        var view   = typedArrayOf(this, "%TypedArray%.prototype.toLocaleString")
+            , length = view.currentLength()
+            , out    = ''
+            , value;
+
+        for(var index = 0; index < length; ++index) {
+            value = getElement(view, index);
+            out  += (index > 0 ? ',' : '') + (value == null ? '' : String(callable(layerGet(value, 'toLocaleString'), "toLocaleString").call(value)));
+        }
+
+        return out;
+    });
+
+    install(TypedArrayPrototype, 'toReversed', function() /*:object*/ {
+        var view   = typedArrayOf(this, "%TypedArray%.prototype.toReversed")
+            , length = view.currentLength()
+            , result = createSameType(view, length);
+
+        for(var index = 0; index < length; ++index)
+            setElement(result, index, getElement(view, length - 1 - index));
+
+        return result.owner;
+    });
+
+    install(TypedArrayPrototype, 'toSorted', function(comparator /*:any*/) /*:object*/ {
+        var view, result, sorted;
+
+        if(comparator !== void null)
+            callable(comparator, "%TypedArray%.prototype.toSorted");
+
+        view   = typedArrayOf(this, "%TypedArray%.prototype.toSorted");
+        result = createSameType(view, view.currentLength());
+        sorted = sortedElements(view, comparator === void null ? null : comparator);
+
+        for(var index = 0; index < sorted.length; ++index)
+            setElement(result, index, sorted[index]);
+
+        return result.owner;
+    });
+
+    install(TypedArrayPrototype, 'with', function(index /*:any*/, value /*:any*/) /*:object*/ {
+        var view     = typedArrayOf(this, "%TypedArray%.prototype.with")
+            , length   = view.currentLength()
+            , relative = toInteger(toNumber(index))
+            , actual   = relative >= 0 ? relative : length + relative
+            , number   = view.type.convert(value)
+            , result;
+
+        if(!validIndex(view, actual))
+            throw new RangeError("Invalid typed array index");
+
+        result = createSameType(view, length);
+
+        for(var position = 0; position < length; ++position)
+            setElement(result, position, position === actual ? number : getElement(view, position));
+
+        return result.owner;
+    });
+
+    /*
+     * arrayToString
+     * Array.prototype.toString (§23.1.3.36), which %TypedArray%.prototype.toString
+     * is: this.join(), or Object.prototype.toString when join is not callable.
+     * JScript's own refuses any receiver that is not an Array.
+     */
+    var arrayToString = runtime.named(function() /*:string*/ {
+        var object = toObject(this, "Array.prototype.toString")
+            , join   = layerGet(object, 'join');
+
+        return typeof join === 'function' ? join.call(object) : Object.prototype.toString.call(object);
+    }, 'toString', null);
+
+    install(ArrayProto, 'toString', arrayToString);
+    install(TypedArrayPrototype, 'toString', arrayToString);
+
+    /*
+     * typedArrayKind
+     * One of the 12 typed array constructors (§23.2.5), over %TypedArray%. A
+     * constructor cannot inherit from another in ES3, so each also holds
+     * %TypedArray%'s own functions (as CONTRACT.md D17 does for classes).
+     */
+    function typedArrayKind(type /*:ElementType*/) /*:function*/ {
+        var name = type.name + 'Array'
+            , Kind = function(first /*:any*/, second /*:any*/, third /*:any*/) {
+                if(!(this instanceof Kind) || own(this, VIEW))
+                    throw new TypeError("Constructor " + name + " requires 'new'");
+
+                return initFrom(this, type, arguments.length, first, second, third);
+            };
+
+        runtime.named(Kind, name, null);
+        Kind.prototype = runtime.withPrototype({}, TypedArrayPrototype);
+        recordPrototype(Kind.prototype, TypedArrayPrototype);
+        recordPrototype(Kind, TypedArrayFunction);
+        install(Kind.prototype, 'constructor', Kind);
+        install(Kind.prototype, 'BYTES_PER_ELEMENT', type.size);
+        install(Kind, 'BYTES_PER_ELEMENT', type.size);
+        install(Kind, 'from', TypedArrayFunction.from);
+        install(Kind, 'of', TypedArrayFunction.of);
+        speciesGetter(Kind, typedArraySpecies);
+        TYPED_ARRAYS[type.name] = Kind;
+        install(global, name, Kind);
+
+        return Kind;
+    }
+
+    for(var elementIndex = 0; elementIndex < ELEMENT_TYPES.length; ++elementIndex)
+        typedArrayKind(ELEMENT_TYPES[elementIndex]);
+
+    // DataView (§25.3)
+
+    var DataViewFunction = function(buffer /*:any*/) {
+        var record, offset, length;
+
+        if(!(this instanceof DataViewFunction) || own(this, VIEW))
+            throw new TypeError("Constructor DataView requires 'new'");
+
+        record = bufferOf(buffer, null, "DataView");
+        offset = toIndex(arguments[1]);
+
+        if(record.detached)
+            throw new TypeError("Cannot construct a DataView on a detached ArrayBuffer");
+
+        if(offset > record.byteLength)
+            throw new RangeError("Start offset " + offset + " is outside the bounds of the buffer");
+
+        if(arguments[2] === void null) {
+            length = record.maxByteLength == null ? record.byteLength - offset : null;
+        } else {
+            length = toIndex(arguments[2]);
+
+            if(offset + length > record.byteLength)
+                throw new RangeError("Invalid DataView length " + length);
+        }
+
+        this[VIEW] = new ViewRecord(record, null, offset, length, this);
+        hide(this, VIEW);
+    };
+
+    var DataViewPrototype = DataViewFunction.prototype;
+
+    /*
+     * dataViewOf
+     * A DataView's record, in bounds (GetViewByteLength's precondition, §25.3.1.3).
+     */
+    function dataViewOf(value /*:any*/, what /*:string*/) /*:ViewRecord*/ {
+        var view = viewOf(value, true, what);
+
+        if(view.outOfBounds())
+            throw new TypeError(what + ": the DataView is detached or out of bounds");
+
+        return view;
+    }
+
+    getter(DataViewPrototype, 'buffer', function() {
+        return viewOf(this, true, "DataView.prototype.buffer").buffer.owner;
+    });
+
+    getter(DataViewPrototype, 'byteLength', function() {
+        return dataViewOf(this, "DataView.prototype.byteLength").currentLength();
+    });
+
+    getter(DataViewPrototype, 'byteOffset', function() {
+        return dataViewOf(this, "DataView.prototype.byteOffset").byteOffset;
+    });
+
+    /*
+     * dataViewMethods
+     * GetViewValue and SetViewValue (§25.3.1.5, .6) for one element type: the
+     * index converts first, then (for set) the value, then the byte order.
+     */
+    function dataViewMethods(type /*:ElementType*/) /*:void*/ {
+        install(DataViewPrototype, 'get' + type.name, function(byteOffset /*:any*/) /*:any*/ {
+            var what   = "DataView.prototype.get" + type.name
+                , view   = viewOf(this, true, what)
+                , index  = toIndex(byteOffset)
+                , little = !!arguments[1];
+
+            dataViewOf(this, what);
+
+            if(index + type.size > view.currentLength())
+                throw new RangeError("Offset is outside the bounds of the DataView");
+
+            return type.read(view.buffer, view.byteOffset + index, little);
+        });
+
+        install(DataViewPrototype, 'set' + type.name, function(byteOffset /*:any*/, value /*:any*/) /*:void*/ {
+            var what   = "DataView.prototype.set" + type.name
+                , view   = viewOf(this, true, what)
+                , index  = toIndex(byteOffset)
+                , number = type.convert(value)
+                , little = !!arguments[2];
+
+            dataViewOf(this, what);
+
+            if(index + type.size > view.currentLength())
+                throw new RangeError("Offset is outside the bounds of the DataView");
+
+            type.write(view.buffer, view.byteOffset + index, number, little);
+        });
+    }
+
+    for(elementIndex = 0; elementIndex < ELEMENT_TYPES.length; ++elementIndex)
+        if(ELEMENT_TYPES[elementIndex].name !== 'Uint8Clamped')
+            dataViewMethods(ELEMENT_TYPES[elementIndex]);
+
+    install(DataViewPrototype, SymbolToStringTag.key, 'DataView');
+    install(global, 'DataView', DataViewFunction);
+
+    // Atomics (§25.4). There is one agent: every operation is an ordinary read,
+    // modify and write of the bytes; Atomics.wait cannot suspend it and throws,
+    // as the spec has it for an agent that cannot suspend; waitAsync resolves
+    // through the event loop, woken by notify or a timer.
+
+    var AtomicsObject = {};
+
+    /*
+     * atomicAccess
+     * ValidateIntegerTypedArray and ValidateAtomicAccess (§25.4.3.1, .2): the
+     * typed array's record and the byte index the access reads. `waitable`
+     * allows only Int32Array and BigInt64Array.
+     */
+    function atomicAccess(typedArray /*:any*/, index /*:any*/, waitable /*:boolean*/, what /*:string*/) /*:object*/ {
+        var view = typedArrayOf(typedArray, what)
+            , name = view.type.name
+            , position;
+
+        if(waitable ? name !== 'Int32' && name !== 'BigInt64' : view.type.float || name === 'Uint8Clamped')
+            throw new TypeError(what + ": not " + (waitable ? "an Int32Array or BigInt64Array" : "an integer typed array"));
+
+        position = toIndex(index);
+
+        if(position >= view.currentLength())
+            throw new RangeError(what + ": index out of range");
+
+        return { view: view, byteIndex: view.byteOffset + position * view.type.size };
+    }
+
+    /*
+     * revalidate
+     * RevalidateAtomicAccess (§25.4.3.4): converting the value may have detached
+     * or shrunk the buffer.
+     */
+    function revalidate(access /*:object*/, what /*:string*/) /*:void*/ {
+        if(access.view.outOfBounds())
+            throw new TypeError(what + ": the typed array is detached or out of bounds");
+
+        if(access.byteIndex >= access.view.buffer.byteLength)
+            throw new RangeError(what + ": index out of range");
+    }
+
+    /*
+     * atomicValue
+     * The operand an Atomics operation converts: ToBigInt, or the Number of
+     * ToIntegerOrInfinity (so -0 becomes +0).
+     */
+    function atomicValue(type /*:ElementType*/, value /*:any*/) /*:any*/ {
+        return type.bigint ? toBigInt(value) : toInteger(toNumber(value)) + 0;
+    }
+
+    function rawBytes(access /*:object*/) /*:Array*/ {
+        var bytes = [];
+
+        for(var index = 0; index < access.view.type.size; ++index)
+            bytes.push(access.view.buffer.byteAt(access.byteIndex + index));
+
+        return bytes;
+    }
+
+    /*
+     * readModifyWrite
+     * AtomicReadModifyWrite (§25.4.3.17): the old value, after `combine` has made
+     * the new raw bytes from the old ones and the operand's.
+     */
+    function readModifyWrite(typedArray /*:any*/, index /*:any*/, value /*:any*/, what /*:string*/, combine /*:function*/) /*:any*/ {
+        var access  = atomicAccess(typedArray, index, false, what)
+            , type    = access.view.type
+            , operand = atomicValue(type, value)
+            , old, bytes;
+
+        revalidate(access, what);
+        old   = rawBytes(access);
+        bytes = combine(old, type.toBytes(operand));
+
+        for(var position = 0; position < bytes.length; ++position)
+            access.view.buffer.setByte(access.byteIndex + position, bytes[position]);
+
+        return type.fromBytes(old);
+    }
+
+    /*
+     * byteSum
+     * Little-endian addition (or, with `sign` -1, subtraction) modulo 2^bits.
+     */
+    function byteSum(a /*:Array*/, b /*:Array*/, sign /*:number*/) /*:Array*/ {
+        var out   = []
+            , carry = 0
+            , total;
+
+        for(var index = 0; index < a.length; ++index) {
+            total = a[index] + sign * b[index] + carry;
+            carry = total < 0 ? -1 : total > 255 ? 1 : 0;
+            out.push(total & 0xFF);
+        }
+
+        return out;
+    }
+
+    function byteWise(a /*:Array*/, b /*:Array*/, operation /*:string*/) /*:Array*/ {
+        var out = [];
+
+        for(var index = 0; index < a.length; ++index)
+            out.push(operation === 'and' ? a[index] & b[index] : operation === 'or' ? a[index] | b[index] : a[index] ^ b[index]);
+
+        return out;
+    }
+
+    install(AtomicsObject, 'add', function(typedArray, index, value) { return readModifyWrite(typedArray, index, value, "Atomics.add", function(a, b) { return byteSum(a, b, 1); }); });
+    install(AtomicsObject, 'sub', function(typedArray, index, value) { return readModifyWrite(typedArray, index, value, "Atomics.sub", function(a, b) { return byteSum(a, b, -1); }); });
+    install(AtomicsObject, 'and', function(typedArray, index, value) { return readModifyWrite(typedArray, index, value, "Atomics.and", function(a, b) { return byteWise(a, b, 'and'); }); });
+    install(AtomicsObject, 'or', function(typedArray, index, value) { return readModifyWrite(typedArray, index, value, "Atomics.or", function(a, b) { return byteWise(a, b, 'or'); }); });
+    install(AtomicsObject, 'xor', function(typedArray, index, value) { return readModifyWrite(typedArray, index, value, "Atomics.xor", function(a, b) { return byteWise(a, b, 'xor'); }); });
+    install(AtomicsObject, 'exchange', function(typedArray, index, value) { return readModifyWrite(typedArray, index, value, "Atomics.exchange", function(a, b) { return b; }); });
+
+    install(AtomicsObject, 'compareExchange', function(typedArray, index, expected, replacement) {
+        var what   = "Atomics.compareExchange"
+            , access = atomicAccess(typedArray, index, false, what)
+            , type   = access.view.type
+            , want   = type.toBytes(atomicValue(type, expected))
+            , put    = type.toBytes(atomicValue(type, replacement))
+            , old;
+
+        revalidate(access, what);
+        old = rawBytes(access);
+
+        if(old.join() === want.join())
+            for(var position = 0; position < put.length; ++position)
+                access.view.buffer.setByte(access.byteIndex + position, put[position]);
+
+        return type.fromBytes(old);
+    });
+
+    install(AtomicsObject, 'load', function(typedArray, index) {
+        var access = atomicAccess(typedArray, index, false, "Atomics.load");
+
+        revalidate(access, "Atomics.load");
+
+        return access.view.type.read(access.view.buffer, access.byteIndex, true);
+    });
+
+    install(AtomicsObject, 'store', function(typedArray, index, value) {
+        var access = atomicAccess(typedArray, index, false, "Atomics.store")
+            , number = atomicValue(access.view.type, value);
+
+        revalidate(access, "Atomics.store");
+        access.view.type.write(access.view.buffer, access.byteIndex, number, true);
+
+        return number;
+    });
+
+    install(AtomicsObject, 'isLockFree', function(size) {
+        var bytes = toInteger(toNumber(size));
+
+        return bytes === 1 || bytes === 2 || bytes === 4 || bytes === 8;
+    });
+
+    /*
+     * waitSetup
+     * DoWait's checks and conversions (§25.4.3.14): the access, the
+     * expected value as the element type holds it, and the timeout in ms.
+     */
+    function waitSetup(typedArray /*:any*/, index /*:any*/, value /*:any*/, timeout /*:any*/, what /*:string*/) /*:object*/ {
+        var view   = typedArrayOf(typedArray, what)
+            , access, expected, wait;
+
+        if(view.type.name !== 'Int32' && view.type.name !== 'BigInt64')
+            throw new TypeError(what + ": not an Int32Array or BigInt64Array");
+
+        if(!view.buffer.shared)
+            throw new TypeError(what + ": the typed array is not over a SharedArrayBuffer");
+
+        access   = atomicAccess(typedArray, index, true, what);
+        expected = view.type.bigint ? bigintModulo(64, toBigInt(value), true) : toNumber(value) | 0;
+        wait     = toNumber(timeout);
+        wait     = wait !== wait || wait === Infinity ? Infinity : wait === -Infinity ? 0 : Math.max(wait, 0);
+
+        return { access: access, expected: expected, timeout: wait };
+    }
+
+    install(AtomicsObject, 'wait', function(typedArray, index, value, timeout) {
+        waitSetup(typedArray, index, value, timeout, "Atomics.wait");
+
+        throw new TypeError("Atomics.wait cannot be called in this context: the only agent cannot suspend");
+    });
+
+    install(AtomicsObject, 'waitAsync', function(typedArray, index, value, timeout) {
+        var setup  = waitSetup(typedArray, index, value, timeout, "Atomics.waitAsync")
+            , access = setup.access
+            , buffer = access.view.buffer
+            , waiter;
+
+        if(access.view.type.read(buffer, access.byteIndex, true) !== setup.expected)
+            return { async: false, value: 'not-equal' };
+
+        if(setup.timeout === 0)
+            return { async: false, value: 'timed-out' };
+
+        waiter = { byteIndex: access.byteIndex, capability: newCapability(), timer: null };
+        buffer.waiters.push(waiter);
+
+        if(setup.timeout !== Infinity) {
+            waiter.timer = addTimer(function() {
+                for(var position = 0; position < buffer.waiters.length; ++position)
+                    if(buffer.waiters[position] === waiter)
+                        nativeSplice.call(buffer.waiters, position, 1);
+
+                waiter.capability.resolve('timed-out');
+            }, setup.timeout, [], false);
+        }
+
+        return { async: true, value: waiter.capability.promise };
+    });
+
+    install(AtomicsObject, 'notify', function(typedArray, index, count) {
+        var access = atomicAccess(typedArray, index, true, "Atomics.notify")
+            , buffer = access.view.buffer
+            , limit  = count === void null ? Infinity : Math.max(toInteger(toNumber(count)), 0)
+            , woken  = 0;
+
+        if(!buffer.shared)
+            return 0;
+
+        for(var position = 0; position < buffer.waiters.length && woken < limit; ) {
+            if(buffer.waiters[position].byteIndex !== access.byteIndex) {
+                ++position;
+                continue;
+            }
+
+            if(buffer.waiters[position].timer != null)
+                removeTimer(buffer.waiters[position].timer);
+
+            buffer.waiters[position].capability.resolve('ok');
+            nativeSplice.call(buffer.waiters, position, 1);
+            ++woken;
+        }
+
+        return woken;
+    });
+
+    install(AtomicsObject, 'pause', function() {
+        var count = arguments[0];
+
+        if(count !== void null && (typeof count !== 'number' || count !== Math.floor(count) || !isFinite(count)))
+            throw new TypeError("Atomics.pause: the iteration count must be an integral Number");
+    });
+
+    install(AtomicsObject, SymbolToStringTag.key, 'Atomics');
+    install(global, 'Atomics', AtomicsObject);
+
+    // Uint8Array to and from base64 and hex (ES2026; the finished proposal
+    // https://github.com/tc39/proposal-arraybuffer-base64).
+
+    var BASE64_DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+        , HEX_DIGITS    = '0123456789abcdef';
+
+    /*
+     * uint8ArrayOf
+     * ValidateUint8Array: the record of a Uint8Array, or a TypeError.
+     */
+    function uint8ArrayOf(value /*:any*/, what /*:string*/) /*:ViewRecord*/ {
+        var view = viewOf(value, false, what);
+
+        if(view.type.name !== 'Uint8')
+            throw new TypeError(what + " called on a typed array that is not a Uint8Array");
+
+        return view;
+    }
+
+    /*
+     * optionsObject
+     * GetOptionsObject: undefined as an empty object, an object as itself.
+     */
+    function optionsObject(options /*:any*/) /*:object*/ {
+        if(options === void null)
+            return runtime.withPrototype({}, null);
+
+        if(!isObject(options))
+            throw new TypeError("The options argument must be an object");
+
+        return options;
+    }
+
+    function alphabetOption(options /*:object*/) /*:string*/ {
+        var alphabet = layerGet(options, 'alphabet');
+
+        if(alphabet === void null)
+            return 'base64';
+
+        if(alphabet !== 'base64' && alphabet !== 'base64url')
+            throw new TypeError("The alphabet option must be \"base64\" or \"base64url\"");
+
+        return alphabet;
+    }
+
+    function lastChunkOption(options /*:object*/) /*:string*/ {
+        var handling = layerGet(options, 'lastChunkHandling');
+
+        if(handling === void null)
+            return 'loose';
+
+        if(handling !== 'loose' && handling !== 'strict' && handling !== 'stop-before-partial')
+            throw new TypeError("The lastChunkHandling option must be \"loose\", \"strict\" or \"stop-before-partial\"");
+
+        return handling;
+    }
+
+    /*
+     * skipWhitespace
+     * SkipAsciiWhitespace: past tab, line feed, form feed, carriage return and space.
+     */
+    function skipWhitespace(text /*:string*/, index /*:number*/) /*:number*/ {
+        while(index < text.length && ' \t\n\f\r'.indexOf(text.charAt(index)) >= 0)
+            ++index;
+
+        return index;
+    }
+
+    /*
+     * decodeChunk
+     * DecodeBase64Chunk: two to four digits as one to three bytes. With
+     * `strict`, bits left over in a partial chunk must be zero.
+     */
+    function decodeChunk(chunk /*:string*/, strict /*:boolean*/) /*:?Array*/ {
+        var length = chunk.length
+            , bits   = 0
+            , bytes;
+
+        chunk = (chunk + 'AA').slice(0, 4);
+
+        for(var index = 0; index < 4; ++index)
+            bits = bits * 64 + BASE64_DIGITS.indexOf(chunk.charAt(index));
+
+        bytes = [(bits >> 16) & 0xFF, (bits >> 8) & 0xFF, bits & 0xFF];
+
+        if(strict && ((length === 2 && bytes[1] !== 0) || (length === 3 && bytes[2] !== 0)))
+            return null;
+
+        return bytes.slice(0, length - 1);
+    }
+
+    /*
+     * fromBase64
+     * FromBase64: the bytes of a base64 string, at most `maxLength` of them, how
+     * far it read, and a SyntaxError when it found one.
+     */
+    function fromBase64(text /*:string*/, alphabet /*:string*/, handling /*:string*/, maxLength /*:number*/) /*:object*/ {
+        var read   = 0
+            , bytes  = []
+            , chunk  = ''
+            , index  = 0
+            , error  = function() { return { read: read, bytes: bytes, error: new SyntaxError("Invalid base64 string") }; }
+            , found  = function() { return { read: read, bytes: bytes, error: null }; }
+            , character, decoded;
+
+        if(maxLength === 0)
+            return found();
+
+        for(;;) {
+            index = skipWhitespace(text, index);
+
+            if(index === text.length) {
+                if(chunk.length > 0) {
+                    if(handling === 'stop-before-partial')
+                        return found();
+
+                    if(handling === 'strict' || chunk.length === 1)
+                        return error();
+
+                    bytes = bytes.concat(decodeChunk(chunk, false));
+                }
+
+                read = text.length;
+
+                return found();
+            }
+
+            character = text.charAt(index++);
+
+            if(character === '=') {
+                if(chunk.length < 2)
+                    return error();
+
+                index = skipWhitespace(text, index);
+
+                if(chunk.length === 2) {
+                    if(index === text.length)
+                        return handling === 'stop-before-partial' ? found() : error();
+
+                    if(text.charAt(index) === '=')
+                        index = skipWhitespace(text, index + 1);
+                }
+
+                if(index < text.length)
+                    return error();
+
+                decoded = decodeChunk(chunk, handling === 'strict');
+
+                if(decoded == null)
+                    return error();
+
+                bytes = bytes.concat(decoded);
+                read  = text.length;
+
+                return found();
+            }
+
+            if(alphabet === 'base64url') {
+                if(character === '+' || character === '/')
+                    return error();
+
+                character = character === '-' ? '+' : character === '_' ? '/' : character;
+            }
+
+            if(BASE64_DIGITS.indexOf(character) < 0)
+                return error();
+
+            if((maxLength - bytes.length === 1 && chunk.length === 2) || (maxLength - bytes.length === 2 && chunk.length === 3))
+                return found();
+
+            chunk += character;
+
+            if(chunk.length === 4) {
+                bytes = bytes.concat(decodeChunk(chunk, false));
+                chunk = '';
+                read  = index;
+
+                if(bytes.length === maxLength)
+                    return found();
+            }
+        }
+    }
+
+    /*
+     * fromHex
+     * FromHex: the bytes of a hex string, at most `maxLength`, how far it read,
+     * and a SyntaxError when it found one.
+     */
+    function fromHex(text /*:string*/, maxLength /*:number*/) /*:object*/ {
+        var read  = 0
+            , bytes = []
+            , pair;
+
+        if(text.length % 2 !== 0)
+            return { read: 0, bytes: bytes, error: new SyntaxError("Invalid hex string: odd length") };
+
+        while(read < text.length && bytes.length < maxLength) {
+            pair = text.slice(read, read + 2);
+
+            if(!/^[0-9A-Fa-f]{2}$/.test(pair))
+                return { read: read, bytes: bytes, error: new SyntaxError("Invalid hex string") };
+
+            read += 2;
+            bytes.push(parseInt(pair, 16));
+        }
+
+        return { read: read, bytes: bytes, error: null };
+    }
+
+    function newUint8Array(bytes /*:Array*/) /*:object*/ {
+        var view = typedArrayCreate(TYPED_ARRAYS.Uint8, [bytes.length]);
+
+        for(var index = 0; index < bytes.length; ++index)
+            view.buffer.setByte(view.byteOffset + index, bytes[index]);
+
+        return view.owner;
+    }
+
+    install(TYPED_ARRAYS.Uint8, 'fromBase64', function(text /*:any*/) /*:object*/ {
+        var options, alphabet, handling, result;
+
+        if(typeof text !== 'string')
+            throw new TypeError("Uint8Array.fromBase64: the input must be a string");
+
+        options  = optionsObject(arguments[1]);
+        alphabet = alphabetOption(options);
+        handling = lastChunkOption(options);
+        result   = fromBase64(text, alphabet, handling, MAX_SAFE);
+
+        if(result.error != null)
+            throw result.error;
+
+        return newUint8Array(result.bytes);
+    });
+
+    install(TYPED_ARRAYS.Uint8, 'fromHex', function(text /*:any*/) /*:object*/ {
+        var result;
+
+        if(typeof text !== 'string')
+            throw new TypeError("Uint8Array.fromHex: the input must be a string");
+
+        result = fromHex(text, MAX_SAFE);
+
+        if(result.error != null)
+            throw result.error;
+
+        return newUint8Array(result.bytes);
+    });
+
+    /*
+     * writeDecoded
+     * The tail of setFromBase64 and setFromHex: the bytes decoded before any error
+     * are written, then the error is thrown, or { read, written } returned.
+     */
+    function writeDecoded(view /*:ViewRecord*/, result /*:object*/) /*:object*/ {
+        for(var index = 0; index < result.bytes.length; ++index)
+            view.buffer.setByte(view.byteOffset + index, result.bytes[index]);
+
+        if(result.error != null)
+            throw result.error;
+
+        return { read: result.read, written: result.bytes.length };
+    }
+
+    install(TYPED_ARRAYS.Uint8.prototype, 'setFromBase64', function(text /*:any*/) /*:object*/ {
+        var what = "Uint8Array.prototype.setFromBase64"
+            , view = uint8ArrayOf(this, what)
+            , options, alphabet, handling;
+
+        if(typeof text !== 'string')
+            throw new TypeError(what + ": the input must be a string");
+
+        options  = optionsObject(arguments[1]);
+        alphabet = alphabetOption(options);
+        handling = lastChunkOption(options);
+
+        if(view.outOfBounds())
+            throw new TypeError(what + ": the typed array is detached or out of bounds");
+
+        return writeDecoded(view, fromBase64(text, alphabet, handling, view.currentLength()));
+    });
+
+    install(TYPED_ARRAYS.Uint8.prototype, 'setFromHex', function(text /*:any*/) /*:object*/ {
+        var what = "Uint8Array.prototype.setFromHex"
+            , view = uint8ArrayOf(this, what);
+
+        if(typeof text !== 'string')
+            throw new TypeError(what + ": the input must be a string");
+
+        if(view.outOfBounds())
+            throw new TypeError(what + ": the typed array is detached or out of bounds");
+
+        return writeDecoded(view, fromHex(text, view.currentLength()));
+    });
+
+    install(TYPED_ARRAYS.Uint8.prototype, 'toBase64', function() /*:string*/ {
+        var what     = "Uint8Array.prototype.toBase64"
+            , view     = uint8ArrayOf(this, what)
+            , options  = optionsObject(arguments[0])
+            , alphabet = alphabetOption(options)
+            , omit     = !!layerGet(options, 'omitPadding')
+            , digits   = alphabet === 'base64url' ? BASE64_DIGITS.slice(0, 62) + '-_' : BASE64_DIGITS
+            , out      = ''
+            , length, bits, count;
+
+        if(view.outOfBounds())
+            throw new TypeError(what + ": the typed array is detached or out of bounds");
+
+        length = view.currentLength();
+
+        for(var index = 0; index < length; index += 3) {
+            count = Math.min(3, length - index);
+            bits  = view.buffer.byteAt(view.byteOffset + index) * 65536 + (count > 1 ? view.buffer.byteAt(view.byteOffset + index + 1) * 256 : 0) + (count > 2 ? view.buffer.byteAt(view.byteOffset + index + 2) : 0);
+
+            for(var digit = 0; digit < 4; ++digit)
+                out += digit <= count ? digits.charAt((bits >> (18 - digit * 6)) & 63) : omit ? '' : '=';
+        }
+
+        return out;
+    });
+
+    install(TYPED_ARRAYS.Uint8.prototype, 'toHex', function() /*:string*/ {
+        var what = "Uint8Array.prototype.toHex"
+            , view = uint8ArrayOf(this, what)
+            , out  = ''
+            , byte;
+
+        if(view.outOfBounds())
+            throw new TypeError(what + ": the typed array is detached or out of bounds");
+
+        for(var index = 0, length = view.currentLength(); index < length; ++index) {
+            byte = view.buffer.byteAt(view.byteOffset + index);
+            out += HEX_DIGITS.charAt(byte >> 4) + HEX_DIGITS.charAt(byte & 15);
+        }
+
+        return out;
+    });
 
     // ================================================================
     // 10. Orchestration

@@ -135,8 +135,9 @@ function COVERAGE_label(key /*:string*/) /*:?string*/ {
  * COVERAGE_names
  * Names every object the entries reach, as the spec writes them: a global by
  * its key, a constructor's prototype as `Name.prototype`, a value by its
- * owner's name and key, and an otherwise unnamed prototype by its
- * Symbol.toStringTag (`%ArrayIteratorPrototype%`). Returns [object, name] pairs.
+ * owner's name and key, an otherwise unnamed prototype by its
+ * Symbol.toStringTag (`%ArrayIteratorPrototype%`), and an unreached
+ * constructor by its own name (`%TypedArray%`). Returns [object, name] pairs.
  */
 function COVERAGE_names() /*:Array*/ {
     var named   = []
@@ -190,6 +191,20 @@ function COVERAGE_names() /*:Array*/ {
 
             if(typeof tag === 'string' && nameOf(entry.object) == null) {
                 give(entry.object, '%' + tag.replace(/ /g, '') + 'Prototype%');
+                break;
+            }
+        }
+
+        if(changed)
+            continue;
+
+        // A constructor that no global holds goes by its own name, as the spec
+        // writes an intrinsic (%TypedArray%), and its prototype after it.
+        for(var index = 0; index < COVERAGE_entries.length; ++index) {
+            entry = COVERAGE_entries[index];
+
+            if(typeof entry.object === 'function' && nameOf(entry.object) == null && typeof entry.object.name === 'string' && entry.object.name !== '') {
+                give(entry.object, '%' + entry.object.name + '%');
                 break;
             }
         }

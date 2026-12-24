@@ -84,6 +84,7 @@ The shape of the Nov 26 API, and what the new build does with each part. Hosts u
 | option `path` | — | **new:** where the source came from, for `baseline.eval`'s module resolution |
 | `/* @baseline <hash> \| Nms \| Nst */` header, and the precompiled-input check | loaders | kept; the header is on line 1 with the code, and counts statements |
 | `baseline.coalesce`, `nullish`, `defined`, `toAny`, `stopAny`, `_Map` | generated code only, and builds derived from the old one | removed: inline code and spec'd globals replace them; a derived build keeps its own |
+| `baseline.packedBytes` | — | **new:** true (the default) packs four bytes into each slot of a buffer's store; false gives buffers made afterwards a slot per byte, faster and four times larger |
 | `baseline.wait(promise)` | — | **new:** a synchronous await for hosts that cannot await, running jobs and timers until the promise settles |
 
 ## Runtime globals
@@ -95,6 +96,7 @@ The shape of the Nov 26 API, and what the new build does with each part. Hosts u
 | `DisposableStack`, `AsyncDisposableStack`, `WeakRef`, `FinalizationRegistry` | **installed** (`CONTRACT.md` §8) |
 | `Function`, `RegExp` | **replaced:** `Function` compiles ESX text; `RegExp` runs what JScript cannot on the runtime's matcher |
 | `JSON`, `Date.prototype.toISOString` / `toJSON` | **installed** (§25.5, §21.4.4.36–37); JScript has none |
+| `ArrayBuffer`, `SharedArrayBuffer`, `DataView`, `Atomics`, `Int8Array` … `Float64Array`, `BigInt64Array`, `BigUint64Array` | **installed** (§25.1–25.4, §23.2); JScript has none. Elements are reached through the property layer (`CONTRACT.md` D30) |
 | `imports` | not installed (a host's own) |
 | `atob`, `btoa` | not installed; only the old build used them |
 | `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `queueMicrotask` | installed, re-specified against the HTML standard, run by `baseline.drain()` |

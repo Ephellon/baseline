@@ -29,7 +29,7 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 
 - Put it in `fixtures/<group>/NAME.esx.js`. Groups so far:
   - `corpus` — the language, one feature (or one ESX addition) per file;
-  - `builtins` — the runtime's spec'd globals (Iterator, the Set methods, disposable stacks, weak references, `Function`, `RegExp`, `JSON`, `Reflect`, `normalize`, `BigInt()` conversion and `asIntN` / `asUintN`, radix `toString`, `toFixed` / `toExponential` / `toPrecision`, and one fixture each for the Array, String, Number and Math, Object and Reflect, keyed-collection, and Promise and timer members); `COVERAGE.md` shows which fixtures run each built-in;
+  - `builtins` — the runtime's spec'd globals (Iterator, the Set methods, disposable stacks, weak references, `Function`, `RegExp`, `JSON`, `Reflect`, `normalize`, `BigInt()` conversion and `asIntN` / `asUintN`, radix `toString`, `toFixed` / `toExponential` / `toPrecision`, one fixture each for the Array, String, Number and Math, Object and Reflect, keyed-collection, and Promise and timer members, and the binary data: `array-buffer`, `typed-arrays`, `data-view`, `atomics`, `base64-hex`); `COVERAGE.md` shows which fixtures run each built-in;
   - `regressions` — every defect found, one file each;
   - `errors` — inputs baseline must reject.
 - Report results with `log(a, b, …)`. Each argument is printed by `harness/describe.js` as one line of ASCII.
@@ -59,6 +59,8 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 `tools/host-check.js` runs what only a WSH host can show (assignment through a COM parameterized property, `typeof` of COM members) through both engines against stated results: `cscript //nologo tests\tools\host-check.js`.
 
 `tools/coverage.js` writes `COVERAGE.md`, which lists every function and accessor the runtime installs on a built-in with the fixtures that run it: `node tests/tools/coverage.js --write`. It runs the suite through an instrumented copy of `baseline.js`: `harness/coverage-probe.js` comes first, and each such function starts with a call to it. `run.js --coverage=DIR` collects what each run called. A call counts only in a passing run, and only when the program made it: not while the compiler runs, nor while `log()` writes a line, nor when a one-line control program makes it too. Each data property's value is compared with Node's. Run it again after changing the runtime or the fixtures (about five minutes).
+
+`tools/binary-check.js` compares the runtime's binary data with Node's: every binary16 bit pattern, random binary32 and binary64 patterns and values, 64-bit BigInt patterns and the integer types at their edges, in both byte orders and with both store layouts (`baseline.packedBytes`): `node tests/tools/binary-check.js` (about a minute and a half).
 
 `tools/math-check.js` compares the Math functions the runtime installs with Node's: the exact cases bit for bit, exact powers and cubes, and random inputs of every magnitude within 3 ulps: `node tests/tools/math-check.js`.
 
