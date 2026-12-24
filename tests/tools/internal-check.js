@@ -2,7 +2,8 @@
 // Tries to reach baseline.InternalError, which CONTRACT.md §2 says is
 // unreachable: compiles every snippet of parse-check.js, and every fixture,
 // and fails if compiling throws anything but an input error (§3) or produces
-// output that is not a valid Script.
+// output that is not a valid Script. Each fixture's output with its header must
+// also be recognized as precompiled, and stop being so when one character changes.
 //
 // Usage: node tests/tools/internal-check.js
 
@@ -90,10 +91,51 @@ for(const snippet of snippets()) {
     }
 }
 
-for(const file of fixtures(path.join(__dirname, '..', 'fixtures'))) {
-    const source = fs.readFileSync(file, 'utf8');
+/*
+ * checkHeader
+ * Compiles one input with its header; reports output that baseline() does not
+ * recognize as its own, or still recognizes after one character of it changes.
+ */
+function checkHeader(label, source, module) {
+    let output;
 
-    check(path.basename(file), source, /^\/\/ @module/m.test(source));
+    try {
+        output = String(baseline(source, { use: module ? ['module'] : [] }));
+    } catch(error) {
+        return;
+    }
+
+    const start  = output.indexOf('*/ ') + 3
+        , at     = start + Math.floor((output.length - start) / 2)
+        , edited = output.slice(0, at) + (output.charAt(at) === ' ' ? '\t' : ' ') + output.slice(at + 1);
+
+    if(baseline(output).precompiled !== true) {
+        ++problems;
+        console.log(`HEADER    ${label}: its own output is not recognized as precompiled`);
+    }
+
+    // Taken as source, the edited output may not parse: a throw also shows it was
+    // not taken as precompiled, which returns before parsing.
+    let recognized;
+
+    try {
+        recognized = baseline(edited).precompiled;
+    } catch(error) {
+        recognized = false;
+    }
+
+    if(recognized !== false) {
+        ++problems;
+        console.log(`HEADER    ${label}: output with one character changed is still taken as precompiled`);
+    }
+}
+
+for(const file of fixtures(path.join(__dirname, '..', 'fixtures'))) {
+    const source = fs.readFileSync(file, 'utf8')
+        , module = /^\/\/ @module/m.test(source);
+
+    check(path.basename(file), source, module);
+    checkHeader(path.basename(file), source, module);
 }
 
 console.log(`${checked} compiled, ${problems} problems`);

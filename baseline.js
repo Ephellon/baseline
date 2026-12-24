@@ -22349,8 +22349,19 @@
     var nativeSubstr = StringProto.substr;
 
     install(StringProto, 'substr', function(start /*:any*/, length /*:any*/) /*:string*/ {
-        var text  = thisString(this, 'substr')
-            , begin = toInteger(start);
+        var text, begin;
+
+        // JScript's own substr is right but for a negative start, so a call it
+        // gets right goes straight to it: a string `this` (JScript boxes it) that
+        // no Symbol.toPrimitive converts, a start that is a number from 0 up, and
+        // a length that is a number or absent, which it converts as §B.2.2.1 does.
+        // Native code calling substr in a loop (FIGlet.js renders with thousands
+        // of calls) then costs one call each instead of eight.
+        if(typeof start === 'number' && start >= 0 && (length === void null || typeof length === 'number') && this instanceof NativeString && this[SymbolToPrimitive.key] == null)
+            return length === void null ? nativeSubstr.call(this, start) : nativeSubstr.call(this, start, length);
+
+        text  = thisString(this, 'substr');
+        begin = toInteger(start);
 
         if(begin < 0)
             begin = Math.max(text.length + begin, 0);
@@ -31975,23 +31986,47 @@
 
     /*
      * hashText
-     * A 53-bit cyrb53 hash of the output, written into the header so a second
-     * pass over compiled code is skipped. (cyrb53 by bryc, public domain.)
+     * The hash of the output that the header carries, so that a file baseline()
+     * already compiled is recognized and run as it is (isPrecompiled). Every
+     * import of a precompiled file hashes it again, so the hash is chosen for
+     * JScript's speed: two polynomial hashes modulo the primes 2^32 - 5 and
+     * 2^32 - 17, each step taking two UTF-16 code units as one digit below 2^32.
+     * The multipliers are primes below 2^20, so every intermediate value is below
+     * 2^53 and exact in any engine. Reading the character codes is most of the
+     * cost; the whole hash takes about a fifth of what a 53-bit cyrb53 took.
+     *
+     * It detects changes to the file, not tampering: anyone can compute it.
      */
     function hashText(text /*:string*/) /*:string*/ {
-        var h1 = 0xDEADBEEF
-            , h2 = 0x41C6CE57;
+        var low     = 0
+            , high  = 0
+            , last  = text.length - 1
+            , index = 0
+            , digit;
 
-        for(var index = 0, code; index < text.length; ++index) {
-            code = text.charCodeAt(index);
-            h1 = multiply32(h1 ^ code, 2654435761);
-            h2 = multiply32(h2 ^ code, 1597334677);
+        hashing: for(; index < last; index += 2) {
+            digit = text.charCodeAt(index) * 65536 + text.charCodeAt(index + 1);
+            low   = (low * 1000003 + digit) % 4294967291;
+            high  = (high * 999983 + digit) % 4294967279;
+        } // :hashing
+
+        if(index === last) {
+            digit = text.charCodeAt(index);
+            low   = (low * 1000003 + digit) % 4294967291;
+            high  = (high * 999983 + digit) % 4294967279;
         }
 
-        h1 = multiply32(h1 ^ (h1 >>> 16), 2246822507) ^ multiply32(h2 ^ (h2 >>> 13), 3266489909);
-        h2 = multiply32(h2 ^ (h2 >>> 16), 2246822507) ^ multiply32(h1 ^ (h1 >>> 13), 3266489909);
+        return hex8(high) + hex8(low);
+    }
 
-        return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+    /*
+     * hex8
+     * A number below 2^32 as eight hexadecimal digits.
+     */
+    function hex8(value /*:number*/) /*:string*/ {
+        var digits = value.toString(16);
+
+        return '00000000'.slice(digits.length) + digits;
     }
 
     /*
@@ -32007,7 +32042,7 @@
         return ((aLow * bLow) + (((aHigh * bLow + aLow * bHigh) << 16) >>> 0)) | 0;
     }
 
-    var HEADER = /^\/\* @baseline ([0-9a-f]+) \| \d+ms \| \d+st \*\/ /;
+    var HEADER = /^\/\* @baseline ([0-9a-f]{16}) \| \d+ms \| \d+st \*\/ /;
 
     /*
      * isPrecompiled
