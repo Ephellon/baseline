@@ -1,5 +1,5 @@
 // await using disposes as soon as the block exits and awaits exactly where
-// DisposeResources does (§9.5.8): an async dispose result, a sync dispose
+// DisposeResources does (ES2027 draft §7.5.4): an async dispose result, a sync dispose
 // method's wrapper (whose own result is never awaited), and one Await for any
 // run of null resources. Each case runs beside a chain of numbered jobs.
 

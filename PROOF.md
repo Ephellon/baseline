@@ -124,12 +124,12 @@ Native code can break PL, which is D1 and D2.
 1. Each declaration sits in the scope the spec's instantiation puts it in (`Analyzer.prototype.hoist`, `hoistStatement`):
    - `var` goes to the nearest function, static-block or program scope;
    - `let`, `const`, `class` and `using` go to the enclosing block;
-   - a function declaration is var-like at the top of a function or Script (§10.2.11, §16.1.7), and lexical in a block or at the top of a Module (§14.2.3, §16.2.1.6);
+   - a function declaration is var-like at the top of a function or Script (§10.2.11, §16.1.7), and lexical in a block or at the top of a Module (§14.2.3, §16.2.1.7.3.1);
    - a sloppy block function is also bound in its function's scope, unless a lexical name between them would clash (`resolvePending`, §B.3.2.1).
 2. `Identifier.binding` is the binding §9.4.2 ResolveBinding would find, given environments shaped like the scope tree, or null for a global. For `arguments` the search ends at the nearest non-arrow function, whose own arguments object it is when that function declares no binding of the name (§10.2.11 step 22): null there too.
 3. `scope.usesThis`, `usesArguments`, `usesNewTarget`, `usesSuper` and `hasDirectEval` are set on the nearest non-arrow function scope (`markThis`), as the spec resolves `this`, `arguments` and `new.target` from arrows (§10.2.1.2, §9.4.3).
 4. A lexical binding that a closure captures inside a loop is marked `loopCaptured`.
-5. Redeclarations are refused where §14.2.1.1, §15.2.1 and §16.2.1.1 refuse them.
+5. Redeclarations are refused where §14.2.1, §15.2.1 and §16.2.1.1 refuse them.
 
 **Status: tested**, by `parse-check` (which runs analysis) and every fixture.
 
@@ -152,14 +152,14 @@ Each lemma states what a runtime helper computes, in spec terms. Both engines ca
 - A host object is read natively and nothing else (D3).
 - **Proved** for objects that satisfy PL.
 
-**R2 — [[Set]].** `putValue(o, k, v, strict)` is PutValue (§6.2.5.6) and OrdinarySet (§10.1.9.2), given that no object baseline made has a non-writable property.
+**R2 — [[Set]].** `putValue(o, k, v, strict)` is PutValue (§6.2.5.6) and OrdinarySet (§10.1.9.1), given that no object baseline made has a non-writable property.
 - The nearest property found natively is either an `Accessor`, whose `write` calls the setter (strict code without a setter throws, step 3.e), or a data property or nothing. In the second case the write creates or updates an own data property on the receiver, as OrdinarySetWithOwnDescriptor does when the receiver is the base.
 - A primitive base has no own properties to create, so only an inherited setter can take the write; otherwise strict code throws (step 2.b).
 - The interpreter's `putValue` does exactly this. Compiled writes (R-PROP-2) do it for objects, and write primitives natively. JScript ignores that write, which equals the spec's sloppy result; the strict TypeError is lost.
 - **Proved**, under the writability premise (D8 covers the built-ins that break it).
 
 **R3 — Calls.**
-- `Interpreter.prototype.call(f, this, args)` is Call (§7.3.14).
+- `Interpreter.prototype.call(f, this, args)` is Call (§7.3.13).
   - An interpreted function is invoked directly. So is one reached through `Function.prototype.call` or `apply` (whose arguments come from CreateListFromArrayLike), so `this` arrives unconverted.
   - Any other function is applied natively.
 - `hostInvoke(o, k, args)` is `o[k](...args)`. A COM method can only be called that way (`com-guard.js`).
@@ -177,8 +177,8 @@ Each lemma states what a runtime helper computes, in spec terms. Both engines ca
 - `forInKeys(o)` is EnumerateObjectProperties (§14.7.5.9) in the order it permits: the object's own keys, then inherited ones that are not shadowed, each name once. `hasKey` skips keys deleted during the loop, which §14.7.5.9 allows.
 
 **R6 — Iteration.**
-- `runtime.iterator(v)` is GetIterator(v, sync) (§7.4.3).
-- `IteratorRecord.step` is IteratorStep plus IteratorValue (§7.4.8, §7.4.6). It sets `done` on exhaustion and on a throw, which is where §7.4.8 sets [[Done]].
+- `runtime.iterator(v)` is GetIterator(v, sync) (§7.4.4).
+- `IteratorRecord.step` is IteratorStep plus IteratorValue (§7.4.9, §7.4.8). It sets `done` on exhaustion and on a throw, which is where §7.4.8 sets [[Done]].
 - `close` is IteratorClose with a normal completion (§7.4.11): `return()`'s errors propagate and its result must be an object.
 - `abort` is IteratorClose with a throw completion: `return()`'s outcome is discarded (step 5).
 - Neither acts on a record that is done. That is the spec's "if iteratorRecord.[[Done]] is false" guard at each call site.
@@ -196,40 +196,40 @@ Each lemma states what a runtime helper computes, in spec terms. Both engines ca
   - a completed one returns `{ value, done: true }`, or rethrows;
   - an unstarted one completes on `throw` / `return`;
   - otherwise it resumes the coroutine with the request.
-  - A compiled `'delegate'` outcome runs §15.5.5 step 7 in the driver. A `raw` yield returns the inner result object as it is (§27.5.3.7 GeneratorYield with an iterator result).
+  - A compiled `'delegate'` outcome runs §15.5.5 step 8 in the driver. A `raw` yield returns the inner result object as it is (§27.5.3.6 GeneratorYield with an iterator result).
 - **`asyncRun`** is AsyncFunctionStart (§27.7.5.1) plus Await (§27.7.5.3). An `'await'` outcome is PromiseResolve then PerformPromiseThen, resuming with `next` or `throw`, so the job count is the spec's. A `'return'` resolves the capability, and a throw rejects it.
-- **`asyncGeneratorRequest` / `asyncGeneratorDrain`** are AsyncGeneratorEnqueue and the queue loop (§27.6.3.2, §27.6.3.10):
+- **`asyncGeneratorRequest` / `asyncGeneratorDrain`** are AsyncGeneratorEnqueue and the queue loop (§27.6.3.4, §27.6.3.10):
   - one request runs at a time;
   - a yielded value is awaited before its request settles (Yield step 2 in an async generator);
   - a `raw` outcome is already awaited, or is a yield* value that §15.5.5 passes on unawaited;
   - a compiled `'delegate'` outcome is forwarded to the inner async iterator (`forward`).
 
 **R9 — Classes.**
-- `classSetup` is §15.7.14 steps 5–8 and 16:
+- `classSetup` is §15.7.14 steps 7–9 and 16:
   - the prototype inherits from the heritage's prototype, or from null, or from Object.prototype;
   - `constructor` is hidden;
   - `name` is set.
   - The static side copies the heritage's own statics instead of linking to them, which is D17.
-- `initFields` is InitializeInstanceElements (§7.3.34): private-method brands first, then fields in order.
-- `defineField` is DefineField (§7.3.33). A private field defined twice is a TypeError.
-- `privGet`, `privSet` and `privHas` are PrivateGet, PrivateSet and PrivateElementFind (§7.3.31–32, §13.10.1). The brand is an own hidden key, so `own` is PrivateElementFind.
+- `initFields` is InitializeInstanceElements (§7.3.33): private-method brands first, then fields in order.
+- `defineField` is DefineField (§7.3.32). A private field defined twice is a TypeError.
+- `privGet`, `privSet` and `privHas` are PrivateGet, PrivateSet and PrivateElementFind (§7.3.30–31, §7.3.26, §13.10.1). The brand is an own hidden key, so `own` is PrivateElementFind.
 - `superConstruct` constructs through the parent: a native parent initializes the instance; Error parents set `message` and `cause` directly; `Array` is refused (`CONTRACT.md` §5).
 - `derivedReturn` is [[Construct]] steps 10–12 for a derived class.
 
 **R10 — Disposal.** One `DisposeCapability` serves compiled `using` (`disposalStack`), the interpreter (`addDisposable`, `disposeStep`) and `DisposableStack` / `AsyncDisposableStack`:
-- `add` is AddDisposableResource and CreateDisposableResource (§9.5.5–6), with GetDisposeMethod (§9.5.7): under `async`, a sync `[Symbol.dispose]` is wrapped so its result is not awaited and its throw becomes a rejection; a `null` or `undefined` value is skipped under `sync` and kept under `async`.
-- `next()` runs DisposeResources (§9.5.8) up to its next Await and reports what to await; `fail` records a throw, each later error wrapping the earlier as `SuppressedError(error, earlier)`; `end()` throws the result. So the caller awaits exactly where the spec does: an `async` resource's result, and one `Await(undefined)` for a run of `null` resources unless an awaited result already gave the boundary (`needsAwait` / `hasAwaited`).
+- `add` is AddDisposableResource and CreateDisposableResource (ES2027 draft §7.5.2), with GetDisposeMethod (ES2027 draft §7.5.3): under `async`, a sync `[Symbol.dispose]` is wrapped so its result is not awaited and its throw becomes a rejection; a `null` or `undefined` value is skipped under `sync` and kept under `async`.
+- `next()` runs DisposeResources (ES2027 draft §7.5.4) up to its next Await and reports what to await; `fail` records a throw, each later error wrapping the earlier as `SuppressedError(error, earlier)`; `end()` throws the result. So the caller awaits exactly where the spec does: an `async` resource's result, and one `Await(undefined)` for a run of `null` resources unless an awaited result already gave the boundary (`needsAwait` / `hasAwaited`).
 - Compiled `await using` drives it from the `finally` block (R-USING-2), the interpreter through its machine's `await`, `AsyncDisposableStack.prototype.disposeAsync` through `performThen`. All three start disposing synchronously at block exit.
 - **Tested:** `await-using-order` compares the job interleaving of six cases with Node.
 
 **R11 — Modules.** `runtime.importModule` evaluates each resolved path once and returns its namespace.
 - A cycle sees the namespace as it is so far.
 - Exports are accessors (`exportLive`, `reexport`, `exportAll`), so reads are live (§16.2.1.6.2).
-- Compiled modules run through `runtime.globalEval`, in a function scope of their own, as a module's declarations should (§16.2.1.6.4).
+- Compiled modules run through `runtime.globalEval`, in a function scope of their own, as a module's declarations should (§16.2.1.7.3.1).
 - The source comes from `baseline.loader`, which a host may replace. A file `baseline()` already compiled (`isPrecompiled`) runs natively under either engine, and its footer does nothing while it is imported (R7). **Tested:** `host-check.js` imports a precompiled module through a host loader, in both modes.
 
 **R12 — Iterators.** `IteratorPrototype` is %Iterator.prototype% (§27.1.4); each built-in iterator kind has one prototype inheriting it, with a shared `next` over the instance's hidden step function.
-- The lazy helpers (`map`, `filter`, `take`, `drop`, `flatMap`) return an `IteratorHelper` whose step function is the spec's closure (§27.1.4.2–12): states start / suspended / running / done as GeneratorState; `return()` closes the underlying iterator directly before the first `next()`, and at a yield closes flatMap's inner iterator before the outer one (IfAbruptCloseIterator); a callback's throw closes the iterator.
+- The lazy helpers (`map`, `filter`, `take`, `drop`, `flatMap`) return an `IteratorHelper` whose step function is the spec's closure (§27.1.4.2, .4, .6, .8, .11): states start / suspended / running / done as GeneratorState; `return()` closes the underlying iterator directly before the first `next()`, and at a yield closes flatMap's inner iterator before the outer one (IfAbruptCloseIterator); a callback's throw closes the iterator.
 - Argument validation closes the receiver before throwing (the ES2025 steps 3–4 of each helper). `Iterator.from` is GetIteratorFlattenable plus OrdinaryHasInstance (§27.1.3.2.1).
 - **Tested:** `iterator-helpers` against Node, including the closing order.
 
@@ -239,7 +239,7 @@ Each lemma states what a runtime helper computes, in spec terms. Both engines ca
 
 **R14 — Function.** `dynamicSource` is CreateDynamicFunction steps 6–24 (§20.2.1.1.1): ToString of each argument in order, the parameters joined by commas, the body between line feeds, one parse as a Script function expression. Steps 17–21 (each part valid alone) hold because the body's `{` must be the one placed after the parameters and the function must end at the `}` placed after the body: a comment, string or template that crossed the boundary, or a part that closed the function early, moves one of them. The compiled function closes over the global scope (step 26); the interpreter runs the same text as indirect eval code, whose function expression closes over the global environment.
 
-**R15 — Weak references and stacks.** `WeakRef` and `FinalizationRegistry` never see a target collected, which §9.9.3 allows: `deref()` returns the target, cleanup never runs, `unregister` removes the cells whose token matches (§26.1, §26.2). CanBeHeldWeakly (§9.13) rejects symbols Symbol.for registered. `DisposableStack` / `AsyncDisposableStack` keep a DisposeCapability (R10) and follow §27.3–4: once disposed, every method but dispose throws a ReferenceError; `move` hands the capability over.
+**R15 — Weak references and stacks.** `WeakRef` and `FinalizationRegistry` never see a target collected, which §9.9.3 allows: `deref()` returns the target, cleanup never runs, `unregister` removes the cells whose token matches (§26.1, §26.2). CanBeHeldWeakly (§9.13) rejects symbols Symbol.for registered. `DisposableStack` / `AsyncDisposableStack` keep a DisposeCapability (R10) and follow ES2027 draft §27.3–4: once disposed, every method but dispose throws a ReferenceError; `move` hands the capability over.
 
 **R16 — Decorations (proposal).** `Decoration` holds one decorated class's evaluation (`GRAMMAR.md` §6.6): `element` records each decorated element; `apply` decorates them in the groups and order §6.6 gives, each element's decorators last to first with a fresh context, checking every result, then applies the class decorators and sets `Symbol.metadata`; `initializer` / `after` wrap a field's initializer and run its added initializers after `defineField`; `start` runs non-static method initializers in `initFields`; `finish` runs the class initializers and gives the final class. The interpreter's `classStep` uses the same Decoration, evaluating the class decorators before the heritage and each element's before its key. Its source is the proposal's README (`GRAMMAR.md` §6.6), since the tc39.es draft is out of date; the lemma is stated against it and checked against a hand-written desugaring.
 
@@ -319,7 +319,7 @@ A scope without bindings gets none. That is safe: ResolveBinding skips environme
 - `UNINIT` is the uninitialized state: reading or writing it throws ReferenceError (§9.1.1.1.6, §9.1.1.1.5).
 - `consts` holds immutable bindings: TypeError on write, or only in strict code for a named function expression's own name (§15.2.5).
 - An object environment (`env.object`) is `with` (§9.1.1.2).
-- An unresolved name falls through to the global object (§9.1.1.4.11–12): an unresolvable read throws ReferenceError; a sloppy write creates a global; a strict write throws ReferenceError.
+- An unresolved name falls through to the global object (§9.1.1.4, §6.2.5.5–6): an unresolvable read throws ReferenceError; a sloppy write creates a global; a strict write throws ReferenceError.
 - `ImportBinding` is an indirect import binding (§9.1.1.5.5).
 
 **Proved.**
@@ -332,7 +332,7 @@ A scope without bindings gets none. That is safe: ResolveBinding skips environme
 - **Vars** become global object properties, recorded in `varNames`.
 - **Function declarations** become global properties too.
 
-A Module has its own environment, with `this` undefined (§16.2.1.6.4).
+A Module has its own environment, with `this` undefined (§16.2.1.7.3.1, §9.1.1.5.4).
 
 **E4 — Function environments.** `functionEnv` is PrepareForOrdinaryCall plus OrdinaryCallBindThis (§10.2.1.1–2):
 - Arrows bind no `this`.
@@ -393,10 +393,10 @@ So `baseline.eval` returns a Script's completion value, as indirect eval would. 
 | `try` | §14.15.3 | `TryStatement`, `tryAbrupt`, `tryFinally` | M3; the catch parameter gets its own environment, in its TDZ while it binds (§14.15.2) |
 | labeled | §14.13.4 | `LabeledStatement` | the label set reaches the labeled loop for `continue L` |
 | `break` / `continue` / `return` / `throw` | §14.8–11, §14.14 | | `return` in an async generator awaits (§14.10.1 step 3) |
-| `with` | §14.11.2 | `WithStatement` | object environment (E2); a name found there calls with that `this` (§13.3.6.1 EvaluateCall step 1.b) |
+| `with` | §14.11.2 | `WithStatement` | object environment (E2); a name found there calls with that `this` (§13.3.6.2 EvaluateCall step 1.b) |
 | function declaration | §15.2.6, §B.3.2.1 | `FunctionDeclaration` | created at scope entry; Annex B copies the block binding to the var binding when the declaration is reached |
 | class declaration | §15.7.16 | `ClassDeclaration` | |
-| `import` / `export` | §16.2.1.6.4, §16.2.3.7 | `instantiateModule` and the export steps | imports are bound and their modules evaluated before the body; exports are live accessors defined first |
+| `import` / `export` | §16.2.1.7.3.1, §16.2.3.7 | `instantiateModule` and the export steps | imports are bound and their modules evaluated before the body; exports are live accessors defined first |
 
 ### 5.5 Expressions
 
@@ -406,9 +406,9 @@ So `baseline.eval` returns a Script's completion value, as indirect eval would. 
 | literals | §13.2.3; §13.2.7.3 | a regex is a new object each evaluation |
 | templates | §13.2.8.6; §13.2.8.4 | substitutions through ToString (`runtime.toString`); tagged: the site's template object is made once (`templateObject`), then the tag is called with its `this` |
 | array literal | §13.2.4.1 | holes advance the length; a spread appends its iterator's values |
-| object literal | §13.2.5.4–5 | properties in order; computed keys through ToPropertyKey before the value; methods get the object as their home; `__proto__: v` sets the prototype (§B.3.1); anonymous values are named by their keys (NamedEvaluation) |
-| function, arrow, class expressions | §15.2.5, §15.3.4, §15.7.15 | a named function expression's own name is immutable, sloppy-silent; NamedEvaluation (`evaluateNamed`) names anonymous ones |
-| member access | §13.3.2.1, §6.2.5.5 | `memberReference`: object then key, ToPropertyKey when the value is read or written (§6.2.5.5 step 3); `super.x` checks `this` first (§13.3.7.1) and reads from the home's parent with `this` as the receiver (§10.2.8 [[HomeObject]]) |
+| object literal | §13.2.5.4–5 | properties in order; computed keys through ToPropertyKey before the value; methods get the object as their home; `__proto__: v` sets the prototype (§13.2.5.5); anonymous values are named by their keys (NamedEvaluation) |
+| function, arrow, class expressions | §15.2.5, §15.3.4, §15.7.16 | a named function expression's own name is immutable, sloppy-silent; NamedEvaluation (`evaluateNamed`) names anonymous ones |
+| member access | §13.3.2.1, §6.2.5.5 | `memberReference`: object then key, ToPropertyKey when the value is read or written (§6.2.5.5 step 3); `super.x` checks `this` first (§13.3.7.1) and reads from the home's parent with `this` as the receiver (§10.2.7 [[HomeObject]]) |
 | optional chains | §13.3.9 | the first `?.` with a null or undefined base makes the whole chain undefined (`CHAIN_BROKEN` passes through inner links); a parenthesized chain ends one; calls keep the object they read from |
 | calls | §13.3.6.1–2 | `calleeReference`: a member's method is read before the arguments; `argumentList` spreads iterables; a direct eval is §19.2.1.1 |
 | `new` | §13.3.5.1.1 | callee, then arguments, then the constructor check |
@@ -429,7 +429,7 @@ So `baseline.eval` returns a Script's completion value, as indirect eval would. 
 
 ### 5.6 Functions and calls
 
-**`makeFunction`** is OrdinaryFunctionCreate plus MakeConstructor or MakeMethod (§10.2.3–5) and SetFunctionName (§10.2.9):
+**`makeFunction`** is OrdinaryFunctionCreate plus MakeConstructor or MakeMethod (§10.2.3, §10.2.5, §10.2.7) and SetFunctionName (§10.2.9):
 - The function is a real JScript function made by `makeArity`, so native code can call it. Its `FunctionCode` is hidden on it.
 - Generators get a `prototype` inheriting from %GeneratorPrototype% (§15.5.3).
 
@@ -462,8 +462,8 @@ Methods' home objects record the parent that `super` reads from (`superParent`).
 ### 5.9 Generators, async functions, async generators
 
 - **`yield v`** suspends with `v`.
-  - In an async generator the driver awaits `v` first (R8). A `return()` resumption awaits its value before returning (AsyncGeneratorUnwrapYieldResumption, §27.6.3.8; `asyncYieldResumed`).
-- **`yield*`** (`delegateStep`) is §15.5.5 steps 4–7:
+  - In an async generator the driver awaits `v` first (R8). A `return()` resumption awaits its value before returning (AsyncGeneratorUnwrapYieldResumption, §27.6.3.7; `asyncYieldResumed`).
+- **`yield*`** (`delegateStep`) is §15.5.5 steps 4–8:
   - Each received completion goes to the inner iterator's `next`, `throw` or `return`.
   - The inner result is passed on `raw`; an async generator passes its value on unawaited.
   - A missing `throw` closes the iterator, then throws a TypeError. A missing `return` returns, after an await in an async generator.
@@ -655,7 +655,7 @@ In every other case the check is emitted, so the output throws exactly where E2 
 **R-PRIM-1 — Symbol.toPrimitive at operators** (`findPrimitiveBindings`, `convertedPair`, `looseEquality`, `runtime.toOperand`).
 - **Lowered to:** each operand of a converting operator that is not provably primitive is checked: `t instanceof Object && t[bl$TP] != null ? bl$.toOperand(t, hint) : t`, with the operator's hint (`OPERATOR_HINTS`: "default" for `+`, "number" for the arithmetic, bitwise and relational operators, unary `+ - ~`, `++` / `--` and the compound assignments). When the left operand is checked, both are first evaluated into temps, so neither converts before both are evaluated: `(t1 = a, t2 = b, check(t1)) op check(t2)`. `==` and `!=` call `runtime.looseEqual` when a checked side has the method. `**`, templates and the runtime's conversions (`toString`, `toNumber`, `toKey`) check inside the runtime. `"ban assists"` leaves the operators native.
 - **Provably primitive:** a literal, a template, the result of an operator, or a read of a binding `findPrimitiveBindings` keeps. It keeps a var, let or const of a function or Module whose every write is provably primitive, starting from all of them and removing any with a write that is not, until nothing changes; a binding written by a pattern, by for-of or by an Annex B function, a parameter's copy, and anything at a Script's top level (which other scripts can write) are removed at once. Since every write to a kept binding is in the program and gives a primitive, given that the kept bindings hold primitives, induction on the steps of a run shows each read of one gives a primitive, so skipping its check changes nothing.
-- **Matches** §7.1.1 ToPrimitive and the operator steps (§13.15.3 ApplyStringOrNumericBinaryOperator, §7.2.13 IsLessThan, §7.2.14 IsLooselyEqual): an object without the method converts as JScript's operator converts it, with valueOf and toString in the hint's order, which is OrdinaryToPrimitive; one with the method converts through `runtime.toPrimitive`. A Symbol reaches `toOperand`, through `Symbol.prototype[Symbol.toPrimitive]`, and throws. The interpreter's `binaryOperation`, unary and update steps make the same conversions (D33 lists where conversions stay JScript's).
+- **Matches** §7.1.1 ToPrimitive and the operator steps (§13.15.3 ApplyStringOrNumericBinaryOperator, §7.2.12 IsLessThan, §7.2.13 IsLooselyEqual): an object without the method converts as JScript's operator converts it, with valueOf and toString in the hint's order, which is OrdinaryToPrimitive; one with the method converts through `runtime.toPrimitive`. A Symbol reaches `toOperand`, through `Symbol.prototype[Symbol.toPrimitive]`, and throws. The interpreter's `binaryOperation`, unary and update steps make the same conversions (D33 lists where conversions stay JScript's).
 
 **R-ASSIGN-2 — a call as an assignment target** (`assignment`, `runtime.callTarget`).
 - **Lowered to:** `t = callTarget(object, key), callArgs(t, [args]), hostPut(t, value)`, with `hostRead(t)` for a compound operator. A host base is kept for JScript's native `o[k](…) = v`; any other base reads the method, evaluates the arguments, makes the call and throws the ReferenceError before the right side.
@@ -762,7 +762,7 @@ In every other case the check is emitted, so the output throws exactly where E2 
 - **Matches** `addDisposable` plus `beginDisposal` / `disposeStep`, which drive the same DisposeCapability (R10).
 
 **R-GLOBAL-1 — `"use globals"`** (`lowerProgram`, `functionDeclaration`).
-- **Lowered to:** a Script's own names leave the prelude's `var` list; `runtime.declareGlobals([names])` makes each a global property (undefined unless it exists, CreateGlobalVarBinding §9.1.1.4.17) before anything runs, and top-level functions are assigned on entry (CreateGlobalFunctionBinding). Code that names them then resolves to the global object, wherever the host evaluates the output.
+- **Lowered to:** a Script's own names leave the prelude's `var` list; `runtime.declareGlobals([names])` makes each a global property (undefined unless it exists, CreateGlobalVarBinding §9.1.1.4.16) before anything runs, and top-level functions are assigned on entry (CreateGlobalFunctionBinding). Code that names them then resolves to the global object, wherever the host evaluates the output.
 - **Matches** `instantiateProgram`, which gives every interpreted Script these semantics (`37-globals`, run wrapped in a function).
 
 **R-DECO-1 / R-DECO-2 — decorators and auto-accessors** (proposal; `classValue`).

@@ -296,7 +296,7 @@ Unless a rule says otherwise, it governs the **source** of `baseline.js`. The ru
   ```
 
 ### Spec Citations
-- Code that implements a spec algorithm cites it by section and title on the line above: `// ECMA-262 §13.15.2 Runtime Semantics: Evaluation (AssignmentExpression)`. Cite the edition pinned in `GRAMMAR.md`.
+- Code that implements a spec algorithm cites it by section and title on the line above: `// ECMA-262 §13.15.2 Runtime Semantics: Evaluation (AssignmentExpression)`. Cite the edition pinned in `GRAMMAR.md`, ES2025 (tc39.es/ecma262/2025/). A feature it lacks cites the ECMA-262 draft and says so (`ES2027 draft §7.5.4`), or its proposal's page.
 
 ---
 

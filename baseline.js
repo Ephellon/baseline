@@ -790,8 +790,8 @@
 
     /*
      * Lexer.prototype.readNumber
-     * A NumericLiteral (§12.9.3, plus legacy octal and leading-zero decimals from
-     * §B.1.1 in sloppy code) or one of the ESX forms in GRAMMAR.md §5.3. Number
+     * A NumericLiteral (§12.9.3, plus the legacy octal and leading-zero decimals
+     * that §12.9.3.1 refuses in strict code) or one of the ESX forms in GRAMMAR.md §5.3. Number
      * tokens carry: value (Number), raw, radix, form; BigInt tokens carry value
      * (the exact decimal digit string) and raw.
      */
@@ -1015,7 +1015,7 @@
             return { text: '\0', end: pos + 2, octal: false, invalid: false };
 
         if(code >= 48 && code <= 55) {
-            // Legacy octal escape (§B.1.2): up to three digits, at most \377.
+            // Legacy octal escape (§12.9.4): up to three digits, at most \377.
             var digits = source.charAt(pos + 1)
                 , next   = source.charCodeAt(pos + 2);
 
@@ -5860,7 +5860,7 @@
     /*
      * Parser.prototype.parseClassBody
      * The members of a class. Private names used inside must be declared by this
-     * class or an enclosing one (§15.7.1 AllPrivateIdentifiersValid).
+     * class or an enclosing one (§15.7.7 AllPrivateIdentifiersValid).
      */
     Parser.prototype.parseClassBody = function(derived /*:boolean*/) /*:object*/ {
         var open        = this.expect('{')
@@ -6502,7 +6502,7 @@
     // ================================================================
     // Resolves every identifier to the binding it names (ECMA-262 §9.1
     // Environment Records), raises the early errors that need whole scopes
-    // (duplicate declarations, §14.2.1.1 and §15.2.1), and records what lowering
+    // (duplicate declarations, §14.2.1 and §15.2.1), and records what lowering
     // needs: which names each function sees, which bindings closures capture, and
     // which lexical bindings live inside loops.
 
@@ -6684,7 +6684,7 @@
      * Analyzer.prototype.isLexicalKind
      * Whether a declaration kind is lexically scoped in `scope`. A function
      * declaration is lexical in a block and at the top of a Module, and var-like
-     * at the top of a Script or function (§14.2.2, §16.2.1.2).
+     * at the top of a Script or function (§8.2.8, §8.2.10).
      */
     Analyzer.prototype.isLexicalKind = function(kind /*:string*/, scope /*:Scope*/) /*:boolean*/ {
         if(kind === 'function')
@@ -6696,7 +6696,7 @@
     /*
      * Analyzer.prototype.declare
      * Adds a binding to `scope`. A lexical name may not be declared twice in one
-     * scope, nor alongside a var-like name (§14.2.1.1, §15.2.1, §16.1.1) — except
+     * scope, nor alongside a var-like name (§14.2.1, §15.2.1, §16.1.1) — except
      * that sloppy code may repeat a plain block function (§B.3.2.4). Repeated
      * var-like declarations share one binding.
      */
@@ -6736,7 +6736,7 @@
     /*
      * Analyzer.prototype.checkVarCrossing
      * A var declared anywhere inside a block may not share a name with one of the
-     * block's lexical declarations (§14.2.1.1: LexicallyDeclaredNames and
+     * block's lexical declarations (§14.2.1: LexicallyDeclaredNames and
      * VarDeclaredNames of the same StatementList must be disjoint).
      */
     Analyzer.prototype.checkVarCrossing = function(list /*:Array*/, scope /*:Scope*/) /*:void*/ {
@@ -6798,7 +6798,7 @@
      * Analyzer.prototype.hoist
      * Declares the names a statement list introduces, before any of it runs:
      * var and function declarations go to `fnScope`, lexical declarations to
-     * `blockScope` (§9.1.1 FunctionDeclarationInstantiation, §14.2.3
+     * `blockScope` (§10.2.11 FunctionDeclarationInstantiation, §14.2.3
      * BlockDeclarationInstantiation).
      */
     Analyzer.prototype.hoist = function(list /*:Array*/, blockScope /*:Scope*/, fnScope /*:Scope*/) /*:void*/ {
@@ -8077,7 +8077,7 @@
         this.enterFunctionBody(program.scope, body, program.body);
 
         // Imports are bound before any code is lowered, so a function declared
-        // above an import reads it through its namespace (§16.2.1.6.4).
+        // above an import reads it through its namespace (§16.2.1.7.3.1).
         for(var item = 0; item < program.body.length; ++item)
             if(program.body[item].type === 'ImportDeclaration')
                 this.moduleStatement(program.body[item], body);
@@ -8105,7 +8105,7 @@
 
         // R-GLOBAL-1: under "use globals", the Script's own names are made
         // properties of the global object before anything runs, rather than
-        // vars of the code around it (CreateGlobalVarBinding, §9.1.1.4.17).
+        // vars of the code around it (CreateGlobalVarBinding, §9.1.1.4.16).
         if(globals.names.length)
             fn.prologue.unshift(esStatement(this.call('declareGlobals', [{ type: 'ArrayExpression', elements: globals.names }])));
 
@@ -8592,7 +8592,7 @@
                 lowered = node.argument != null ? this.expression(node.argument, true) : null;
 
                 // R-CLASS-3: a derived constructor returns its `this` unless it
-                // returns an object (§10.2.2 [[Construct]] steps 10-12).
+                // returns an object (§10.2.2 [[Construct]] steps 12-17).
                 if(this.fn.ctorInfo != null && this.fn.ctorInfo.derived)
                     lowered = this.call('derivedReturn', [lowered != null ? lowered : esUndefined(), esId(this.fn.ctorInfo.thisName)]);
 
@@ -8892,7 +8892,7 @@
     /*
      * Lowerer.prototype.namedValue
      * An initializer; an anonymous function or class gets the name of the
-     * binding or property key it is stored under (§8.4 NamedEvaluation,
+     * binding or property key it is stored under (§8.4.5 NamedEvaluation,
      * IsAnonymousFunctionDefinition looks through parentheses), so `.name`
      * matches. `id` is an identifier, a literal key, or a { type: 'Name' }.
      */
@@ -9259,7 +9259,7 @@
         value = this.functionValue(node, binding);
 
         // Under "use globals" a Script's own function is a property of the
-        // global object, assigned on entry (CreateGlobalFunctionBinding, §9.1.1.4.18).
+        // global object, assigned on entry (CreateGlobalFunctionBinding, §9.1.1.4.17).
         if(value.type !== 'FunctionExpression' || node.generator || node.async || this.isGlobalBinding(binding)) {
             if(!this.isGlobalBinding(binding))
                 this.hoistVar(binding.output);
@@ -9435,7 +9435,7 @@
     /*
      * Lowerer.prototype.copyParameters
      * R-FN-4: once the parameters are bound, a body var that repeats one's name
-     * starts as its copy (§10.2.11 step 28.f.i.4): `a$1 = a`, with `a$1` declared
+     * starts as its copy (§10.2.11 step 28.e.i.4): `a$1 = a`, with `a$1` declared
      * on the function's first line. Closures in the parameters keep the
      * parameter (Analyzer.prototype.splitParameters).
      *
@@ -9704,12 +9704,12 @@
             return esAssign(esId(id.name), value);
         }
 
-        // An import is immutable too (§16.2.1.6.2 CreateImportBinding).
+        // An import is immutable too (§9.1.1.5.5 CreateImportBinding).
         if(!declaring && (binding.kind === 'const' || binding.kind === 'class-name' || binding.kind === 'using' || binding.kind === 'import'))
             return esSequence([value, this.call('constWrite', [esString(binding.name)])]);
 
         // The value is evaluated first; only then does the uninitialized binding
-        // throw (§13.15.2 step 1.e). Nothing but its declaration can initialize it.
+        // throw (§13.15.2 step 1.d). Nothing but its declaration can initialize it.
         if(!declaring && binding.isLexical() && this.needsTDZCheck(binding, id))
             return esConditional(esBinary('===', this.bindingTarget(binding), this.runtime('UNINIT')), esSequence([value, this.call('tdz', [esString(binding.name)])]), esAssign(this.bindingTarget(binding), value));
 
@@ -9718,7 +9718,7 @@
 
     /*
      * numberKey
-     * The property key a numeric literal key names (§7.1.12.1 Number::toString).
+     * The property key a numeric literal key names (§6.1.6.1.20 Number::toString).
      */
     function numberKey(value /*:number*/) /*:string*/ {
         return NativeString(value);
@@ -10494,7 +10494,7 @@
     // ---- R-PRIM-1: Symbol.toPrimitive at operators ----
 
     // The hint each converting operator gives ToPrimitive (§13.15.3
-    // ApplyStringOrNumericBinaryOperator, §7.2.13 IsLessThan). `**` converts
+    // ApplyStringOrNumericBinaryOperator, §7.2.12 IsLessThan). `**` converts
     // inside runtime.pow; `==` and `!=` go through runtime.looseEqual.
     var OPERATOR_HINTS = { '+': 'default', '-': 'number', '*': 'number', '/': 'number', '%': 'number', '<<': 'number', '>>': 'number', '>>>': 'number', '&': 'number', '|': 'number', '^': 'number', '<': 'number', '>': 'number', '<=': 'number', '>=': 'number' };
 
@@ -10707,7 +10707,7 @@
     /*
      * Lowerer.prototype.looseEquality
      * R-PRIM-1 for `==` and `!=`: when a side may have a Symbol.toPrimitive
-     * method, runtime.looseEqual compares (IsLooselyEqual, §7.2.14).
+     * method, runtime.looseEqual compares (IsLooselyEqual, §7.2.13).
      */
     Lowerer.prototype.looseEquality = function(node /*:object*/) /*:object*/ {
         var checkLeft  = this.needsCheck(node.left)
@@ -11099,7 +11099,7 @@
             return this.methodCall(callee, args);
 
         // `(a?.b)(…)`: the parentheses keep the reference, so the call's `this` is
-        // the object the chain last read from (§13.3.6.1, §13.2.10.1).
+        // the object the chain last read from (§13.3.6.1, §13.2.9.2).
         if(callee.type === 'OptionalMemberExpression')
             return this.optionalChain(callee, false, args);
 
@@ -11515,7 +11515,7 @@
      * Lowerer.prototype.constructorFunction
      * The class constructor (§10.2.1, §15.7.14). A derived constructor's `this`
      * is uninitialized until super() returns (R-CLASS-3); its implicit form
-     * forwards its arguments to super (§15.7.14 step 10).
+     * forwards its arguments to super (§15.7.14 step 14).
      */
     Lowerer.prototype.constructorFunction = function(node /*:object*/, ctor /*:?object*/, ctorName /*:string*/, superName /*:string*/, fieldsName /*:string*/, derived /*:boolean*/) /*:object*/ {
         var fn, body, value, params, thisName;
@@ -11594,7 +11594,7 @@
 
     /*
      * Lowerer.prototype.superParent
-     * Where `super.x` starts looking (§13.3.7.1 MakeSuperPropertyReference): the
+     * Where `super.x` starts looking (§13.3.7.3 MakeSuperPropertyReference): the
      * superclass prototype for instance members, the superclass itself for
      * static ones, the prototype of the object literal for its methods.
      */
@@ -11788,7 +11788,7 @@
     /*
      * Lowerer.prototype.exportLive
      * An exported local binding: a getter that reads it, so importers see later
-     * assignments (live bindings, §16.2.1.6.2).
+     * assignments (live bindings, §9.1.1.5.5 CreateImportBinding).
      */
     Lowerer.prototype.exportLive = function(exportsName /*:string*/, name /*:string*/, binding /*:object*/) /*:void*/ {
         var getter = esFunction([], [esReturn(binding.importFrom != null ? this.importRead(binding) : this.bindingTarget(binding))]);
@@ -11836,7 +11836,7 @@
      * so its resources are disposed in reverse order when the block exits, and a
      * disposal error is combined with the block's own in a SuppressedError. With
      * `await using`, the finally block awaits exactly where DisposeResources does
-     * (§9.5.8), starting synchronously:
+     * (ES2027 draft §7.5.4), starting synchronously:
      *   while(stack.next()) try { await stack.value } catch(e) { stack.fail(e) }
      *   stack.end()
      */
@@ -13219,7 +13219,7 @@
     /*
      * ImportBinding
      * An imported name: an indirect binding that reads the exporting module's
-     * namespace each time (§16.2.1.6.2, CreateImportBinding).
+     * namespace each time (§9.1.1.5.5 CreateImportBinding).
      */
     function ImportBinding(namespace /*:object*/, name /*:string*/) {
         this.namespace = namespace;
@@ -13650,7 +13650,7 @@
     /*
      * superParent
      * Where `super.x` looks: the prototype of the running method's home object
-     * (§10.2.8 [[HomeObject]], §13.3.7.3 MakeSuperPropertyReference). ES3 cannot
+     * (§10.2.7 [[HomeObject]], §13.3.7.3 MakeSuperPropertyReference). ES3 cannot
      * change a prototype, so the parent is recorded when the home is made.
      */
     function superParent(env /*:Env*/) /*:any*/ {
@@ -13848,7 +13848,7 @@
 
     /*
      * Interpreter.prototype.call
-     * Call(F, V, args) (§7.3.14). An interpreted function is invoked directly, so
+     * Call(F, V, args) (§7.3.13). An interpreted function is invoked directly, so
      * `this` reaches it unconverted; so is one reached through .call / .apply.
      */
     Interpreter.prototype.call = function(fn /*:any*/, self /*:any*/, args /*:Array*/, callee /*:?object*/) /*:any*/ {
@@ -13886,7 +13886,7 @@
 
     /*
      * listFromArrayLike
-     * CreateListFromArrayLike (§7.3.18), for Function.prototype.apply.
+     * CreateListFromArrayLike (§7.3.19), for Function.prototype.apply.
      */
     function listFromArrayLike(value /*:any*/) /*:Array*/ {
         var list = []
@@ -13908,7 +13908,7 @@
 
     /*
      * Interpreter.prototype.construct
-     * Construct(F, args, newTarget) (§7.3.15). An interpreted base constructor
+     * Construct(F, args, newTarget) (§7.3.14). An interpreted base constructor
      * gets a new instance of newTarget.prototype (§10.1.13
      * OrdinaryCreateFromConstructor); a derived one creates it through super().
      * Native constructors are called with `new`.
@@ -14420,7 +14420,7 @@
 
     /*
      * objectPatternStep
-     * An object pattern (§8.6.3 PropertyBindingInitialization, §13.15.5.3): the
+     * An object pattern (§14.3.3.1 PropertyBindingInitialization, §13.15.5.3): the
      * source must not be null or undefined; each property's key is evaluated,
      * then its target; a rest element copies the keys not named.
      */
@@ -14642,7 +14642,7 @@
     /*
      * finishScope
      * A frame that owns an environment ends: its `using` resources are disposed
-     * first (DisposeResources, Explicit Resource Management §4), then it
+     * first (DisposeResources, ES2027 draft §7.5.4), then it
      * completes with `completion`.
      */
     function finishScope(machine /*:Machine*/, frame /*:object*/, completion /*:Completion*/) /*:?object*/ {
@@ -14677,7 +14677,7 @@
      * disposalHandler / beginDisposal / disposeStep / disposeRejected
      * Disposal when the scope exits: abruptly (the handler takes the pending
      * completion) or normally. The scope's DisposeCapability runs
-     * DisposeResources (§9.5.8), the machine awaiting wherever it says to; each
+     * DisposeResources (ES2027 draft §7.5.4), the machine awaiting wherever it says to; each
      * error joins the completion as a SuppressedError over the earlier one.
      */
     function disposalHandler(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
@@ -14743,7 +14743,7 @@
 
     /*
      * programStep
-     * ScriptEvaluation / module evaluation (§16.1.6, §16.2.1.6.4): the
+     * ScriptEvaluation / module evaluation (§16.1.6, §16.2.1.7.3.1-2): the
      * declarations, then the body.
      */
     function programStep(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
@@ -15072,7 +15072,7 @@
 
     /*
      * loopContinues
-     * LoopContinues (§14.7.1.2): a normal completion, or a continue for this loop.
+     * LoopContinues (§14.7.1.1): a normal completion, or a continue for this loop.
      */
     function loopContinues(completion /*:Completion*/, labels /*:Array*/) /*:boolean*/ {
         if(completion.type === 'normal')
@@ -15088,7 +15088,7 @@
      * loopEnd
      * The completion a loop ends with when its body does not continue it: the
      * loop's value fills an empty one, and a break for this loop ends it
-     * normally (§14.7.1.1 LabelledEvaluation of a BreakableStatement).
+     * normally (§14.13.4 LabelledEvaluation of a BreakableStatement).
      */
     function loopEnd(completion /*:Completion*/, value /*:any*/, labels /*:Array*/) /*:Completion*/ {
         completion = updateEmpty(completion, value);
@@ -15346,7 +15346,7 @@
             frame.state = 2;
 
             if(node.type === 'ForInStatement') {
-                // §14.7.5.6 step 7.b: nothing to enumerate ends the loop at once.
+                // §14.7.5.6 step 6.a: nothing to enumerate ends the loop at once.
                 if(value == null) {
                     machine.complete(new Completion('normal', void null, null));
 
@@ -15801,7 +15801,7 @@
 
     /*
      * Interpreter.prototype.instantiateModule
-     * InitializeEnvironment of a module (§16.2.1.6.4): imported modules are
+     * InitializeEnvironment of a module (§16.2.1.7.3.1): imported modules are
      * loaded and evaluated, imports become indirect bindings, and every export
      * becomes a live accessor on this module's namespace, so importers — and
      * cycles — see later assignments.
@@ -16187,7 +16187,7 @@
             , property, value;
 
         // R-OBJ-1 (§13.2.5.4): properties in source order. Methods get the object
-        // as their home; `__proto__: v` sets the prototype (§B.3.1).
+        // as their home; `__proto__: v` sets the prototype (§13.2.5.5).
         if(frame.state === 0) {
             frame.state  = 1;
             frame.object = {};
@@ -16865,7 +16865,7 @@
             }
 
             // `=` and the logical forms name an anonymous function after the name
-            // they assign (§13.15.2 step 1.c, 5.c).
+            // they assign (§13.15.2 step 1.b, and step 4 of the logical forms).
             if(left.type === 'Identifier' && (operator === '=' || operator === '&&=' || operator === '||=' || operator === '??=')) {
                 if(!evaluateNamed(machine, node.right, env, left.name))
                     return null;
@@ -16948,7 +16948,7 @@
 
     /*
      * Interpreter.prototype.calleeReference
-     * The callee of a call and the `this` it gets (§13.3.6.1 EvaluateCall): a
+     * The callee of a call and the `this` it gets (§13.3.6.2 EvaluateCall): a
      * member's object, whose method is read now, before the arguments; a `with`
      * object for a name found on it; otherwise undefined. A parenthesized
      * optional chain keeps the object it read from. Resumable; true once
@@ -17268,7 +17268,7 @@
 
         // §15.5.5 Yield: suspend with the value; next(v) resumes with v. In an
         // async generator the runtime awaits the value first, and a return(v)
-        // resumption awaits v before returning (§27.6.3.8).
+        // resumption awaits v before returning (§27.6.3.7).
         if(frame.state === 1) {
             frame.state = 2;
 
@@ -17322,7 +17322,7 @@
 
     /*
      * Interpreter.prototype.delegateStep
-     * yield* (§15.5.5 steps 4-7): each request the generator receives goes to
+     * yield* (§15.5.5 steps 4-8): each request the generator receives goes to
      * the inner iterator, and each of its results is passed on as it is (an
      * async generator passes its value on, unawaited). States: 10 send the
      * received completion, 11 read the inner result, 12 suspended, 13 an async
@@ -17456,7 +17456,7 @@
      * delegateResumed / delegateUnwrapped
      * throw() or return() while delegating: becomes the received completion. An
      * async generator awaits a return value first; if that rejects, the
-     * rejection is what the inner iterator receives (§27.6.3.8).
+     * rejection is what the inner iterator receives (§27.6.3.7).
      */
     function delegateResumed(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var completion = machine.pending;
@@ -17866,7 +17866,7 @@
 
     /*
      * Interpreter.prototype.classConstructor
-     * The constructor and the prototype links (§15.7.14 steps 5-18): the
+     * The constructor and the prototype links (§15.7.14 steps 7-18): the
      * heritage must be a constructor or null; the class's prototype inherits
      * its prototype, and its methods' home objects record where `super` looks.
      */
@@ -18165,7 +18165,7 @@
      * called indirectly (eval-scope in jscript-quirks.js), so it is called from
      * a function `new Function` made, whose scope is the global one and whose
      * only name is `arguments`; its `this` is the global object, a Script's
-     * (§9.1.1.4.9). The code's own var and function declarations stay in that
+     * (§9.1.1.4.11). The code's own var and function declarations stay in that
      * function (CONTRACT.md D21). While it runs, a compiled program's footer
      * leaves the event loop to the code that called this (runtime.endProgram).
      */
@@ -18269,7 +18269,7 @@
 
     /*
      * runtime.declareGlobals
-     * R-GLOBAL-1: CreateGlobalVarBinding (§9.1.1.4.17) for each name a
+     * R-GLOBAL-1: CreateGlobalVarBinding (§9.1.1.4.16) for each name a
      * "use globals" Script declares: a property of the global object,
      * undefined unless it already exists.
      */
@@ -18337,7 +18337,7 @@
     /*
      * isCharIndex
      * Whether a property key is a canonical index within a string, the keys
-     * StringGetOwnProperty answers (§10.4.3.5 steps 4-9).
+     * StringGetOwnProperty answers (§10.4.3.5 steps 2-8).
      */
     function isCharIndex(text /*:string*/, name /*:string*/) /*:boolean*/ {
         return /^(0|[1-9][0-9]*)$/.test(name) && +name < text.length;
@@ -18478,7 +18478,7 @@
 
     /*
      * runtime.looseEqual
-     * IsLooselyEqual (§7.2.14) when a side may have a Symbol.toPrimitive method:
+     * IsLooselyEqual (§7.2.13) when a side may have a Symbol.toPrimitive method:
      * two objects compare by identity, null and undefined equal only each
      * other, and an object beside a primitive converts with no hint first;
      * then JScript's == compares the primitives.
@@ -18881,7 +18881,7 @@
 
     /*
      * runtime.withPrototype
-     * `{ __proto__: p, … }` (§B.3.1 / §13.2.5.5): ES3 cannot change an existing
+     * `{ __proto__: p, … }` (§13.2.5.5): ES3 cannot change an existing
      * object's prototype, so a new object inheriting from `proto` takes over the
      * properties defined so far.
      */
@@ -19057,7 +19057,7 @@
 
     /*
      * runtime.noSuper / classSetup
-     * The prototype and static links of a new class (§15.7.14 steps 5-8): with a
+     * The prototype and static links of a new class (§15.7.14 steps 7-9): with a
      * superclass, C.prototype inherits from its prototype and C copies its static
      * properties (ES3 cannot link constructors; CONTRACT.md D17).
      */
@@ -19136,7 +19136,7 @@
 
     /*
      * runtime.classCheck
-     * A class constructor called without `new` throws (§10.2.1 [[Call]] step 2).
+     * A class constructor called without `new` throws (§10.2.1 [[Call]] step 4).
      */
     runtime.classCheck = function(self /*:any*/, Class /*:function*/) /*:void*/ {
         if(!(self instanceof Class) || self === Class.prototype)
@@ -19147,7 +19147,7 @@
      * runtime.defineMethod / defineField
      * Class members: methods are non-enumerable data properties; fields are
      * enumerable data properties (or private fields) defined on the instance or
-     * the class (§10.2.8 DefineMethodProperty, §7.3.33 DefineField).
+     * the class (§10.2.8 DefineMethodProperty, §7.3.32 DefineField).
      */
     runtime.defineMethod = function(target /*:object*/, key /*:string*/, fn /*:function*/) /*:void*/ {
         runtime.named(fn, key, null);
@@ -19167,7 +19167,7 @@
     runtime.defineField = function(target /*:object*/, key /*:any*/, initializer /*:?function*/, isPrivate /*:boolean*/, named /*:?boolean*/, after /*:?function*/) /*:void*/ {
         var value = initializer == null ? void null : initializer.call(target);
 
-        // NamedEvaluation by a computed key (§15.7.10 step 1.b).
+        // NamedEvaluation by a computed key (§15.7.10 step 2.g).
         if(named)
             runtime.named(value, key, null);
 
@@ -19192,7 +19192,7 @@
     /*
      * runtime.initFields
      * Adds a class's private-method brands, then its fields in order, to a new
-     * instance (§7.3.34 InitializeInstanceElements). Returns the instance.
+     * instance (§7.3.33 InitializeInstanceElements). Returns the instance.
      */
     runtime.initFields = function(instance /*:object*/, fields /*:Array*/) /*:object*/ {
         var brands = fields.brands || [];
@@ -19272,7 +19272,7 @@
 
     /*
      * runtime.superGet / superSet / protoOf
-     * super property access (§10.1.8.1 OrdinaryGet / §10.1.9.2 OrdinarySet with a
+     * super property access (§10.1.8.1 OrdinaryGet / §10.1.9.1 OrdinarySet with a
      * receiver): found from `parent`, getters and setters called on `receiver`.
      */
     runtime.superGet = function(parent /*:any*/, key /*:string*/, receiver /*:any*/) /*:any*/ {
@@ -19364,7 +19364,7 @@
 
     /*
      * SuppressedErrorFunction
-     * SuppressedError (§20.5.8): a disposal error that hides an earlier one.
+     * SuppressedError (ES2027 draft §20.5.8): a disposal error that hides an earlier one.
      */
     var SuppressedErrorFunction = function(error /*:any*/, suppressed /*:any*/, message /*:any*/) {
         var self = initError(errorSelf(this, SuppressedErrorFunction), message, void null);
@@ -19382,9 +19382,10 @@
 
     /*
      * DisposeCapability
-     * A DisposeCapability Record (§9.5.4): the resources a scope or a disposable
-     * stack holds, and the completion their disposal builds. Each resource is
-     * { value, hint, method }, with hint 'sync' or 'async'.
+     * A DisposeCapability Record (a List of DisposableResource Records in the
+     * ES2027 draft §7.5.1): the resources a scope or a disposable stack holds, and
+     * the completion their disposal builds. Each resource is { value, hint,
+     * method }, with hint 'sync' or 'async'.
      */
     function DisposeCapability() {
         this.resources  = [];
@@ -19397,7 +19398,7 @@
 
     /*
      * DisposeCapability.prototype.add
-     * AddDisposableResource (§9.5.5) and CreateDisposableResource (§9.5.6): a
+     * AddDisposableResource and CreateDisposableResource (ES2027 draft §7.5.2): a
      * value whose dispose method is looked up, or a method given directly (with
      * no value: DisposableStack's adopt and defer). A null or undefined value is
      * skipped under 'sync' and kept under 'async', where it still costs an await.
@@ -19429,7 +19430,7 @@
 
     /*
      * disposeMethod
-     * GetDisposeMethod (§9.5.7). Under 'async', a value with only a sync dispose
+     * GetDisposeMethod (ES2027 draft §7.5.3). Under 'async', a value with only a sync dispose
      * method gets a wrapper: the method's result is not awaited, and its throw
      * becomes a rejection, so it is still awaited once.
      */
@@ -19482,7 +19483,7 @@
 
     /*
      * DisposeCapability.prototype.next
-     * DisposeResources (§9.5.8) up to its next Await: disposes resources in
+     * DisposeResources (ES2027 draft §7.5.4) up to its next Await: disposes resources in
      * reverse order and returns true when the caller must await this.value (a
      * rejection goes back through fail()), or false when every resource is done.
      * Null 'async' resources set needsAwait; one Await(undefined) covers them,
@@ -19790,7 +19791,7 @@
 
     /*
      * runtime.privGet / privSet / privHas
-     * PrivateGet / PrivateSet (§7.3.31, §7.3.32) and `#x in o` (§13.10.1): the
+     * PrivateGet / PrivateSet (§7.3.30, §7.3.31) and `#x in o` (§13.10.1): the
      * object must carry the name, or a TypeError follows.
      */
     runtime.privGet = function(object /*:any*/, key /*:PrivateName*/) /*:any*/ {
@@ -20270,7 +20271,7 @@
 
     /*
      * runtime.iterator
-     * GetIterator(value, sync) (§7.4.3).
+     * GetIterator(value, sync) (§7.4.4).
      */
     runtime.iterator = function(value /*:any*/) /*:IteratorRecord*/ {
         var method, iterator;
@@ -20590,7 +20591,7 @@
 
     /*
      * getIteratorFlattenable
-     * GetIteratorFlattenable (§7.4.6): an iterable's iterator, or the object itself
+     * GetIteratorFlattenable (§7.4.5): an iterable's iterator, or the object itself
      * when it has no Symbol.iterator method. Strings are iterated only when
      * `strings` is true (Iterator.from); flatMap rejects every primitive.
      */
@@ -20637,7 +20638,7 @@
 
     /*
      * helperLimit
-     * The take / drop argument (§27.1.4.11 steps 3-7): a number that is not NaN,
+     * The take / drop argument (§27.1.4.11 steps 4-8): a number that is not NaN,
      * as an integer at least 0 (or Infinity).
      */
     function helperLimit(object /*:object*/, limit /*:any*/, what /*:string*/) /*:number*/ {
@@ -20811,7 +20812,7 @@
     runtime.defineAccessor(IteratorPrototype, 'constructor', function() { return IteratorFunction; }, ignorePrototypeSetter('constructor'), false);
     runtime.defineAccessor(IteratorPrototype, SymbolToStringTag.key, function() { return 'Iterator'; }, ignorePrototypeSetter(SymbolToStringTag.key), false);
 
-    // The lazy helpers (§27.1.4.2-.12): each returns an Iterator Helper whose step
+    // The lazy helpers (§27.1.4.2, .4, .6, .8, .11): each returns an Iterator Helper whose step
     // is the spec's closure.
 
     install(IteratorPrototype, 'map', function(mapper /*:function*/) /*:object*/ {
@@ -20916,7 +20917,7 @@
         });
     });
 
-    // The eager helpers (§27.1.4.3-.13).
+    // The eager helpers (§27.1.4.3, .5, .7, .9, .10, .12).
 
     install(IteratorPrototype, 'reduce', function(reducer /*:function*/) /*:any*/ {
         var object = thisIterator(this, 'reduce')
@@ -20959,7 +20960,7 @@
 
     /*
      * searchBy
-     * some / every / find (§27.1.4.4, .6, .12): stop at the first value the
+     * some / every / find (§27.1.4.10, .3, .5): stop at the first value the
      * predicate decides on, closing the iterator normally.
      */
     function searchBy(object /*:any*/, predicate /*:any*/, kind /*:string*/) /*:any*/ {
@@ -21035,7 +21036,7 @@
 
     /*
      * DisposableStackFunction / AsyncDisposableStackFunction
-     * DisposableStack (§27.3) and AsyncDisposableStack (§27.4): a capability
+     * DisposableStack and AsyncDisposableStack (ES2027 draft §27.3-4): a capability
      * the program adds to by hand and disposes once; afterwards every method
      * but dispose throws a ReferenceError.
      */
@@ -22444,7 +22445,7 @@
 
     /*
      * wordTest
-     * WordCharacters(rer) (§22.2.2.9.4): with unicode and ignoreCase it adds the
+     * WordCharacters(rer) (§22.2.2.9.3): with unicode and ignoreCase it adds the
      * two characters that fold into the basic set (U+017F, U+212A).
      */
     function wordTest(rer /*:object*/) /*:function*/ {
@@ -22636,7 +22637,7 @@
 
     /*
      * RegexCompiler.prototype.escapeTest
-     * CharacterClassEscape (§22.2.2.9.3): \d \D \s \S \w \W.
+     * CharacterClassEscape (§22.2.2.9): \d \D \s \S \w \W.
      */
     RegexCompiler.prototype.escapeTest = function(letter /*:string*/, rer /*:object*/) /*:function*/ {
         var lower = letter.toLowerCase()
@@ -22649,7 +22650,7 @@
      * RegexCompiler.prototype.setTest
      * The membership test of a character, '.', a class or a v-flag set. With
      * ignoreCase a character matches when some member canonicalizes as it does
-     * (§22.2.2.7.1 step 1.c): members are canonicalized ahead of time, and a
+     * (§22.2.2.7.1 step 2.l): members are canonicalized ahead of time, and a
      * class escape or a wide range is tried on the character's case variants.
      */
     RegexCompiler.prototype.setTest = function(node /*:object*/, rer /*:object*/) /*:function*/ {
@@ -22710,7 +22711,7 @@
     };
 
     /*
-     * Unicode properties (§22.2.2.9.6-7, Tables 67-70). The tables and their
+     * Unicode properties (§22.2.2.9.7-8, Tables 69-71). The tables and their
      * names are written by tests/tools/unicode-tables.js from Node's Unicode
      * data; a table is decoded the first time a pattern uses it.
      */
@@ -23034,7 +23035,7 @@
 
     /*
      * RegexCompiler.prototype.boundary
-     * \b and \B (§22.2.2.6): whether a word character sits on exactly one side.
+     * \b and \B (§22.2.2.4): whether a word character sits on exactly one side.
      */
     RegexCompiler.prototype.boundary = function(wanted /*:boolean*/, rer /*:object*/) /*:function*/ {
         var program = this.program
@@ -23052,8 +23053,8 @@
 
     /*
      * RegexCompiler.prototype.group
-     * A group: modifiers change the flags of its body (§22.2.2.8 UpdateModifiers);
-     * a capturing one records where its body matched (§22.2.2.8).
+     * A group: modifiers change the flags of its body (§22.2.2.7.4 UpdateModifiers);
+     * a capturing one records where its body matched (§22.2.2.7).
      */
     RegexCompiler.prototype.group = function(node /*:object*/, rer /*:object*/, forward /*:boolean*/) /*:function*/ {
         var inner = rer
@@ -23368,7 +23369,7 @@
 
     /*
      * checkRegexFlags
-     * The flags RegExpInitialize accepts (§22.2.3.1 step 6): d g i m s u v y,
+     * The flags RegExpInitialize accepts (§22.2.3.3 step 5): d g i m s u v y,
      * each at most once, and not both u and v.
      */
     function checkRegexFlags(flags /*:string*/) /*:void*/ {
@@ -24382,7 +24383,7 @@
 
     /*
      * JSONParser
-     * The JSON text grammar (ECMA-404, §25.5.1 step 2): any other text is a
+     * The JSON text grammar (ECMA-404, §25.5.1.1 ParseJSON): any other text is a
      * SyntaxError. Members are created as data properties, so a `__proto__`
      * key is an ordinary own property; a later duplicate key wins.
      */
@@ -24542,7 +24543,7 @@
 
     /*
      * internalize
-     * InternalizeJSONProperty (§25.5.1.1): the reviver sees each value, deepest
+     * InternalizeJSONProperty (§25.5.1.2): the reviver sees each value, deepest
      * first; undefined deletes the property.
      */
     function internalize(holder /*:object*/, name /*:string*/, reviver /*:function*/) /*:any*/ {
@@ -24735,7 +24736,7 @@
             , seen  = {}
             , item, tag, count;
 
-        // The replacer: a function, or a list of the keys to keep (§25.5.2 step 4).
+        // The replacer: a function, or a list of the keys to keep (§25.5.2 step 5).
         if(typeof replacer === 'function') {
             state.replacer = replacer;
         } else if(isArrayValue(replacer)) {
@@ -25068,7 +25069,7 @@
             , sum       = 0
             , notNumber = false;
 
-        // Every argument is converted before any is examined (§21.3.2.18 step 2);
+        // Every argument is converted before any is examined (§21.3.2.19 step 2);
         // an infinity wins over NaN, and scaling by the largest keeps the squares finite.
         for(var index = 0; index < arguments.length; ++index)
             values.push(toNumber(arguments[index]));
@@ -25493,7 +25494,7 @@
 
     /*
      * setLikeKeys / setLikeHas
-     * GetIteratorFromMethod (§7.4.4) on a set record's keys, and a call of its has.
+     * GetIteratorFromMethod (§7.4.3) on a set record's keys, and a call of its has.
      */
     function setLikeKeys(record /*:object*/) /*:IteratorRecord*/ {
         var iterator = record.keys.call(record.set);
@@ -26714,7 +26715,7 @@
     /*
      * generatorResume
      * GeneratorResume / GeneratorResumeAbrupt (§27.5.3.3, §27.5.3.4), including
-     * yield* delegation (§15.5.5 step 7).
+     * yield* delegation (§15.5.5 step 8).
      */
     function generatorResume(generator /*:object*/, kind /*:string*/, value /*:any*/) /*:object*/ {
         var state = generator['\x01bl\x01gen']
@@ -26975,7 +26976,7 @@
 
     /*
      * newAsyncGenerator
-     * A suspended async generator object (§27.6.3.1 AsyncGeneratorStart).
+     * A suspended async generator object (§27.6.3.2 AsyncGeneratorStart).
      */
     function newAsyncGenerator(prototype /*:object*/, coroutine /*:object*/) /*:object*/ {
         var object = runtime.withPrototype({}, prototype);
@@ -27011,7 +27012,7 @@
 
     /*
      * asyncGeneratorRequest
-     * AsyncGeneratorEnqueue (§27.6.3.2): queue a request; start it if idle.
+     * AsyncGeneratorEnqueue (§27.6.3.4): queue a request; start it if idle.
      */
     function asyncGeneratorRequest(object /*:any*/, kind /*:string*/, value /*:any*/) /*:object*/ {
         var capability = newCapability()
@@ -27150,7 +27151,7 @@
 
         /*
          * forward
-         * yield* in an async generator (§15.5.5 step 7): a request goes to the
+         * yield* in an async generator (§15.5.5 step 8): a request goes to the
          * inner iterator; its awaited result settles the request unawaited, until
          * it is done and the body resumes with its value. Without a throw()
          * method the iterator is closed and the body gets a TypeError; without
@@ -27252,7 +27253,7 @@
 
     /*
      * runtime.asyncIterator
-     * GetIterator(value, async) (§7.4.3): an async iterator, or a sync one wrapped
+     * GetIterator(value, async) (§7.4.4): an async iterator, or a sync one wrapped
      * so each result's value is awaited (CreateAsyncFromSyncIterator, §27.1.6.1).
      */
     runtime.asyncIterator = function(value /*:any*/) /*:object*/ {
@@ -27421,7 +27422,7 @@
         return out;
     });
 
-    // The Annex B accessor methods (__defineGetter__ and the rest, §B.2.2.2-5)
+    // The Annex B accessor methods (__defineGetter__ and the rest, §20.1.3.9.1-4)
     // are not installed: a new property on Object.prototype would show up in
     // every native for-in over every object (CONTRACT.md D2, D8).
 
@@ -28130,7 +28131,7 @@
     });
 
     // Math.acosh / asinh / atanh (§21.3.2.3, .6, .8), and fround / f16round
-    // (§21.3.2.17, .16): the nearest binary32 / binary16 value, ties to even.
+    // (§21.3.2.17, .18): the nearest binary32 / binary16 value, ties to even.
     install(Math, 'acosh', function(x) {
         x = +x;
 
@@ -28839,7 +28840,7 @@
 
     /*
      * hasProperty
-     * HasProperty (§7.3.12): on a proxy its has trap; on an object that
+     * HasProperty (§7.3.11): on a proxy its has trap; on an object that
      * inherits a proxy, its own keys first, then the proxy's.
      */
     function hasProperty(object /*:any*/, name /*:string*/) /*:boolean*/ {
@@ -29076,7 +29077,7 @@
 
     /*
      * proxyCreate
-     * ProxyCreate (§10.5.14). A callable target gets a function shell, whose
+     * ProxyCreate (§10.5.15). A callable target gets a function shell, whose
      * `length` is the target's when the proxy is made; calling it runs the
      * apply trap, and `new` (a fresh instance, D20) the construct trap. Its
      * `prototype` and `name` are markers.

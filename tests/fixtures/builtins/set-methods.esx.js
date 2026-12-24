@@ -1,4 +1,4 @@
-// The Set methods (§24.2.4) and Map.groupBy / Object.groupBy (§24.1.2.1, §20.1.2.12).
+// The Set methods (§24.2.4) and Map.groupBy / Object.groupBy (§24.1.2.1, §20.1.2.13).
 
 const show = (set) => [...set].join() + ' (' + set.size + ')';
 

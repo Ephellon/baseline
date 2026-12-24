@@ -7,10 +7,10 @@ This document defines the language `baseline` accepts (**ESX**) and the language
 ## 1. The pin
 
 - **Base language: ECMA-262, 16th edition (ES2025), including Annex B**, which is in force as it is in Node and every browser:
-  - In Script code: HTML-like comments, legacy octal literals and escapes, and the web-compatibility semantics for function declarations in blocks (sloppy mode only).
+  - In Script code: HTML-like comments (§B.1.1), and in sloppy mode the web-compatibility semantics for function declarations in blocks (§B.3.2). Legacy octal literals and escapes are part of the main grammar (§12.9.3–4), for sloppy code only.
   - In all code: the Annex B regular-expression grammar for patterns without the `u` or `v` flag.
 - Features standardized after the 16th edition, and every non-standard feature, are listed under **ESX additions** with the feature tag `proposals`. When the pin moves to a later edition, any of those that became standard lose that tag.
-- Spec citations in code and in `PROOF.md` use section numbers from the pinned edition. The section numbers in this file were written from memory; Phase 1 checks each one against the published edition before any code cites it.
+- Spec citations in code and in `PROOF.md` use section numbers from the pinned edition. Every number was checked against the published edition (tc39.es/ecma262/2025/) on 2026-12-24. A feature the pin lacks cites the ECMA-262 draft and says so (`ES2027 draft §7.5.4`), or its proposal's page.
 
 ---
 
@@ -259,7 +259,7 @@ The parser implements every *Static Semantics: Early Errors* clause of the pinne
 | Mixing `??` with `&&` / `\|\|` unparenthesized | `a ?? b \|\| c`, `a && b ?? c` | §13.13 |
 | Unary operand of `**` | `-x ** 2`, `typeof x ** 2` | §13.6 |
 | Invalid assignment targets | `a + b = c`, `++f()`, `[a + b] = c` | §13.15.1, §13.4.1 |
-| Duplicate lexical declarations | `let a; let a;`, `let a; var a;` | §14.2.1.1 |
+| Duplicate lexical declarations | `let a; let a;`, `let a; var a;` | §14.2.1 |
 | Strict-mode restrictions | `with`, `delete x`, `eval = 1`, octal literals, duplicate parameters | §13.5.1.1, §12.9.3.1 |
 | Misplaced `break` / `continue` / `return`, undefined labels | `break nowhere;` | §14.8–§14.10 |
 | `yield` / `await` in the wrong context | `await x` in a non-async function in a Module | §15.5.1, §15.8.1 |

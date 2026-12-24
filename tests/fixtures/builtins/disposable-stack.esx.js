@@ -1,4 +1,4 @@
-// DisposableStack and AsyncDisposableStack (§27.3, §27.4), SuppressedError and
+// DisposableStack and AsyncDisposableStack (ES2027 draft §27.3, §27.4), SuppressedError and
 // AggregateError as constructors, Error.prototype.toString.
 
 const order = [];

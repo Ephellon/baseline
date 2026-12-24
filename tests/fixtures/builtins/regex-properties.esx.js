@@ -1,4 +1,4 @@
-// Unicode property escapes (§22.2.2.9.6-7): General_Category, binary
+// Unicode property escapes (§22.2.2.9.7-8): General_Category, binary
 // properties, Script and Script_Extensions, with their aliases, in atoms,
 // classes, v-flag set operations, negated, and case-insensitive.
 

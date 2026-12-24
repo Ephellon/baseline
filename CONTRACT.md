@@ -102,7 +102,7 @@ These are valid ESX that the ES3 target cannot express faithfully. Each is found
 | `with` statements | compiled | identifier lookup through `with` bypasses the property layer (§6 D1). `baseline.eval` runs them, with object environments (§9.1.1.2). |
 | Direct `eval(…)` | compiled | the evaluated string would need compiling against the caller's renamed bindings. Indirect eval and `new Function` in compiled code are JScript's own (D23). `baseline.eval` runs a direct eval in the caller's scope, and an indirect one in the global scope (§19.2.1.1). |
 | Top-level `await` | compiled; under `baseline.eval`, a module that another module imports | a compiled program, and an import, run to the end synchronously. Under `baseline.eval` the entry module may await; then `baseline.eval` returns a promise. |
-| Strings in `v`-flag classes (`\q{…}`) and the properties of strings (`\p{RGI_Emoji}` and the other six of Table 70) | both | The runtime's matcher (R-REGEX-2) matches one code point per class. Every other flag and pattern feature of §22.2 runs on it, property escapes included (from tables of Node's Unicode data, written by `tests/tools/unicode-tables.js`). A literal is refused by the feature check; `new RegExp(…)` with one throws the UnsupportedError when it is called. |
+| Strings in `v`-flag classes (`\q{…}`) and the properties of strings (`\p{RGI_Emoji}` and the other six of Table 71) | both | The runtime's matcher (R-REGEX-2) matches one code point per class. Every other flag and pattern feature of §22.2 runs on it, property escapes included (from tables of Node's Unicode data, written by `tests/tools/unicode-tables.js`). A literal is refused by the feature check; `new RegExp(…)` with one throws the UnsupportedError when it is called. |
 
 ---
 
@@ -219,7 +219,7 @@ MDN's list of deprecated and obsolete JavaScript features (read 2026-12-24), eac
 | `String.prototype.substr` (§B.2.2.1) | JScript's, repaired (`substr-negative`) |
 | `String.prototype.trimLeft` / `trimRight` (§B.2.2.15-16) | the runtime's: the same functions as `trimStart` / `trimEnd` |
 | `Date.prototype.getYear` / `setYear` / `toGMTString` (§B.2.3) | JScript's, replaced (§8) |
-| octal escapes in strings and regexes, legacy octal literals (§B.1.1-2) | JScript's, and baseline's lexer and matcher, in sloppy code |
+| octal escapes in strings and regexes, legacy octal literals (§12.9.3–4, §B.1.2) | JScript's, and baseline's lexer and matcher, in sloppy code |
 | `escape` / `unescape` (§B.2.1) | JScript's, which agree with the spec |
 | `with` | `baseline.eval` only (§5); kept by ruling |
 | `for (var x = init in o)` (§B.3.5), a `var` that repeats a catch parameter (§B.3.4), labelled function declarations (§B.3.1) | JScript's, and baseline's parser and analyzer, in sloppy code |

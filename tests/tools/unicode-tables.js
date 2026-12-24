@@ -2,7 +2,7 @@
 // Regenerates the Unicode tables inside baseline.js from Node's own Unicode
 // data: ID_Start / ID_Continue (between the /*@@ID_START@@*/ and
 // /*@@ID_CONTINUE@@*/ markers), and the property-escape tables (§22.2.2.9:
-// General_Category, the binary properties of Table 67, Script and
+// General_Category, the binary properties of Table 70, Script and
 // Script_Extensions) after the /*@@UNICODE_PROPERTIES@@*/ and
 // /*@@UNICODE_ALIASES@@*/ markers, and the normalization data after the
 // /*@@COMBINING_CLASSES@@*/, /*@@CANONICAL_DECOMPOSITIONS@@*/ and
@@ -78,7 +78,7 @@ const GENERAL_CATEGORY = {
     , Z: ['Separator'], Zl: ['Line_Separator'], Zp: ['Paragraph_Separator'], Zs: ['Space_Separator']
 };
 
-// The binary properties of Table 67, with their aliases.
+// The binary properties of Table 70, with their aliases.
 const BINARY = {
     ASCII: [], ASCII_Hex_Digit: ['AHex'], Alphabetic: ['Alpha'], Any: [], Assigned: [], Bidi_Control: ['Bidi_C'], Bidi_Mirrored: ['Bidi_M']
     , Case_Ignorable: ['CI'], Cased: [], Changes_When_Casefolded: ['CWCF'], Changes_When_Casemapped: ['CWCM'], Changes_When_Lowercased: ['CWL']
