@@ -52,7 +52,7 @@ function readText(path /*:string*/) /*:string*/ {
  * Escapes everything outside printable ASCII, so messages survive the console.
  */
 function ascii(text /*:string*/) /*:string*/ {
-    return String(text).replace(/[^\x20-\x7E]/g, function($0, $$, $_) {
+    return hostString(text).replace(/[^\x20-\x7E]/g, function($0, $$, $_) {
         return '\\u' + ('0000' + $0.charCodeAt(0).toString(16).toUpperCase()).slice(-4);
     });
 }
@@ -89,9 +89,10 @@ var hostModule = /^\/\/ @module/m.test(hostHead);
 for(var hostIndex = 0; hostIndex < hostPreloads.length; ++hostIndex)
     eval(readText(hostPreloads[hostIndex]));
 
-// JScript's own Function, which checks that compiled output parses; baseline
-// replaces the global with one that compiles ESX.
-var hostNativeFunction = Function;
+// JScript's own Function, which checks that compiled output parses, and its
+// own String: baseline replaces both globals.
+var hostNativeFunction = Function
+    , hostString         = String;
 
 eval(readText(hostBaseline));
 
@@ -120,7 +121,7 @@ if(hostMode === 'eval') {
 } else {
     try {
         hostResult = baseline(hostCode);
-        hostCode   = String(hostResult.output != null ? hostResult.output : hostResult);
+        hostCode   = hostString(hostResult.output != null ? hostResult.output : hostResult);
     } catch(hostError) {
         WScript.Echo('@@compile-error ' + errorName(hostError) + ': ' + ascii(hostError.message || hostError.description || hostError));
         WScript.Quit(0);

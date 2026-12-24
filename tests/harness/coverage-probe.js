@@ -25,6 +25,7 @@ var COVERAGE_entries   = []
     , COVERAGE_paused  = 0
     , COVERAGE_global  = this
     , COVERAGE_source  = Function.prototype.toString
+    , COVERAGE_string  = String
     , COVERAGE_site    = /COVERAGE_hit\((\d+),/
     , COVERAGE_natives = ['Object', 'Function', 'Array', 'String', 'Boolean', 'Number', 'Math', 'Date', 'RegExp', 'Error', 'EvalError', 'RangeError', 'ReferenceError', 'SyntaxError', 'TypeError', 'URIError'];
 
@@ -33,7 +34,7 @@ var COVERAGE_entries   = []
  * One variable of this process's environment, or '' when it is not set.
  */
 function COVERAGE_variable(name /*:string*/) /*:string*/ {
-    return String(new ActiveXObject("WScript.Shell").Environment("PROCESS").Item(name));
+    return COVERAGE_string(new ActiveXObject("WScript.Shell").Environment("PROCESS").Item(name));
 }
 
 /*
@@ -98,7 +99,7 @@ function COVERAGE_hit(site /*:number*/, callee /*:function*/) /*:void*/ {
         path = COVERAGE_variable('BL_COVERAGE_FILE');
 
         if(path)
-            COVERAGE_append(path, String(list[index]));
+            COVERAGE_append(path, COVERAGE_string(list[index]));
     }
 }
 
@@ -226,15 +227,15 @@ function COVERAGE_value(entry /*:object*/) /*:string*/ {
         return '';
 
     if(value !== null && typeof value === 'object' && typeof value.key === 'string' && value.key.indexOf('\x01sym\x01') === 0)
-        return 'symbol:' + encodeURIComponent(String(value.description));
+        return 'symbol:' + encodeURIComponent(COVERAGE_string(value.description));
 
     if(typeof value === 'string')
         return 'string:' + encodeURIComponent(value);
 
     if(typeof value === 'number')
-        return 'number:' + (value === 0 && 1 / value < 0 ? '-0' : String(value));
+        return 'number:' + (value === 0 && 1 / value < 0 ? '-0' : COVERAGE_string(value));
 
-    return value === null || typeof value === 'object' || typeof value === 'function' ? typeof value : typeof value + ':' + String(value);
+    return value === null || typeof value === 'object' || typeof value === 'function' ? typeof value : typeof value + ':' + COVERAGE_string(value);
 }
 
 /*

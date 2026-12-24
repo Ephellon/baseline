@@ -75,7 +75,7 @@ const SNIPPETS = [
     'ESX:ok:x |> f(%)', 'ESX:ok:x |> f(%) |> g(%)', 'ESX:error:x |> f(1)', 'ESX:error:%', 'ESX:error:x |> (() => %)', 'ESX:ok:x |> (y |> % + 1) + %', 'ESX:ok:a = b |> c(%)', 'ESX:error:x |> % = 1',
     'ESX:ok:a .= b', 'ESX:ok:a .= b()', 'ESX:ok:a.b .= c().d', 'ESX:error:a .= b + 1', 'ESX:error:a() .= b', 'ESX:ok:a ~= "C:\\temp"', 'ESX:ok:a ~= "C:\\"', 'ESX:error:a ~= b', 'ESX:error:a ~= `x`',
     'ESX:ok:0_z', 'ESX:ok:0_base_n', 'ESX:ok:0x1.8', 'ESX:ok:0xF.constructor', 'ESX:ok:0_1.5n', 'ESX:error:0_1.5_n', 'ESX:ok:0_1', 'ESX:error:"ban radix-36"; 0_1', 'ESX:ok:"ban proposals"; 0x1', 'ESX:error:"ban proposals"; 0_z', 'ESX:error:"ban proposals"; a ~= "x"',
-    'ESX:ok:"ban eval"; "use strict"; x', 'ESX:error:"ban evl"', 'ESX:error:x; "ban eval"', 'ESX:ok:x; "use strict"', 'ESX:error:function f() { "ban eval" }', 'ESX:ok:"use asm"', 'ESX:error:"ban strict"',
+    'ESX:ok:"ban eval"; "use strict"; x', 'ESX:error:"ban evl"', 'ESX:error:x; "ban eval"', 'ESX:ok:x; "use strict"', 'ESX:error:function f() { "ban eval" }', 'ESX:ok:"use asm"', 'ESX:error:"ban strict"', 'ESX:ok:"ban force-index"; this[0]', 'ESX:error:"use force-index"',
     'ESX:error:"use es3"; let x = 1', 'ESX:ok:"use es3"; var x = 1', 'ESX:error:"ban arrows"; x => 1', 'ESX:ok:{ using x = y; }', 'ESX:error:using x = y;', 'ESX:ok:using\nx', 'ESX:ok:function f() { using x = y; }',
     'ESX:error:switch (a) { case 1: using x = y; }', 'ESX:ok:async function f() { await using x = y; }', 'ESX:error:function f() { for (using x in y); }', 'ESX:ok:function f() { for (using x of y); }'
 ];

@@ -1,8 +1,10 @@
 // host-check.js
 // Checks what only a WSH host can show: assignment through a COM object's
-// parameterized property (R-ASSIGN-2) and typeof of COM members (D28). Each
+// parameterized property (R-ASSIGN-2), typeof of COM members (D28), and
+// String objects as native code and JScript's own boxing see them (D29). Each
 // snippet runs compiled and under baseline.eval and must give the stated
-// result; Node cannot be the reference, since it has no COM objects.
+// result; Node cannot be the reference, since it has no COM objects and does
+// not box a strict function's `this`.
 //
 // Usage: cscript //nologo tests\tools\host-check.js
 
@@ -28,8 +30,23 @@ function readText(path /*:string*/) /*:string*/ {
 
 eval(readText(checkFolder + '\\..\\..\\baseline.js'));
 
+/*
+ * nativeRead / nativeCall
+ * Native code for the String checks: an index read, and a call JScript makes
+ * itself, which boxes a string `this`.
+ */
+function nativeRead(object /*:any*/, key /*:any*/) /*:any*/ {
+    return object[key];
+}
+
+function nativeCall(fn /*:function*/, self /*:any*/) /*:any*/ {
+    return fn.call(self);
+}
+
 // Each snippet reads `dictionary`, a fresh Scripting.Dictionary holding a = 1,
 // and leaves its answer as the program's last expression statement's value.
+// A fourth entry gives the options both modes get; a fifth, the result
+// baseline.eval gives instead of the stated one.
 var checks = [
     ['put a new key', "dictionary.Item('b') = 7; dictionary.Item('b') + ':' + dictionary.Count", '7:2']
     , ['put an existing key', "dictionary.Item('a') = 5; dictionary.Item('a')", '5']
@@ -45,6 +62,10 @@ var checks = [
     , ['typeof through a variable', "const method = 'Exists'; typeof dictionary[method]", 'unknown']
     , ['legacy RegExp statics after exec', "/(\\d+)-(\\w)/.exec('id 42-x'); RegExp.$1 + '|' + RegExp.$2 + '|' + RegExp.lastMatch", '42|x|42-x']
     , ['legacy RegExp statics after replace', "'a1b22'.replace(/\\d+$/, '#'); RegExp.lastMatch + '|' + RegExp.leftContext", '22|a1b']
+    , ['native code reads a new String', "const s = new String('ab'); nativeRead(s, 0) + nativeRead(s, 1) + ':' + nativeRead(Object('ab'), 0)", 'ab:undefined']
+    , ['a native call\'s strict this', "nativeCall(function() { 'use strict'; return typeof this + ':' + this[1]; }, 'ab')", 'string:b']
+    , ['a native call\'s sloppy this', "nativeCall(function() { return typeof this + ':' + this[1] + ':' + (1 in this); }, 'ab')", 'object:b:false']
+    , ['"ban force-index"', "nativeCall(function() { return this[1] + ':' + this.length; }, 'ab')", 'undefined:2', { ban: ['force-index'] }, 'b:2']
 ];
 
 var failures = 0;
@@ -55,6 +76,8 @@ for(var index = 0; index < checks.length; ++index) {
 
     for(var mode = 0; mode < modes.length; ++mode) {
         var dictionary = new ActiveXObject("Scripting.Dictionary")
+            , ban      = check[3] != null ? check[3].ban : []
+            , expected = modes[mode] === 'eval' && check.length > 4 ? check[4] : check[2]
             , result;
 
         dictionary.Add('a', 1);
@@ -62,15 +85,15 @@ for(var index = 0; index < checks.length; ++index) {
         // Each snippet is a block, since interpreted Scripts share one realm.
         try {
             result = modes[mode] === 'compiled'
-                ? eval(String(baseline('{ ' + check[1] + '\n}', { ban: ['headers'] }).output))
-                : baseline.eval('{ ' + check[1] + '\n}');
+                ? eval(String(baseline('{ ' + check[1] + '\n}', { ban: ['headers'].concat(ban) }).output))
+                : baseline.eval('{ ' + check[1] + '\n}', { ban: ban });
         } catch(error) {
             result = 'threw ' + (error.name || typeof error) + ': ' + (error.message || error.description);
         }
 
-        if(String(result) !== check[2]) {
+        if(String(result) !== expected) {
             ++failures;
-            WScript.Echo('FAIL  ' + modes[mode] + '  ' + check[0] + ': expected ' + check[2] + ', got ' + result);
+            WScript.Echo('FAIL  ' + modes[mode] + '  ' + check[0] + ': expected ' + expected + ', got ' + result);
         }
     }
 }

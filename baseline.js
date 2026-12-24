@@ -13,12 +13,15 @@
     // Built-ins captured once, so user code that replaces them later cannot change
     // how baseline compiles (CONTRACT.md §7, assumption 3).
     // NativeFunction is JScript's Function, which the runtime keeps using for its
-    // own generated helpers after it installs the compiling Function (section 9).
+    // own generated helpers after it installs the compiling Function (section 9);
+    // NativeString is JScript's String, which it converts with after it installs
+    // the String whose objects have index properties.
     var hasOwnProperty = Object.prototype.hasOwnProperty
         , objectToString = Object.prototype.toString
         , fromCharCode   = String.fromCharCode
         , NativeFunction = Function
         , NativeRegExp   = RegExp
+        , NativeString   = String
         , MAX_SAFE       = 9007199254740991;
 
     /*
@@ -340,7 +343,7 @@
      * The exact decimal digit string of a limb array.
      */
     function natToDecimal(limbs /*:Array*/) /*:string*/ {
-        var out = String(limbs[limbs.length - 1]);
+        var out = NativeString(limbs[limbs.length - 1]);
 
         for(var index = limbs.length - 2; index >= 0; --index)
             out += ('000000' + limbs[index]).slice(-7);
@@ -2167,7 +2170,7 @@
 
     // Flag names and the directive word each accepts (CONTRACT.md §4). Every feature
     // tag can also be banned.
-    var FLAG_WORDS = { 'strict': 'use', 'module': 'use', 'es3': 'use', 'nan-nullish': 'use', 'global-scope': 'use', 'proposals': 'both', 'eval': 'ban', 'headers': 'ban' };
+    var FLAG_WORDS = { 'strict': 'use', 'module': 'use', 'es3': 'use', 'nan-nullish': 'use', 'global-scope': 'use', 'proposals': 'both', 'eval': 'ban', 'headers': 'ban', 'force-index': 'ban' };
 
     (function() {
         for(var tag in FEATURE_TAGS)
@@ -4938,7 +4941,7 @@
             return key.value;
 
         if(key.type === 'NumericLiteral')
-            return String(key.value);
+            return NativeString(key.value);
 
         return null;
     };
@@ -9544,7 +9547,7 @@
      * The property key a numeric literal key names (§7.1.12.1 Number::toString).
      */
     function numberKey(value /*:number*/) /*:string*/ {
-        return String(value);
+        return NativeString(value);
     }
 
     // ---- 6i. The property layer ----
@@ -9557,10 +9560,13 @@
      *       ? ((t2 = t1[key]) instanceof bl$A ? t2.read(t1) : t2)
      *       : t1[key]
      * Host objects and primitives take the native path; a computed read on a
-     * string goes through bl$.stringIndex (JScript's s[i] is undefined).
+     * string goes through bl$.stringIndex (JScript's s[i] is undefined). With
+     * `boxed` (R-PROP-5, a `this[key]` that boxedThis allows), a read that finds
+     * undefined asks bl$.getIndexOf:
+     *       ? ((t2 = t1[key]) instanceof bl$A ? t2.read(t1) : t2 === void 0 ? bl$.getIndexOf(t1, key) : t2)
      */
-    Lowerer.prototype.memberRead = function(object /*:object*/, key /*:any*/, computed /*:boolean*/) /*:object*/ {
-        var target, value, keyTemp = null, access, native, result;
+    Lowerer.prototype.memberRead = function(object /*:object*/, key /*:any*/, computed /*:boolean*/, boxed /*:?boolean*/) /*:object*/ {
+        var target, value, keyTemp = null, access, native, found, result;
 
         // R-PROP-4: JScript's RegExp.prototype holds global, ignoreCase,
         // multiline and source read-only, so an engine RegExp cannot have them
@@ -9582,6 +9588,10 @@
             ? esConditional(esBinary('==', esUnary('typeof', esId(target)), esString('string')), this.call('stringIndex', [esId(target), access]), esMember(esId(target), access))
             : esMember(esId(target), access);
 
+        found = boxed
+            ? esConditional(esBinary('===', esId(value), esUndefined()), this.call('getIndexOf', [esId(target), access]), esId(value))
+            : esId(value);
+
         result = esSequence([
             esAssign(esId(target), object)
             , keyTemp != null ? esAssign(esId(keyTemp), key) : null
@@ -9590,7 +9600,7 @@
                 , esConditional(
                     esBinary('instanceof', esAssign(esId(value), esMember(esId(target), access)), esId(this.prefix + 'A'))
                     , esCall(esMember(esId(value), 'read'), [esId(target)])
-                    , esId(value)
+                    , found
                 )
                 , native
             )
@@ -9608,6 +9618,26 @@
      */
     Lowerer.prototype.isSimpleKey = function(key /*:object*/) /*:boolean*/ {
         return key.type === 'StringLiteral' || key.type === 'NumericLiteral' || (key.type === 'Identifier' && key.name.slice(0, this.prefix.length) === this.prefix);
+    };
+
+    /*
+     * Lowerer.prototype.boxedThis
+     * R-PROP-5: whether an ESX object expression is a `this` that can hold the
+     * String object JScript boxes a primitive receiver in: a function's own
+     * `this` that strictThis does not unbox (sloppy functions, and methods,
+     * getters and setters, which read `this` plainly), unless the file says
+     * "ban force-index" (CONTRACT.md D29).
+     */
+    Lowerer.prototype.boxedThis = function(node /*:object*/) /*:boolean*/ {
+        var fn = this.nonArrow();
+
+        if(node.type !== 'ThisExpression' || this.flags.ban['force-index'] || fn.scope == null || fn.scope.node.type === 'Program')
+            return false;
+
+        if(fn.kind === 'method' || fn.kind === 'getter' || fn.kind === 'setter')
+            return true;
+
+        return fn.kind === 'function' && !fn.strict;
     };
 
     /*
@@ -9967,7 +9997,7 @@
 
                 var parts = this.memberParts(node);
 
-                return this.memberRead(parts.object, parts.key, parts.computed);
+                return this.memberRead(parts.object, parts.key, parts.computed, parts.computed && this.boxedThis(node.object));
             } break;
 
             case 'OptionalMemberExpression':
@@ -11546,9 +11576,9 @@
             return '1e999';
 
         if(value === Math.floor(value) && value < 1e21)
-            return value <= MAX_SAFE ? String(value) : '0x' + value.toString(16);
+            return value <= MAX_SAFE ? NativeString(value) : '0x' + value.toString(16);
 
-        return String(value);
+        return NativeString(value);
     }
 
     /*
@@ -13289,9 +13319,10 @@
     /*
      * Interpreter.prototype.callFromHost
      * An interpreted function called by native code: `this` comes as JScript
-     * passes it (the global object for none, which strict code reads as
-     * undefined, R-STRICT-1), and a call through `new` is recognized by its fresh
-     * instance, as runtime.newTarget does.
+     * passes it (the global object for none, and a string boxed, which strict
+     * code reads as undefined and as the string, R-STRICT-1), and a call
+     * through `new` is recognized by its fresh instance, as runtime.newTarget
+     * does.
      */
     Interpreter.prototype.callFromHost = function(fn /*:function*/, self /*:any*/, args /*:object*/) /*:any*/ {
         var code      = fn[CODE]
@@ -13304,8 +13335,8 @@
         if((code.kind === 'normal' || code.kind === 'constructor') && code.coroutine == null && self instanceof Object && fn.prototype instanceof Object && self instanceof fn && self !== fn.prototype)
             newTarget = typeof self.constructor === 'function' ? self.constructor : fn;
 
-        if(newTarget === void null && code.strict && self === global)
-            self = void null;
+        if(newTarget === void null && code.strict)
+            self = runtime.strictThis(self);
 
         return code.interpreter.invoke(code, fn, self, list, newTarget);
     };
@@ -13367,7 +13398,7 @@
         length = toLength(layerGet(value, 'length'));
 
         for(var index = 0; index < length; ++index)
-            list.push(layerGet(value, String(index)));
+            list.push(layerGet(value, NativeString(index)));
 
         return list;
     }
@@ -17676,7 +17707,7 @@
         }
 
         if(typeof target.method !== 'function')
-            throw new TypeError(String(target.key) + " is not a function");
+            throw new TypeError(NativeString(target.key) + " is not a function");
 
         functionApply.call(target.method, target.object, args);
         runtime.invalidTarget();
@@ -17726,10 +17757,19 @@
     /*
      * runtime.strictThis
      * R-STRICT-1: a strict function's `this` is undefined in a plain call. JScript
-     * passes the global object, so the global object reads as undefined.
+     * passes the global object, so the global object reads as undefined. JScript
+     * also boxes a primitive string `this`, so a String object the runtime did
+     * not make (StringFunction marks its own) reads as its string.
      */
     runtime.strictThis = function(value /*:any*/) /*:any*/ {
-        return value === global ? void null : value;
+        var text;
+
+        if(value === global)
+            return void null;
+
+        text = value instanceof NativeString && !own(value, STRING_MADE) ? stringData(value) : null;
+
+        return text != null ? text : value;
     };
 
     /*
@@ -17739,13 +17779,41 @@
      * String.prototype natively.
      */
     runtime.stringIndex = function(text /*:string*/, key /*:any*/) /*:any*/ {
-        var name = String(key);
+        var name = NativeString(key);
 
         if(/^(0|[1-9][0-9]*)$/.test(name) && +name < text.length)
             return text.charAt(+name);
 
         return text[name];
     };
+
+    /*
+     * runtime.getIndexOf
+     * R-PROP-5: a compiled `this[key]` read that found nothing. Where `this` is
+     * the String object JScript boxes a primitive in, which has no index
+     * properties, a canonical index within range reads the character; anything
+     * else stays undefined (CONTRACT.md D29).
+     */
+    runtime.getIndexOf = function(object /*:any*/, key /*:any*/) /*:any*/ {
+        var text = stringData(object)
+            , name;
+
+        if(text == null)
+            return void null;
+
+        name = NativeString(key);
+
+        return isCharIndex(text, name) ? text.charAt(+name) : void null;
+    };
+
+    /*
+     * isCharIndex
+     * Whether a property key is a canonical index within a string, the keys
+     * StringGetOwnProperty answers (§10.4.3.5 steps 4-9).
+     */
+    function isCharIndex(text /*:string*/, name /*:string*/) /*:boolean*/ {
+        return /^(0|[1-9][0-9]*)$/.test(name) && +name < text.length;
+    }
 
     /*
      * runtime.typeOf
@@ -17808,7 +17876,7 @@
         if(value instanceof SymbolValue)
             throw new TypeError("Cannot convert a Symbol value to a string");
 
-        return String(value);
+        return NativeString(value);
     };
 
     /*
@@ -17820,7 +17888,7 @@
         if(value instanceof SymbolValue)
             return value.key;
 
-        return String(value);
+        return NativeString(value);
     };
 
     /*
@@ -17866,16 +17934,19 @@
         return value;
     };
 
-    var StringValueOf = String.prototype.valueOf;
+    // STRING_MADE marks a String object StringFunction made, whose index
+    // properties hold its characters.
+    var StringValueOf = String.prototype.valueOf
+        , STRING_MADE   = '\x01bl\x01string';
 
     /*
      * stringData
      * The text of a String object, whose indices the spec makes its characters
      * (§10.4.3 String exotic objects) but JScript does not expose; null for any
-     * other value.
+     * other value, including an object that only inherits String.prototype.
      */
     function stringData(object /*:any*/) /*:?string*/ {
-        return object instanceof String ? StringValueOf.call(object) : null;
+        return object instanceof NativeString && objectToString.call(object) === '[object String]' ? StringValueOf.call(object) : null;
     }
 
     /*
@@ -18013,7 +18084,7 @@
         });
 
         for(var index = 0; index < indices.length; ++index)
-            indices[index] = String(indices[index]);
+            indices[index] = NativeString(indices[index]);
 
         return indices.concat(names);
     }
@@ -18039,7 +18110,7 @@
                 return keys;
 
             for(var position = 0; position < object.length; ++position)
-                keys.push(String(position));
+                keys.push(NativeString(position));
 
             return keys;
         }
@@ -18105,7 +18176,7 @@
         if(typeof source === 'string') {
             for(index = 0; index < source.length; ++index)
                 if(!own(skip, '$' + index))
-                    store(String(index), source.charAt(index));
+                    store(NativeString(index), source.charAt(index));
 
             return target;
         }
@@ -18377,7 +18448,7 @@
         else if(symbol != null)
             name = symbol.description === void null ? '' : '[' + symbol.description + ']';
         else
-            name = key == null ? '' : String(key);
+            name = key == null ? '' : NativeString(key);
 
         fn.name = prefix != null ? prefix + ' ' + name : name;
         hide(fn, 'name');
@@ -18960,7 +19031,7 @@
             if(evaluator != null)
                 evaluator(source, record);
             else
-                runtime.globalEval(String(baseline(source, { use: ['module'], ban: ['headers'] })));
+                runtime.globalEval(NativeString(baseline(source, { use: ['module'], ban: ['headers'] })));
         } finally {
             moduleStack.pop();
         }
@@ -18970,7 +19041,7 @@
 
     runtime.importDynamic = function(specifier /*:any*/) /*:object*/ {
         return PromiseFunction['try'](function() {
-            return runtime.importModule(String(specifier));
+            return runtime.importModule(NativeString(specifier));
         });
     };
 
@@ -19559,7 +19630,7 @@
      */
     function SymbolValue(description /*:any*/) {
         this.description = description;
-        this.key = '\x01sym\x01' + (++symbolCounter) + '\x01' + (description === void null ? '' : String(description));
+        this.key = '\x01sym\x01' + (++symbolCounter) + '\x01' + (description === void null ? '' : NativeString(description));
         symbolsByKey[this.key] = this;
     }
 
@@ -19755,7 +19826,7 @@
     function indexable(value /*:any*/, what /*:string*/) /*:any*/ {
         var object = toObject(value, what);
 
-        return objectToString.call(object) === '[object String]' ? String(object) : object;
+        return objectToString.call(object) === '[object String]' ? NativeString(object) : object;
     }
 
     /*
@@ -19886,7 +19957,7 @@
         }
 
         if(number !== number)
-            closeOnError(object, new RangeError("Iterator.prototype." + what + ": " + String(limit) + " must be a number"));
+            closeOnError(object, new RangeError("Iterator.prototype." + what + ": " + NativeString(limit) + " must be a number"));
 
         number = toInteger(number);
 
@@ -20401,7 +20472,7 @@
         if(this instanceof SymbolFunction)
             throw new TypeError("Symbol is not a constructor");
 
-        return new SymbolValue(description === void null ? void null : String(description));
+        return new SymbolValue(description === void null ? void null : NativeString(description));
     };
 
     SymbolFunction.iterator      = SymbolIterator;
@@ -20482,7 +20553,7 @@
         if(typeof primitive === 'string')
             return stringToBigInt(primitive);
 
-        throw new TypeError("Cannot convert " + (primitive instanceof SymbolValue ? 'a Symbol value' : String(primitive)) + " to a BigInt");
+        throw new TypeError("Cannot convert " + (primitive instanceof SymbolValue ? 'a Symbol value' : NativeString(primitive)) + " to a BigInt");
     }
 
     /*
@@ -20504,7 +20575,7 @@
         if(primitive !== Math.floor(primitive) || primitive !== primitive || primitive === Infinity || primitive === -Infinity)
             throw new RangeError("The number " + primitive + " cannot be converted to a BigInt");
 
-        text = primitive < 0 ? '-' + natToDecimal(natFromDigits(String(-primitive), 10)) : String(primitive);
+        text = primitive < 0 ? '-' + natToDecimal(natFromDigits(NativeString(-primitive), 10)) : NativeString(primitive);
 
         if(Math.abs(primitive) > MAX_SAFE)
             text = (primitive < 0 ? '-' : '') + exactInteger(Math.abs(primitive));
@@ -20662,13 +20733,13 @@
     }
 
     function elementAt(object /*:any*/, index /*:number*/) /*:any*/ {
-        return typeof object === 'string' ? object.charAt(index) : layerGet(object, String(index));
+        return typeof object === 'string' ? object.charAt(index) : layerGet(object, NativeString(index));
     }
 
     function hasElement(object /*:any*/, index /*:number*/) /*:boolean*/ {
         var text = typeof object === 'string' ? object : stringData(object);
 
-        return (text != null && index < text.length) || (typeof object !== 'string' && String(index) in object);
+        return (text != null && index < text.length) || (typeof object !== 'string' && NativeString(index) in object);
     }
 
     /*
@@ -21089,7 +21160,11 @@
     });
 
     install(Object, 'hasOwn', function(object /*:any*/, key /*:any*/) /*:boolean*/ {
-        return own(toObject(object, "Object.hasOwn"), runtime.toKey(key));
+        var target = toObject(object, "Object.hasOwn")
+            , name   = runtime.toKey(key)
+            , text   = stringData(target);
+
+        return own(target, name) || (text != null && isCharIndex(text, name));
     });
 
     install(Object, 'getOwnPropertyNames', function(object /*:any*/) /*:Array*/ {
@@ -21100,7 +21175,7 @@
             if(own(target, key) && key.slice(0, HIDDEN.length) === HIDDEN && own(target, key.slice(HIDDEN.length)) && !isHiddenKey(key.slice(HIDDEN.length)))
                 out.push(key.slice(HIDDEN.length));
 
-        if(isArray(target) || typeof object === 'string')
+        if(isArray(target) || stringData(target) != null)
             out.push('length');
 
         return out;
@@ -21172,7 +21247,16 @@
     install(Object, 'getOwnPropertyDescriptor', function(object /*:any*/, key /*:any*/) /*:any*/ {
         var target = toObject(object, "Object.getOwnPropertyDescriptor")
             , name   = runtime.toKey(key)
+            , text   = stringData(target)
             , value;
+
+        // A String object's characters and length are read-only (§10.4.3.5,
+        // §10.4.3.4 StringCreate); its characters need not be properties.
+        if(text != null && isCharIndex(text, name))
+            return { value: own(target, name) ? target[name] : text.charAt(+name), writable: false, enumerable: true, configurable: false };
+
+        if(text != null && name === 'length')
+            return { value: text.length, writable: false, enumerable: false, configurable: false };
 
         if(!own(target, name))
             return void null;
@@ -21306,7 +21390,7 @@
         if(value == null)
             throw new TypeError("String.prototype." + what + " called on null or undefined");
 
-        return String(value);
+        return NativeString(value);
     }
 
     var WHITESPACE = '[\\x09\\x0A\\x0B\\x0C\\x0D\\x20\\xA0\\u1680\\u2000-\\u200A\\u202F\\u205F\\u3000\\uFEFF' + fromCharCode(0x2028) + fromCharCode(0x2029) + ']';
@@ -21331,7 +21415,7 @@
      */
     function padWith(text /*:string*/, length /*:any*/, filler /*:any*/, atStart /*:boolean*/) /*:string*/ {
         var target = toLength(length)
-            , fill   = filler === void null ? ' ' : String(filler)
+            , fill   = filler === void null ? ' ' : NativeString(filler)
             , pad    = '';
 
         if(target <= text.length || !fill.length)
@@ -21350,7 +21434,7 @@
 
     install(StringProto, 'startsWith', function(search /*:any*/, position /*:any*/) /*:boolean*/ {
         var text  = thisString(this, 'startsWith')
-            , what  = String(search)
+            , what  = NativeString(search)
             , start = Math.min(Math.max(toInteger(position), 0), text.length);
 
         if(isRegExp(search))
@@ -21361,7 +21445,7 @@
 
     install(StringProto, 'endsWith', function(search /*:any*/, position /*:any*/) /*:boolean*/ {
         var text = thisString(this, 'endsWith')
-            , what = String(search)
+            , what = NativeString(search)
             , end  = position === void null ? text.length : Math.min(Math.max(toInteger(position), 0), text.length);
 
         if(isRegExp(search))
@@ -21374,7 +21458,7 @@
         if(isRegExp(search))
             throw new TypeError("includes does not accept a regular expression");
 
-        return thisString(this, 'includes').indexOf(String(search), toInteger(position)) >= 0;
+        return thisString(this, 'includes').indexOf(NativeString(search), toInteger(position)) >= 0;
     });
 
     install(StringProto, 'repeat', function(count /*:any*/) /*:string*/ {
@@ -23029,7 +23113,7 @@
             captures = [];
 
             for(var group = 1; group <= count; ++group) {
-                var capture = layerGet(result, String(group));
+                var capture = layerGet(result, NativeString(group));
 
                 captures.push(capture === void null ? capture : runtime.toString(capture));
             }
@@ -23134,7 +23218,7 @@
             p = e;
 
             for(var index = 1, count = Math.max(lengthOf(z) - 1, 0); index <= count; ++index) {
-                out.push(layerGet(z, String(index)));
+                out.push(layerGet(z, NativeString(index)));
 
                 if(out.length === max)
                     return out;
@@ -23413,7 +23497,53 @@
         return nativeSplit.call(string, separator === void null ? void null : runtime.toString(separator), max);
     });
 
-    install(String, 'fromCodePoint', function() /*:string*/ {
+    // String (§22.1.1)
+
+    /*
+     * StringFunction
+     * The global String (§22.1.1.1). A call gives a Symbol's descriptive string,
+     * or ToString of its argument. `new` makes a String object whose index
+     * properties hold its characters (§10.4.3), which JScript's own String
+     * objects lack, and marks it, so strictThis can tell it from the object
+     * JScript boxes a primitive `this` in (CONTRACT.md D29). As with
+     * runtime.newTarget, `new` is recognized by a fresh instance (D20).
+     */
+    var StringFunction = function(value /*:any*/) /*:any*/ {
+        if(this instanceof StringFunction && this.constructor === StringFunction && stringData(this) == null)
+            return stringObject(arguments.length === 0 ? '' : runtime.toString(value));
+
+        if(arguments.length === 0)
+            return '';
+
+        if(value instanceof SymbolValue)
+            return 'Symbol(' + (value.description === void null ? '' : value.description) + ')';
+
+        return NativeString(value);
+    };
+
+    /*
+     * stringObject
+     * A String object with its characters as index properties (§10.4.3.4
+     * StringCreate), marked as made by StringFunction.
+     */
+    function stringObject(text /*:string*/) /*:String*/ {
+        var object = new NativeString(text);
+
+        for(var index = 0; index < text.length; ++index)
+            object[index] = text.charAt(index);
+
+        object[STRING_MADE] = true;
+
+        return object;
+    }
+
+    runtime.named(StringFunction, 'String', null);
+    StringFunction.prototype = StringProto;
+    install(StringProto, 'constructor', StringFunction);
+    install(StringFunction, 'fromCharCode', fromCharCode);
+    install(global, 'String', StringFunction);
+
+    install(StringFunction, 'fromCodePoint', function() /*:string*/ {
         var out = '';
 
         for(var index = 0; index < arguments.length; ++index) {
@@ -23428,16 +23558,16 @@
         return out;
     });
 
-    install(String, 'raw', function(template /*:any*/) /*:string*/ {
+    install(StringFunction, 'raw', function(template /*:any*/) /*:string*/ {
         var raw    = toObject(layerGet(toObject(template, "String.raw"), 'raw'), "String.raw")
             , length = lengthOf(raw)
             , out    = '';
 
         for(var index = 0; index < length; ++index) {
-            out += String(elementAt(raw, index));
+            out += NativeString(elementAt(raw, index));
 
             if(index + 1 < length && index + 1 < arguments.length)
-                out += String(arguments[index + 1]);
+                out += NativeString(arguments[index + 1]);
         }
 
         return out;
@@ -23623,7 +23753,7 @@
                 keys = [];
 
                 for(var index = 0, length = lengthOf(value); index < length; ++index)
-                    keys.push(String(index));
+                    keys.push(NativeString(index));
             } else {
                 keys = ownKeys(value);
             }
@@ -23733,7 +23863,7 @@
             return quoteJSON(value);
 
         if(type === 'number')
-            return isFinite(value) ? String(value) : 'null';
+            return isFinite(value) ? NativeString(value) : 'null';
 
         if(type === 'bigint')
             throw new TypeError("Do not know how to serialize a BigInt");
@@ -23792,7 +23922,7 @@
             , text;
 
         for(var index = 0, length = lengthOf(value); index < length; ++index) {
-            text = serializeJSON(state, String(index), value);
+            text = serializeJSON(state, NativeString(index), value);
             parts.push(text === void null ? 'null' : text);
         }
 
@@ -23811,7 +23941,7 @@
             state.keys = [];
 
             for(var index = 0, length = lengthOf(replacer); index < length; ++index) {
-                item = layerGet(replacer, String(index));
+                item = layerGet(replacer, NativeString(index));
                 tag  = isObject(item) ? objectToString.call(item) : null;
 
                 if(typeof item === 'string' || typeof item === 'number' || tag === '[object String]' || tag === '[object Number]') {
@@ -23850,7 +23980,7 @@
 
     // Date.prototype.toISOString and toJSON (§21.4.4.36-37), which JScript lacks.
     function pad(value /*:number*/, width /*:number*/) /*:string*/ {
-        var text = String(value);
+        var text = NativeString(value);
 
         while(text.length < width)
             text = '0' + text;
@@ -23905,7 +24035,7 @@
     var nativeParseInt = parseInt;
 
     install(global, 'parseInt', function(text /*:any*/, radix /*:any*/) /*:number*/ {
-        var value = String(text).replace(LEADING, '');
+        var value = NativeString(text).replace(LEADING, '');
 
         if(radix === void null || +radix === 0)
             radix = /^[+-]?0[xX]/.test(value) ? 16 : 10;
@@ -24179,7 +24309,7 @@
         if(type === 'number')
             return value !== value ? 'nan' : 'n' + (value === 0 ? 0 : value);
 
-        return type.charAt(0) + String(value);
+        return type.charAt(0) + NativeString(value);
     }
 
     /*
@@ -24767,10 +24897,10 @@
 
     // Symbol.for / keyFor (§20.4.2.2, §20.4.2.6) and well-known symbol lookup.
     SymbolFunction['for'] = function(name /*:any*/) /*:SymbolValue*/ {
-        var key = '$' + String(name);
+        var key = '$' + NativeString(name);
 
         if(!own(registry, key))
-            registry[key] = new SymbolValue(String(name));
+            registry[key] = new SymbolValue(NativeString(name));
 
         return registry[key];
     };
@@ -24825,7 +24955,7 @@
      */
     function reportError(error /*:any*/) /*:void*/ {
         if(typeof WScript !== 'undefined' && WScript.StdErr != null)
-            WScript.StdErr.WriteLine("Uncaught " + (error != null && error.name != null ? error.name + ": " + error.message : String(error)));
+            WScript.StdErr.WriteLine("Uncaught " + (error != null && error.name != null ? error.name + ": " + error.message : NativeString(error)));
     }
 
     /*
@@ -24924,7 +25054,7 @@
             extra.push(args[index]);
 
         if(typeof callback !== 'function') {
-            var code = String(callback);
+            var code = NativeString(callback);
 
             callback = function() {
                 (0, eval)(code);
@@ -26831,7 +26961,7 @@
             return { digits: natToDecimal(natFromDigits(radixString(mantissa, 2) + new Array(exponent + 1).join('0'), 2)), exponent: 0 };
 
         // mantissa / 2^k is mantissa × 5^k / 10^k.
-        limbs = natFromDigits(String(mantissa), 10);
+        limbs = natFromDigits(NativeString(mantissa), 10);
 
         for(var left = -exponent, step; left > 0; left -= step) {
             step = Math.min(left, 10);
@@ -26882,7 +27012,7 @@
         if(at < 0)
             return { digits: '1' + out, carried: true };
 
-        return { digits: kept.slice(0, at) + String(+kept.charAt(at) + 1) + out, carried: false };
+        return { digits: kept.slice(0, at) + NativeString(+kept.charAt(at) + 1) + out, carried: false };
     }
 
     /*
@@ -28045,7 +28175,7 @@
         if(own(receiver, VIEW))
             setElement(view, this.index, value);
         else if(this.index < view.currentLength())
-            receiver[String(this.index)] = value;
+            receiver[NativeString(this.index)] = value;
 
         return value;
     };
@@ -28125,7 +28255,7 @@
 
         number = +key;
 
-        return String(number) === key ? number : null;
+        return NativeString(number) === key ? number : null;
     }
 
     /*
@@ -28341,7 +28471,7 @@
         view   = allocateTypedArray(object, type, length)[VIEW];
 
         for(index = 0; index < length; ++index)
-            setElement(view, index, layerGet(first, String(index)));
+            setElement(view, index, layerGet(first, NativeString(index)));
 
         return object;
     }
@@ -28681,11 +28811,11 @@
         if(separator instanceof SymbolValue)
             throw new TypeError("Cannot convert a Symbol value to a string");
 
-        glue = separator === void null ? ',' : String(separator);
+        glue = separator === void null ? ',' : NativeString(separator);
 
         for(var index = 0; index < length; ++index) {
             value = getElement(view, index);
-            out  += (index > 0 ? glue : '') + (value === void null ? '' : String(value));
+            out  += (index > 0 ? glue : '') + (value === void null ? '' : NativeString(value));
         }
 
         return out;
@@ -28968,7 +29098,7 @@
 
         for(var index = 0; index < length; ++index) {
             value = getElement(view, index);
-            out  += (index > 0 ? ',' : '') + (value == null ? '' : String(callable(layerGet(value, 'toLocaleString'), "toLocaleString").call(value)));
+            out  += (index > 0 ? ',' : '') + (value == null ? '' : NativeString(callable(layerGet(value, 'toLocaleString'), "toLocaleString").call(value)));
         }
 
         return out;
@@ -29869,7 +29999,7 @@
      * Public API).
      */
     function result(output /*:string*/, metadata /*:object*/) /*:String*/ {
-        var value = new String(output);
+        var value = new NativeString(output);
 
         for(var key in metadata)
             if(own(metadata, key))
@@ -29892,10 +30022,10 @@
         var started = new Date
             , flags, program, analysis, lowered, output, header, match, useFlags;
 
-        if(typeof source !== 'string' && !(source instanceof String))
+        if(typeof source !== 'string' && !(source instanceof NativeString))
             throw new TypeError("baseline() expects the program text as a string");
 
-        source = String(source);
+        source = NativeString(source);
         flags  = readOptions(options);
         match  = HEADER.exec(source);
 
@@ -30143,10 +30273,10 @@
     baseline.eval = function(source /*:string*/, options /*:?object*/) /*:any*/ {
         var flags, program, useFlags, record, interpreter, outcome;
 
-        if(typeof source !== 'string' && !(source instanceof String))
+        if(typeof source !== 'string' && !(source instanceof NativeString))
             throw new TypeError("baseline.eval() expects the program text as a string");
 
-        source   = String(source);
+        source   = NativeString(source);
         flags    = readOptions(options);
         program  = parse(source, { module: !!flags.use.module, use: flags.use, ban: flags.ban });
         useFlags = mergeFlags(flags, program.flags);

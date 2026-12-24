@@ -111,7 +111,7 @@ Native code can break PL, which is D1 and D2.
   - `[no LineTerminator here]` and ASI follow §12.10.
   - Goal detection restarts as a Module on a top-level `import` / `export` (`GRAMMAR.md` §3).
 - **Status: tested.**
-  - `parse-check`: 369 snippets agree with Node on accept and reject; 33 are skipped where Node cannot judge.
+  - `parse-check`: 371 snippets agree with Node on accept and reject; 33 are skipped where Node cannot judge.
   - `pattern-check`: 128 regular expressions agree with Node.
   - `lex-check`: 129,418 tokens over `baseline.js` and the corpus; text, gaps and positions are exact.
   - All 62 fixtures parse.
@@ -508,7 +508,7 @@ For each rule, the argument is that running the output under JScript produces th
   - a value needed later is held in a temp (L1).
 
   The rule cases below check this one by one.
-- **L4 — The property layer in output.** Every member read, write and call in compiled code goes through the templates of R-PROP-1, R-PROP-2 and R-PROP-3, which compute `layerGet`, `putValue` and the method call of R3, except for the documented native paths (primitives D4, host objects D3).
+- **L4 — The property layer in output.** Every member read, write and call in compiled code goes through the templates of R-PROP-1 (with R-PROP-5's miss path for `this[key]`), R-PROP-2 and R-PROP-3, which compute `layerGet`, `putValue` and the method call of R3, except for the documented native paths (primitives D4, host objects D3).
 - **L5 — Hazards.** The printer refuses every hazard in `GRAMMAR.md` §10 with an `InternalError` (§8): named function expressions, generators, non-ES3 names and properties, and trailing holes. The lowering never produces one:
   - R-FN-3 and R-BLOCK-3 remove named function expressions and block functions;
   - R-TRY-1 renames catch parameters;
@@ -576,8 +576,8 @@ In every other case the check is emitted, so the output throws exactly where E2 
 - **Matches** E4's arrow rule and R4.
 
 **R-STRICT-1 / R-STRICT-2 — strict mode** (`strictThis`, `bindingTarget`).
-- **Lowered to:** a strict function's `this` is read through `strictThis`, so the global object reads as undefined (D13). A strict function's `arguments` is an unlinked copy (§10.4.4.6).
-- **Matches** E4 and E5, except where D13 applies.
+- **Lowered to:** a strict function's `this` is read through `strictThis`, so the global object reads as undefined, and a String object the runtime did not make (JScript's box of a string `this`) as its string (D13). Methods, getters and setters read `this` plainly. A strict function's `arguments` is an unlinked copy (§10.4.4.6).
+- **Matches** E4 and E5, except where D13 applies. `callFromHost` applies the same `strictThis` before the interpreter binds a strict function's `this`, so a native call gives a strict function that is not a method the same `this` in both engines.
 
 **R-PROP-1 — member reads** (`memberRead`).
 - **Lowered to:**
@@ -672,6 +672,10 @@ In every other case the check is emitted, so the output throws exactly where E2 
 **R-PROP-4 — RegExp fields** (`memberRead`).
 - **Lowered to:** a non-computed read of `global`, `ignoreCase`, `multiline` or `source` becomes `runtime.regexField(object, name)`: an engine RegExp answers from its state (JScript's RegExp.prototype holds those four read-only, so no inheriting object can carry them), any other value is read through the layer as R-PROP-1 would.
 - **Matches** the interpreter's `getV`, which does the same for those names.
+
+**R-PROP-5 — `this[key]` reads** (`memberRead`, `boxedThis`).
+- **Lowered to:** for a computed read of `this` in a sloppy function, a method, a getter or a setter, R-PROP-1's template with `t2 === void 0 ? bl$.getIndexOf(t1, key) : t2` in place of its last `t2`; `"ban force-index"` leaves R-PROP-1's. `getIndexOf` gives the character at a canonical index within a String object's length (StringGetOwnProperty, §10.4.3.5), and undefined for any other key or object.
+- **Matches** R1. A read that finds a value, or an accessor, takes R-PROP-1's path. A read that finds undefined gives undefined, unless the object is a String object and the key one of its indices: then the spec's String exotic [[GetOwnProperty]] gives the character, as `layerGet`'s fallback does for the interpreter. The String object JScript boxes a string `this` in holds no index properties, so on it every index read takes this path (D29).
 
 **R-THROW-1 — throw expressions** (proposal; `expression`).
 - **Lowered to:** `runtime.raise(operand)`.
@@ -854,14 +858,14 @@ Before this document was written, it found one reachable `InternalError`: top-le
 
 - **Fixtures** (`node tests/run.js`):
   - `corpus/`: one per feature, plus combinations, control flow, advanced generators, async iteration, advanced classes, modules across files, function names, the eval-only features, `"use global-scope"`, throw expressions and decorators;
-  - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels, `JSON`, `Reflect` and the smaller members, `normalize`, `BigInt.asIntN` / `asUintN`, `Number.prototype.toString(radix)`, `toFixed` / `toExponential` / `toPrecision`, the members no other fixture reached: Array, String, Number and Math, Object and Reflect, the keyed collections, Promise and the timers; and the binary data: `ArrayBuffer`, the typed arrays, `DataView`, `Atomics`, base64 and hex;
+  - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels, `JSON`, `Reflect` and the smaller members, `normalize`, `BigInt.asIntN` / `asUintN`, `Number.prototype.toString(radix)`, `toFixed` / `toExponential` / `toPrecision`, the members no other fixture reached: Array, String, Number and Math, Object and Reflect, the keyed collections, Promise and the timers; String objects; and the binary data: `ArrayBuffer`, the typed arrays, `DataView`, `Atomics`, base64 and hex;
   - `regressions/`, one per defect found;
   - `errors/`.
-- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **186/186 PASS**.
-- **Parser checks:** `parse-check` 369/0 (33 skipped), `pattern-check` 79/0, `lex-check` over `baseline.js` and every fixture.
+- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **188/188 PASS**.
+- **Parser checks:** `parse-check` 371/0 (33 skipped), `pattern-check` 79/0, `lex-check` over `baseline.js` and every fixture.
 - **Printer:** `roundtrip-check` re-prints ES3 sources.
-- **Internal errors:** `internal-check` 505/0.
-- **Built-in coverage:** `coverage.js` writes `COVERAGE.md`. Each of the 423 functions and accessors the runtime installs is called by a passing fixture in both modes, counting only the program's own calls (none made while the compiler runs or the harness logs). Each of the 62 data properties holds the value Node's has.
+- **Internal errors:** `internal-check` 508/0.
+- **Built-in coverage:** `coverage.js` writes `COVERAGE.md`. Each of the 424 functions and accessors the runtime installs is called by a passing fixture in both modes, counting only the program's own calls (none made while the compiler runs or the harness logs). Each of the 62 data properties holds the value Node's has.
 - **Normalization:** `normalize-check.js`, every code point in all four forms and 200 000 random sequences against Node, 0 failures.
 - **Binary data:** `binary-check.js`, the runtime's conversions against Node's in both byte orders and both store layouts (R18), 0 failures in 1 862 824 checks.
 - **Math:** `math-check.js`, the installed Math functions against Node's: the exact cases bit for bit, exact powers and cubes, and 200 000 random inputs each, all within 3 ulps.
@@ -879,8 +883,9 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-FOR-4, R-ASYNC-1/2 | 19-async, 32-async-iteration |
 | R-GEN-1…4 | 14-generators, generator-lazy, 31-generators-advanced |
 | R-ARROW-1/2/3 | 11-arrows |
-| R-STRICT-1/2 | strict-mode |
+| R-STRICT-1/2 | strict-mode, string-objects, and `host-check.js` (a native call's strict `this`) |
 | R-PROP-1/2/3 | getter-literal, string-index, 23-reserved-word-properties, every fixture |
+| R-PROP-5 | string-objects, and `host-check.js` (a native call's sloppy `this`, `"ban force-index"`) |
 | R-OBJ-1, R-SPREAD-1, R-ARRAY-1 | 09-object-literals, 21-array-spread, 22-object-spread, object-shorthand-spread |
 | R-OPT-1 | 10-optional-chaining, optional-chain-short-circuit |
 | R-LOGIC-1, R-ASSIGN-1 | 16-logical-assignment, 18-nullish, nullish-precedence, nullish-unary |
@@ -923,7 +928,7 @@ Two defects in the interpreter, a missing `this` binding and the indirect eval s
 Later work (2026-12-23) found three more in the compiler, each fixed with a fixture: a class extending a class that extends `Error` skipped its parent's constructor body; an Annex B block function's var binding was never declared (`annexb-var-binding`); `await using` deferred its first disposal by a job (`await-using-order`). A review of the runtime found one in a built-in shared by both engines: `BigInt()` read strings with JScript's `\s` and a bare optional minus, so it refused `0x` / `0o` / `0b` and `+` forms, made a separate `-0n`, and threw `SyntaxError` where ToBigInt throws `TypeError` (`bigint-conversion`). The same review found JScript's radix `toString` writing large values with a parenthesized exponent; the runtime now uses V8's algorithm (`number-radix`), which agreed with V8 on 100 000 random doubles and radices, and under cscript on all 2 914 non-decimal cases of a 3 000-case sample (radix 10 stays native; CONTRACT.md §6 explains its last digit). It also found JScript's `toFixed`, `toExponential` and `toPrecision` rounding a 17-digit approximation instead of the exact value, wrong in 387 of 4 000 random cases; the runtime's versions expand the exact value (`number-format`) and agreed with V8 on 200 000 random cases in a vm and on all 4 000 under cscript.
 
 Writing the coverage list (2026-12-23) found 96 installed built-ins that no fixture called. The fixtures written for them found these defects, all in the shared runtime and all now fixed:
-- **String objects.** A String object's characters were invisible to `Object.keys` / `values` / `entries`, spread and `String.raw`, because JScript gives it no index properties. The runtime's reads and key lists now treat it as the spec's String exotic object (`object-members`, `string-methods`). Compiled code's own reads still do not (D29).
+- **String objects.** A String object's characters were invisible to `Object.keys` / `values` / `entries`, spread and `String.raw`, because JScript gives it no index properties. The runtime's reads and key lists now treat it as the spec's String exotic object (`object-members`, `string-methods`). Compiled code's own reads did not (D29) until the fill below.
 - **`Object.assign`** stored each value directly, so a setter on the target never ran.
 - **`Object.fromEntries`** accepted an entry that is not an object, read the key before the value, and left the iterator open on an error.
 - **`Function.prototype.bind`** gave its result no `name` (`"bound f"`) and a `length` of 0.
@@ -935,6 +940,12 @@ Writing the coverage list (2026-12-23) found 96 installed built-ins that no fixt
   - `sinh`, `tanh`, `asinh` and `atanh` were inaccurate near 0 (`asinh(1e-300)` was 0).
 
   `math-check.js` now holds them to Node's results.
+
+Filling String objects at creation (2026-12-23) narrowed D29 to the String objects JScript makes itself: the global `String` is now the runtime's, whose `new String` gives each character an index property; `strictThis` unboxes JScript's box of a string `this`; and a compiled `this[key]` that finds nothing asks the runtime (R-PROP-5). The `string-objects` fixture fails in both modes on the build before. Writing it found these defects in the shared runtime, all now fixed:
+- `String(symbol)` gave the Symbol's internal key instead of its descriptive string (`"Symbol(t)"`).
+- `Object.getOwnPropertyNames` of a String object left out `length`; `Object.hasOwn` was false at a string's indices, and `Object.getOwnPropertyDescriptor` undefined there.
+- A strict function that native code called with a string `this` (`[0].map(f, 'ab')`) saw it boxed, in both engines.
+- Reading the string of an object that only inherits `String.prototype` threw a TypeError (`Object.keys(Object.create(String.prototype))`); the runtime now checks the internal class first.
 
 ---
 
