@@ -32948,6 +32948,49 @@
                 return esId(temp);
             } break;
 
+            case 'ObjectExpression': {
+                // Only an object of plain `key: value` properties reaches this
+                // pass: the lowering builds any other object step by step, as a
+                // sequence. Its keys are constants, so its operands are the
+                // values, in order (§13.2.5.5); each one is stored while a later
+                // value yields. Stored as whole properties, they would reach the
+                // printer as ObjectProperty nodes in a temp's assignment.
+                var properties = []
+                    , property, laterValue, rest, copy, field;
+
+                for(index = 0; index < node.properties.length; ++index) {
+                    property = node.properties[index];
+
+                    if(property.type !== 'ObjectProperty' || property.computed)
+                        throw internalError("the state-machine pass cannot split an object literal's " + property.type);
+
+                    laterValue = false;
+
+                    for(rest = index + 1; rest < node.properties.length; ++rest)
+                        if(containsYield(node.properties[rest].value))
+                            laterValue = true;
+
+                    copy = {};
+
+                    for(field in property)
+                        if(own(property, field))
+                            copy[field] = property[field];
+
+                    copy.value = this.stored(property.value, laterValue);
+                    properties.push(copy);
+                }
+
+                copy = {};
+
+                for(field in node)
+                    if(own(node, field))
+                        copy[field] = node[field];
+
+                copy.properties = properties;
+
+                return copy;
+            } break;
+
             case 'AssignmentExpression': {
                 // The target's parts are evaluated before the value (§13.15.2).
                 if(node.left.type === 'MemberExpression') {

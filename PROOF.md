@@ -794,7 +794,7 @@ bl$.asyncGenerator(outer)
   - **Emitted as:** `[try, catch, finally, after]` locations. `Context.prototype.dispatch` routes a throw to the innermost covering catch or finally, and `finish` resumes the saved completion.
   - **Matches** `TryStatement` / `tryAbrupt` / `tryFinally`.
 - **R-GEN-3 — expressions with yields.**
-  - **Emitted as:** resumption points. Every operand evaluated before a later yield is first stored in a temp, so the order is unchanged (L3). Short circuits become control flow.
+  - **Emitted as:** resumption points. Every operand evaluated before a later yield is first stored in a temp, so the order is unchanged (L3). Short circuits become control flow. An object literal's operands are its values, in order (§13.2.5.5): the only object literals that reach this pass have plain `key: value` properties with constant keys, since the lowering builds any other object step by step, as a sequence, whose steps are operands in their own right.
 - **R-GEN-4 — the wrapper.**
   - **Emitted as:** `runtime.generator`, `runtime.async` or `runtime.asyncGenerator` over a `CompiledCoroutine`, driven by R8.
   - **Matches:** the interpreter's coroutines use the same drivers (R8), so suspension, resumption, `return()`, `throw()`, job order and yield* forwarding follow the same code once the body suspends. T2 for coroutines therefore reduces to the body: R-GEN-1 to R-GEN-3 against M3 and M4.
@@ -912,7 +912,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-FOR-2 | 33-classes-advanced (for-in over an instance), 35-function-names |
 | R-FOR-3, R-PAT-1/2 | 07-, 08-destructuring, 20-for-of, 31-generators-advanced |
 | R-FOR-4, R-ASYNC-1/2 | 19-async, 32-async-iteration |
-| R-GEN-1…4 | 14-generators, generator-lazy, 31-generators-advanced |
+| R-GEN-1…4 | 14-generators, generator-lazy, 31-generators-advanced, object-literal-yield |
 | R-ARROW-1/2/3 | 11-arrows, arguments-bindings |
 | R-FN-5 | arguments-bindings |
 | R-STRICT-1/2 | strict-mode, string-objects, and `host-check.js` (a native call's strict `this`) |
@@ -1018,6 +1018,7 @@ Writing a host's console and its AUTO language (2026-12-24) found these, all fix
 - The parser refused `continue a` in `a: b: for …`, where the spec puts both labels in the loop's label set (§8.3.3; `labelled-loops`).
 - `symbol.toString()` returned the internal key in both engines (R-PROP-7; `symbol-to-string`).
 - `Error`, `TypeError` and the other NativeErrors were JScript's, which take (number, description): `new Error(message, { cause })` made the message `"[object Object]"` and no cause. They are the runtime's now (R20; `error-cause`).
+- An `await` or `yield` in an object literal after its first property was an internal error ("the printer received a non-ES3 expression: ObjectProperty"): the state-machine pass stored each earlier property whole, as if it were an operand. It now stores the values (R-GEN-3; `object-literal-yield`).
 
 ---
 
