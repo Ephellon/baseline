@@ -6,7 +6,7 @@ This is the argument that `baseline.js` meets `CONTRACT.md` §2. It is a structu
 - **Why they agree:** the invariant that makes them match.
 - **Evidence:** the fixtures that exercise it.
 
-Where the code knowingly differs from the spec, the case names the deviation (`CONTRACT.md` §6, D1–D33) instead of claiming agreement.
+Where the code knowingly differs from the spec, the case names the deviation (`CONTRACT.md` §6, D1–D34) instead of claiming agreement.
 
 Two words have fixed meanings here:
 - An argument marked **proved** follows from the code and the cited lemmas alone.
@@ -242,6 +242,8 @@ Each lemma states what a runtime helper computes, in spec terms. Both engines ca
 **R16 — Decorations (proposal).** `Decoration` holds one decorated class's evaluation (`GRAMMAR.md` §6.6): `element` records each decorated element; `apply` decorates them in the groups and order §6.6 gives, each element's decorators last to first with a fresh context, checking every result, then applies the class decorators and sets `Symbol.metadata`; `initializer` / `after` wrap a field's initializer and run its added initializers after `defineField`; `start` runs non-static method initializers in `initFields`; `finish` runs the class initializers and gives the final class. The interpreter's `classStep` uses the same Decoration, evaluating the class decorators before the heritage and each element's before its key. Its source is the proposal's README (`GRAMMAR.md` §6.6), since the tc39.es draft is out of date; the lemma is stated against it and checked against a hand-written desugaring.
 
 **R17 — Normalization.** `normalize` follows UAX #15 (Unicode §3.11): each code point's full canonical or compatibility decomposition (Hangul syllables arithmetically, §3.12), the Canonical Ordering Algorithm (a stable insertion sort of each run of non-starters by class), and, for NFC and NFKC, the Canonical Composition Algorithm, where a character joins the last starter when nothing between blocks it and the two form a primary composite. The tables come from Node's own normalization at the pinned Unicode version: a class is stored as its rank, the order NFD's swaps of adjacent marks show, which orders and compares as the class does; a canonical entry says whether its code point is a primary composite and, if so, the pair it composes from (`unicode-tables.js` checks that the pair composes back). The evidence is exhaustive for single code points: `normalize-check.js` compares every code point in all four forms with Node, then 200 000 random sequences of the code points that decompose, compose or combine.
+
+**R19 — Proxies.** A proxy is a shell holding a record of its target and handler. Its internal methods (`proxyGet` … `proxyConstruct`) follow §10.5.1-13 step by step: the trap is read with GetMethod (a revoked proxy throws), called with the target, and its result checked against the target's descriptor and extensibility as each invariant requires (`targetDescriptor`, `isCompatibleDescriptor`); with no trap, the same operation is done on the target. `Reflect`, Object's functions, `hasProperty`, `ownKeys`, `forInKeys`, `copyData`, `layerGet`, `putValue`, `deleteProperty`, `isArrayValue` and `instanceof` dispatch to them, so the interpreter, the runtime's built-ins and R-PROP-6's compiled checks share one implementation. A write with no set trap reaches the receiver proxy's getOwnPropertyDescriptor and defineProperty traps (OrdinarySetWithOwnDescriptor, §10.1.9.2). Freezing or testing a proxy whose handler has none of the traps SetIntegrityLevel or TestIntegrityLevel calls acts on the target, where the runtime records the level (D27). Evidence: `proxy`, which logs each trap call and compares the order with Node's.
 
 **R18 — Binary data.** A buffer's bytes are a hidden record; each typed array has a record of its buffer, element type, byte offset and length (or none, tracking the buffer).
 - **Invariant.** A typed array's own index properties are exactly 0 … *n* − 1, where *n* is TypedArrayLength (§10.4.5.13, 0 when out of bounds), each holding the shared marker for its index. Making the array sets them, and every change to the buffer's length (`resize`, `grow`, `transfer`, detaching) resets them on every typed array over it.
@@ -644,6 +646,10 @@ In every other case the check is emitted, so the output throws exactly where E2 
 - `instanceof` calls `runtime.instanceOf`, the InstanceofOperator both engines share (§13.10.2, `instanceof-has-instance`).
 - **Matches** `binaryOperation` and the `LogicalExpression` step.
 
+**R-PROP-6 — proxies at member access** (`proxyChecks`, `runtime.proxyRead` and the others).
+- **Lowered to:** in R-PROP-1, a read that finds undefined on an object tests `t1[bl$P] !== void 0` and then calls `bl$.proxyRead(t1, key)`; R-PROP-3's method read does the same. In R-PROP-2, a write over undefined calls `bl$.proxyWrite(t1, key, value, strict)` instead. `key in object` and `delete object[key]` test the object first and call `bl$.proxyHas` / `bl$.proxyDelete`. `"ban assists"` leaves all four native.
+- **Matches** R1 and R2 for proxies (R19). The hidden record is an own property of every shell, so the test is true of a proxy and of each object that inherits one. On a proxy the native read finds nothing but a marker (for the names Object.prototype would give it, which reaches the trap through R-PROP-1's marker branch) or a forwarding `toString` / `valueOf` (D34). On an object that inherits a proxy, the runtime asks the proxy only when the object holds nothing under the key, which is OrdinaryGet and OrdinarySet reaching the parent's [[Get]] and [[Set]] (§10.1.8.1, §10.1.9.2) with the object as receiver.
+
 **R-PRIM-1 — Symbol.toPrimitive at operators** (`findPrimitiveBindings`, `convertedPair`, `looseEquality`, `runtime.toOperand`).
 - **Lowered to:** each operand of a converting operator that is not provably primitive is checked: `t instanceof Object && t[bl$TP] != null ? bl$.toOperand(t, hint) : t`, with the operator's hint (`OPERATOR_HINTS`: "default" for `+`, "number" for the arithmetic, bitwise and relational operators, unary `+ - ~`, `++` / `--` and the compound assignments). When the left operand is checked, both are first evaluated into temps, so neither converts before both are evaluated: `(t1 = a, t2 = b, check(t1)) op check(t2)`. `==` and `!=` call `runtime.looseEqual` when a checked side has the method. `**`, templates and the runtime's conversions (`toString`, `toNumber`, `toKey`) check inside the runtime. `"ban assists"` leaves the operators native.
 - **Provably primitive:** a literal, a template, the result of an operator, or a read of a binding `findPrimitiveBindings` keeps. It keeps a var, let or const of a function or Module whose every write is provably primitive, starting from all of them and removing any with a write that is not, until nothing changes; a binding written by a pattern, by for-of or by an Annex B function, a parameter's copy, and anything at a Script's top level (which other scripts can write) are removed at once. Since every write to a kept binding is in the program and gives a primitive, given that the kept bindings hold primitives, induction on the steps of a run shows each read of one gives a primitive, so skipping its check changes nothing.
@@ -871,14 +877,14 @@ Before this document was written, it found one reachable `InternalError`: top-le
 
 - **Fixtures** (`node tests/run.js`):
   - `corpus/`: one per feature, plus combinations, control flow, advanced generators, async iteration, advanced classes, modules across files, function names, the eval-only features, `"use globals"`, throw expressions and decorators;
-  - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels, `JSON`, `Reflect` and the smaller members, `normalize`, `BigInt.asIntN` / `asUintN`, `Number.prototype.toString(radix)`, `toFixed` / `toExponential` / `toPrecision`, the members no other fixture reached: Array, String, Number and Math, Object and Reflect, the keyed collections, Promise and the timers; String objects; the deprecated features that stay (CONTRACT.md §8.1); Symbol.toPrimitive; and the binary data: `ArrayBuffer`, the typed arrays, `DataView`, `Atomics`, base64 and hex;
+  - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels, `JSON`, `Reflect` and the smaller members, `normalize`, `BigInt.asIntN` / `asUintN`, `Number.prototype.toString(radix)`, `toFixed` / `toExponential` / `toPrecision`, the members no other fixture reached: Array, String, Number and Math, Object and Reflect, the keyed collections, Promise and the timers; String objects; the deprecated features that stay (CONTRACT.md §8.1); Symbol.toPrimitive; Proxy; and the binary data: `ArrayBuffer`, the typed arrays, `DataView`, `Atomics`, base64 and hex;
   - `regressions/`, one per defect found;
   - `errors/`.
-- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **195/195 PASS**.
+- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **197/197 PASS**.
 - **Parser checks:** `parse-check` 387/0 (33 skipped), `pattern-check` 79/0, `lex-check` over `baseline.js` and every fixture.
 - **Printer:** `roundtrip-check` re-prints ES3 sources.
-- **Internal errors:** `internal-check` 527/0.
-- **Built-in coverage:** `coverage.js` writes `COVERAGE.md`. Each of the 446 functions and accessors the runtime installs is called by a passing fixture in both modes, counting only the program's own calls (none made while the compiler runs or the harness logs). Each of the 67 data properties holds the value Node's has.
+- **Internal errors:** `internal-check` 528/0.
+- **Built-in coverage:** `coverage.js` writes `COVERAGE.md`. Each of the 449 functions and accessors the runtime installs is called by a passing fixture in both modes, counting only the program's own calls (none made while the compiler runs or the harness logs). Each of the 67 data properties holds the value Node's has.
 - **Normalization:** `normalize-check.js`, every code point in all four forms and 200 000 random sequences against Node, 0 failures.
 - **Binary data:** `binary-check.js`, the runtime's conversions against Node's in both byte orders and both store layouts (R18), 0 failures in 1 862 824 checks.
 - **Math:** `math-check.js`, the installed Math functions against Node's: the exact cases bit for bit, exact powers and cubes, and 200 000 random inputs each, all within 3 ulps.
@@ -905,6 +911,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-OPT-1 | 10-optional-chaining, optional-chain-short-circuit |
 | R-LOGIC-1, R-ASSIGN-1 | 16-logical-assignment, 18-nullish, nullish-precedence, nullish-unary |
 | R-PRIM-1 | to-primitive, and `host-check.js` (`"ban assists"`) |
+| R-PROP-6, R19 | proxy, and `host-check.js` (`"ban assists"`, native reads of a shell) |
 | R-BINARY-1, R-UNARY-1, R-UPDATE-1 | 15-typeof, 17-exponent, 26-combinations, instanceof-has-instance |
 | R-NEW-1, R-CALL-1 | new-order, every fixture |
 | R-TPL-1/2 | 01-templates |
@@ -982,13 +989,17 @@ Adding Symbol.toPrimitive (2026-12-24, R-PRIM-1) found these, all fixed (`to-pri
 - A Symbol in `+`, a template or another operator converted to its internal key, in both engines, where the spec throws a TypeError; so did a Symbol passed to `padStart`, `includes`, `String.raw`, `Symbol.for` and the runtime's other string-taking built-ins, and `toInteger` read one as 0.
 - `BigInt()` converted an object with JScript's valueOf and toString rather than through the property layer.
 
+Adding Proxy (2026-12-24, R-PROP-6, R19) found these, all fixed (`proxy`):
+- `Object.getOwnPropertyDescriptor` reported every Symbol-keyed property as non-enumerable, so a spread or `Object.assign` from a descriptor's view skipped it.
+- `Reflect.get` of a typed array's element with another receiver gave undefined, since it read through the receiver; the element is read from the array that holds it (§10.4.5.5). `Reflect.set` with another receiver stored nothing; the spec defines the property on the receiver (§10.4.5.6).
+
 ---
 
 ## 10. Open obligations
 
 What this document does not establish, so that nothing above is read as more than it is:
 
-1. **The shared parts are tested, not proved.** The front end and the runtime (F1–F3, R1–R18) are shared by both engines, so T2 cannot see their defects. Their evidence is the comparison with Node in §9.
+1. **The shared parts are tested, not proved.** The front end and the runtime (F1–F3, R1–R19) are shared by both engines, so T2 cannot see their defects. Their evidence is the comparison with Node in §9.
 2. **Hand-written, not machine-checked.** A machine-checked proof would need a formal model of ESX, which is out of scope.
 3. **Built-ins (D8).** `COVERAGE.md` maps every built-in the runtime installs to its evidence: the passing fixtures that call it, in both modes, and the checks that go further (`normalize-check.js`, `math-check.js`). A row shows that the built-in ran inside a correct program, not that every input gives the right result. Built-ins JScript provides itself are not listed; their known defects are repaired (`jscript-quirks.js`) or stated (D12, D29).
 4. **The engine.** JScript is assumed to run ES3 as the probes measured (`CONTRACT.md` §7, assumption 2).

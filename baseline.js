@@ -8091,6 +8091,9 @@
         if(this.usesToPrimitive)
             prelude.push(esDeclarator(this.prefix + 'TP', esMember(esId(this.prefix), 'TO_PRIMITIVE')));
 
+        if(this.usesProxy)
+            prelude.push(esDeclarator(this.prefix + 'P', esMember(esId(this.prefix), 'PROXY')));
+
         for(var index = 0; index < fn.temps.length; ++index)
             prelude.push(esDeclarator(fn.temps[index], null));
 
@@ -9724,6 +9727,22 @@
     // ---- 6i. The property layer ----
 
     /*
+     * Lowerer.prototype.proxyChecks / proxyBrand
+     * R-PROP-6: whether compiled member access checks for a proxy (unless
+     * "ban assists"), and the check itself on a temp holding an object:
+     * `t[bl$P] !== void 0`, true of a proxy and of whatever inherits one.
+     */
+    Lowerer.prototype.proxyChecks = function() /*:boolean*/ {
+        return !this.flags.ban.assists;
+    };
+
+    Lowerer.prototype.proxyBrand = function(temp /*:string*/) /*:object*/ {
+        this.usesProxy = true;
+
+        return esBinary('!==', esMember(esId(temp), esId(this.prefix + 'P')), esUndefined());
+    };
+
+    /*
      * Lowerer.prototype.memberRead
      * R-PROP-1: reads `object[key]` through the property layer (CONTRACT.md §8).
      * `object` is an ES3 expression; `key` is a string or an ES3 key expression.
@@ -9733,7 +9752,8 @@
      * Host objects and primitives take the native path; a computed read on a
      * string goes through bl$.stringIndex (JScript's s[i] is undefined). With
      * `boxed` (R-PROP-5, a `this[key]` that boxedThis allows), a read that finds
-     * undefined asks bl$.getIndexOf:
+     * undefined asks bl$.getIndexOf; otherwise, one that finds undefined on a
+     * proxy asks bl$.proxyRead (R-PROP-6):
      *       ? ((t2 = t1[key]) instanceof bl$A ? t2.read(t1) : t2 === void 0 ? bl$.getIndexOf(t1, key) : t2)
      */
     Lowerer.prototype.memberRead = function(object /*:object*/, key /*:any*/, computed /*:boolean*/, boxed /*:?boolean*/) /*:object*/ {
@@ -9759,9 +9779,12 @@
             ? esConditional(esBinary('==', esUnary('typeof', esId(target)), esString('string')), this.call('stringIndex', [esId(target), access]), esMember(esId(target), access))
             : esMember(esId(target), access);
 
-        found = boxed
-            ? esConditional(esBinary('===', esId(value), esUndefined()), this.call('getIndexOf', [esId(target), access]), esId(value))
-            : esId(value);
+        if(boxed)
+            found = esConditional(esBinary('===', esId(value), esUndefined()), this.call('getIndexOf', [esId(target), typeof access === 'string' ? esString(access) : access]), esId(value));
+        else if(this.proxyChecks())
+            found = esConditional(esBinary('&&', esBinary('===', esId(value), esUndefined()), this.proxyBrand(target)), this.call('proxyRead', [esId(target), typeof access === 'string' ? esString(access) : access]), esId(value));
+        else
+            found = esId(value);
 
         result = esSequence([
             esAssign(esId(target), object)
@@ -9857,11 +9880,23 @@
         stored = this.temp();
         marker = this.temp();
         list.push(esAssign(esId(stored), value));
-        list.push(esConditional(
-            esBinary('&&', esBinary('instanceof', esId(target), esId('Object')), esBinary('instanceof', esAssign(esId(marker), esMember(esId(target), access)), esId(this.prefix + 'A')))
-            , esCall(esMember(esId(marker), 'write'), [esId(target), esId(stored), esBoolean(this.fn.strict)])
-            , esAssign(esMember(esId(target), access), esId(stored))
-        ));
+        if(this.proxyChecks()) {
+            list.push(esConditional(
+                esBinary('instanceof', esId(target), esId('Object'))
+                , esConditional(
+                    esBinary('instanceof', esAssign(esId(marker), esMember(esId(target), access)), esId(this.prefix + 'A'))
+                    , esCall(esMember(esId(marker), 'write'), [esId(target), esId(stored), esBoolean(this.fn.strict)])
+                    , esConditional(esBinary('&&', esBinary('===', esId(marker), esUndefined()), this.proxyBrand(target)), this.call('proxyWrite', [esId(target), typeof access === 'string' ? esString(access) : access, esId(stored), esBoolean(this.fn.strict)]), esAssign(esMember(esId(target), access), esId(stored)))
+                )
+                , esAssign(esMember(esId(target), access), esId(stored))
+            ));
+        } else {
+            list.push(esConditional(
+                esBinary('&&', esBinary('instanceof', esId(target), esId('Object')), esBinary('instanceof', esAssign(esId(marker), esMember(esId(target), access)), esId(this.prefix + 'A')))
+                , esCall(esMember(esId(marker), 'write'), [esId(target), esId(stored), esBoolean(this.fn.strict)])
+                , esAssign(esMember(esId(target), access), esId(stored))
+            ));
+        }
 
         if(used)
             list.push(esId(stored));
@@ -9916,7 +9951,8 @@
 
         list.push(esAssign(esId(method), esConditional(
             esBinary('instanceof', esId(target), esId('Object'))
-            , esConditional(esBinary('instanceof', esAssign(esId(marker), esMember(esId(target), access)), esId(this.prefix + 'A')), esCall(esMember(esId(marker), 'read'), [esId(target)]), esId(marker))
+            , esConditional(esBinary('instanceof', esAssign(esId(marker), esMember(esId(target), access)), esId(this.prefix + 'A')), esCall(esMember(esId(marker), 'read'), [esId(target)])
+                , this.proxyChecks() ? esConditional(esBinary('&&', esBinary('===', esId(marker), esUndefined()), this.proxyBrand(target)), this.call('proxyRead', [esId(target), typeof access === 'string' ? esString(access) : access]), esId(marker)) : esId(marker))
             , esId(this.prefix + 'H')
         )));
 
@@ -10729,7 +10765,18 @@
             if(argument.type === 'MemberExpression' && argument.object.type !== 'Super') {
                 var parts = this.memberParts(argument);
 
-                return esUnary('delete', esMember(parts.object, parts.computed ? parts.key : parts.key));
+                if(!this.proxyChecks())
+                    return esUnary('delete', esMember(parts.object, parts.computed ? parts.key : parts.key));
+
+                // R-PROP-6: on a proxy, its deleteProperty trap.
+                var objectTemp = this.temp()
+                    , keyTemp    = this.temp();
+
+                return esSequence([
+                    esAssign(esId(objectTemp), parts.object)
+                    , esAssign(esId(keyTemp), parts.computed ? parts.key : esString(parts.key))
+                    , esConditional(esBinary('&&', esBinary('instanceof', esId(objectTemp), esId('Object')), this.proxyBrand(objectTemp)), this.call('proxyDelete', [esId(objectTemp), esId(keyTemp), esBoolean(this.fn.strict)]), esUnary('delete', esMember(esId(objectTemp), esId(keyTemp))))
+                ]);
             }
 
             if(argument.type === 'MemberExpression')
@@ -10831,6 +10878,18 @@
 
         if(node.operator === '==' || node.operator === '!=')
             return this.looseEquality(node);
+
+        // R-PROP-6: `key in object` on a proxy asks its has trap.
+        if(node.operator === 'in' && this.proxyChecks()) {
+            var keyTemp = this.temp()
+                , objectTemp = this.temp();
+
+            return esSequence([
+                esAssign(esId(keyTemp), this.expression(node.left, true))
+                , esAssign(esId(objectTemp), this.expression(node.right, true))
+                , esConditional(esBinary('&&', esBinary('instanceof', esId(objectTemp), esId('Object')), this.proxyBrand(objectTemp)), this.call('proxyHas', [esId(objectTemp), esId(keyTemp)]), esBinary('in', esId(keyTemp), esId(objectTemp)))
+            ]);
+        }
 
         if(own(OPERATOR_HINTS, node.operator)) {
             var pair = this.convertedPair(node.left, this.expression(node.left, true), node.right, this.expression(node.right, true), OPERATOR_HINTS[node.operator]);
@@ -13490,6 +13549,15 @@
             if(existing instanceof Accessor)
                 return existing.write(object, value, strict);
 
+            // A proxy takes every write, and an object that inherits one a
+            // write of a key it does not hold (R-PROP-6).
+            if(object[PROXY_KEY] !== void null && (own(object, PROXY_KEY) || !own(object, key))) {
+                if(!proxySet(object[PROXY_KEY], key, value, object) && strict)
+                    throw new TypeError("'set' on proxy: trap returned falsish for property '" + key + "'");
+
+                return value;
+            }
+
             object[key] = value;
 
             if(object instanceof ArgumentsObject && own(object, MAPPED)) {
@@ -13539,6 +13607,8 @@
                 deleted = delete object[key];
             else
                 deleted = true;
+        } else if(proxyOf(object) != null) {
+            deleted = proxyDelete(proxyOf(object), key);
         } else {
             deleted = delete object[key];
 
@@ -16664,7 +16734,7 @@
                 if(!(right instanceof Object) && typeof right !== 'function' && !isHost(right))
                     throw new TypeError("Cannot use 'in' operator to search for '" + runtime.toString(left) + "' in " + right);
 
-                return runtime.toKey(left) in right
+                return hasProperty(right, runtime.toKey(left))
             } break;
 
             case 'instanceof': {
@@ -18240,6 +18310,9 @@
         var text = stringData(object)
             , name;
 
+        if(object instanceof Object && object[PROXY_KEY] !== void null)
+            return runtime.proxyRead(object, key);
+
         if(text == null)
             return void null;
 
@@ -18447,7 +18520,7 @@
      * decides when it has one; otherwise OrdinaryHasInstance, natively.
      */
     runtime.instanceOf = function(value /*:any*/, target /*:any*/) /*:boolean*/ {
-        var check;
+        var check, proto;
 
         if(!(target instanceof Object) && typeof target !== 'function')
             throw new TypeError("Right-hand side of 'instanceof' is not an object");
@@ -18467,8 +18540,14 @@
         if(!(value instanceof Object) && typeof value !== 'function')
             return false;
 
-        if(!(layerGet(target, 'prototype') instanceof Object))
+        proto = layerGet(target, 'prototype');
+
+        if(!(proto instanceof Object))
             throw new TypeError("Function has non-object prototype in instanceof check");
+
+        // A proxy on either side walks the prototypes through their traps.
+        if(proxyOf(target) != null || (value instanceof Object && value[PROXY_KEY] !== void null))
+            return proxyHasInstance(value, proto);
 
         return value instanceof target;
     };
@@ -18487,7 +18566,8 @@
     // STRING_MADE marks a String object StringFunction made, whose index
     // properties hold its characters.
     var StringValueOf = String.prototype.valueOf
-        , STRING_MADE   = '\x01bl\x01string';
+        , STRING_MADE   = '\x01bl\x01string'
+        , PROXY_KEY     = '\x01bl\x01proxy';
 
     /*
      * stringData
@@ -18520,6 +18600,11 @@
         }
 
         value = object[key];
+
+        // A proxy, or an object that inherits one and holds nothing under the
+        // key, asks the proxy's get trap (R-PROP-6).
+        if(value === void null && object[PROXY_KEY] !== void null && !own(object, key))
+            return proxyGet(object[PROXY_KEY], key, object);
 
         if(value === void null && stringData(object) != null)
             value = runtime.stringIndex(stringData(object), key);
@@ -18616,6 +18701,9 @@
             , names   = []
             , text    = stringData(object);
 
+        if(proxyOf(object) != null)
+            return proxyEnumerableKeys(proxyOf(object));
+
         for(var index = 0; text != null && index < text.length; ++index)
             indices.push(index);
 
@@ -18665,6 +18753,9 @@
             return keys;
         }
 
+        if(proxyOf(object) != null)
+            return proxyForInKeys(proxyOf(object));
+
         all = [];
 
         for(var key in object)
@@ -18692,7 +18783,7 @@
         if(!(object instanceof Object))
             return typeof object === 'string';
 
-        return key in object;
+        return hasProperty(object, key);
     };
 
     /*
@@ -18710,7 +18801,10 @@
         function store(key /*:string*/, value /*:any*/) /*:void*/ {
             var current = assign ? target[key] : null;
 
-            if(current instanceof Accessor)
+            if(assign && proxyOf(target) != null) {
+                if(!proxySet(proxyOf(target), key, value, target))
+                    throw new TypeError("'set' on proxy: trap returned falsish for property '" + key + "'");
+            } else if(current instanceof Accessor)
                 current.write(target, value, true);
             else
                 target[key] = value;
@@ -18733,6 +18827,22 @@
 
         if(!(source instanceof Object))
             return target;
+
+        if(proxyOf(source) != null) {
+            var record = proxyOf(source)
+                , list   = proxyOwnKeys(record)
+                , name, descriptor;
+
+            for(index = 0; index < list.length; ++index) {
+                name       = runtime.toKey(list[index]);
+                descriptor = own(skip, '$' + name) ? void null : proxyGetOwnProperty(record, name);
+
+                if(descriptor !== void null && descriptor.enumerable)
+                    store(name, proxyGet(record, name, source));
+            }
+
+            return target;
+        }
 
         keys = ownKeys(source);
 
@@ -20215,8 +20325,10 @@
         , SymbolMetadata      = new SymbolValue('Symbol.metadata')
         , SymbolToPrimitive   = new SymbolValue('Symbol.toPrimitive');
 
-    // The key compiled code checks an operand for (R-PRIM-1).
+    // The keys compiled code checks an operand (R-PRIM-1) and an object
+    // (R-PROP-6) for.
     runtime.TO_PRIMITIVE = SymbolToPrimitive.key;
+    runtime.PROXY        = PROXY_KEY;
 
     /*
      * BigIntValue
@@ -21515,7 +21627,7 @@
             if(fn != null)
                 value = fn.call(self, value, index, source);
 
-            if(depth > 0 && isArray(value))
+            if(depth > 0 && isArrayValue(value))
                 flatten(target, value, depth - 1, null, null);
             else
                 target.push(value);
@@ -21592,7 +21704,9 @@
 
     // Array (§23.1.2)
 
-    install(Array, 'isArray', isArray);
+    install(Array, 'isArray', function(value /*:any*/) /*:boolean*/ {
+        return isArrayValue(value);
+    });
 
     install(Array, 'of', function() /*:Array*/ {
         var out = [];
@@ -21714,12 +21828,20 @@
             , name   = runtime.toKey(key)
             , text   = stringData(target);
 
+        if(proxyOf(target) != null)
+            return proxyGetOwnProperty(proxyOf(target), name) !== void null;
+
         return own(target, name) || (text != null && isCharIndex(text, name));
     });
 
     install(Object, 'getOwnPropertyNames', function(object /*:any*/) /*:Array*/ {
         var target = toObject(object, "Object.getOwnPropertyNames")
-            , out    = ownKeys(target);
+            , out;
+
+        if(proxyOf(target) != null)
+            return keysOfType(proxyOwnKeys(proxyOf(target)), false);
+
+        out = ownKeys(target);
 
         for(var key in target)
             if(own(target, key) && key.slice(0, HIDDEN.length) === HIDDEN && own(target, key.slice(HIDDEN.length)) && !isHiddenKey(key.slice(HIDDEN.length)))
@@ -21735,6 +21857,9 @@
         var target = toObject(object, "Object.getOwnPropertySymbols")
             , out    = [];
 
+        if(proxyOf(target) != null)
+            return keysOfType(proxyOwnKeys(proxyOf(target)), true);
+
         for(var key in target)
             if(own(target, key) && key.slice(0, 5) === '\x01sym\x01' && own(symbolsByKey, key))
                 out.push(symbolsByKey[key]);
@@ -21749,6 +21874,13 @@
             throw new TypeError("Object.defineProperty called on a non-object or a host object (CONTRACT.md D3)");
 
         name = runtime.toKey(key);
+
+        if(proxyOf(object) != null) {
+            if(!proxyDefine(proxyOf(object), name, toPropertyDescriptor(descriptor)))
+                throw new TypeError("'defineProperty' on proxy: trap returned falsish for property '" + name + "'");
+
+            return object;
+        }
 
         if(!(descriptor instanceof Object))
             throw new TypeError("Property description must be an object");
@@ -21798,7 +21930,13 @@
         var target = toObject(object, "Object.getOwnPropertyDescriptor")
             , name   = runtime.toKey(key)
             , text   = stringData(target)
-            , value;
+            , value, enumerable;
+
+        if(proxyOf(target) != null) {
+            value = proxyGetOwnProperty(proxyOf(target), name);
+
+            return value === void null ? void null : fromPropertyDescriptor(value);
+        }
 
         // A String object's characters and length are read-only (§10.4.3.5,
         // §10.4.3.4 StringCreate); its characters need not be properties.
@@ -21817,10 +21955,13 @@
         if(value instanceof ElementMarker)
             return { value: value.read(target), writable: true, enumerable: true, configurable: true };
 
-        if(value instanceof Accessor)
-            return { get: value.get == null ? void null : value.get, set: value.set == null ? void null : value.set, enumerable: isEnumerable(target, name), configurable: true };
+        // A Symbol-keyed property is enumerable unless defined otherwise.
+        enumerable = name.slice(0, 5) === '\x01sym\x01' ? isSymbolEnumerable(target, name) : isEnumerable(target, name);
 
-        return { value: value, writable: true, enumerable: isEnumerable(target, name), configurable: true };
+        if(value instanceof Accessor)
+            return { get: value.get == null ? void null : value.get, set: value.set == null ? void null : value.set, enumerable: enumerable, configurable: true };
+
+        return { value: value, writable: true, enumerable: enumerable, configurable: true };
     });
 
     install(Object, 'create', function(proto /*:any*/, properties /*:any*/) /*:object*/ {
@@ -21847,7 +21988,12 @@
 
     install(Object, 'getPrototypeOf', function(object /*:any*/) /*:any*/ {
         var target = toObject(object, "Object.getPrototypeOf")
-            , ctor   = target.constructor;
+            , ctor;
+
+        if(proxyOf(target) != null)
+            return proxyGetPrototypeOf(proxyOf(target));
+
+        ctor = target.constructor;
 
         if(own(target, PROTOTYPE_KEY))
             return target[PROTOTYPE_KEY];
@@ -21875,10 +22021,19 @@
         if(!(object instanceof Object) && typeof object !== 'function')
             return 0;
 
+        if(proxyOf(object) != null)
+            return proxyIntegrity(proxyOf(object));
+
         return own(object, INTEGRITY) ? object[INTEGRITY] : 0;
     }
 
     function setIntegrity(object /*:any*/, level /*:number*/) /*:any*/ {
+        if(proxyOf(object) != null) {
+            proxySetIntegrity(proxyOf(object), level);
+
+            return object;
+        }
+
         if(elementView(object) != null)
             typedArrayIntegrity(elementView(object), level);
 
@@ -21926,6 +22081,10 @@
         // An engine RegExp has [[RegExpMatcher]] (builtinTag "RegExp").
         if(this instanceof Object && own(this, '\x01bl\x01regex'))
             return '[object RegExp]';
+
+        // A proxy's builtinTag is Array for an array target, else Function or Object.
+        if(proxyOf(this) != null)
+            return isArrayValue(this) ? '[object Array]' : typeof this === 'function' ? '[object Function]' : '[object Object]';
 
         return nativeObjectToString.call(this);
     });
@@ -24373,7 +24532,7 @@
             , keys, element;
 
         if(isObject(value)) {
-            if(isArray(value)) {
+            if(isArrayValue(value)) {
                 keys = [];
 
                 for(var index = 0, length = lengthOf(value); index < length; ++index)
@@ -24495,7 +24654,7 @@
         if(type !== 'object')
             return void null;
 
-        return isArray(value) ? serializeJSONArray(state, value) : serializeJSONObject(state, value);
+        return isArrayValue(value) ? serializeJSONArray(state, value) : serializeJSONObject(state, value);
     }
 
     function enterJSON(state /*:object*/, value /*:object*/) /*:string*/ {
@@ -24561,7 +24720,7 @@
         // The replacer: a function, or a list of the keys to keep (§25.5.2 step 4).
         if(typeof replacer === 'function') {
             state.replacer = replacer;
-        } else if(isArray(replacer)) {
+        } else if(isArrayValue(replacer)) {
             state.keys = [];
 
             for(var index = 0, length = lengthOf(replacer); index < length; ++index) {
@@ -27209,6 +27368,10 @@
         if(!isObject(proto))
             throw new TypeError("Function has non-object prototype in instanceof check");
 
+        // A proxy on either side walks the prototypes through their traps.
+        if(proxyOf(this) != null || (value instanceof Object && value[PROXY_KEY] !== void null))
+            return proxyHasInstance(value, proto);
+
         return value instanceof this;
     });
 
@@ -28021,6 +28184,9 @@
             , list      = listFromArrayLike(args)
             , object, result;
 
+        if(proxyOf(target) != null && typeof newTarget === 'function')
+            return proxyConstruct(proxyOf(target), list, newTarget);
+
         if(typeof target !== 'function' || target[NOT_CONSTRUCTOR] === true || typeof newTarget !== 'function' || newTarget[NOT_CONSTRUCTOR] === true)
             throw new TypeError("Reflect.construct: not a constructor");
 
@@ -28038,6 +28204,9 @@
     install(ReflectObject, 'defineProperty', function(target, key, descriptor) {
         var name = runtime.toKey(key);
 
+        if(proxyOf(reflectTarget(target, 'defineProperty')) != null)
+            return proxyDefine(proxyOf(target), name, toPropertyDescriptor(descriptor));
+
         if(elementView(reflectTarget(target, 'defineProperty')) != null && elementIndexOf(name) !== null) {
             if(!(descriptor instanceof Object))
                 throw new TypeError("Property description must be an object");
@@ -28053,6 +28222,9 @@
     install(ReflectObject, 'deleteProperty', function(target, key) {
         var name = runtime.toKey(key);
 
+        if(proxyOf(reflectTarget(target, 'deleteProperty')) != null)
+            return proxyDelete(proxyOf(target), name);
+
         if(elementView(reflectTarget(target, 'deleteProperty')) != null && elementIndexOf(name) !== null)
             return !validIndex(elementView(target), elementIndexOf(name));
 
@@ -28060,36 +28232,61 @@
     });
 
     install(ReflectObject, 'get', function(target, key) {
-        var name  = runtime.toKey(key)
-            , value = reflectTarget(target, 'get')[name];
+        var name     = runtime.toKey(key)
+            , receiver = arguments.length > 2 ? arguments[2] : target
+            , value;
+
+        if(proxyOf(reflectTarget(target, 'get')) != null)
+            return proxyGet(proxyOf(target), name, receiver);
+
+        value = target[name];
 
         if(elementView(target) != null && elementIndexOf(name) !== null && !(value instanceof ElementMarker))
             return void null;
 
-        return value instanceof Accessor ? value.read(arguments.length > 2 ? arguments[2] : target) : value;
+        // An element is read from the typed array that holds it (§10.4.5.5).
+        if(value instanceof ElementMarker)
+            return value.read(target);
+
+        if(value === void null && target[PROXY_KEY] !== void null && !own(target, name))
+            return proxyGet(target[PROXY_KEY], name, receiver);
+
+        if(value === void null && stringData(target) != null)
+            return runtime.stringIndex(stringData(target), name);
+
+        return value instanceof Accessor ? value.read(receiver) : value;
     });
 
     install(ReflectObject, 'set', function(target, key, value) {
         var name     = runtime.toKey(key)
             , receiver = arguments.length > 3 ? arguments[3] : target
-            , current  = reflectTarget(target, 'set')[name];
+            , current, existing;
 
-        if(current instanceof ElementMarker) {
+        if(proxyOf(reflectTarget(target, 'set')) != null)
+            return proxySet(proxyOf(target), name, value, receiver);
+
+        current = target[name];
+
+        if(current instanceof ProxyKeyMarker || (current === void null && target[PROXY_KEY] !== void null && !own(target, name)))
+            return proxySet(target[PROXY_KEY], name, value, receiver);
+
+        if(current instanceof ElementMarker && receiver === target) {
             current.write(receiver, value, false);
 
             return true;
         }
 
         // An index that is not valid: the value is still converted on the
-        // typed array itself, and nothing is stored (§10.4.5.6).
-        if(elementView(target) != null && elementIndexOf(name) !== null) {
+        // typed array itself, and nothing is stored (§10.4.5.6). A valid one
+        // with another receiver is defined on the receiver, below.
+        if(elementView(target) != null && elementIndexOf(name) !== null && !(current instanceof ElementMarker)) {
             if(receiver === target)
                 elementView(target).type.convert(value);
 
             return true;
         }
 
-        if(current instanceof Accessor) {
+        if(current instanceof Accessor && !(current instanceof ElementMarker)) {
             if(current.set == null)
                 return false;
 
@@ -28100,6 +28297,20 @@
 
         if(!isObject(receiver))
             return false;
+
+        // A proxy receiver defines the property through its traps (§10.1.9.2
+        // OrdinarySetWithOwnDescriptor, step 2.c-e).
+        if(proxyOf(receiver) != null) {
+            existing = proxyGetOwnProperty(proxyOf(receiver), name);
+
+            if(existing === void null)
+                return proxyDefine(proxyOf(receiver), name, { value: value, writable: true, enumerable: true, configurable: true });
+
+            if(own(existing, 'get') || !existing.writable)
+                return false;
+
+            return proxyDefine(proxyOf(receiver), name, { value: value });
+        }
 
         receiver[name] = value;
 
@@ -28118,11 +28329,17 @@
         if(proto !== null && !isObject(proto))
             throw new TypeError("Reflect.setPrototypeOf: the prototype must be an object or null");
 
+        if(proxyOf(reflectTarget(target, 'setPrototypeOf')) != null)
+            return proxySetPrototypeOf(proxyOf(target), proto);
+
         return Object.getPrototypeOf(reflectTarget(target, 'setPrototypeOf')) === proto;
     });
 
     install(ReflectObject, 'has', function(target, key) {
         var name = runtime.toKey(key);
+
+        if(proxyOf(reflectTarget(target, 'has')) != null)
+            return proxyHas(proxyOf(target), name);
 
         if(elementView(reflectTarget(target, 'has')) != null && elementIndexOf(name) !== null)
             return validIndex(elementView(target), elementIndexOf(name));
@@ -28135,6 +28352,9 @@
     });
 
     install(ReflectObject, 'preventExtensions', function(target) {
+        if(proxyOf(reflectTarget(target, 'preventExtensions')) != null)
+            return proxyPreventExtensions(proxyOf(target));
+
         if(elementView(reflectTarget(target, 'preventExtensions')) != null && !elementView(target).fixedLength())
             return false;
 
@@ -28144,11 +28364,836 @@
     });
 
     install(ReflectObject, 'ownKeys', function(target) {
+        if(proxyOf(reflectTarget(target, 'ownKeys')) != null)
+            return proxyOwnKeys(proxyOf(target)).slice(0);
+
         return Object.getOwnPropertyNames(reflectTarget(target, 'ownKeys')).concat(Object.getOwnPropertySymbols(target));
     });
 
     install(ReflectObject, SymbolToStringTag.key, 'Reflect');
     install(global, 'Reflect', ReflectObject);
+
+    // -- Proxy (§10.5, §28.2) --
+    // A proxy is a shell: an object, or for a callable target a function, that
+    // holds nothing of its own but a hidden record of its target and handler
+    // (PROXY_KEY). A read or write that finds nothing on an object asks
+    // whether it is, or inherits, a proxy, in compiled code (R-PROP-6) and in
+    // the runtime, and the runtime's object operations call the handler's
+    // traps. The names the shell would inherit from Object.prototype are
+    // markers on its prototype that reach the traps too, except toString and
+    // valueOf, which forward to them, so that JScript's own conversions work
+    // (CONTRACT.md D34).
+
+    function ProxyRecord(target /*:object*/, handler /*:object*/, shell /*:object*/) {
+        this.target  = target;
+        this.handler = handler;
+        this.shell   = shell;
+    }
+
+    /*
+     * proxyOf
+     * The record of a value that is itself a proxy, or null.
+     */
+    function proxyOf(value /*:any*/) /*:?ProxyRecord*/ {
+        return value instanceof Object && own(value, PROXY_KEY) ? value[PROXY_KEY] : null;
+    }
+
+    /*
+     * proxyTrap
+     * The handler's trap (GetMethod, §7.3.10), or null when it has none; a
+     * revoked proxy throws (§10.5.1 steps 1-3 and the others).
+     */
+    function proxyTrap(record /*:ProxyRecord*/, name /*:string*/) /*:?function*/ {
+        var trap;
+
+        if(record.handler === null)
+            throw new TypeError("Cannot perform '" + name + "' on a proxy that has been revoked");
+
+        trap = layerGet(record.handler, name);
+
+        return trap == null ? null : callable(trap, "The proxy handler's " + name + " trap");
+    }
+
+    /*
+     * hasTraps
+     * Whether a handler has any of these traps; a revoked proxy counts as
+     * having them, so that the trap path throws.
+     */
+    function hasTraps(record /*:ProxyRecord*/, names /*:Array*/) /*:boolean*/ {
+        if(record.handler === null)
+            return true;
+
+        for(var index = 0; index < names.length; ++index)
+            if(layerGet(record.handler, names[index]) != null)
+                return true;
+
+        return false;
+    }
+
+    /*
+     * keyValue
+     * A property key as user code sees it: the Symbol for an internal key.
+     */
+    function keyValue(name /*:string*/) /*:any*/ {
+        return own(symbolsByKey, name) ? symbolsByKey[name] : name;
+    }
+
+    /*
+     * toPropertyDescriptor / fromPropertyDescriptor / completeDescriptor
+     * ToPropertyDescriptor (§6.2.6.5): an object's descriptor fields, read in
+     * the spec's order, as a plain object holding only those present;
+     * FromPropertyDescriptor (§6.2.6.4) a fresh copy of one, its fields in that
+     * function's order; and CompletePropertyDescriptor (§6.2.6.6), the
+     * defaults filled in.
+     */
+    var DESCRIPTOR_FIELDS = ['enumerable', 'configurable', 'value', 'writable', 'get', 'set']
+        , DESCRIPTOR_ORDER  = ['value', 'writable', 'get', 'set', 'enumerable', 'configurable'];
+
+    function toPropertyDescriptor(object /*:any*/) /*:object*/ {
+        var out = {}
+            , name;
+
+        if(!isObject(object))
+            throw new TypeError("Property description must be an object");
+
+        for(var index = 0; index < DESCRIPTOR_FIELDS.length; ++index) {
+            name = DESCRIPTOR_FIELDS[index];
+
+            if(hasProperty(object, name))
+                out[name] = index < 2 || name === 'writable' ? !!layerGet(object, name) : layerGet(object, name);
+        }
+
+        if((own(out, 'get') && out.get !== void null && typeof out.get !== 'function') || (own(out, 'set') && out.set !== void null && typeof out.set !== 'function'))
+            throw new TypeError("A getter or setter must be a function");
+
+        if((own(out, 'get') || own(out, 'set')) && (own(out, 'value') || own(out, 'writable')))
+            throw new TypeError("A property cannot be both an accessor and have a value");
+
+        return out;
+    }
+
+    function fromPropertyDescriptor(descriptor /*:object*/) /*:object*/ {
+        var out = {};
+
+        for(var index = 0; index < DESCRIPTOR_ORDER.length; ++index)
+            if(own(descriptor, DESCRIPTOR_ORDER[index]))
+                out[DESCRIPTOR_ORDER[index]] = descriptor[DESCRIPTOR_ORDER[index]];
+
+        return out;
+    }
+
+    function completeDescriptor(descriptor /*:object*/) /*:object*/ {
+        var out = fromPropertyDescriptor(descriptor);
+
+        if(own(out, 'get') || own(out, 'set')) {
+            out.get = own(out, 'get') ? out.get : void null;
+            out.set = own(out, 'set') ? out.set : void null;
+        } else {
+            out.value    = own(out, 'value') ? out.value : void null;
+            out.writable = own(out, 'writable') ? out.writable : false;
+        }
+
+        out.enumerable   = own(out, 'enumerable') ? out.enumerable : false;
+        out.configurable = own(out, 'configurable') ? out.configurable : false;
+
+        return out;
+    }
+
+    /*
+     * isCompatibleDescriptor
+     * IsCompatiblePropertyDescriptor (§10.1.6.2): whether `descriptor` could be
+     * applied over `current` (ValidateAndApplyPropertyDescriptor, §10.1.6.3,
+     * without applying it).
+     */
+    function isCompatibleDescriptor(extensible /*:boolean*/, descriptor /*:object*/, current /*:?object*/) /*:boolean*/ {
+        var accessor = own(descriptor, 'get') || own(descriptor, 'set')
+            , data     = own(descriptor, 'value') || own(descriptor, 'writable');
+
+        if(current === void null)
+            return extensible;
+
+        if(current.configurable)
+            return true;
+
+        if(descriptor.configurable === true || (own(descriptor, 'enumerable') && descriptor.enumerable !== current.enumerable))
+            return false;
+
+        if((accessor || data) && accessor !== own(current, 'get'))
+            return false;
+
+        if(own(current, 'get'))
+            return !(own(descriptor, 'get') && descriptor.get !== current.get) && !(own(descriptor, 'set') && descriptor.set !== current.set);
+
+        return current.writable || (descriptor.writable !== true && !(own(descriptor, 'value') && !sameValue(descriptor.value, current.value)));
+    }
+
+    /*
+     * targetDescriptor
+     * The target's own descriptor that an invariant check compares a trap's
+     * result with (target.[[GetOwnProperty]]), as a complete one or undefined.
+     */
+    function targetDescriptor(record /*:ProxyRecord*/, name /*:string*/) /*:?object*/ {
+        var descriptor = proxyOf(record.target) != null ? proxyGetOwnProperty(proxyOf(record.target), name) : Object.getOwnPropertyDescriptor(record.target, keyValue(name));
+
+        return descriptor === void null ? void null : completeDescriptor(descriptor);
+    }
+
+    // The internal methods of a proxy (§10.5.1-13). Each calls its trap with
+    // the target, or, with no trap, does the same operation on the target;
+    // then checks the trap's result against the target (the invariants).
+
+    function proxyGetPrototypeOf(record /*:ProxyRecord*/) /*:?object*/ {
+        var trap = proxyTrap(record, 'getPrototypeOf')
+            , proto;
+
+        if(trap == null)
+            return Object.getPrototypeOf(record.target);
+
+        proto = trap.call(record.handler, record.target);
+
+        if(proto !== null && !isObject(proto))
+            throw new TypeError("'getPrototypeOf' on proxy: trap returned neither object nor null");
+
+        if(!Object.isExtensible(record.target) && proto !== Object.getPrototypeOf(record.target))
+            throw new TypeError("'getPrototypeOf' on proxy: proxy target is non-extensible but the trap did not return its actual prototype");
+
+        return proto;
+    }
+
+    function proxySetPrototypeOf(record /*:ProxyRecord*/, proto /*:?object*/) /*:boolean*/ {
+        var trap = proxyTrap(record, 'setPrototypeOf');
+
+        if(trap == null)
+            return ReflectObject.setPrototypeOf(record.target, proto);
+
+        if(!trap.call(record.handler, record.target, proto))
+            return false;
+
+        if(!Object.isExtensible(record.target) && proto !== Object.getPrototypeOf(record.target))
+            throw new TypeError("'setPrototypeOf' on proxy: trap returned truish for setting a new prototype on the non-extensible proxy target");
+
+        return true;
+    }
+
+    function proxyIsExtensible(record /*:ProxyRecord*/) /*:boolean*/ {
+        var trap = proxyTrap(record, 'isExtensible')
+            , result;
+
+        if(trap == null)
+            return Object.isExtensible(record.target);
+
+        result = !!trap.call(record.handler, record.target);
+
+        if(result !== Object.isExtensible(record.target))
+            throw new TypeError("'isExtensible' on proxy: trap result does not reflect extensibility of proxy target");
+
+        return result;
+    }
+
+    function proxyPreventExtensions(record /*:ProxyRecord*/) /*:boolean*/ {
+        var trap = proxyTrap(record, 'preventExtensions')
+            , result;
+
+        if(trap == null)
+            return ReflectObject.preventExtensions(record.target);
+
+        result = !!trap.call(record.handler, record.target);
+
+        if(result && Object.isExtensible(record.target))
+            throw new TypeError("'preventExtensions' on proxy: trap returned truish but the proxy target is extensible");
+
+        return result;
+    }
+
+    function proxyGetOwnProperty(record /*:ProxyRecord*/, name /*:string*/) /*:?object*/ {
+        var trap = proxyTrap(record, 'getOwnPropertyDescriptor')
+            , result, current;
+
+        if(trap == null)
+            return Object.getOwnPropertyDescriptor(record.target, keyValue(name));
+
+        result = trap.call(record.handler, record.target, keyValue(name));
+
+        if(result !== void null && !isObject(result))
+            throw new TypeError("'getOwnPropertyDescriptor' on proxy: trap returned neither object nor undefined for property '" + name + "'");
+
+        current = targetDescriptor(record, name);
+
+        if(result === void null) {
+            if(current !== void null && (!current.configurable || !Object.isExtensible(record.target)))
+                throw new TypeError("'getOwnPropertyDescriptor' on proxy: trap returned undefined for property '" + name + "' which exists in the proxy target");
+
+            return void null;
+        }
+
+        result = completeDescriptor(toPropertyDescriptor(result));
+
+        if(!isCompatibleDescriptor(Object.isExtensible(record.target), result, current))
+            throw new TypeError("'getOwnPropertyDescriptor' on proxy: trap returned a descriptor incompatible with the proxy target for property '" + name + "'");
+
+        if(!result.configurable && (current === void null || current.configurable || (own(result, 'writable') && !result.writable && current.writable)))
+            throw new TypeError("'getOwnPropertyDescriptor' on proxy: trap reported non-configurability for property '" + name + "' which is configurable or writable in the proxy target");
+
+        return result;
+    }
+
+    function proxyDefine(record /*:ProxyRecord*/, name /*:string*/, descriptor /*:object*/) /*:boolean*/ {
+        var trap = proxyTrap(record, 'defineProperty');
+
+        var current, extensible;
+
+        if(trap == null)
+            return ReflectObject.defineProperty(record.target, keyValue(name), fromPropertyDescriptor(descriptor));
+
+        if(!trap.call(record.handler, record.target, keyValue(name), fromPropertyDescriptor(descriptor)))
+            return false;
+
+        current    = targetDescriptor(record, name);
+        extensible = Object.isExtensible(record.target);
+
+        if(current === void null ? !extensible || descriptor.configurable === false
+            : !isCompatibleDescriptor(extensible, descriptor, current) || (descriptor.configurable === false && current.configurable) || (own(current, 'writable') && !current.configurable && current.writable && descriptor.writable === false))
+            throw new TypeError("'defineProperty' on proxy: trap returned truish for a definition incompatible with the proxy target for property '" + name + "'");
+
+        return true;
+    }
+
+    function proxyHas(record /*:ProxyRecord*/, name /*:string*/) /*:boolean*/ {
+        var trap = proxyTrap(record, 'has')
+            , current;
+
+        if(trap == null)
+            return hasProperty(record.target, name);
+
+        if(trap.call(record.handler, record.target, keyValue(name)))
+            return true;
+
+        current = targetDescriptor(record, name);
+
+        if(current !== void null && (!current.configurable || !Object.isExtensible(record.target)))
+            throw new TypeError("'has' on proxy: trap returned falsish for property '" + name + "' which exists in the proxy target");
+
+        return false;
+    }
+
+    function proxyGet(record /*:ProxyRecord*/, name /*:string*/, receiver /*:any*/) /*:any*/ {
+        var trap = proxyTrap(record, 'get')
+            , result, current;
+
+        if(trap == null)
+            return ReflectObject.get(record.target, keyValue(name), receiver);
+
+        result  = trap.call(record.handler, record.target, keyValue(name), receiver);
+        current = targetDescriptor(record, name);
+
+        if(current !== void null && !current.configurable && (own(current, 'value') ? !current.writable && !sameValue(result, current.value) : current.get === void null && result !== void null))
+            throw new TypeError("'get' on proxy: property '" + name + "' is a read-only and non-configurable property on the proxy target, but the trap did not return its actual value");
+
+        return result;
+    }
+
+    function proxySet(record /*:ProxyRecord*/, name /*:string*/, value /*:any*/, receiver /*:any*/) /*:boolean*/ {
+        var trap = proxyTrap(record, 'set')
+            , current;
+
+        if(trap == null)
+            return ReflectObject.set(record.target, keyValue(name), value, receiver);
+
+        if(!trap.call(record.handler, record.target, keyValue(name), value, receiver))
+            return false;
+
+        current = targetDescriptor(record, name);
+
+        if(current !== void null && !current.configurable && (own(current, 'value') ? !current.writable && !sameValue(value, current.value) : current.set === void null))
+            throw new TypeError("'set' on proxy: trap returned truish for property '" + name + "' which exists in the proxy target as a non-configurable and non-writable property");
+
+        return true;
+    }
+
+    function proxyDelete(record /*:ProxyRecord*/, name /*:string*/) /*:boolean*/ {
+        var trap = proxyTrap(record, 'deleteProperty')
+            , current;
+
+        if(trap == null)
+            return ReflectObject.deleteProperty(record.target, keyValue(name));
+
+        if(!trap.call(record.handler, record.target, keyValue(name)))
+            return false;
+
+        current = targetDescriptor(record, name);
+
+        if(current !== void null && (!current.configurable || !Object.isExtensible(record.target)))
+            throw new TypeError("'deleteProperty' on proxy: trap returned truish for property '" + name + "' which is non-configurable in the proxy target, or the target is non-extensible");
+
+        return true;
+    }
+
+    /*
+     * proxyOwnKeys
+     * [[OwnPropertyKeys]] (§10.5.11): the trap's list, which may hold only
+     * Strings and Symbols, each once.
+     */
+    function proxyOwnKeys(record /*:ProxyRecord*/) /*:Array*/ {
+        var trap = proxyTrap(record, 'ownKeys')
+            , seen = {}
+            , list, key, extensible, targetKeys, descriptor;
+
+        if(trap == null)
+            return ReflectObject.ownKeys(record.target);
+
+        list = trap.call(record.handler, record.target);
+
+        if(!isObject(list))
+            throw new TypeError("CreateListFromArrayLike called on non-object");
+
+        list = listFromArrayLike(list);
+
+        for(var index = 0; index < list.length; ++index) {
+            if(typeof list[index] !== 'string' && !(list[index] instanceof SymbolValue))
+                throw new TypeError("'ownKeys' on proxy: trap returned an element that is neither a string nor a symbol");
+
+            key = '$' + runtime.toKey(list[index]);
+
+            if(own(seen, key))
+                throw new TypeError("'ownKeys' on proxy: trap returned duplicate entries");
+
+            seen[key] = true;
+        }
+
+        extensible = Object.isExtensible(record.target);
+        targetKeys = proxyOf(record.target) != null ? proxyOwnKeys(proxyOf(record.target)) : ReflectObject.ownKeys(record.target);
+
+        for(index = 0; index < targetKeys.length; ++index) {
+            key        = runtime.toKey(targetKeys[index]);
+            descriptor = targetDescriptor(record, key);
+
+            if(descriptor !== void null && (!descriptor.configurable || !extensible) && !own(seen, '$' + key))
+                throw new TypeError("'ownKeys' on proxy: trap result did not include '" + key + "'");
+
+            delete seen['$' + key];
+        }
+
+        if(!extensible)
+            for(key in seen)
+                if(own(seen, key))
+                    throw new TypeError("'ownKeys' on proxy: trap returned extra keys but proxy target is non-extensible");
+
+        return list;
+    }
+
+    function proxyCall(record /*:ProxyRecord*/, self /*:any*/, args /*:Array*/) /*:any*/ {
+        var trap = proxyTrap(record, 'apply');
+
+        return trap == null ? functionApply.call(record.target, self, args) : trap.call(record.handler, record.target, self, args);
+    }
+
+    function proxyConstruct(record /*:ProxyRecord*/, args /*:Array*/, newTarget /*:function*/) /*:object*/ {
+        var trap = proxyTrap(record, 'construct')
+            , result;
+
+        if(record.target[NOT_CONSTRUCTOR] === true)
+            throw new TypeError("Proxy target is not a constructor");
+
+        if(trap == null)
+            return ReflectObject.construct(record.target, args, newTarget);
+
+        result = trap.call(record.handler, record.target, args, newTarget);
+
+        if(!isObject(result))
+            throw new TypeError("'construct' on proxy: trap returned non-object");
+
+        return result;
+    }
+
+    // Operations the runtime does on any object, which reach a proxy's traps.
+
+    /*
+     * hasProperty
+     * HasProperty (§7.3.12): on a proxy its has trap; on an object that
+     * inherits a proxy, its own keys first, then the proxy's.
+     */
+    function hasProperty(object /*:any*/, name /*:string*/) /*:boolean*/ {
+        var record = proxyOf(object);
+
+        if(record != null)
+            return proxyHas(record, name);
+
+        if(name in object)
+            return true;
+
+        return object instanceof Object && object[PROXY_KEY] !== void null && proxyHas(object[PROXY_KEY], name);
+    }
+
+    /*
+     * proxyEnumerableKeys / proxyIntegrity / proxySetIntegrity
+     * A proxy's own enumerable String keys (EnumerableOwnProperties, §7.3.23),
+     * its integrity level as integrity() counts them (TestIntegrityLevel,
+     * §7.3.16), and SetIntegrityLevel (§7.3.15) through its traps.
+     */
+    function proxyEnumerableKeys(record /*:ProxyRecord*/) /*:Array*/ {
+        var keys = proxyOwnKeys(record)
+            , out  = []
+            , descriptor;
+
+        for(var index = 0; index < keys.length; ++index) {
+            if(typeof keys[index] !== 'string')
+                continue;
+
+            descriptor = proxyGetOwnProperty(record, keys[index]);
+
+            if(descriptor !== void null && descriptor.enumerable)
+                out.push(keys[index]);
+        }
+
+        return out;
+    }
+
+    function proxyIntegrity(record /*:ProxyRecord*/) /*:number*/ {
+        var keys, level = 3, descriptor;
+
+        // With none of the traps the test calls, it is the target's level, which
+        // the runtime records whole (CONTRACT.md D27).
+        if(!hasTraps(record, ['isExtensible', 'ownKeys', 'getOwnPropertyDescriptor']))
+            return integrity(record.target);
+
+        if(proxyIsExtensible(record))
+            return 0;
+
+        keys = proxyOwnKeys(record);
+
+        for(var index = 0; index < keys.length; ++index) {
+            descriptor = proxyGetOwnProperty(record, runtime.toKey(keys[index]));
+
+            if(descriptor === void null)
+                continue;
+
+            if(descriptor.configurable)
+                return 1;
+
+            if(own(descriptor, 'writable') && descriptor.writable)
+                level = 2;
+        }
+
+        return level;
+    }
+
+    function proxySetIntegrity(record /*:ProxyRecord*/, level /*:number*/) /*:void*/ {
+        var keys, name, descriptor;
+
+        // With none of the traps it calls, SetIntegrityLevel on the proxy is the
+        // same as on its target, where the runtime can record the level.
+        if(!hasTraps(record, ['preventExtensions', 'ownKeys', 'getOwnPropertyDescriptor', 'defineProperty'])) {
+            setIntegrity(record.target, level);
+
+            return;
+        }
+
+        if(!proxyPreventExtensions(record))
+            throw new TypeError("'preventExtensions' on proxy: trap returned falsish");
+
+        if(level < 2)
+            return;
+
+        keys = proxyOwnKeys(record);
+
+        for(var index = 0; index < keys.length; ++index) {
+            name       = runtime.toKey(keys[index]);
+            descriptor = level === 3 ? proxyGetOwnProperty(record, name) : null;
+
+            if(level === 3 && descriptor === void null)
+                continue;
+
+            if(!proxyDefine(record, name, descriptor != null && own(descriptor, 'value') ? { configurable: false, writable: false } : { configurable: false }))
+                throw new TypeError("'defineProperty' on proxy: trap returned falsish for property '" + name + "'");
+        }
+    }
+
+    /*
+     * isArrayValue
+     * IsArray (§7.2.2): a proxy is an array when its target is.
+     */
+    function isArrayValue(value /*:any*/) /*:boolean*/ {
+        var record = proxyOf(value);
+
+        if(record == null)
+            return isArray(value);
+
+        if(record.handler === null)
+            throw new TypeError("Cannot perform 'IsArray' on a proxy that has been revoked");
+
+        return isArrayValue(record.target);
+    }
+
+    /*
+     * proxyHasInstance
+     * OrdinaryHasInstance's walk (§7.3.21 steps 4-6) when a proxy is on the
+     * way: each proxy answers through its getPrototypeOf trap, and an ordinary
+     * object through JScript's own prototype chain, which may lead to a proxy.
+     */
+    var nativeIsPrototypeOf = Object.prototype.isPrototypeOf;
+
+    function proxyHasInstance(value /*:any*/, proto /*:object*/) /*:boolean*/ {
+        var record;
+
+        while(isObject(value)) {
+            record = proxyOf(value);
+
+            if(record != null) {
+                value = proxyGetPrototypeOf(record);
+
+                if(value === proto)
+                    return true;
+
+                continue;
+            }
+
+            if(value instanceof Object && nativeIsPrototypeOf.call(proto, value))
+                return true;
+
+            if(!(value instanceof Object) || value[PROXY_KEY] === void null)
+                return false;
+
+            value = value[PROXY_KEY].shell;
+
+            if(value === proto)
+                return true;
+        }
+
+        return false;
+    }
+
+    /*
+     * ProxyKeyMarker
+     * The marker a proxy's shell inherits for a name it would otherwise take
+     * from Object.prototype: reading or writing it through the property layer
+     * reaches the traps of the proxy it is read on.
+     */
+    function ProxyKeyMarker(name /*:string*/) {
+        this.name = name;
+    }
+
+    ProxyKeyMarker.prototype = new Accessor(null, null, false);
+
+    ProxyKeyMarker.prototype.read = function(receiver /*:any*/) /*:any*/ {
+        var record = receiver instanceof Object ? receiver[PROXY_KEY] : null;
+
+        return record != null ? proxyGet(record, this.name, receiver) : void null;
+    };
+
+    ProxyKeyMarker.prototype.write = function(receiver /*:any*/, value /*:any*/, strict /*:boolean*/) /*:any*/ {
+        var record = receiver instanceof Object ? receiver[PROXY_KEY] : null;
+
+        if(record != null && !proxySet(record, this.name, value, receiver) && strict)
+            throw new TypeError("'set' on proxy: trap returned falsish for property '" + this.name + "'");
+
+        return value;
+    };
+
+    /*
+     * ProxyShell
+     * The shell of an object proxy. Its prototype holds the markers, and
+     * toString and valueOf, which forward to the get trap and call what it
+     * gives, so JScript's own conversion of a proxy reaches the handler.
+     */
+    function ProxyShell() {}
+
+    ProxyShell.prototype = {};
+
+    function proxyForward(self /*:any*/, name /*:string*/, args /*:object*/) /*:any*/ {
+        var record = self instanceof Object ? self[PROXY_KEY] : null;
+
+        if(record == null)
+            throw new TypeError("Object.prototype." + name + " called on an incompatible receiver");
+
+        return functionApply.call(callable(proxyGet(record, name, self), name), self, args);
+    }
+
+    ProxyShell.prototype.toString = function() /*:any*/ {
+        return proxyForward(this, 'toString', arguments);
+    };
+
+    ProxyShell.prototype.valueOf = function() /*:any*/ {
+        return proxyForward(this, 'valueOf', arguments);
+    };
+
+    /*
+     * refreshShellMarkers
+     * Gives the shell prototype a marker for every name Object.prototype has
+     * now: its own built-in names, and any a program has added since.
+     */
+    var SHELL_NAMES = ['constructor', 'hasOwnProperty', 'isPrototypeOf', 'propertyIsEnumerable', 'toLocaleString'];
+
+    function refreshShellMarkers() /*:void*/ {
+        var shellPrototype = ProxyShell.prototype;
+
+        function mark(name) {
+            if(!own(shellPrototype, name)) {
+                shellPrototype[name] = new ProxyKeyMarker(name);
+                hide(shellPrototype, name);
+            }
+        }
+
+        for(var index = 0; index < SHELL_NAMES.length; ++index)
+            mark(SHELL_NAMES[index]);
+
+        mark(SymbolToPrimitive.key);
+        mark(SymbolToStringTag.key);
+
+        for(var key in Object.prototype)
+            if(own(Object.prototype, key) && key.slice(0, HIDDEN.length) !== HIDDEN)
+                mark(key);
+    }
+
+    /*
+     * proxyCreate
+     * ProxyCreate (§10.5.14). A callable target gets a function shell, whose
+     * `length` is the target's when the proxy is made; calling it runs the
+     * apply trap, and `new` (a fresh instance, D20) the construct trap. Its
+     * `prototype` and `name` are markers.
+     */
+    function proxyCreate(target /*:any*/, handler /*:any*/) /*:object*/ {
+        var record, shell;
+
+        if(!isObject(target) || !isObject(handler))
+            throw new TypeError("Cannot create proxy with a non-object as target or handler");
+
+        refreshShellMarkers();
+
+        if(typeof target === 'function') {
+            shell = makeArity(typeof target.length === 'number' ? target.length : 0, function() {
+                var list = [];
+
+                for(var index = 0; index < arguments.length; ++index)
+                    list.push(arguments[index]);
+
+                if(this instanceof Object && this instanceof shell)
+                    return proxyConstruct(record, list, shell);
+
+                return proxyCall(record, this === global ? void null : this, list);
+            });
+
+            shell.prototype = new ProxyKeyMarker('prototype');
+            shell.name = new ProxyKeyMarker('name');
+            hide(shell, 'name');
+        } else {
+            shell = new ProxyShell();
+        }
+
+        record = new ProxyRecord(target, handler, shell);
+        shell[PROXY_KEY] = record;
+        hide(shell, PROXY_KEY);
+
+        return shell;
+    }
+
+    /*
+     * ProxyFunction
+     * The global Proxy (§28.2.1), a constructor only. It has no `prototype`
+     * (§28.2.2): the property reads as undefined, and serves only to tell
+     * `new` from a call.
+     */
+    var ProxyFunction = function(target /*:any*/, handler /*:any*/) /*:object*/ {
+        if(!(this instanceof ProxyFunction))
+            throw new TypeError("Constructor Proxy requires 'new'");
+
+        return proxyCreate(target, handler);
+    };
+
+    ProxyFunction.prototype = new Accessor(function() { return void null; }, null, false);
+    install(global, 'Proxy', ProxyFunction);
+
+    install(ProxyFunction, 'revocable', function(target /*:any*/, handler /*:any*/) /*:object*/ {
+        var proxy  = proxyCreate(target, handler)
+            , record = proxy[PROXY_KEY];
+
+        return {
+            proxy: proxy
+            , revoke: runtime.named(function() {
+                record.target  = null;
+                record.handler = null;
+            }, '', null)
+        };
+    });
+
+    /*
+     * runtime.proxyRead / proxyWrite / proxyHas / proxyDelete
+     * R-PROP-6: what a compiled read, write, `in` or `delete` does when its
+     * object is, or inherits, a proxy and holds nothing of its own under the
+     * key: the proxy's get, set, has or deleteProperty trap, with the object as
+     * the receiver.
+     */
+    runtime.proxyRead = function(object /*:object*/, key /*:any*/) /*:any*/ {
+        var name = runtime.toKey(key);
+
+        return own(object, name) && proxyOf(object) == null ? void null : proxyGet(object[PROXY_KEY], name, object);
+    };
+
+    runtime.proxyWrite = function(object /*:object*/, key /*:any*/, value /*:any*/, strict /*:boolean*/) /*:any*/ {
+        var name = runtime.toKey(key);
+
+        if(own(object, name) && proxyOf(object) == null) {
+            object[name] = value;
+
+            return value;
+        }
+
+        if(!proxySet(object[PROXY_KEY], name, value, object) && strict)
+            throw new TypeError("'set' on proxy: trap returned falsish for property '" + name + "'");
+
+        return value;
+    };
+
+    runtime.proxyHas = function(object /*:object*/, key /*:any*/) /*:boolean*/ {
+        return hasProperty(object, runtime.toKey(key));
+    };
+
+    runtime.proxyDelete = function(object /*:object*/, key /*:any*/, strict /*:boolean*/) /*:boolean*/ {
+        return deleteProperty(object, runtime.toKey(key), strict);
+    };
+
+    /*
+     * keysOfType / proxyForInKeys
+     * A key list's Strings or its Symbols, in order; and the keys for-in visits
+     * on a proxy (EnumerateObjectProperties, §14.7.5.9): its own enumerable
+     * Strings, then its prototype's, less any name it holds itself.
+     */
+    function keysOfType(list /*:Array*/, symbols /*:boolean*/) /*:Array*/ {
+        var out = [];
+
+        for(var index = 0; index < list.length; ++index)
+            if((list[index] instanceof SymbolValue) === symbols)
+                out.push(list[index]);
+
+        return out;
+    }
+
+    function proxyForInKeys(record /*:ProxyRecord*/) /*:Array*/ {
+        var all  = keysOfType(proxyOwnKeys(record), false)
+            , keys = []
+            , seen = {}
+            , proto, inherited, descriptor;
+
+        for(var index = 0; index < all.length; ++index)
+            seen['$' + all[index]] = true;
+
+        proto = proxyGetPrototypeOf(record);
+        inherited = proto == null ? [] : runtime.forInKeys(proto);
+
+        for(index = 0; index < all.length; ++index) {
+            descriptor = proxyGetOwnProperty(record, all[index]);
+
+            if(descriptor !== void null && descriptor.enumerable)
+                keys.push(all[index]);
+        }
+
+        for(index = 0; index < inherited.length; ++index)
+            if(!own(seen, '$' + inherited[index])) {
+                seen['$' + inherited[index]] = true;
+                keys.push(inherited[index]);
+            }
+
+        return keys;
+    }
 
     // JScript's legacy RegExp statics (RegExp.$1 … $9, lastMatch, input and
     // the rest) belong to its own RegExp, which the global no longer is; they
