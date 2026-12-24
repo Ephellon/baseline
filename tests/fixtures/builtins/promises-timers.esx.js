@@ -45,7 +45,12 @@ async function main() {
         log(error instanceof AggregateError, error.errors.length);
     }
 
-    log(await Promise.race([new Promise((done) => setTimeout(done, 20, 'late')), new Promise((done) => setTimeout(done, 5, 'early'))]), await Promise.race([3, Promise.resolve(4)]));
+    // The late timer starts only once the early one has fired: two pending
+    // timers can fire out of order in Node when its loop stalls past both.
+    const early = new Promise((done) => setTimeout(done, 5, 'early'))
+        , late  = early.then(() => new Promise((done) => setTimeout(done, 0, 'late')));
+
+    log(await Promise.race([late, early]), await Promise.race([3, Promise.resolve(4)]));
     log(await Promise.race([Promise.reject('first'), Promise.resolve('second')]).catch((value) => 'rejected ' + value));
 
     // setInterval repeats with its arguments until cleared; either clear

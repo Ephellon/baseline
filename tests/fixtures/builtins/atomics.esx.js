@@ -38,16 +38,31 @@ const woken = Atomics.waitAsync(shared, 0, 0)
     , timed = Atomics.waitAsync(shared, 1, 0, 5);
 
 log(woken.async, typeof woken.value.then, Atomics.notify(shared, 0, 1), Atomics.notify(shared, 0), Atomics.notify(shared, 0));
-woken.value.then((value) => log('first', value));
-alsoWoken.value.then((value) => log('second', value));
-timed.value.then((value) => {
-    log('timed', value);
-    log('other still waiting', Atomics.notify(shared, 1));
-    other.value.then((later) => log('other', later));
-});
 
-// A waitAsync timeout does not keep Node's event loop alive; this timer does.
-setTimeout(() => log('end'), 30);
+// A waitAsync timeout does not keep Node's event loop alive; this interval
+// does, until the last waiter settles. Each result is logged after the one
+// before it, since Node settles notified waiters in tasks of their own, whose
+// order beside its timers depends on the machine's load.
+const alive = setInterval(() => {}, 5);
+
+woken.value
+    .then((value) => {
+        log('first', value);
+        return alsoWoken.value;
+    })
+    .then((value) => {
+        log('second', value);
+        return timed.value;
+    })
+    .then((value) => {
+        log('timed', value);
+        log('other still waiting', Atomics.notify(shared, 1));
+        return other.value;
+    })
+    .then((value) => {
+        log('other', value);
+        clearInterval(alive);
+    });
 
 const errors = [];
 

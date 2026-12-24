@@ -36,6 +36,7 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 - **Log values, not objects with accessors or Symbol keys.** `describe` runs as native JScript, so it would see the property layer's markers (`CONTRACT.md` D1). Log `String(big)` for BigInts and `typeof s` for Symbols.
 - Use only the language and the globals `log`, `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval` and `queueMicrotask` — nothing from Node or WSH.
 - Choose values that **distinguish** the right answer from the likely wrong ones. For example, `a + b ?? c` needs `b = null`, or both groupings print the same thing.
+- **Never let output order depend on two pending timers**, or on a timer beside a notified `Atomics.waitAsync`. When its loop stalls past both, Node may settle them in either order, so the reference changes with the machine's load. Start the later one from the earlier one's callback, or log each result after the one before it.
 - For syntax no engine runs (the pipe, radix-36 literals), add `NAME.ref.js`: the same program in standard JS, with each step written out by hand.
 - Directives on the first lines:
   - `// @expect-error SyntaxError` — compiling must throw that error (the program is never run);
