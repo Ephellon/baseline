@@ -1,0 +1,10 @@
+# Older builds, their results, and reference copies kept for the maintainer
+/backup/
+
+# Workspace notes
+*.schema
+
+# What compile.js writes, and test runs' outputs
+dist/
+tests/console/actual/
+tests/actual/

@@ -1,0 +1,18 @@
+"#WScript { Version: \"<version>\", ScriptName: \"<script>\" }"
+"#WshShell { CurrentDirectory: \"<cwd>\" }"
+"#WshNetwork { \"<network>\" }"
+"#FileSystemObject"
+"#File { \"<here>\\\\<script>\", <size>, [<attributes>] }"
+"#Folder { \"<here>\", [<attributes>] }"
+"{ file: #File { \"<here>\\\\<script>\", <size>, [<attributes>] } }"
+"#Drive { \"C:\", <label> }"
+"#TextStream { Line: <n>, Column: <n> }"
+"#Dictionary(2) { \"one\" => 1, \"two\" => Array(1) [2] }"
+"{ in: #Dictionary(2) }"
+"#Collection { Count: <n> }"
+"Error: File not found (HRESULT 0x800A0035: CONTROL #53, failure)"
+"Array(1) [[Error: File not found (HRESULT 0x800A0035: CONTROL #53, failure)]]"
+"HRESULT 0x800A0035: CONTROL #53, failure" "|" "HRESULT 0x80070002: WIN32 #2, failure" "|" "HRESULT 0x10000000: NULL #0, NTSTATUS" "|" "HRESULT 0xA0000001: NULL #1, failure, customer"
+"0 B" "1023 B" "1 KiB" "1.5 KiB" "5 MiB"
+"date" true
+@@done

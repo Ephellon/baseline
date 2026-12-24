@@ -3,10 +3,12 @@
 ## Running
 
 ```
-node tests/run.js                                        # the new baseline.js, both modes
-node tests/run.js --baseline=baseline.2026-11-26.js --modes=compiled --preload=A;B;C
-node tests/run.js --filter=regressions/ --jobs=6
+node tests/run.js                                        # baseline.js, both modes
+node tests/run.js --filter=regressions/ --jobs=6         # some fixtures, six at a time
+node tests/run.js --baseline=OTHER.js --modes=compiled --preload=A.js;B.js
 ```
+
+`--baseline` tests another build, and `--preload` loads scripts before it (an older build may need polyfills); `--modes` is `compiled`, `eval` or both.
 
 Each fixture runs three ways:
 1. **Reference:** the ESX source, or its `.ref.js` translation, under Node (`harness/node-host.js`).
@@ -28,7 +30,7 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 ## Writing a fixture
 
 - Put it in `fixtures/<group>/NAME.esx.js`. Groups so far:
-  - `corpus` — the language, one feature (or one ESX addition) per file;
+  - `corpus` — the language, one feature (or one of baseline's additions) per file;
   - `builtins` — the runtime's spec'd globals (Iterator, the Set methods, disposable stacks, weak references, `Function`, `RegExp`, `JSON`, `Reflect`, `normalize`, `BigInt()` conversion and `asIntN` / `asUintN`, radix `toString`, `toFixed` / `toExponential` / `toPrecision`, one fixture each for the Array, String, Number and Math, Object and Reflect, keyed-collection, and Promise and timer members, String objects (`string-objects`), the deprecated features that stay (`deprecated`), Symbol.toPrimitive at every conversion (`to-primitive`), Proxy (`proxy`), a Symbol's `toString` (`symbol-to-string`), Error's options and cause (`error-cause`), and the binary data: `array-buffer`, `typed-arrays`, `data-view`, `atomics`, `base64-hex`); `COVERAGE.md` shows which fixtures run each built-in;
   - `regressions` — every defect found, one file each;
   - `errors` — inputs baseline must reject.
@@ -59,10 +61,16 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 
 `tools/host-check.js` runs what only a WSH host can show (assignment through a COM parameterized property, `typeof` of COM members, String objects as native code and JScript's boxing of `this` see them, `"ban assists"`, how a compiled program's footer leaves the event loop to the code that runs it: natively, under `baseline.globalEval`, and as a precompiled module imported through a host's `baseline.loader`, the header's hash (the value Node computes, and a one-character change that stops a file counting as precompiled), and `baseline.promiseState`) through both engines against stated results: `cscript //nologo tests\tools\host-check.js`. `tools/internal-check.js` also checks that every fixture's output is recognized as precompiled, and stops being so when one character changes.
 
-`tools/coverage.js` writes `COVERAGE.md`, which lists every function and accessor the runtime installs on a built-in with the fixtures that run it: `node tests/tools/coverage.js --write`. It runs the suite through an instrumented copy of `baseline.js`: `harness/coverage-probe.js` comes first, and each such function starts with a call to it. `run.js --coverage=DIR` collects what each run called. A call counts only in a passing run, and only when the program made it: not while the compiler runs, nor while `log()` writes a line, nor when a one-line control program makes it too. Each data property's value is compared with Node's. Run it again after changing the runtime or the fixtures (about five minutes).
+`tools/coverage.js` writes `docs/COVERAGE.md`, which lists every function and accessor the runtime installs on a built-in with the fixtures that run it: `node tests/tools/coverage.js --write`. It runs the suite through an instrumented copy of `baseline.js`: `harness/coverage-probe.js` comes first, and each such function starts with a call to it. `run.js --coverage=DIR` collects what each run called. A call counts only in a passing run, and only when the program made it: not while the compiler runs, nor while `log()` writes a line, nor when a one-line control program makes it too. Each data property's value is compared with Node's. Run it again after changing the runtime or the fixtures (about five minutes).
 
 `tools/binary-check.js` compares the runtime's binary data with Node's: every binary16 bit pattern, random binary32 and binary64 patterns and values, 64-bit BigInt patterns and the integer types at their edges, in both byte orders and with both store layouts (`baseline.packedBytes`): `node tests/tools/binary-check.js` (about a minute and a half).
 
 `tools/math-check.js` compares the Math functions the runtime installs with Node's: the exact cases bit for bit, exact powers and cubes, and random inputs of every magnitude within 3 ulps: `node tests/tools/math-check.js`.
 
 Run each with `cscript //nologo tests\probes\NAME.js`. `CONTRACT.md` and `GRAMMAR.md` cite them by check name.
+
+## The console and the documents
+
+The console (`console/`) has fixtures of its own in `tests/console/fixtures/`: `node tests\console\run.js` runs each one under Node and compiled under cscript, and compares the output with `tests/console/expected/` ([docs/CONSOLE.md](../docs/CONSOLE.md#tests)).
+
+`tools/docs-check.js` checks that the documents say only what the repository holds: every relative link and anchor resolves, every repository path in backquotes exists, every `FILE.md §N` names a heading of that file, every deviation (`D12`) and rule (`R-GEN-3`) cited in the documents, `baseline.js` or the tests is defined, and every name in PROOF's evidence table is a fixture or a script: `node tests/tools/docs-check.js`.

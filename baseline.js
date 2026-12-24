@@ -2458,7 +2458,7 @@
      */
     Parser.prototype.feature = function(tag /*:string*/, at /*:object*/) /*:void*/ {
         if(own(this.bans, tag))
-            this.fail("'" + tag + "' syntax is banned by " + this.bans[tag] + " (CONTRACT.md §4)", at);
+            this.fail("'" + tag + "' syntax is banned by " + this.bans[tag] + " (docs/CONTRACT.md \u00A74)", at);
 
         this.features[tag] = true;
     };
@@ -2766,7 +2766,7 @@
 
         if(!isProgram) {
             if(own(FLAG_WORDS, words[2]))
-                this.fail("Flags belong at the top of the file, not in a function (GRAMMAR.md §4)", statement);
+                this.fail("Flags belong at the top of the file, not in a function (docs/GRAMMAR.md \u00A74)", statement);
 
             return;
         }
@@ -2837,7 +2837,7 @@
         words = /^(use|ban) ([a-z][a-z0-9-]*)$/.exec(statement.expression.raw.slice(1, -1));
 
         if(words != null && words[2] !== 'strict' && own(FLAG_WORDS, words[2]))
-            this.fail("Flags must come before the first statement (GRAMMAR.md §4)", statement);
+            this.fail("Flags must come before the first statement (docs/GRAMMAR.md \u00A74)", statement);
     };
 
     // -- Statements --
@@ -11060,10 +11060,15 @@
         } else if(left.object.type === 'Super' || left.property.type === 'PrivateName') {
             var objectTemp = this.temp();
 
-            parts = left.object.type === 'Super' ? null : { object: this.expression(left.object, true) };
+            // The object is evaluated once, ahead of the read and the write: inside
+            // the read, it would run after privSet had taken the temp as its first
+            // argument, still undefined.
+            if(left.object.type !== 'Super')
+                memberPrefix = esAssign(esId(objectTemp), this.expression(left.object, true));
+
             read  = left.object.type === 'Super'
                 ? this.superRead(left)
-                : esSequence([esAssign(esId(objectTemp), parts.object), this.call('privGet', [esId(objectTemp), this.privateKey(left.property)])]);
+                : this.call('privGet', [esId(objectTemp), this.privateKey(left.property)]);
             write = function(self, value) {
                 return left.object.type === 'Super'
                     ? self.superWrite(left, value)
@@ -11304,13 +11309,27 @@
     /*
      * Lowerer.prototype.metaProperty
      * R-META-1: new.target is the constructor when called with `new`, else
-     * undefined; import.meta comes from the module loader.
+     * undefined. import.meta is the module's own object: read once from the
+     * loader as the module starts, while it is the module being evaluated, so a
+     * function the module exports sees it however late it is called.
      */
     Lowerer.prototype.metaProperty = function(node /*:object*/) /*:object*/ {
-        var fn = this.nonArrow();
+        var fn = this.nonArrow()
+            , top;
 
-        if(node.meta.name === 'import')
-            return this.call('importMeta', []);
+        if(node.meta.name === 'import') {
+            top = this.fn;
+
+            while(top.outer != null)
+                top = top.outer;
+
+            if(top.importMetaName == null) {
+                top.importMetaName = this.fresh('importMeta');
+                this.programPrologue(esVar([esDeclarator(top.importMetaName, this.call('importMeta', []))]));
+            }
+
+            return esId(top.importMetaName);
+        }
 
         if(fn.newTargetName == null) {
             fn.newTargetName = this.fresh('newTarget');
@@ -16001,7 +16020,7 @@
 
             // Importing is synchronous here, so an imported module cannot wait.
             if(own(program.features, 'top-level-await'))
-                throw inputError(UnsupportedError, "Top-level await in an imported module is not supported (CONTRACT.md §5)", source, 0, 1, 1);
+                throw inputError(UnsupportedError, "Top-level await in an imported module is not supported (docs/CONTRACT.md \u00A75)", source, 0, 1, 1);
 
             interpreter = new Interpreter(program, source, flags, record);
             outcome     = interpreter.runProgram();
@@ -19288,7 +19307,7 @@
             throw new TypeError("Super constructor null of anonymous class is not a constructor");
 
         if(Super === Array)
-            throw new TypeError("Subclassing Array is not supported in ES3 (CONTRACT.md §5)");
+            throw new TypeError("Subclassing Array is not supported in ES3 (docs/CONTRACT.md \u00A75)");
 
         if(Super === Error || Super === TypeError || Super === RangeError || Super === SyntaxError || Super === ReferenceError || Super === EvalError || Super === URIError)
             return initError(self, args[0], args[1]);
@@ -19825,8 +19844,24 @@
         });
     };
 
+    /*
+     * runtime.importMeta
+     * The import.meta object of the module being evaluated (§13.3.12.1): made
+     * once per module, with a null prototype and the module's path as its url,
+     * as the interpreter makes it.
+     */
     runtime.importMeta = function() /*:object*/ {
-        return { url: moduleStack.length ? moduleStack[moduleStack.length - 1].path : '' };
+        var record = moduleStack.length ? moduleStack[moduleStack.length - 1] : null;
+
+        if(record == null)
+            return runtime.withPrototype({ url: '' }, null);
+
+        if(record.meta == null) {
+            record.meta = runtime.withPrototype({}, null);
+            record.meta.url = record.path;
+        }
+
+        return record.meta;
     };
 
     // -- Private names (§6.2.12) --
@@ -20486,7 +20521,7 @@
     };
 
     BigIntValue.prototype.valueOf = function() /*:void*/ {
-        throw new TypeError("BigInt arithmetic is not supported (CONTRACT.md D5)");
+        throw new TypeError("BigInt arithmetic is not supported (docs/CONTRACT.md D5)");
     };
 
     var bigints = {};
@@ -22010,7 +22045,7 @@
         var name, get, set;
 
         if(!(object instanceof Object) && typeof object !== 'function')
-            throw new TypeError("Object.defineProperty called on a non-object or a host object (CONTRACT.md D3)");
+            throw new TypeError("Object.defineProperty called on a non-object or a host object (docs/CONTRACT.md D3)");
 
         name = runtime.toKey(key);
 
@@ -22877,7 +22912,7 @@
 
         if(key == null) {
             if(own(UNICODE_STRING_PROPERTIES, node.name) || /^(Script|sc|Script_Extensions|scx)=/.test(node.name))
-                throw inputError(UnsupportedError, "The Unicode property " + node.name + " is not in the runtime's tables (CONTRACT.md §5)", null, null, null, null);
+                throw inputError(UnsupportedError, "The Unicode property " + node.name + " is not in the runtime's tables (docs/CONTRACT.md \u00A75)", null, null, null, null);
 
             throw new SyntaxError("Invalid regular expression: unknown Unicode property name or value '" + node.name + "'");
         }
@@ -23054,7 +23089,7 @@
             }
 
             if(raw.charAt(pos) === '\\' && raw.charAt(pos + 1) === 'q')
-                throw inputError(UnsupportedError, "Strings in v-flag classes (\\q{…}) are not supported yet (CONTRACT.md §5)", null, null, null, null);
+                throw inputError(UnsupportedError, "Strings in v-flag classes (\\q{\u2026}) are not supported yet (docs/CONTRACT.md \u00A75)", null, null, null, null);
 
             set = new CharSet();
             cp  = character();
@@ -31947,7 +31982,7 @@
                 continue;
 
             if(own(legacy, key))
-                throw new TypeError("The '" + key + "' option was replaced by " + legacy[key] + " (CONTRACT.md §4)");
+                throw new TypeError("The '" + key + "' option was replaced by " + legacy[key] + " (docs/CONTRACT.md \u00A74)");
 
             if(key === 'path') {
                 if(typeof options.path !== 'string')
@@ -32057,8 +32092,8 @@
 
     /*
      * result
-     * The String object baseline() returns, carrying its metadata (INVENTORY.md,
-     * Public API).
+     * The String object baseline() returns, carrying its metadata (README.md,
+     * "The API").
      */
     function result(output /*:string*/, metadata /*:object*/) /*:String*/ {
         var value = new NativeString(output);
@@ -32303,11 +32338,11 @@
             checkRegexLiteral(node, source);
 
         if(compiling && node.type === 'WithStatement')
-            problem = "'with' is not supported: name lookup through it would bypass the property layer (CONTRACT.md §5)";
+            problem = "'with' is not supported: name lookup through it would bypass the property layer (docs/CONTRACT.md \u00A75)";
         else if(compiling && node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'eval' && node.callee.binding == null)
-            problem = "Direct eval is not supported in compiled code (CONTRACT.md §5); use (0, eval)(…), new Function, or baseline.eval";
+            problem = "Direct eval is not supported in compiled code (docs/CONTRACT.md \u00A75); use (0, eval)(\u2026), new Function, or baseline.eval";
         else if(compiling && !nested && (node.type === 'AwaitExpression' || (node.type === 'ForOfStatement' && node['await']) || (node.type === 'VariableDeclaration' && node.kind === 'await using')))
-            problem = "Top-level await is not supported in compiled code (CONTRACT.md §5); baseline.eval runs it";
+            problem = "Top-level await is not supported in compiled code (docs/CONTRACT.md \u00A75); baseline.eval runs it";
 
         if(problem != null)
             throw inputError(UnsupportedError, problem, source, node.start, node.line, node.column);

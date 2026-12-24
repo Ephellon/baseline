@@ -1,0 +1,301 @@
+# baseline
+
+**Write modern JavaScript, run it on any Windows PC — no installs.**
+
+Every copy of Windows comes with *Windows Script Host*: run a `.js` file with `cscript` and it can rename files, read the registry, drive Excel, talk to WMI, and more. The catch is its JavaScript engine, JScript, which stopped at the 1999 version of the language. No `let` or `const`, no arrow functions, no classes, no template strings, no promises, no `async`/`await`, no `Map`, not even `JSON`.
+
+baseline fixes that. It is one file, `baseline.js`, that you load into a script. It understands JavaScript up to ES2025 (plus a few extras), turns it into code JScript can run, and adds the built-ins JScript is missing.
+
+```js
+// tidy.js: add today's date to every .txt file in a folder
+const fso = new ActiveXObject("Scripting.FileSystemObject");
+const stamp = new Date().toISOString().slice(0, 10);
+
+function* each(collection) {
+    for(const items = new Enumerator(collection); !items.atEnd(); items.moveNext())
+        yield items.item();
+}
+
+for(const file of each(fso.GetFolder(WScript.Arguments.Item(1)).Files))
+    if(file.Name.endsWith(".txt") && !file.Name.startsWith(stamp))
+        file.Name = `${stamp} ${file.Name}`;
+```
+
+```bat
+cscript //nologo run.js tidy.js C:\Notes
+```
+
+## Contents
+
+- [Getting started](#getting-started)
+- [Writing scripts](#writing-scripts)
+- [What works, and what doesn't](#what-works-and-what-doesnt)
+- [Making scripts start faster](#making-scripts-start-faster)
+- [Using baseline from your own script](#using-baseline-from-your-own-script)
+- [When something goes wrong](#when-something-goes-wrong)
+- [How it works](#how-it-works)
+- [Helping out](#helping-out)
+
+## Getting started
+
+1. **Download** `baseline.js` and `run.js`, and the `console` folder if you want `console.log`. Put them together in one folder, for example `C:\baseline`.
+2. **Write a script.** Save this as `hello.js` (any folder works):
+
+   ```js
+   const name = WScript.Arguments.length > 1 ? WScript.Arguments.Item(1) : "world";
+
+   WScript.Echo(`Hello, ${name}!`);
+   ```
+3. **Run it** from a command prompt:
+
+   ```bat
+   cscript //nologo C:\baseline\run.js hello.js
+   cscript //nologo C:\baseline\run.js hello.js Sam
+   ```
+
+   It prints `Hello, world!`, then `Hello, Sam!`.
+
+That's all. Nothing is installed, and nothing else on the PC changes. The `examples` folder has more to try: `cscript //nologo run.js examples\tour.js`.
+
+> **`//nologo`** hides cscript's banner. Use `cscript`, not `wscript`: `wscript` shows every line of output in its own pop-up window.
+
+## Writing scripts
+
+Your script is ordinary modern JavaScript. `run.js` runs it as a **module**: it is in strict mode, it can `import` other files, and it can use `await` at the top level.
+
+### Printing
+
+- `WScript.Echo(text)` prints a line. It is always there.
+- `console.log(...)`, `console.table(...)` and the rest work when the `console` folder sits next to `run.js`; `run.js` loads it for any script that uses `console`. See [docs/CONSOLE.md](docs/CONSOLE.md).
+
+### Arguments
+
+Under `run.js`, `WScript.Arguments` holds what `run.js` was given: `Item(0)` is your script's path, and your own arguments start at `Item(1)`. `WScript.Arguments.length` counts them all. (In a plain JScript file you run with `cscript` directly, as in [Using baseline from your own script](#using-baseline-from-your-own-script), they start at `Item(0)` as usual.)
+
+```js
+const args = [];
+
+for(let index = 1; index < WScript.Arguments.length; ++index)
+    args.push(WScript.Arguments.Item(index));
+```
+
+### Windows objects
+
+`new ActiveXObject("…")` works as it always has: `Scripting.FileSystemObject`, `WScript.Shell`, `Excel.Application`, `ADODB.Stream`, and the rest. `GetObject("…")` does too, for objects you connect to rather than create, such as WMI (`GetObject("winmgmts:")`) or an open workbook. Their *collections* (a folder's files, a WMI query's results) aren't JavaScript iterables, so wrap them in this generator to use `for…of`, spread, and array methods:
+
+```js
+function* each(collection) {
+    for(const items = new Enumerator(collection); !items.atEnd(); items.moveNext())
+        yield items.item();
+}
+
+const fso = new ActiveXObject("Scripting.FileSystemObject");
+const big = [...each(fso.GetFolder("C:\\Windows").Files)].filter((file) => file.Size > 1e6);
+
+const wmi = GetObject("winmgmts:");
+const running = [...each(wmi.ExecQuery("SELECT Name FROM Win32_Process"))].map((process) => process.Name);
+```
+
+### Text files
+
+```js
+// Read a UTF-8 file. (FileSystemObject alone reads the old ANSI code page.)
+const text = baseline.loader("C:\\Notes\\todo.txt");
+
+// Write a UTF-8 file.
+function writeText(path, text) {
+    const stream = new ActiveXObject("ADODB.Stream");
+
+    stream.Type = 2;
+    stream.Charset = "utf-8";
+    stream.Open();
+    stream.WriteText(text);
+    stream.SaveToFile(path, 2);
+    stream.Close();
+}
+```
+
+Save your own scripts as UTF-8 too; `run.js` reads them that way, so `"café"` stays `"café"`. `baseline.loader` drops the byte-order mark `ADODB.Stream` writes, so `JSON.parse(baseline.loader(path))` works on a file `writeText` saved.
+
+### Your script's own folder
+
+`import.meta.url` is your script's full path (a Windows path such as `C:\Scripts\tool.js`, not a `file://` URL), so files kept beside it are easy to find:
+
+```js
+const fso = new ActiveXObject("Scripting.FileSystemObject");
+const here = fso.GetParentFolderName(import.meta.url);
+const settingsPath = here + "\\settings.json";
+```
+
+### Other files
+
+```js
+// math.js
+export const square = (n) => n * n;
+```
+
+```js
+// main.js
+import { square } from "./math.js";
+
+WScript.Echo(square(12));
+```
+
+A path in `import` is relative to the file that imports it.
+
+### Waiting: promises, `async`, timers
+
+`setTimeout`, `setInterval`, promises and `async` functions all work. Their callbacks run once your script's top-level code has finished, and `run.js` waits for all of them before it exits. `await` works at the top level:
+
+```js
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+WScript.Echo("Counting down…");
+
+for(let n = 3; n > 0; --n) {
+    WScript.Echo(n);
+    await wait(1000);
+}
+
+WScript.Echo("Go!");
+```
+
+`WScript.Sleep(ms)` still works too, but it stops everything, timers included.
+
+### Stopping
+
+`WScript.Quit(code)` ends the script at once with that exit code. Callbacks still waiting are dropped.
+
+## What works, and what doesn't
+
+**Works:** `let` and `const`, arrow functions, classes (with `#private` fields, getters, `static` blocks), template strings, destructuring, spread and rest, default parameters, `?.` and `??`, `for…of`, generators, `async`/`await`, `import`/`export`, labeled loops, `Symbol`, iterators and their helpers, `Map`, `Set`, `WeakMap`, `WeakRef`, `Promise` (with `withResolvers`, `allSettled`, `any`), `JSON`, `Proxy`, `Reflect`, typed arrays and `DataView`, the newer array and string methods (`at`, `flat`, `includes`, `toSorted`, `findLast`, `padStart`, `replaceAll`, `Object.groupBy`, …), regular-expression named groups, lookbehind and `\p{…}`, `using` declarations, BigInt values, and `setTimeout`/`setInterval`/`queueMicrotask`.
+
+**Extras** (not standard JavaScript yet):
+
+| Extra | Example | Means |
+|---|---|---|
+| Pipe | `value \|> f(%) \|> g(%, 2)` | `g(f(value), 2)`; `%` is the value so far |
+| Decorators | `@logged method() {}` | the current TC39 proposal |
+| `.=` | `name .= trim()` | `name = name.trim()` |
+| `~=` | `path ~= "C:\Temp\new"` | assign a raw string: backslashes stay as typed |
+| Base-36 numbers | `0_zz` | 1295 |
+
+A file that starts with `"ban proposals";` refuses the extras.
+
+**Different from a browser or Node** (the full list, with reasons, is [docs/CONTRACT.md](docs/CONTRACT.md) §6):
+
+| Thing | What happens |
+|---|---|
+| BigInt arithmetic | `10n * 5n` and `10n < 5n` throw a `TypeError`, and `10n + 5n` gives `undefined` (JScript loses that error). BigInt values, `BigInt()`, `===`, `!==`, `toString` and the BigInt methods work. |
+| `console` | missing unless the `console` folder is next to `run.js` |
+| `Intl`, `fetch`, `structuredClone`, the DOM | missing (they aren't part of the language; Windows objects cover most of what they do) |
+| Getters, setters and Symbol keys | work in your code, but plain JScript code and Windows objects can't see them: pass plain data to `ActiveXObject` methods |
+| `Object.freeze`, read-only properties | reported (`Object.isFrozen` says true) but not enforced: writes still go through |
+| `Object.getPrototypeOf` | answers from the object's constructor, so `Object.create(null)` objects report `Object.prototype` |
+| `eval(…)` that sees your local variables | works when interpreted (`run.js` on a source file); `compile.js` refuses it, and suggests `(0, eval)(…)`, `new Function` or `baseline.eval` |
+| `with` | not allowed in modules, as in standard JavaScript; `baseline.eval` runs it in a non-module script |
+| Speed | interpreted code is many times slower than plain JScript; compiled code is much faster, though code heavy with property reads is still two to three times slower than plain JScript. See below. |
+
+## Making scripts start faster
+
+`run.js` *interprets* your script: it reads and runs it on the spot. That costs some start-up time and runs slower than plain JScript. For a script you run often or that does a lot of work, **compile** it once:
+
+```bat
+cscript //nologo C:\baseline\compile.js C:\Scripts\myapp
+cscript //nologo C:\baseline\run.js C:\Scripts\myapp\dist\main.js
+```
+
+`compile.js` compiles every `.js` file in the folder (or the one file you name) into a `dist` folder beside it, keeping the names, so imports between them still work. `run.js` notices a compiled file and runs it at JScript's own speed.
+
+Compile again after you change a file **and after you update `baseline.js`**. Do the same for the console: `cscript //nologo compile.js console`.
+
+## Using baseline from your own script
+
+`run.js` is short; you can do what it does in a script of your own. Load `baseline.js` with `eval` at the **top level** of a plain `.js` file. Inside a function it would not become a global.
+
+```js
+// host.js, a plain JScript file: cscript //nologo host.js
+var fso = new ActiveXObject("Scripting.FileSystemObject");
+
+eval(fso.OpenTextFile("C:\\baseline\\baseline.js").ReadAll());
+
+// Run modern code from a string, and get its last value.
+var total = baseline.eval("[1, 2, 3].map((n) => n * 10).reduce((a, b) => a + b)");
+
+WScript.Echo(total);   // 60
+
+// Compile modern code to plain JScript, to save or to run with eval.
+var compiled = baseline("const greet = (name) => `Hi, ${name}`; WScript.Echo(greet('Ada'));");
+
+eval(String(compiled));   // Hi, Ada
+
+// Run timers and promise callbacks that baseline.eval left waiting.
+baseline.drain();
+```
+
+| Call | Does |
+|---|---|
+| `baseline(source, options)` | Compiles ESX to ES3. Returns a String of the compiled code, which also carries `.output` (the same text), `.precompiled` (true when `source` was already compiled; it is returned unchanged), `.flags`, `.features`, `.abstractSyntaxTree` and `.transformingTook` (milliseconds). |
+| `baseline.eval(source, options)` | Runs ESX without compiling it to text, and returns the value of its last statement. With `use: ['module']` and top-level `await`, it returns a promise. |
+| `baseline.importModule(path)` | Loads a module file with its imports, runs it once, and returns its exports. A compiled file runs natively. Read an export from plain JScript with `baseline.get(exports, "name")`, not `exports.name`. |
+| `baseline.loader(path)` | Reads a file as UTF-8. Imports read through it; replace it to load files your own way. |
+| `baseline.drain()` | Runs every waiting promise callback and timer, until none are left. |
+| `baseline.wait(promise)` | Runs callbacks and timers until the promise settles, then returns its value (or throws its reason). |
+| `baseline.globalEval(code)` | Runs plain ES3 code at global scope. |
+| `baseline.promiseState(promise)` | `{ state: 'pending' }`, or `{ state: 'fulfilled' / 'rejected', value }`. |
+| `baseline.version` | The version string. |
+
+**Options** (all optional): `{ use: [...], ban: [...], path: "C:\\…\\file.js" }`. `path` says where the code came from, so its relative `import`s can be found. The most useful flags:
+
+| Flag | Does |
+|---|---|
+| `use: ['module']` | Treat the code as a module (otherwise it is one only when it has `import` or `export`). |
+| `ban: ['assists']` | Smaller, faster compiled output, without a few safety checks for rare cases (Symbol `toString`, `Proxy`, `Symbol.toPrimitive`). |
+| `ban: ['headers']` | No `/* @baseline … */` header, so the output is not recognized as compiled. |
+| `ban: ['proposals']` | Refuse the extras. |
+| `use: ['globals']` | A compiled script's top-level declarations become global variables, even when your host runs it inside a function. |
+
+A file can set flags itself with directives at its top: `"use module";`, `"ban proposals";`. The full list is in [docs/CONTRACT.md](docs/CONTRACT.md) §4.
+
+**Errors:** bad code throws a `SyntaxError` with the line and column. Code baseline can't compile the way it was asked throws `baseline.UnsupportedError`, and the message says what to do. `baseline.InternalError` means a bug in baseline; please report it.
+
+## When something goes wrong
+
+| You see | Try |
+|---|---|
+| `'baseline' is undefined` | The `eval(…)` that loads `baseline.js` must be at the top level of the file, not inside a function. |
+| `Cannot retrieve referenced URL` | `baseline.js` is too big for a `.wsf` file's `<script src="…">`. Load it with `eval`, as `run.js` does. |
+| `'console' is undefined` | Put the `console` folder next to `run.js`, or use `WScript.Echo`. |
+| Your timers or `then` callbacks never run | In your own host, call `baseline.drain()` at the end. |
+| A pop-up window for every line | You ran `wscript`; use `cscript`. |
+| `Invalid procedure call or argument` when output goes to a file | Add `//U` (`cscript //nologo //U run.js …`) so non-English text can be written. |
+| `?` instead of accented or box-drawing characters | The console's code page; output is right when written to a file with `//U`. |
+| `BigInt arithmetic is not supported`, or a BigInt sum that is `undefined` | Work with Numbers (exact up to 2^53), or keep BigInts for storing and comparing (`BigInt()`, `toString`, `===`). |
+| Strange characters like `←[33m` | The console is printing colors it can't show. Set `NO_COLOR=1` before running, or turn on `VirtualTerminalLevel` (search for it) to see the colors. |
+| A compiled file behaves differently after an update | Compile it again with the new `baseline.js`. |
+
+## How it works
+
+baseline reads your code with a full ES2025 parser, then either rewrites it into the 1999 dialect JScript runs (*compiling*) or runs it directly in an interpreter (*interpreting*). Features JScript can't express natively, such as getters, Symbols and generators, go through a small runtime that compiled code calls into. The same runtime supplies the missing built-ins (`Promise`, `Map`, `JSON`, typed arrays, …), written to the ECMAScript specification.
+
+The details, for the curious:
+
+- [docs/CONTRACT.md](docs/CONTRACT.md): exactly what baseline promises, every known difference from the specification, and why.
+- [docs/GRAMMAR.md](docs/GRAMMAR.md): the language it accepts and the extras.
+- [docs/PROOF.md](docs/PROOF.md): how each feature is translated, and why the translation is right.
+- [docs/CONSOLE.md](docs/CONSOLE.md): the console and its inspector.
+- [docs/COVERAGE.md](docs/COVERAGE.md): which tests exercise each built-in.
+
+## Helping out
+
+Bug reports, fixes and new features are welcome. The tests need [Node.js](https://nodejs.org) (as the reference) and Windows (for `cscript`):
+
+```bat
+node tests\run.js
+node tests\console\run.js
+node tests\tools\docs-check.js
+```
+
+[tests/README.md](tests/README.md) explains the test suite and how to write a test, and [docs/STYLEGUIDE.md](docs/STYLEGUIDE.md) how `baseline.js` itself is written: hand-written ES3, so that it runs on JScript as it is.
+
+baseline is under the [MIT License](LICENSE).

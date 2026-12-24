@@ -11,7 +11,7 @@
 // their values are compared with Node's instead.
 //
 // Usage: node tests/tools/coverage.js [options]
-//   --write=FILE       write the list as Markdown (COVERAGE.md beside baseline.js)
+//   --write=FILE       write the list as Markdown (docs/COVERAGE.md by default)
 //   --filter=TEXT      only fixtures whose path contains TEXT
 //   --jobs=N           processes run at once (default: 4)
 //   --timeout=SECONDS  per-process limit under cscript (default: 120)
@@ -62,7 +62,7 @@ function readOptions(argv) {
         if(!match || !(match[1] in options))
             throw new TypeError(`Unknown argument "${argument}"`);
 
-        options[match[1]] = match[2] ?? path.join(ROOT, 'COVERAGE.md');
+        options[match[1]] = match[2] ?? path.join(ROOT, 'docs', 'COVERAGE.md');
     }
 
     return options;

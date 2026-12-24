@@ -586,6 +586,10 @@ In every other case the check is emitted, so the output throws exactly where E2 
 - **Lowered to:** `this`, `arguments` and `new.target` inside an arrow are the enclosing function's, aliased into vars of it. Arrows are marked non-constructible.
 - **Matches** E4's arrow rule and R4. At a program's top level there is no enclosing function to alias, so an arrow's `arguments` stays its own (D31).
 
+**R-META-1 — `new.target` and `import.meta`** (`metaProperty`).
+- **Lowered to:** `new.target` reads a var of the nearest non-arrow function, set once as it starts by `runtime.newTarget(this, callee)`: the constructor `new` was applied to, else undefined. `import.meta` reads a var of the module, set once as the module starts by `runtime.importMeta()`, which makes the module record's object the first time: a null prototype and `url`, the path the module was imported from.
+- **Matches** §13.3.12.1: new.target is GetNewTarget (§9.4.5); import.meta is the module record's [[ImportMeta]], created on first use and the same object after. Read when the module starts, it is the module's own however late a function that reads it is called. The interpreter keeps the same object on the record. `Object.getPrototypeOf` reports it as `Object.prototype` (D14).
+
 **R-FN-5 — bindings named `arguments`** (`renameArguments`, `copyParameters`).
 - **Lowered to:** every binding named `arguments` below the program's own scope gets a fresh name (`arguments$1`), so `arguments` in the output always means the native object: the one R-ARROW-2 aliases and the one the lowering reads parameters from. A var of that name in a function that is not an arrow, and has no parameter of the name, starts as the arguments object: `arguments$1 = arguments`, once the parameters are bound.
 - **Matches** §10.2.11: with a parameter of that name there is no arguments object (step 18), and the renamed parameter holds the argument; otherwise a var of that name is the arguments object's binding (step 27), or with parameter expressions its copy (step 28.f.i.4); a function or lexical declaration of the name replaces it (steps 18 and 36). Renaming keeps each reference on the binding F3 resolved it to.
@@ -893,8 +897,8 @@ Before this document was written, it found one reachable `InternalError`: top-le
 - **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **197/197 PASS**.
 - **Parser checks:** `parse-check` 387/0 (33 skipped), `pattern-check` 79/0, `lex-check` over `baseline.js` and every fixture.
 - **Printer:** `roundtrip-check` re-prints ES3 sources.
-- **Internal errors:** `internal-check` 528/0.
-- **Built-in coverage:** `coverage.js` writes `COVERAGE.md`. Each of the 449 functions and accessors the runtime installs is called by a passing fixture in both modes, counting only the program's own calls (none made while the compiler runs or the harness logs). Each of the 67 data properties holds the value Node's has.
+- **Internal errors:** `internal-check` 534/0, each fixture's output also recognized as precompiled and not once one character changes.
+- **Built-in coverage:** `coverage.js` writes `COVERAGE.md`. Each of the 456 functions and accessors the runtime installs is called by a passing fixture in both modes, counting only the program's own calls (none made while the compiler runs or the harness logs). Each of the 67 data properties holds the value Node's has.
 - **Normalization:** `normalize-check.js`, every code point in all four forms and 200 000 random sequences against Node, 0 failures.
 - **Binary data:** `binary-check.js`, the runtime's conversions against Node's in both byte orders and both store layouts (R18), 0 failures in 1 862 824 checks.
 - **Math:** `math-check.js`, the installed Math functions against Node's: the exact cases bit for bit, exact powers and cubes, and 200 000 random inputs each, all within 3 ulps.
@@ -910,11 +914,12 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-LOOP-1, R-FOR-1 | 20-for-of, for-of-closure, 30-control-flow |
 | labels on loops (R-FOR-1 … 4) | labelled-loops |
 | R-FOR-2 | 33-classes-advanced (for-in over an instance), 35-function-names |
-| R-FOR-3, R-PAT-1/2 | 07-, 08-destructuring, 20-for-of, 31-generators-advanced |
+| R-FOR-3, R-PAT-1/2 | 07-destructuring-objects, 08-destructuring-arrays, 20-for-of, 31-generators-advanced |
 | R-FOR-4, R-ASYNC-1/2 | 19-async, 32-async-iteration |
 | R-GEN-1…4 | 14-generators, generator-lazy, 31-generators-advanced, object-literal-yield |
 | R-ARROW-1/2/3 | 11-arrows, arguments-bindings |
 | R-FN-5 | arguments-bindings |
+| R-META-1 | import-meta, 33-classes-advanced (new.target) |
 | R-STRICT-1/2 | strict-mode, string-objects, and `host-check.js` (a native call's strict `this`) |
 | R-PROP-1/2/3 | getter-literal, string-index, 23-reserved-word-properties, every fixture |
 | R-PROP-5 | string-objects, and `host-check.js` (a native call's sloppy `this`, `"ban assists"`) |
@@ -1019,6 +1024,10 @@ Writing a host's console and its AUTO language (2026-12-24) found these, all fix
 - `symbol.toString()` returned the internal key in both engines (R-PROP-7; `symbol-to-string`).
 - `Error`, `TypeError` and the other NativeErrors were JScript's, which take (number, description): `new Error(message, { cause })` made the message `"[object Object]"` and no cause. They are the runtime's now (R20; `error-cause`).
 - An `await` or `yield` in an object literal after its first property was an internal error ("the printer received a non-ES3 expression: ObjectProperty"): the state-machine pass stored each earlier property whole, as if it were an operand. It now stores the values (R-GEN-3; `object-literal-yield`).
+
+Checking the documents before publishing (2026-12-24, `tests/tools/docs-check.js`, and running the README's examples) found these, fixed:
+- `++`, `--` and compound assignment on a private field (`++this.#count`, `this.#n += 1`) failed in compiled code: the object's temp was passed to `privSet` before the read inside its value had set it. The object is now evaluated once, ahead of the read and the write (R-ASSIGN-1; `private-update`).
+- Compiled `import.meta` made a new object at each read, from whichever module was being imported at that moment, so `import.meta === import.meta` was false and a function called after its module had finished saw another module's. A module now reads it once as it starts (R-META-1; `import-meta`).
 
 ---
 

@@ -42,7 +42,7 @@ Unless a rule says otherwise, it governs the **source** of `baseline.js`. The ru
 - **Semantic constants** (values that never change by design): `UPPERCASE`
 - **Labels**: `snake_case`
 - **Short names** (`$`, `_`, `k`, `v`, `i`, `j`) are acceptable inside tight, self-evident scopes. Verbosity is reserved for broader scopes.
-- **Proof rule IDs**: every lowering rule has an ID of the form `R-FEATURE-N` (e.g. `R-NULLISH-1`). The ID appears in the rule's header comment and in the matching case of `PROOF.md`, so either can be found from the other.
+- **Proof rule IDs**: every lowering rule has an ID of the form `R-FEATURE-N` (e.g. `R-GEN-3`). The ID appears in the rule's header comment and in the matching case of `PROOF.md`, so either can be found from the other.
 
 ### Variable Declarations
 - Declare every variable with `var` at the top of the function that owns it, or in the header of the `for` loop that uses it.

@@ -1,6 +1,6 @@
 # ESX Grammar
 
-This document defines the language `baseline` accepts (**ESX**) and the language it emits (**the ES3 target**). The parser implements exactly the input grammar below: anything outside it is a `SyntaxError`, and anything inside it is either lowered or rejected with `baseline.UnsupportedError` as `CONTRACT.md` describes.
+This document defines the language baseline accepts and the language it emits (**the ES3 target**). The input is **ESX**: modern ECMAScript, pinned below, together with the proposals baseline supports and the few forms baseline adds of its own (§5–§6). The parser implements exactly the input grammar below: anything outside it is a `SyntaxError`, and anything inside it is either lowered or rejected with `baseline.UnsupportedError` as `CONTRACT.md` describes.
 
 ---
 
@@ -9,7 +9,7 @@ This document defines the language `baseline` accepts (**ESX**) and the language
 - **Base language: ECMA-262, 16th edition (ES2025), including Annex B**, which is in force as it is in Node and every browser:
   - In Script code: HTML-like comments (§B.1.1), and in sloppy mode the web-compatibility semantics for function declarations in blocks (§B.3.2). Legacy octal literals and escapes are part of the main grammar (§12.9.3–4), for sloppy code only.
   - In all code: the Annex B regular-expression grammar for patterns without the `u` or `v` flag.
-- Features standardized after the 16th edition, and every non-standard feature, are listed under **ESX additions** with the feature tag `proposals`. When the pin moves to a later edition, any of those that became standard lose that tag.
+- Features standardized after the 16th edition, the proposals baseline supports, and the forms baseline adds are listed in §5–§6 with the feature tag `proposals`. When the pin moves to a later edition, any of those that became standard lose that tag.
 - Spec citations in code and in `PROOF.md` use section numbers from the pinned edition. Every number was checked against the published edition (tc39.es/ecma262/2025/) on 2026-12-24. A feature the pin lacks cites the ECMA-262 draft and says so (`ES2027 draft §7.5.4`), or its proposal's page.
 
 ---
@@ -45,14 +45,14 @@ Flags are ordinary `Directive`s (ECMA-262 §11.2.1 *Directive Prologues*), so a 
 
 ---
 
-## 5. Lexical grammar: ESX additions and decisions
+## 5. Lexical grammar: additions and decisions
 
 ### 5.1 Source text
 - Line terminators are LF, CR, CRLF, U+2028 and U+2029 (§12.3). Line and column numbers count every one of them, so positions match what an editor shows.
 - A leading U+FEFF is skipped. A leading `#!` line (Hashbang, §12.5) is accepted and is not part of the output.
 
 ### 5.2 Punctuators
-ESX adds four punctuators to §12.8:
+baseline adds four punctuators to §12.8: `|>` for the pipe proposal, `@` for the decorators proposal, and `.=` and `~=`, which are baseline's own.
 
 ```
 OtherPunctuator :: … | |> | .= | ~= | @
@@ -63,7 +63,7 @@ None of them can appear in valid standard code, so adding them changes the meani
 `%` serves both as the modulo operator and as the pipe topic (§6.1). The lexer always emits `%`; the parser decides from position. Where an operator is expected, `%` is modulo and `%=` is compound assignment. Where an operand is expected, `%` is a `TopicReference`.
 
 ### 5.3 Numeric literals
-All of §12.9.3 applies unchanged, including the numeric-separator rules: a `_` must sit between two digits, so `1__0`, `1_`, `_1` (an identifier) and `0_1` (under `ban proposals`) are not separated numbers. ESX adds two literal forms, tagged `proposals`.
+All of §12.9.3 applies unchanged, including the numeric-separator rules: a `_` must sit between two digits, so `1__0`, `1_`, `_1` (an identifier) and `0_1` (under `ban proposals`) are not separated numbers. baseline adds two literal forms of its own, tagged `proposals`.
 
 **Radix-36 literals** (`base36`):
 
@@ -97,7 +97,7 @@ Comments follow §12.4, plus Annex B HTML-like comments in Script code. A commen
 
 ---
 
-## 6. Syntactic grammar: ESX additions
+## 6. Syntactic grammar: additions
 
 ### 6.1 Pipe operator (`pipeline`, tagged `proposals`)
 
@@ -130,11 +130,11 @@ TopicReference :
 - **Early errors:**
   - A `TopicReference` outside every pipe body.
   - A pipe body with no `TopicReference` of its own.
-  - A `TopicReference` inside a function, arrow function, method or class body nested in the pipe body. This is stricter than strictly needed and may be relaxed after Phase 1 checks it against the proposal text.
+  - A `TopicReference` inside a function, arrow function, method or class body nested in the pipe body. This is stricter than the proposal needs, and may be relaxed.
   - Assigning to, updating, or `delete`-ing a `TopicReference`.
 - Inside a nested pipe's body, `%` refers to that inner pipe's topic.
 
-This follows the TC39 Hack-pipes proposal. Phase 1 compares it with the proposal text, and any difference is listed here.
+This follows the [TC39 Hack-pipes proposal](https://github.com/tc39/proposal-pipeline-operator), except that the rule above about nested functions is stricter.
 
 ### 6.2 `using` declarations (`using`, tagged `proposals`)
 
@@ -245,7 +245,7 @@ FieldDefinition : … | accessor [no LineTerminator here] ClassElementName Initi
 - **Metadata:** one object per decorated class, inheriting the superclass's `Symbol.metadata`, shared by every decorator of the class and set as the final class's `Symbol.metadata`.
 - `accessor x = v` is a getter and setter (on the prototype, or the class when static) over private storage initialized like a field.
 
-### 6.7 Not in ESX
+### 6.7 Not accepted
 - Any proposal not listed in this section.
 
 ---
@@ -265,7 +265,7 @@ The parser implements every *Static Semantics: Early Errors* clause of the pinne
 | `yield` / `await` in the wrong context | `await x` in a non-async function in a Module | §15.5.1, §15.8.1 |
 | Class rules | two constructors, `super()` outside a derived constructor, duplicate private names, `#x` undeclared | §15.7.1 |
 | Regular-expression pattern errors | `/(?<a>.)\k<b>/`, `/[z-a]/` | §22.2.1.1 |
-| ESX additions | pipe topic rules, `using` placement, numeric-literal forms, `.=` / `~=` targets and right sides, misplaced or unknown flags | §4, §5.3, §6 above |
+| The additions (§5–§6) | pipe topic rules, `using` placement, numeric-literal forms, `.=` / `~=` targets and right sides, misplaced or unknown flags | §4, §5.3, §6 above |
 
 Automatic semicolon insertion follows §12.10 exactly, including every `[no LineTerminator here]` restriction (`return`, `throw`, postfix `++`/`--`, `=>`, `async`, `yield`, `using`).
 
@@ -273,7 +273,7 @@ Automatic semicolon insertion follows §12.10 exactly, including every `[no Line
 
 ## 8. Syntax tree
 
-Nodes follow `babel-parser-spec.md` (the `@babel/parser` AST), with these differences:
+Nodes follow the [`@babel/parser` AST specification](https://github.com/babel/babel/blob/main/packages/babel-parser/ast/spec.md), with these differences:
 
 - **Positions:** every node carries `start` and `end` offsets plus `line` and `column` (1-based), counted by §5.1's rules. There is no `loc` object.
 - **No `extra` bag:** raw literal text is stored as `raw` on literal nodes, and a parenthesized expression has `parenthesized: true`.

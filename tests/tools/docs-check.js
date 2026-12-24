@@ -1,0 +1,247 @@
+// docs-check.js
+// Checks that the documents say only what the repository holds: every relative
+// link and anchor resolves, every repository path in backquotes exists, every
+// "FILE.md §N" names a heading of that file, every deviation (D12) and rule
+// (R-GEN-3, R11) cited in the documents, baseline.js or the tests is defined in
+// docs/CONTRACT.md or docs/PROOF.md, and every name in PROOF.md's evidence table
+// is a fixture, probe or tool.
+//
+// Usage: node tests/tools/docs-check.js
+
+'use strict';
+
+const fs   = require('fs');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..', '..');
+const DOCS = ['README.md', 'docs/CONTRACT.md', 'docs/GRAMMAR.md', 'docs/PROOF.md', 'docs/STYLEGUIDE.md', 'docs/CONSOLE.md', 'docs/COVERAGE.md', 'tests/README.md'];
+
+const problems = [];
+
+/*
+ * report
+ * Records one problem at a file's line.
+ */
+function report(file, text, index, message) {
+    const line = text.slice(0, index).split('\n').length;
+
+    problems.push(`${file}:${line}: ${message}`);
+}
+
+/*
+ * read
+ * A file's text, or null when it does not exist.
+ */
+function read(file) {
+    const full = path.join(ROOT, file);
+
+    return fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : null;
+}
+
+/*
+ * walk
+ * Every file under a folder, as repository paths.
+ */
+function walk(folder) {
+    const found = [];
+
+    for(const entry of fs.readdirSync(path.join(ROOT, folder), { withFileTypes: true })) {
+        const relative = folder + '/' + entry.name;
+
+        if(entry.isDirectory())
+            found.push(...walk(relative));
+        else
+            found.push(relative);
+    }
+
+    return found;
+}
+
+/*
+ * slug
+ * A heading's anchor as GitHub writes it: lower case, punctuation dropped,
+ * spaces as hyphens.
+ */
+function slug(heading) {
+    return heading.trim().toLowerCase().replace(/<[^>]+>/g, '').replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-');
+}
+
+/*
+ * headings
+ * A Markdown file's headings: their text and anchors, outside code fences.
+ */
+function headings(text) {
+    const list = []
+        , seen = {};
+
+    let fenced = false;
+
+    for(const line of text.split('\n')) {
+        if(/^\s*```/.test(line))
+            fenced = !fenced;
+
+        const match = !fenced && /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
+
+        if(!match)
+            continue;
+
+        let anchor = slug(match[2]);
+
+        if(seen[anchor] !== undefined)
+            anchor += '-' + (++seen[anchor]);
+        else
+            seen[anchor] = 0;
+
+        list.push({ text: match[2], anchor });
+    }
+
+    return list;
+}
+
+/*
+ * withoutCode
+ * Text with fenced code blocks blanked out (lengths kept, so indexes still match).
+ */
+function withoutCode(text) {
+    return text.replace(/^\s*```[\s\S]*?^\s*```/gm, (block) => block.replace(/[^\n]/g, ' '));
+}
+
+/*
+ * expand
+ * The identifiers a citation names: R-FOR-1 … 4 is R-FOR-1 to R-FOR-4.
+ */
+function expand(citation) {
+    const range = /^(.*?)(\d+)\s*(?:…|\.\.\.)\s*(?:\1)?(\d+)$/.exec(citation);
+
+    if(range === null)
+        return [citation];
+
+    const names = [];
+
+    for(let number = +range[2]; number <= +range[3]; ++number)
+        names.push(range[1] + number);
+
+    return names;
+}
+
+const files    = new Set([...walk('docs'), ...walk('tests'), 'README.md', 'baseline.js'].filter((file) => !file.startsWith('tests/actual')));
+const fixtures = new Set([...files].filter((file) => /^tests\/fixtures\/.*\.esx\.js$/.test(file)).map((file) => path.basename(file, '.esx.js')));
+const scripts  = new Set([...files].filter((file) => /^tests\/(probes|tools|harness)\/[^/]+\.js$/.test(file)).map((file) => path.basename(file)));
+
+// Defined identifiers: deviations are rows of CONTRACT.md's table, rules are bold in
+// PROOF.md or CONTRACT.md.
+const defined = new Set();
+
+for(const file of ['docs/CONTRACT.md', 'docs/PROOF.md']) {
+    const text = read(file) ?? '';
+
+    for(const match of text.matchAll(/^\|\s*(D\d+)\s*\|/gm))
+        defined.add(match[1]);
+
+    // A bold heading may define several: **R-SPREAD-1 / R-ARRAY-1 — …**, **R-PAT-1/2**.
+    for(const bold of text.matchAll(/\*\*([^*\n]+?)\*\*/g))
+        for(const match of bold[1].split(/\s+—\s+/)[0].matchAll(/(R(?:-[A-Z]+)*-?\d+)((?:\s*(?:…|\.\.\.)\s*(?:R(?:-[A-Z]+)*-)?\d+)|(?:\/\d+)+)?/g)) {
+            const base = match[1].replace(/\d+$/, '');
+
+            expand(match[1] + (match[2] && !match[2].startsWith('/') ? match[2] : '')).forEach((name) => defined.add(name));
+
+            for(const extra of (match[2] ?? '').split('/').slice(1))
+                defined.add(base + extra);
+        }
+}
+
+const IDENTIFIER = /(?<![\w-])(D\d+|R-[A-Z]+(?:-[A-Z]+)*-\d+(?:\s*…\s*\d+)?|R\d+)(?![\w-])/g;
+
+for(const file of DOCS) {
+    const original = read(file);
+
+    if(original === null) {
+        problems.push(`${file}: missing`);
+        continue;
+    }
+
+    const text   = withoutCode(original)
+        , prose  = text.replace(/`[^`\n]*`/g, (span) => ' '.repeat(span.length))
+        , folder = path.posix.dirname(file);
+
+    // Relative links and their anchors (not inside inline code: `f(...args)`).
+    for(const match of prose.matchAll(/\[[^\]]*\]\(([^)\s]+)\)/g)) {
+        const target = match[1];
+
+        if(/^[a-z]+:/i.test(target))
+            continue;
+
+        const [where, anchor] = target.split('#')
+            , resolved = where === '' ? file : path.posix.normalize(folder + '/' + where);
+
+        if(where !== '' && !files.has(resolved) && !fs.existsSync(path.join(ROOT, resolved))) {
+            report(file, text, match.index, `link to a missing file: ${target}`);
+            continue;
+        }
+
+        if(anchor && resolved.endsWith('.md') && !headings(read(resolved) ?? '').some((heading) => heading.anchor === anchor))
+            report(file, text, match.index, `link to a missing heading: ${target}`);
+    }
+
+    // Repository paths in backquotes.
+    for(const match of text.matchAll(/`((?:docs|tests|backup)\/[\w./-]+|[\w-]+\.md)`/g)) {
+        const name = match[1].replace(/\/$/, '');
+
+        if(name.startsWith('backup/'))
+            report(file, text, match.index, `names a file outside the published repository: ${name}`);
+        else if(name.includes('/') ? !files.has(name) && !fs.existsSync(path.join(ROOT, name)) : ![...files].some((each) => path.basename(each) === name))
+            report(file, text, match.index, `names a missing file: ${name}`);
+    }
+
+    // "FILE.md §N" names a heading numbered N in FILE.md.
+    for(const match of text.matchAll(/\b([A-Z]+\.md)`?\s+§\s?(\d+(?:\.\d+)*)/g)) {
+        const target = [...files].find((each) => path.basename(each) === match[1]);
+
+        if(target === undefined)
+            continue;
+
+        if(!headings(read(target)).some((heading) => heading.text.startsWith(match[2] + '.') || heading.text.startsWith(match[2] + ' ')))
+            report(file, text, match.index, `${match[1]} has no section ${match[2]}`);
+    }
+
+    // Deviations and rules.
+    for(const match of text.matchAll(IDENTIFIER))
+        for(const name of expand(match[1].replace(/\s/g, '')))
+            if(!defined.has(name))
+                report(file, text, match.index, `cites ${name}, which no document defines`);
+}
+
+// The same identifiers in the code and tests. Unicode numbers its own definitions
+// D1 … D138 (Unicode §3), and the normalization code cites them.
+for(const file of [...files].filter((each) => each.endsWith('.js'))) {
+    const text = read(file).replace(/^.*Unicode.*$|§\d+(?:\.\d+)*\s+D\d+/gm, (line) => ' '.repeat(line.length));
+
+    for(const match of text.matchAll(IDENTIFIER))
+        for(const name of expand(match[1].replace(/\s/g, '')))
+            if(!defined.has(name))
+                report(file, text, match.index, `cites ${name}, which no document defines`);
+}
+
+// PROOF.md's evidence table: each name is a fixture, a probe, a tool or a harness file.
+{
+    const text  = read('docs/PROOF.md') ?? ''
+        , start = text.search(/^\|\s*Rule/m);
+
+    if(start >= 0)
+        for(const match of text.slice(start).matchAll(/^\|[^|\n]*\|([^|\n]*)\|/gm))
+            for(const piece of match[1].split(/,|\band\b/)) {
+                const name = piece.replace(/\(.*?\)/g, '').replace(/`/g, '').trim();
+
+                if(name === '' || /^-+$/.test(name) || /\s/.test(name) || /^(Evidence|Fixtures?)$/i.test(name))
+                    continue;
+
+                if(!fixtures.has(name) && !scripts.has(name) && !scripts.has(name + '.js'))
+                    report('docs/PROOF.md', text, start + match.index, `evidence names neither a fixture nor a script: ${name}`);
+            }
+}
+
+for(const problem of problems)
+    console.log(problem);
+
+console.log(`${problems.length} problem(s) in ${DOCS.length} documents`);
+process.exitCode = problems.length ? 1 : 0;
