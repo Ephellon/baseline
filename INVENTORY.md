@@ -82,7 +82,7 @@ The shape of the Nov 26 API, and what the new build does with each part. Hosts u
 | options `include_headers_and_footers`, `explicitly_assign_top_scope_to_global` | REPL helpers | a `TypeError` naming the new form: `ban: ['headers']`, `use: ['globals']` (`CONTRACT.md` §4). A REPL can also use `baseline.eval`, which already gives Script semantics (vars on the global object, `let`/`const` kept across inputs). |
 | options `treat_nan_as_undefined`, `allow_proposals`, `automatically_dispose_using` | — | a `TypeError` naming `use: ['nanish']`, `use`/`ban: ['proposals']`; the last is removed |
 | option `path` | — | **new:** where the source came from, for `baseline.eval`'s module resolution |
-| `/* @baseline <hash> \| Nms \| Nst */` header, and the precompiled-input check | loaders | kept; the header is on line 1 with the code, and counts statements |
+| `/* @baseline <hash> \| Nms \| Nst */` header, and the precompiled-input check | loaders | kept; the header is on line 1 with the code, and counts statements. `baseline.importModule` runs a precompiled module natively, and its footer leaves the event loop to the importing program (`CONTRACT.md` §8) |
 | `baseline.coalesce`, `nullish`, `defined`, `toAny`, `stopAny`, `_Map` | generated code only, and builds derived from the old one | removed: inline code and spec'd globals replace them; a derived build keeps its own |
 | `baseline.packedBytes` | — | **new:** true (the default) packs four bytes into each slot of a buffer's store; false gives buffers made afterwards a slot per byte, faster and four times larger |
 | `baseline.wait(promise)` | — | **new:** a synchronous await for hosts that cannot await, running jobs and timers until the promise settles |

@@ -18164,10 +18164,23 @@
      * completion value. JScript's eval always runs in its caller's scope, even
      * called indirectly (eval-scope in jscript-quirks.js), so it is called from
      * a function `new Function` made, whose scope is the global one and whose
-     * only name is `arguments`. The code's own var and function declarations
-     * stay in that function (CONTRACT.md D21).
+     * only name is `arguments`; its `this` is the global object, a Script's
+     * (§9.1.1.4.9). The code's own var and function declarations stay in that
+     * function (CONTRACT.md D21). While it runs, a compiled program's footer
+     * leaves the event loop to the code that called this (runtime.endProgram).
      */
-    runtime.globalEval = new NativeFunction('return eval(arguments[0]);');
+    var nativeGlobalEval = new NativeFunction('return eval(arguments[0]);')
+        , globalEvalDepth  = 0;
+
+    runtime.globalEval = function(code /*:string*/) /*:any*/ {
+        ++globalEvalDepth;
+
+        try {
+            return nativeGlobalEval.call(global, code);
+        } finally {
+            --globalEvalDepth;
+        }
+    };
 
     /*
      * runtime.tdz / constWrite / invalidTarget / setGlobal
@@ -19636,8 +19649,9 @@
 
     /*
      * runtime.loader
-     * How a specifier becomes source text: replaceable by the host. The default
-     * reads a file relative to the importing module (WSH: ADODB.Stream as UTF-8).
+     * How a resolved specifier becomes source text. Imports call `baseline.loader`,
+     * so a host replaces that one; this is its default, which reads the file as
+     * UTF-8 with ADODB.Stream.
      */
     runtime.loader = function(path /*:string*/) /*:string*/ {
         var stream = new ActiveXObject("ADODB.Stream")
@@ -19672,9 +19686,10 @@
      * runtime.importModule
      * Loads and evaluates a module once (keyed by resolved path), and returns its
      * namespace. A module imported during its own evaluation (a cycle) gets the
-     * namespace as it is so far. Compiled code compiles the module; the
-     * interpreter passes an `evaluator(source, record)` that interprets it, and
-     * its own path as `base`.
+     * namespace as it is so far. The source comes from `baseline.loader`. A file
+     * baseline() already compiled runs natively, whichever engine imports it.
+     * Otherwise compiled code compiles the module, and the interpreter passes an
+     * `evaluator(source, record)` that interprets it, and its own path as `base`.
      */
     runtime.importModule = function(specifier /*:string*/, evaluator /*:?function*/, base /*:?string*/) /*:object*/ {
         var path = resolveSpecifier(specifier, base)
@@ -19687,13 +19702,16 @@
         record.exports[SymbolToStringTag.key] = 'Module';
         hide(record.exports, SymbolToStringTag.key);
         modules['$' + path] = record;
-        source = runtime.loader(path);
+        source = NativeString(baseline.loader(path));
         moduleStack.push(record);
 
+        // Draining jobs belongs to the program that imported the module, after
+        // it ends: compiled here, the module has no footer, and a precompiled
+        // one's footer does nothing while it is imported (runtime.endProgram).
         try {
-            // Without the header's footer: draining jobs belongs to the program
-            // that imported it, after it ends.
-            if(evaluator != null)
+            if(isPrecompiled(source))
+                runtime.globalEval(source);
+            else if(evaluator != null)
                 evaluator(source, record);
             else
                 runtime.globalEval(NativeString(baseline(source, { use: ['module'], ban: ['headers'] })));
@@ -25902,14 +25920,26 @@
      * runtime.drain
      * The event loop for WSH, which has none: promise jobs first, then each due
      * timer in order of its due time, with the jobs it queued run after it
-     * (HTML §8.1.7.3). Sleeps until the next timer is due. The footer of each
-     * compiled program and the host call this.
+     * (HTML §8.1.7.3). Sleeps until the next timer is due. The host calls this,
+     * and so does each compiled program's footer (runtime.endProgram).
      */
     runtime.drain = function() /*:void*/ {
         runJobs();
 
         while(runNextTimer())
             ;
+    };
+
+    /*
+     * runtime.endProgram
+     * The footer of each compiled program. A job runs only when no code is
+     * running (§9.5), so the footer runs the event loop only for the outermost
+     * program: not while an import (runtime.importModule) or runtime.globalEval
+     * is running it, since the code that started those drains when it ends.
+     */
+    runtime.endProgram = function() /*:void*/ {
+        if(!moduleStack.length && !globalEvalDepth)
+            runtime.drain();
     };
 
     /*
@@ -31828,6 +31858,17 @@
     var HEADER = /^\/\* @baseline ([0-9a-f]+) \| \d+ms \| \d+st \*\/ /;
 
     /*
+     * isPrecompiled
+     * Whether `source` is baseline()'s own output: a header whose hash matches
+     * the code after it.
+     */
+    function isPrecompiled(source /*:string*/) /*:boolean*/ {
+        var match = HEADER.exec(source);
+
+        return match != null && hashText(source.slice(match[0].length)) === match[1];
+    }
+
+    /*
      * result
      * The String object baseline() returns, carrying its metadata (INVENTORY.md,
      * Public API).
@@ -31854,17 +31895,15 @@
      */
     var baseline = function(source /*:string*/, options /*:?object*/) /*:String*/ {
         var started = new NativeDate
-            , flags, program, analysis, lowered, output, header, match, useFlags;
+            , flags, program, analysis, lowered, output, header, useFlags;
 
         if(typeof source !== 'string' && !(source instanceof NativeString))
             throw new TypeError("baseline() expects the program text as a string");
 
         source = NativeString(source);
         flags  = readOptions(options);
-        match  = HEADER.exec(source);
 
-        // Already compiled: the header's hash matches the code after it.
-        if(match != null && hashText(source.slice(match[0].length)) === match[1])
+        if(isPrecompiled(source))
             return result(source, { input: source, precompiled: true, startedTransform: started, stoppedTransform: new NativeDate, transformingTook: 0 });
 
         program  = parse(source, { module: !!flags.use.module, use: flags.use, ban: flags.ban });
@@ -31879,7 +31918,7 @@
             output  = printProgram(lowered, source);
 
             if(!useFlags.ban.headers)
-                output = output + '\n;' + lowered.prefix + '.drain();';
+                output = output + '\n;' + lowered.prefix + '.endProgram();';
 
             // A module's declarations are its own (§16.2.1.6.4), not globals: its
             // code runs inside a function, opened on line 1 so lines still match.

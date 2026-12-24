@@ -187,6 +187,7 @@ Each lemma states what a runtime helper computes, in spec terms. Both engines ca
 **R7 — Promises and jobs.**
 - The `Promise` implementation follows §27.2 step by step: `createResolvingFunctions`, `performThen`, `newCapability`, `promiseResolve`, `combinator`.
 - `enqueueJob` is HostEnqueuePromiseJob. `drain` runs jobs to exhaustion, then the earliest due timer, then repeats (HTML's event loop for `setTimeout`).
+- A compiled program's footer calls `endProgram`, which drains only when no import and no `globalEval` is running the program. Only then is the execution context stack empty, as a job needs (§9.5); the code that started the import or the `globalEval` drains when it ends. **Tested:** `host-check.js` runs a footer natively, under `globalEval`, and in an import.
 - **Tested:** `19-async` and `32-async-iteration` compare the job order with Node.
 
 **R8 — Coroutine drivers.** A coroutine is any object with `resume(kind, value)` that reports `{ kind, value, raw }` or throws. Compiled bodies are `CompiledCoroutine`; interpreted ones are `MachineCoroutine`. The drivers depend only on that interface.
@@ -225,6 +226,7 @@ Each lemma states what a runtime helper computes, in spec terms. Both engines ca
 - A cycle sees the namespace as it is so far.
 - Exports are accessors (`exportLive`, `reexport`, `exportAll`), so reads are live (§16.2.1.6.2).
 - Compiled modules run through `runtime.globalEval`, in a function scope of their own, as a module's declarations should (§16.2.1.6.4).
+- The source comes from `baseline.loader`, which a host may replace. A file `baseline()` already compiled (`isPrecompiled`) runs natively under either engine, and its footer does nothing while it is imported (R7). **Tested:** `host-check.js` imports a precompiled module through a host loader, in both modes.
 
 **R12 — Iterators.** `IteratorPrototype` is %Iterator.prototype% (§27.1.4); each built-in iterator kind has one prototype inheriting it, with a shared `next` over the instance's hidden step function.
 - The lazy helpers (`map`, `filter`, `take`, `drop`, `flatMap`) return an `IteratorHelper` whose step function is the spec's closure (§27.1.4.2–12): states start / suspended / running / done as GeneratorState; `return()` closes the underlying iterator directly before the first `next()`, and at a yield closes flatMap's inner iterator before the outer one (IfAbruptCloseIterator); a callback's throw closes the iterator.
@@ -743,7 +745,7 @@ In every other case the check is emitted, so the output throws exactly where E2 
 - **Lowered to:**
   - Imports are bound before any code is lowered, so a function declared above an import reads it through the namespace.
   - The namespace variable is assigned first, then each export's accessor, then the imports (`programPrologue` keeps that order), so a cycle back to the module finds its exports.
-  - The output runs inside a function, and imported modules run through `runtime.globalEval` without draining jobs.
+  - The output runs inside a function. A module compiled when it is imported has no footer, and a precompiled one's footer does not drain while it is imported (R7, R11).
 - **Matches** `instantiateModule`, except D18: a compiled export has no TDZ check.
 
 **R-USING-1 / R-USING-2 — `using`** (`usingDeclaration`, `usingBlock`).
@@ -919,7 +921,8 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-PIPE-1, R-DOT-1 | 24-pipeline, 27-dot-assign |
 | R-CLASS-1…4 | 06-classes, class-private-getter, 33-classes-advanced, 35-function-names |
 | R-SWITCH-1, R-TRY-1 | 30-control-flow |
-| R-MOD-1 | 04-modules (compile check), 34-modules |
+| R-MOD-1, R11 | 04-modules (compile check), 34-modules, and `host-check.js` (precompiled modules, a host loader) |
+| R7 (footers) | `host-check.js` (natively, under `globalEval`, in an import) |
 | R-USING-1/2 | 29-using, await-using-order, disposable-stack |
 | R-REGEX-1/2, R-PROP-4 | regex-engine |
 | R-GLOBAL-1 | 37-globals |
@@ -992,6 +995,12 @@ Adding Symbol.toPrimitive (2026-12-24, R-PRIM-1) found these, all fixed (`to-pri
 Adding Proxy (2026-12-24, R-PROP-6, R19) found these, all fixed (`proxy`):
 - `Object.getOwnPropertyDescriptor` reported every Symbol-keyed property as non-enumerable, so a spread or `Object.assign` from a descriptor's view skipped it.
 - `Reflect.get` of a typed array's element with another receiver gave undefined, since it read through the receiver; the element is read from the array that holds it (§10.4.5.5). `Reflect.set` with another receiver stored nothing; the spec defines the property on the receiver (§10.4.5.6).
+
+Planning a host's rewrite (2026-12-24, R7, R11) found these in how programs are loaded, all fixed (`host-check.js`, whose new checks fail on the build before):
+- A precompiled module ran its footer's drain inside the import, so the importer's queued jobs ran early, and the import waited for every timer still pending. The footer now leaves the event loop to the outermost program (`endProgram`).
+- An interpreted importer read a precompiled module as module source and failed with a ReferenceError. Precompiled files now run natively under either engine.
+- Replacing `baseline.loader` did nothing, since imports called the runtime's own copy.
+- Code that `runtime.globalEval` ran, such as a `"use es3"` program under `baseline.eval`, saw `baseline` as its `this`, where a Script's is the global object.
 
 ---
 

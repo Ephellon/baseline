@@ -1,10 +1,11 @@
 // host-check.js
 // Checks what only a WSH host can show: assignment through a COM object's
-// parameterized property (R-ASSIGN-2), typeof of COM members (D28), and
-// String objects as native code and JScript's own boxing see them (D29). Each
-// snippet runs compiled and under baseline.eval and must give the stated
-// result; Node cannot be the reference, since it has no COM objects and does
-// not box a strict function's `this`.
+// parameterized property (R-ASSIGN-2), typeof of COM members (D28), String
+// objects as native code and JScript's own boxing see them (D29), and how a
+// compiled program leaves the event loop to the code that runs it (R7, R11).
+// Each snippet runs compiled and under baseline.eval and must give the stated
+// result; Node cannot be the reference, since it has no COM objects, does not
+// box a strict function's `this`, and runs no compiled footers.
 //
 // Usage: cscript //nologo tests\tools\host-check.js
 
@@ -43,6 +44,15 @@ function nativeCall(fn /*:function*/, self /*:any*/) /*:any*/ {
     return fn.call(self);
 }
 
+/*
+ * nativeEval
+ * Runs compiled output natively, as cscript runs a compiled file: not through
+ * baseline.globalEval or an import, so the program is the outermost one.
+ */
+function nativeEval(code /*:string*/) /*:any*/ {
+    return eval(code);
+}
+
 // Each snippet reads `dictionary`, a fresh Scripting.Dictionary holding a = 1,
 // and leaves its answer as the program's last expression statement's value.
 // A fourth entry gives the options both modes get; a fifth, the result
@@ -69,6 +79,13 @@ var checks = [
     , ['"ban assists" and Symbol.toPrimitive', "const o = { [Symbol.toPrimitive]() { return 5; } }; String(o * 2) + ':' + String(o + 1) + ':' + `${o}`", 'NaN:[object Object]1:5', { ban: ['assists'] }, '10:6:5']
     , ['"ban assists" and Proxy', "const p = new Proxy({ a: 1 }, {}); String(p.a) + ':' + ('a' in p) + ':' + Reflect.get(p, 'a') + ':' + Object.keys(p)", 'undefined:false:1:a', { ban: ['assists'] }, '1:true:1:a']
     , ['native code reads a proxy\'s shell', "const p = new Proxy({ a: 1 }, {}); String(nativeRead(p, 'a')) + ':' + String(p.a)", 'undefined:1']
+
+    // A compiled program's footer runs the event loop only when nothing else is
+    // running it (runtime.endProgram); `hostSeen` is the list the programs log to.
+    , ['the footer drains a program run natively', "const seen = []; globalThis.hostSeen = seen; nativeEval(String(baseline(\"const s = hostSeen; Promise.resolve().then(() => s.push('job')); s.push('ran');\"))); seen.push('after'); seen.join()", 'ran,job,after']
+    , ['the footer leaves jobs to globalEval\'s caller', "const seen = []; globalThis.hostSeen = seen; baseline.globalEval(String(baseline(\"const s = hostSeen; Promise.resolve().then(() => s.push('job')); s.push('ran');\"))); seen.push('after'); const before = seen.join(); baseline.drain(); before + '/' + seen.join()", 'ran,after/ran,after,job']
+    , ['a precompiled module, through a host loader', "const seen = []; globalThis.hostSeen = seen; const name = 'precompiled-' + (globalThis.hostModules = (globalThis.hostModules || 0) + 1); const files = { [name]: String(baseline(\"hostSeen.push('module'); export const x = 1;\", { use: ['module'] })) }; const loader = baseline.loader; baseline.loader = (path) => files[path]; let ns; try { Promise.resolve().then(() => seen.push('job')); const pending = import(name); seen.push('imported'); ns = baseline.wait(pending); } finally { baseline.loader = loader; } seen.join() + ':' + ns.x", 'module,imported,job:1']
+    , ['globalEval\'s this is the global object', "String(baseline.globalEval('this') === globalThis) + ':' + String(baseline.eval('\"use es3\"; this') === globalThis)", 'true:true']
 ];
 
 var failures = 0;
