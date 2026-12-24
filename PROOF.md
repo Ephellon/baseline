@@ -6,7 +6,7 @@ This is the argument that `baseline.js` meets `CONTRACT.md` §2. It is a structu
 - **Why they agree:** the invariant that makes them match.
 - **Evidence:** the fixtures that exercise it.
 
-Where the code knowingly differs from the spec, the case names the deviation (`CONTRACT.md` §6, D1–D32) instead of claiming agreement.
+Where the code knowingly differs from the spec, the case names the deviation (`CONTRACT.md` §6, D1–D33) instead of claiming agreement.
 
 Two words have fixed meanings here:
 - An argument marked **proved** follows from the code and the cited lemmas alone.
@@ -644,6 +644,11 @@ In every other case the check is emitted, so the output throws exactly where E2 
 - `instanceof` calls `runtime.instanceOf`, the InstanceofOperator both engines share (§13.10.2, `instanceof-has-instance`).
 - **Matches** `binaryOperation` and the `LogicalExpression` step.
 
+**R-PRIM-1 — Symbol.toPrimitive at operators** (`findPrimitiveBindings`, `convertedPair`, `looseEquality`, `runtime.toOperand`).
+- **Lowered to:** each operand of a converting operator that is not provably primitive is checked: `t instanceof Object && t[bl$TP] != null ? bl$.toOperand(t, hint) : t`, with the operator's hint (`OPERATOR_HINTS`: "default" for `+`, "number" for the arithmetic, bitwise and relational operators, unary `+ - ~`, `++` / `--` and the compound assignments). When the left operand is checked, both are first evaluated into temps, so neither converts before both are evaluated: `(t1 = a, t2 = b, check(t1)) op check(t2)`. `==` and `!=` call `runtime.looseEqual` when a checked side has the method. `**`, templates and the runtime's conversions (`toString`, `toNumber`, `toKey`) check inside the runtime. `"ban assists"` leaves the operators native.
+- **Provably primitive:** a literal, a template, the result of an operator, or a read of a binding `findPrimitiveBindings` keeps. It keeps a var, let or const of a function or Module whose every write is provably primitive, starting from all of them and removing any with a write that is not, until nothing changes; a binding written by a pattern, by for-of or by an Annex B function, a parameter's copy, and anything at a Script's top level (which other scripts can write) are removed at once. Since every write to a kept binding is in the program and gives a primitive, given that the kept bindings hold primitives, induction on the steps of a run shows each read of one gives a primitive, so skipping its check changes nothing.
+- **Matches** §7.1.1 ToPrimitive and the operator steps (§13.15.3 ApplyStringOrNumericBinaryOperator, §7.2.13 IsLessThan, §7.2.14 IsLooselyEqual): an object without the method converts as JScript's operator converts it, with valueOf and toString in the hint's order, which is OrdinaryToPrimitive; one with the method converts through `runtime.toPrimitive`. A Symbol reaches `toOperand`, through `Symbol.prototype[Symbol.toPrimitive]`, and throws. The interpreter's `binaryOperation`, unary and update steps make the same conversions (D33 lists where conversions stay JScript's).
+
 **R-ASSIGN-2 — a call as an assignment target** (`assignment`, `runtime.callTarget`).
 - **Lowered to:** `t = callTarget(object, key), callArgs(t, [args]), hostPut(t, value)`, with `hostRead(t)` for a compound operator. A host base is kept for JScript's native `o[k](…) = v`; any other base reads the method, evaluates the arguments, makes the call and throws the ReferenceError before the right side.
 - **Matches** the interpreter's assignment step, which takes the same two paths. Checked under cscript by `tests/tools/host-check.js` (24 checks), since the reference has no COM objects.
@@ -866,14 +871,14 @@ Before this document was written, it found one reachable `InternalError`: top-le
 
 - **Fixtures** (`node tests/run.js`):
   - `corpus/`: one per feature, plus combinations, control flow, advanced generators, async iteration, advanced classes, modules across files, function names, the eval-only features, `"use globals"`, throw expressions and decorators;
-  - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels, `JSON`, `Reflect` and the smaller members, `normalize`, `BigInt.asIntN` / `asUintN`, `Number.prototype.toString(radix)`, `toFixed` / `toExponential` / `toPrecision`, the members no other fixture reached: Array, String, Number and Math, Object and Reflect, the keyed collections, Promise and the timers; String objects; the deprecated features that stay (CONTRACT.md §8.1); and the binary data: `ArrayBuffer`, the typed arrays, `DataView`, `Atomics`, base64 and hex;
+  - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels, `JSON`, `Reflect` and the smaller members, `normalize`, `BigInt.asIntN` / `asUintN`, `Number.prototype.toString(radix)`, `toFixed` / `toExponential` / `toPrecision`, the members no other fixture reached: Array, String, Number and Math, Object and Reflect, the keyed collections, Promise and the timers; String objects; the deprecated features that stay (CONTRACT.md §8.1); Symbol.toPrimitive; and the binary data: `ArrayBuffer`, the typed arrays, `DataView`, `Atomics`, base64 and hex;
   - `regressions/`, one per defect found;
   - `errors/`.
-- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **193/193 PASS**.
+- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **195/195 PASS**.
 - **Parser checks:** `parse-check` 387/0 (33 skipped), `pattern-check` 79/0, `lex-check` over `baseline.js` and every fixture.
 - **Printer:** `roundtrip-check` re-prints ES3 sources.
-- **Internal errors:** `internal-check` 526/0.
-- **Built-in coverage:** `coverage.js` writes `COVERAGE.md`. Each of the 442 functions and accessors the runtime installs is called by a passing fixture in both modes, counting only the program's own calls (none made while the compiler runs or the harness logs). Each of the 62 data properties holds the value Node's has.
+- **Internal errors:** `internal-check` 527/0.
+- **Built-in coverage:** `coverage.js` writes `COVERAGE.md`. Each of the 446 functions and accessors the runtime installs is called by a passing fixture in both modes, counting only the program's own calls (none made while the compiler runs or the harness logs). Each of the 67 data properties holds the value Node's has.
 - **Normalization:** `normalize-check.js`, every code point in all four forms and 200 000 random sequences against Node, 0 failures.
 - **Binary data:** `binary-check.js`, the runtime's conversions against Node's in both byte orders and both store layouts (R18), 0 failures in 1 862 824 checks.
 - **Math:** `math-check.js`, the installed Math functions against Node's: the exact cases bit for bit, exact powers and cubes, and 200 000 random inputs each, all within 3 ulps.
@@ -899,6 +904,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-OBJ-1, R-SPREAD-1, R-ARRAY-1 | 09-object-literals, 21-array-spread, 22-object-spread, object-shorthand-spread |
 | R-OPT-1 | 10-optional-chaining, optional-chain-short-circuit |
 | R-LOGIC-1, R-ASSIGN-1 | 16-logical-assignment, 18-nullish, nullish-precedence, nullish-unary |
+| R-PRIM-1 | to-primitive, and `host-check.js` (`"ban assists"`) |
 | R-BINARY-1, R-UNARY-1, R-UPDATE-1 | 15-typeof, 17-exponent, 26-combinations, instanceof-has-instance |
 | R-NEW-1, R-CALL-1 | new-order, every fixture |
 | R-TPL-1/2 | 01-templates |
@@ -971,6 +977,10 @@ The deprecated-features audit (2026-12-24, `CONTRACT.md` §8.1) checked MDN's li
 - Compiled strict code read `arguments.callee` as undefined instead of throwing.
 
 A strict function's `caller` and `arguments` cannot be made to throw, since JScript's are read-only (D32).
+
+Adding Symbol.toPrimitive (2026-12-24, R-PRIM-1) found these, all fixed (`to-primitive`, which fails in both modes on the build before):
+- A Symbol in `+`, a template or another operator converted to its internal key, in both engines, where the spec throws a TypeError; so did a Symbol passed to `padStart`, `includes`, `String.raw`, `Symbol.for` and the runtime's other string-taking built-ins, and `toInteger` read one as 0.
+- `BigInt()` converted an object with JScript's valueOf and toString rather than through the property layer.
 
 ---
 

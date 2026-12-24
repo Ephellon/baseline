@@ -66,6 +66,7 @@ var checks = [
     , ['a native call\'s strict this', "nativeCall(function() { 'use strict'; return typeof this + ':' + this[1]; }, 'ab')", 'string:b']
     , ['a native call\'s sloppy this', "nativeCall(function() { return typeof this + ':' + this[1] + ':' + (1 in this); }, 'ab')", 'object:b:false']
     , ['"ban assists"', "nativeCall(function() { return this[1] + ':' + this.length; }, 'ab')", 'undefined:2', { ban: ['assists'] }, 'b:2']
+    , ['"ban assists" and Symbol.toPrimitive', "const o = { [Symbol.toPrimitive]() { return 5; } }; String(o * 2) + ':' + String(o + 1) + ':' + `${o}`", 'NaN:[object Object]1:5', { ban: ['assists'] }, '10:6:5']
 ];
 
 var failures = 0;

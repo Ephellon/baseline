@@ -14,14 +14,16 @@
     // how baseline compiles (CONTRACT.md §7, assumption 3).
     // NativeFunction is JScript's Function, which the runtime keeps using for its
     // own generated helpers after it installs the compiling Function (section 9);
-    // NativeString is JScript's String, which it converts with after it installs
-    // the String whose objects have index properties.
+    // NativeString, NativeNumber and NativeDate are JScript's String, Number and
+    // Date, which it keeps using after it installs its own (section 9).
     var hasOwnProperty = Object.prototype.hasOwnProperty
         , objectToString = Object.prototype.toString
         , fromCharCode   = String.fromCharCode
         , NativeFunction = Function
         , NativeRegExp   = RegExp
         , NativeString   = String
+        , NativeNumber   = Number
+        , NativeDate     = Date
         , MAX_SAFE       = 9007199254740991;
 
     /*
@@ -8070,6 +8072,7 @@
             , prelude, globals;
 
         fn.strict = !!program.strict;
+        this.findPrimitiveBindings();
         this.prepareScope(program.scope);
         this.enterFunctionBody(program.scope, body, program.body);
 
@@ -8084,6 +8087,9 @@
         prelude.push(esDeclarator(this.prefix + 'A', esMember(esId(this.prefix), 'Accessor')));
         prelude.push(esDeclarator(this.prefix + 'H', esMember(esId(this.prefix), 'HOST')));
         prelude.push(esDeclarator(this.prefix + 'C', esMember(esMember(esId('Function'), 'prototype'), 'call')));
+
+        if(this.usesToPrimitive)
+            prelude.push(esDeclarator(this.prefix + 'TP', esMember(esId(this.prefix), 'TO_PRIMITIVE')));
 
         for(var index = 0; index < fn.temps.length; ++index)
             prelude.push(esDeclarator(fn.temps[index], null));
@@ -10449,6 +10455,246 @@
         return esSequence(list);
     };
 
+    // ---- R-PRIM-1: Symbol.toPrimitive at operators ----
+
+    // The hint each converting operator gives ToPrimitive (§13.15.3
+    // ApplyStringOrNumericBinaryOperator, §7.2.13 IsLessThan). `**` converts
+    // inside runtime.pow; `==` and `!=` go through runtime.looseEqual.
+    var OPERATOR_HINTS = { '+': 'default', '-': 'number', '*': 'number', '/': 'number', '%': 'number', '<<': 'number', '>>': 'number', '>>>': 'number', '&': 'number', '|': 'number', '^': 'number', '<': 'number', '>': 'number', '<=': 'number', '>=': 'number' };
+
+    /*
+     * Lowerer.prototype.findPrimitiveBindings
+     * Marks the bindings whose every value is provably primitive, so an
+     * operand that reads one needs no check. A var, let or const qualifies when
+     * it belongs to a function or a Module (other scripts can write a Script's
+     * top level) and every write to it is primitive (isPrimitiveNode), given
+     * the others: from every candidate assumed primitive, a write that is not
+     * removes its binding, until nothing changes. A binding written by a
+     * pattern or by for-of, an Annex B function's var, a var that copies a
+     * parameter, and a var named `arguments` never qualify.
+     */
+    Lowerer.prototype.findPrimitiveBindings = function() /*:void*/ {
+        var program = this.program
+            , writes  = []
+            , self    = this
+            , changed = true;
+
+        function unknown(root) {
+            self.eachNode(root, function(node) {
+                if(node.type === 'Identifier' && node.binding != null)
+                    node.binding.primitive = false;
+            });
+        }
+
+        this.eachNode(program, function(node) {
+            var index;
+
+            switch(node.type) {
+                case 'VariableDeclaration': {
+                    for(index = 0; index < node.declarations.length; ++index) {
+                        if(node.declarations[index].id.type !== 'Identifier')
+                            unknown(node.declarations[index].id);
+                        else if(node.declarations[index].init != null)
+                            writes.push([node.declarations[index].id.binding, node.declarations[index].init]);
+                    }
+                } break;
+
+                case 'AssignmentExpression': {
+                    if(node.left.type === 'Identifier')
+                        writes.push([node.left.binding, node]);
+                    else if(node.left.type === 'ObjectPattern' || node.left.type === 'ArrayPattern')
+                        unknown(node.left);
+                } break;
+
+                case 'ForInStatement': {
+                    if(node.left.type !== 'Identifier' && node.left.type !== 'VariableDeclaration')
+                        unknown(node.left);
+                } break;
+
+                case 'ForOfStatement': {
+                    unknown(node.left);
+                } break;
+            } // :switch node.type
+        });
+
+        if(program.sourceType !== 'module')
+            for(var key in program.scope.bindings)
+                if(own(program.scope.bindings, key))
+                    program.scope.bindings[key].primitive = false;
+
+        while(changed) {
+            changed = false;
+
+            for(var index = 0; index < writes.length; ++index)
+                if(this.isPrimitiveBinding(writes[index][0]) && !this.isPrimitiveNode(writes[index][1])) {
+                    writes[index][0].primitive = false;
+                    changed = true;
+                }
+        }
+    };
+
+    /*
+     * Lowerer.prototype.isPrimitiveBinding / isPrimitiveNode
+     * Whether a binding (after findPrimitiveBindings) holds only primitives, and
+     * whether an expression's value is always primitive: a literal or
+     * template, an operator's result, or a read of such a binding.
+     */
+    Lowerer.prototype.isPrimitiveBinding = function(binding /*:?object*/) /*:boolean*/ {
+        return binding != null && binding.primitive !== false && (binding.kind === 'var' || binding.kind === 'let' || binding.kind === 'const')
+            && binding.annexBNodes == null && binding.copyOf == null && binding.name !== 'arguments';
+    };
+
+    Lowerer.prototype.isPrimitiveNode = function(node /*:object*/) /*:boolean*/ {
+        switch(node.type) {
+            case 'NumericLiteral':
+            case 'StringLiteral':
+            case 'BooleanLiteral':
+            case 'NullLiteral':
+            case 'BigIntLiteral':
+            case 'TemplateLiteral':
+            case 'UnaryExpression':
+            case 'UpdateExpression': {
+                return true
+            } break;
+
+            case 'Identifier': {
+                return node.binding != null && this.isPrimitiveBinding(node.binding)
+            } break;
+
+            case 'BinaryExpression': {
+                return node.operator !== '|>'
+            } break;
+
+            case 'LogicalExpression': {
+                return this.isPrimitiveNode(node.left) && this.isPrimitiveNode(node.right)
+            } break;
+
+            case 'ConditionalExpression': {
+                return this.isPrimitiveNode(node.consequent) && this.isPrimitiveNode(node.alternate)
+            } break;
+
+            case 'SequenceExpression': {
+                return this.isPrimitiveNode(node.expressions[node.expressions.length - 1])
+            } break;
+
+            case 'ParenthesizedExpression': {
+                return this.isPrimitiveNode(node.expression)
+            } break;
+
+            case 'AssignmentExpression': {
+                if(node.operator === '=')
+                    return this.isPrimitiveNode(node.right);
+
+                if(node.operator === '&&=' || node.operator === '||=' || node.operator === '??=')
+                    return this.isPrimitiveNode(node.left) && this.isPrimitiveNode(node.right);
+
+                return own(OPERATOR_HINTS, node.operator.slice(0, -1)) || node.operator === '**='
+            } break;
+        } // :switch node.type
+
+        return false;
+    };
+
+    /*
+     * Lowerer.prototype.needsCheck
+     * Whether an operand needs R-PRIM-1's check: one not provably primitive,
+     * unless "ban assists" is in force.
+     */
+    Lowerer.prototype.needsCheck = function(node /*:object*/) /*:boolean*/ {
+        return !this.flags.ban.assists && !this.isPrimitiveNode(node);
+    };
+
+    /*
+     * Lowerer.prototype.hasCheck / checked
+     * R-PRIM-1 on a temp: `t instanceof Object && t[bl$TP] != null`, and
+     * `hasCheck ? bl$.toOperand(t, hint) : t`.
+     */
+    Lowerer.prototype.hasCheck = function(temp /*:string*/) /*:object*/ {
+        this.usesToPrimitive = true;
+
+        return esBinary('&&', esBinary('instanceof', esId(temp), esId('Object')), esBinary('!=', esMember(esId(temp), esId(this.prefix + 'TP')), esNull()));
+    };
+
+    Lowerer.prototype.checked = function(temp /*:string*/, hint /*:string*/) /*:object*/ {
+        return esConditional(this.hasCheck(temp), this.call('toOperand', [esId(temp), esString(hint)]), esId(temp));
+    };
+
+    /*
+     * Lowerer.prototype.convertedOperand
+     * One operand converted with `hint` when it needs the check:
+     * `(t = value, check)`.
+     */
+    Lowerer.prototype.convertedOperand = function(node /*:object*/, value /*:object*/, hint /*:string*/) /*:object*/ {
+        var temp;
+
+        if(!this.needsCheck(node))
+            return value;
+
+        temp = this.temp();
+
+        return esSequence([esAssign(esId(temp), value), this.checked(temp, hint)]);
+    };
+
+    /*
+     * Lowerer.prototype.convertedPair
+     * The two operands of a converting binary operator, as [left, right]. Both
+     * are evaluated before either converts, left first (§13.15.3 steps 1-4):
+     * `(t1 = left, t2 = right, check(t1)) op check(t2)`. A right operand that
+     * needs no check and is a literal stays where it is.
+     */
+    Lowerer.prototype.convertedPair = function(leftNode /*:object*/, left /*:object*/, rightNode /*:object*/, right /*:object*/, hint /*:string*/) /*:Array*/ {
+        var checkLeft  = this.needsCheck(leftNode)
+            , checkRight = this.needsCheck(rightNode)
+            , leftTemp, rightTemp;
+
+        if(!checkLeft)
+            return [left, this.convertedOperand(rightNode, right, hint)];
+
+        leftTemp = this.temp();
+
+        if(!checkRight && isLiteralNode(rightNode))
+            return [esSequence([esAssign(esId(leftTemp), left), this.checked(leftTemp, hint)]), right];
+
+        rightTemp = this.temp();
+
+        return [esSequence([esAssign(esId(leftTemp), left), esAssign(esId(rightTemp), right), this.checked(leftTemp, hint)]), checkRight ? this.checked(rightTemp, hint) : esId(rightTemp)];
+    };
+
+    /*
+     * isLiteralNode
+     * A literal: evaluating it has no effect whose order could show.
+     */
+    function isLiteralNode(node /*:object*/) /*:boolean*/ {
+        return node.type === 'NumericLiteral' || node.type === 'StringLiteral' || node.type === 'BooleanLiteral' || node.type === 'NullLiteral';
+    }
+
+    /*
+     * Lowerer.prototype.looseEquality
+     * R-PRIM-1 for `==` and `!=`: when a side may have a Symbol.toPrimitive
+     * method, runtime.looseEqual compares (IsLooselyEqual, §7.2.14).
+     */
+    Lowerer.prototype.looseEquality = function(node /*:object*/) /*:object*/ {
+        var checkLeft  = this.needsCheck(node.left)
+            , checkRight = this.needsCheck(node.right)
+            , left       = this.expression(node.left, true)
+            , right      = this.expression(node.right, true)
+            , leftTemp, rightTemp, test, equal;
+
+        if(!checkLeft && !checkRight)
+            return esBinary(node.operator, left, right);
+
+        leftTemp  = this.temp();
+        rightTemp = this.temp();
+        test      = checkLeft && checkRight ? esBinary('||', this.hasCheck(leftTemp), this.hasCheck(rightTemp)) : this.hasCheck(checkLeft ? leftTemp : rightTemp);
+        equal     = this.call('looseEqual', [esId(leftTemp), esId(rightTemp)]);
+
+        return esSequence([
+            esAssign(esId(leftTemp), left)
+            , esAssign(esId(rightTemp), right)
+            , esConditional(test, node.operator === '==' ? equal : esUnary('!', equal), esBinary(node.operator, esId(leftTemp), esId(rightTemp)))
+        ]);
+    };
+
     /*
      * Lowerer.prototype.unary
      * R-UNARY-1: typeof reports Symbols and BigInts (CONTRACT.md D6 covers native
@@ -10498,6 +10744,9 @@
             return esSequence([this.expression(argument, false), esBoolean(true)]);
         }
 
+        if(node.operator === '-' || node.operator === '+' || node.operator === '~')
+            return esUnary(node.operator, this.convertedOperand(argument, this.expression(argument, true), 'number'));
+
         return esUnary(node.operator, this.expression(argument, true));
     };
 
@@ -10514,7 +10763,7 @@
 
         if(argument.type === 'Identifier') {
             result = esSequence([
-                esAssign(esId(old), esUnary('+', this.reference(argument)))
+                esAssign(esId(old), esUnary('+', this.convertedOperand(argument, this.reference(argument), 'number')))
                 , this.storeName(argument, esBinary(delta, esId(old), esNumber(1)), false)
                 , node.prefix ? null : esId(old)
             ]);
@@ -10539,7 +10788,7 @@
         result = esSequence([
             esAssign(esId(target), parts.object)
             , esAssign(esId(key), parts.computed ? parts.key : esString(parts.key))
-            , esAssign(esId(old), esUnary('+', this.memberRead(esId(target), esId(key), true)))
+            , esAssign(esId(old), esUnary('+', this.convertedOperand(argument, this.memberRead(esId(target), esId(key), true), 'number')))
             , this.memberWrite({ type: 'MemberExpression', object: { type: 'LoweredValue', value: esId(target) }, property: { type: 'LoweredValue', value: esId(key) }, computed: true }, esBinary(delta, esId(old), esNumber(1)), !node.prefix ? false : used)
             , node.prefix ? null : esId(old)
         ]);
@@ -10579,6 +10828,15 @@
         // instanceof honors Symbol.hasInstance (§13.10.2).
         if(node.operator === 'instanceof')
             return this.call('instanceOf', [this.expression(node.left, true), this.expression(node.right, true)]);
+
+        if(node.operator === '==' || node.operator === '!=')
+            return this.looseEquality(node);
+
+        if(own(OPERATOR_HINTS, node.operator)) {
+            var pair = this.convertedPair(node.left, this.expression(node.left, true), node.right, this.expression(node.right, true), OPERATOR_HINTS[node.operator]);
+
+            return esBinary(node.operator, pair[0], pair[1]);
+        }
 
         return esBinary(node.operator, this.expression(node.left, true), this.expression(node.right, true));
     };
@@ -10733,9 +10991,19 @@
             binaryOp = operator.slice(0, -1);
             temp = this.temp();
 
-            var combined = binaryOp === '**'
-                ? this.call('pow', [esAssign(esId(temp), read), this.expression(node.right, true)])
-                : esBinary(binaryOp, esAssign(esId(temp), read), this.expression(node.right, true));
+            var combined;
+
+            if(binaryOp === '**') {
+                combined = this.call('pow', [esAssign(esId(temp), read), this.expression(node.right, true)]);
+            } else if(own(OPERATOR_HINTS, binaryOp) && (this.needsCheck(left) || this.needsCheck(node.right))) {
+                var rightTemp = this.temp();
+
+                combined = esBinary(binaryOp
+                    , esSequence([esAssign(esId(temp), read), esAssign(esId(rightTemp), this.expression(node.right, true)), this.needsCheck(left) ? esAssign(esId(temp), this.checked(temp, OPERATOR_HINTS[binaryOp])) : esId(temp)])
+                    , this.needsCheck(node.right) ? this.checked(rightTemp, OPERATOR_HINTS[binaryOp]) : esId(rightTemp));
+            } else {
+                combined = esBinary(binaryOp, esAssign(esId(temp), read), this.expression(node.right, true));
+            }
 
             result = write(this, combined);
 
@@ -16063,6 +16331,9 @@
 
         value = machine.value;
 
+        if(node.operator === '-' || node.operator === '+' || node.operator === '~')
+            value = operandValue(value, 'number');
+
         switch(node.operator) {
             case '-': {
                 value = -value
@@ -16218,14 +16489,14 @@
         }
 
         if(argument.type === 'Identifier') {
-            old = +env.lookup(argument.name);
+            old = +operandValue(env.lookup(argument.name), 'number');
             value = node.operator === '++' ? old + 1 : old - 1;
             env.assign(argument.name, value, env.strict);
         } else {
             if(!memberReference(machine, frame, argument))
                 return null;
 
-            old = +this.getMember(env, frame.object, frame.key);
+            old = +operandValue(this.getMember(env, frame.object, frame.key), 'number');
             value = node.operator === '++' ? old + 1 : old - 1;
             this.putMember(env, frame.object, frame.key, value);
         }
@@ -16299,9 +16570,15 @@
      * ApplyStringOrNumericBinaryOperator and the relational and equality
      * operators (§13.15.3, §13.10, §13.11): JScript's own operators, with `**`
      * through the captured Math.pow, `in` with property keys, and instanceof
-     * honoring Symbol.hasInstance (§13.10.2 InstanceofOperator).
+     * honoring Symbol.hasInstance (§13.10.2 InstanceofOperator). An operand
+     * with a Symbol.toPrimitive method converts through it first (R-PRIM-1).
      */
     Interpreter.prototype.binaryOperation = function(operator /*:string*/, left /*:any*/, right /*:any*/) /*:any*/ {
+        if(own(OPERATOR_HINTS, operator)) {
+            left  = operandValue(left, OPERATOR_HINTS[operator]);
+            right = operandValue(right, OPERATOR_HINTS[operator]);
+        }
+
         switch(operator) {
             case '+': {
                 return left + right
@@ -16352,11 +16629,11 @@
             } break;
 
             case '==': {
-                return left == right
+                return hasToPrimitive(left) || hasToPrimitive(right) ? runtime.looseEqual(left, right) : left == right
             } break;
 
             case '!=': {
-                return left != right
+                return hasToPrimitive(left) || hasToPrimitive(right) ? !runtime.looseEqual(left, right) : left != right
             } break;
 
             case '===': {
@@ -18028,9 +18305,110 @@
      */
     runtime.pow = (function(pow /*:function*/) /*:function*/ {
         return function(base /*:any*/, exponent /*:any*/) /*:number*/ {
-            return pow(+base, +exponent);
+            return pow(toNumber(base), toNumber(exponent));
         };
     })(Math.pow);
+
+    /*
+     * runtime.toPrimitive
+     * ToPrimitive (§7.1.1): an object's Symbol.toPrimitive method decides when
+     * it has one, called with the hint ("default" when there is none);
+     * otherwise OrdinaryToPrimitive (§7.1.1.1, ordinaryToPrimitive) tries
+     * valueOf, then toString, or toString first for "string". Both are read
+     * through the property layer. Anything that is not an object is returned
+     * as it is, Symbols and BigInts included.
+     */
+    runtime.toPrimitive = function(input /*:any*/, hint /*:?string*/) /*:any*/ {
+        var exotic, result;
+
+        if(!isObject(input))
+            return input;
+
+        exotic = layerGet(input, SymbolToPrimitive.key);
+
+        if(exotic == null)
+            return ordinaryToPrimitive(input, hint === 'string' ? 'string' : 'number');
+
+        result = callable(exotic, "Symbol.toPrimitive").call(input, hint == null ? 'default' : hint);
+
+        if(isObject(result))
+            throw new TypeError("Cannot convert object to primitive value");
+
+        return result;
+    };
+
+    function ordinaryToPrimitive(input /*:object*/, hint /*:string*/) /*:any*/ {
+        var order = hint === 'string' ? ['toString', 'valueOf'] : ['valueOf', 'toString']
+            , method, result;
+
+        for(var index = 0; index < order.length; ++index) {
+            method = layerGet(input, order[index]);
+
+            if(typeof method === 'function') {
+                result = method.call(input);
+
+                if(!isObject(result))
+                    return result;
+            }
+        }
+
+        throw new TypeError("Cannot convert object to primitive value");
+    }
+
+    /*
+     * hasToPrimitive
+     * Whether an object, or what it inherits, holds a Symbol.toPrimitive
+     * property: the one case where JScript's own conversion of an object
+     * differs from the spec's (R-PRIM-1). Host objects never do.
+     */
+    function hasToPrimitive(value /*:any*/) /*:boolean*/ {
+        return value instanceof Object && value[SymbolToPrimitive.key] != null;
+    }
+
+    /*
+     * operandValue
+     * An operand as an operator sees it (R-PRIM-1): converted through its
+     * Symbol.toPrimitive method when it has one, and otherwise unchanged, for
+     * JScript's operator to convert.
+     */
+    function operandValue(value /*:any*/, hint /*:string*/) /*:any*/ {
+        return hasToPrimitive(value) ? runtime.toOperand(value, hint) : value;
+    }
+
+    /*
+     * runtime.toOperand
+     * R-PRIM-1: an operand that has a Symbol.toPrimitive method, converted with
+     * the operator's hint. A Symbol converts to itself, which no arithmetic,
+     * relational or `+` operator accepts (§7.1.4 ToNumber, §7.1.17 ToString).
+     */
+    runtime.toOperand = function(value /*:any*/, hint /*:string*/) /*:any*/ {
+        var result = runtime.toPrimitive(value, hint);
+
+        if(result instanceof SymbolValue)
+            throw new TypeError("Cannot convert a Symbol value to a " + (hint === 'string' ? 'string' : 'number'));
+
+        return result;
+    };
+
+    /*
+     * runtime.looseEqual
+     * IsLooselyEqual (§7.2.14) when a side may have a Symbol.toPrimitive method:
+     * two objects compare by identity, null and undefined equal only each
+     * other, and an object beside a primitive converts with no hint first;
+     * then JScript's == compares the primitives.
+     */
+    runtime.looseEqual = function(a /*:any*/, b /*:any*/) /*:boolean*/ {
+        var aObject = isObject(a)
+            , bObject = isObject(b);
+
+        if(aObject && bObject)
+            return a === b;
+
+        if(a == null || b == null)
+            return a == null && b == null;
+
+        return (aObject ? runtime.toPrimitive(a) : a) == (bObject ? runtime.toPrimitive(b) : b);
+    };
 
     /*
      * runtime.toString
@@ -18038,6 +18416,9 @@
      * objects convert with hint "string" (toString first); Symbols throw.
      */
     runtime.toString = function(value /*:any*/) /*:string*/ {
+        if(hasToPrimitive(value))
+            value = runtime.toPrimitive(value, 'string');
+
         if(value instanceof SymbolValue)
             throw new TypeError("Cannot convert a Symbol value to a string");
 
@@ -18046,10 +18427,14 @@
 
     /*
      * runtime.toKey
-     * ToPropertyKey (§7.1.19): a Symbol keys by its internal string; everything
-     * else by ToString.
+     * ToPropertyKey (§7.1.19): ToPrimitive with hint "string", then a Symbol
+     * keys by its internal string, and everything else by ToString. (Compiled
+     * `o[k]` converts its key natively, CONTRACT.md D33.)
      */
     runtime.toKey = function(value /*:any*/) /*:string*/ {
+        if(hasToPrimitive(value) && !(value instanceof SymbolValue))
+            value = runtime.toPrimitive(value, 'string');
+
         if(value instanceof SymbolValue)
             return value.key;
 
@@ -19211,7 +19596,7 @@
 
     runtime.importDynamic = function(specifier /*:any*/) /*:object*/ {
         return PromiseFunction['try'](function() {
-            return runtime.importModule(NativeString(specifier));
+            return runtime.importModule(runtime.toString(specifier));
         });
     };
 
@@ -19827,7 +20212,11 @@
         , SymbolReplace       = new SymbolValue('Symbol.replace')
         , SymbolSearch        = new SymbolValue('Symbol.search')
         , SymbolSplit         = new SymbolValue('Symbol.split')
-        , SymbolMetadata      = new SymbolValue('Symbol.metadata');
+        , SymbolMetadata      = new SymbolValue('Symbol.metadata')
+        , SymbolToPrimitive   = new SymbolValue('Symbol.toPrimitive');
+
+    // The key compiled code checks an operand for (R-PRIM-1).
+    runtime.TO_PRIMITIVE = SymbolToPrimitive.key;
 
     /*
      * BigIntValue
@@ -19936,8 +20325,12 @@
     /*
      * toNumber
      * ToNumber (§7.1.4), which refuses a Symbol; a BigInt refuses through valueOf.
+     * An object with a Symbol.toPrimitive method converts through it.
      */
     function toNumber(value /*:any*/) /*:number*/ {
+        if(hasToPrimitive(value))
+            value = runtime.toPrimitive(value, 'number');
+
         if(value instanceof SymbolValue)
             throw new TypeError("Cannot convert a Symbol value to a number");
 
@@ -20642,7 +21035,7 @@
         if(this instanceof SymbolFunction)
             throw new TypeError("Symbol is not a constructor");
 
-        return new SymbolValue(description === void null ? void null : NativeString(description));
+        return new SymbolValue(description === void null ? void null : runtime.toString(description));
     };
 
     SymbolFunction.iterator      = SymbolIterator;
@@ -20657,29 +21050,16 @@
     SymbolFunction.search        = SymbolSearch;
     SymbolFunction.split         = SymbolSplit;
     SymbolFunction.metadata      = SymbolMetadata;
+    SymbolFunction.toPrimitive   = SymbolToPrimitive;
     SymbolFunction.prototype     = SymbolValue.prototype;
     install(global, 'Symbol', SymbolFunction);
 
     /*
      * toNumericPrimitive
-     * ToPrimitive with hint "number" (§7.1.1): valueOf first, then toString.
-     * Symbol.toPrimitive is not consulted (CONTRACT.md D8).
+     * ToPrimitive with hint "number" (§7.1.1), for BigInt() and ToBigInt.
      */
     function toNumericPrimitive(value /*:any*/) /*:any*/ {
-        var primitive;
-
-        if(!isObject(value))
-            return value;
-
-        primitive = value.valueOf();
-
-        if(isObject(primitive))
-            primitive = value.toString();
-
-        if(isObject(primitive))
-            throw new TypeError("Cannot convert object to primitive value");
-
-        return primitive;
+        return runtime.toPrimitive(value, 'number');
     }
 
     /*
@@ -20869,7 +21249,7 @@
     }
 
     function toInteger(value /*:any*/) /*:number*/ {
-        var number = +value;
+        var number = toNumber(value);
 
         if(number !== number)
             return 0;
@@ -21560,7 +21940,7 @@
         if(value == null)
             throw new TypeError("String.prototype." + what + " called on null or undefined");
 
-        return NativeString(value);
+        return runtime.toString(value);
     }
 
     var WHITESPACE = '[\\x09\\x0A\\x0B\\x0C\\x0D\\x20\\xA0\\u1680\\u2000-\\u200A\\u202F\\u205F\\u3000\\uFEFF' + fromCharCode(0x2028) + fromCharCode(0x2029) + ']';
@@ -21585,7 +21965,7 @@
      */
     function padWith(text /*:string*/, length /*:any*/, filler /*:any*/, atStart /*:boolean*/) /*:string*/ {
         var target = toLength(length)
-            , fill   = filler === void null ? ' ' : NativeString(filler)
+            , fill   = filler === void null ? ' ' : runtime.toString(filler)
             , pad    = '';
 
         if(target <= text.length || !fill.length)
@@ -21604,7 +21984,7 @@
 
     install(StringProto, 'startsWith', function(search /*:any*/, position /*:any*/) /*:boolean*/ {
         var text  = thisString(this, 'startsWith')
-            , what  = NativeString(search)
+            , what  = runtime.toString(search)
             , start = Math.min(Math.max(toInteger(position), 0), text.length);
 
         if(isRegExp(search))
@@ -21615,7 +21995,7 @@
 
     install(StringProto, 'endsWith', function(search /*:any*/, position /*:any*/) /*:boolean*/ {
         var text = thisString(this, 'endsWith')
-            , what = NativeString(search)
+            , what = runtime.toString(search)
             , end  = position === void null ? text.length : Math.min(Math.max(toInteger(position), 0), text.length);
 
         if(isRegExp(search))
@@ -21628,7 +22008,7 @@
         if(isRegExp(search))
             throw new TypeError("includes does not accept a regular expression");
 
-        return thisString(this, 'includes').indexOf(NativeString(search), toInteger(position)) >= 0;
+        return thisString(this, 'includes').indexOf(runtime.toString(search), toInteger(position)) >= 0;
     });
 
     install(StringProto, 'repeat', function(count /*:any*/) /*:string*/ {
@@ -23762,7 +24142,7 @@
         if(value instanceof SymbolValue)
             return 'Symbol(' + (value.description === void null ? '' : value.description) + ')';
 
-        return NativeString(value);
+        return runtime.toString(value);
     };
 
     /*
@@ -23808,10 +24188,10 @@
             , out    = '';
 
         for(var index = 0; index < length; ++index) {
-            out += NativeString(elementAt(raw, index));
+            out += runtime.toString(elementAt(raw, index));
 
             if(index + 1 < length && index + 1 < arguments.length)
-                out += NativeString(arguments[index + 1]);
+                out += runtime.toString(arguments[index + 1]);
         }
 
         return out;
@@ -24294,6 +24674,21 @@
             + ' ' + pad(date.getUTCHours(), 2) + ':' + pad(date.getUTCMinutes(), 2) + ':' + pad(date.getUTCSeconds(), 2) + ' GMT';
     }
 
+    // Date.prototype[Symbol.toPrimitive] (§21.4.4.45): "default" converts as
+    // "string" does.
+    install(Date.prototype, SymbolToPrimitive.key, function(hint /*:any*/) /*:any*/ {
+        if(!isObject(this))
+            throw new TypeError("Date.prototype[Symbol.toPrimitive] called on a non-object");
+
+        if(hint === 'string' || hint === 'default')
+            return ordinaryToPrimitive(this, 'string');
+
+        if(hint === 'number')
+            return ordinaryToPrimitive(this, 'number');
+
+        throw new TypeError("Invalid hint: " + runtime.toString(hint));
+    });
+
     install(Date.prototype, 'toUTCString', utcString);
     install(Date.prototype, 'toGMTString', utcString);
 
@@ -24318,7 +24713,7 @@
 
         // A date with no time value starts from +0 as a local time (step 5).
         if(!isFinite(date.getTime()))
-            date.setTime(new Date(1970, 0, 1).getTime());
+            date.setTime(new NativeDate(1970, 0, 1).getTime());
 
         whole = toInteger(value);
 
@@ -24327,20 +24722,56 @@
 
     // Number and Math (§21.1, §21.3)
 
-    install(Number, 'EPSILON', Math.pow(2, -52));
-    install(Number, 'MAX_SAFE_INTEGER', MAX_SAFE);
-    install(Number, 'MIN_SAFE_INTEGER', -MAX_SAFE);
-    install(Number, 'isNaN', function(value) { return typeof value === 'number' && value !== value; });
-    install(Number, 'isFinite', function(value) { return typeof value === 'number' && isFinite(value); });
-    install(Number, 'isInteger', function(value) { return typeof value === 'number' && isFinite(value) && Math.floor(value) === value; });
-    install(Number, 'isSafeInteger', function(value) { return typeof value === 'number' && isFinite(value) && Math.floor(value) === value && Math.abs(value) <= MAX_SAFE; });
-    install(Number, 'parseFloat', parseFloat);
+    /*
+     * NumberFunction
+     * The global Number (§21.1.1.1). Its argument converts with ToNumeric
+     * (§7.1.3), through the argument's Symbol.toPrimitive method when it has
+     * one, and a BigInt becomes the Number nearest it. As with StringFunction,
+     * `new` (a fresh instance, D20) makes a Number object.
+     */
+    var NumberFunction = function(value /*:any*/) /*:any*/ {
+        var number = arguments.length === 0 ? 0 : toNumeric(value);
+
+        if(this instanceof NumberFunction && this.constructor === NumberFunction && objectToString.call(this) !== '[object Number]')
+            return new NativeNumber(number);
+
+        return number;
+    };
+
+    function toNumeric(value /*:any*/) /*:number*/ {
+        if(hasToPrimitive(value))
+            value = runtime.toPrimitive(value, 'number');
+
+        if(value instanceof BigIntValue)
+            return NativeNumber(value.toString());
+
+        return toNumber(value);
+    }
+
+    runtime.named(NumberFunction, 'Number', null);
+    NumberFunction.prototype = NativeNumber.prototype;
+    install(NativeNumber.prototype, 'constructor', NumberFunction);
+    install(NumberFunction, 'MAX_VALUE', NativeNumber.MAX_VALUE);
+    install(NumberFunction, 'MIN_VALUE', NativeNumber.MIN_VALUE);
+    install(NumberFunction, 'NaN', NaN);
+    install(NumberFunction, 'NEGATIVE_INFINITY', -Infinity);
+    install(NumberFunction, 'POSITIVE_INFINITY', Infinity);
+    install(global, 'Number', NumberFunction);
+
+    install(NumberFunction, 'EPSILON', Math.pow(2, -52));
+    install(NumberFunction, 'MAX_SAFE_INTEGER', MAX_SAFE);
+    install(NumberFunction, 'MIN_SAFE_INTEGER', -MAX_SAFE);
+    install(NumberFunction, 'isNaN', function(value) { return typeof value === 'number' && value !== value; });
+    install(NumberFunction, 'isFinite', function(value) { return typeof value === 'number' && isFinite(value); });
+    install(NumberFunction, 'isInteger', function(value) { return typeof value === 'number' && isFinite(value) && Math.floor(value) === value; });
+    install(NumberFunction, 'isSafeInteger', function(value) { return typeof value === 'number' && isFinite(value) && Math.floor(value) === value && Math.abs(value) <= MAX_SAFE; });
+    install(NumberFunction, 'parseFloat', parseFloat);
 
     // Repair: parseInt reads "08" as 8 (parseInt-leading-zero, §19.2.5).
     var nativeParseInt = parseInt;
 
     install(global, 'parseInt', function(text /*:any*/, radix /*:any*/) /*:number*/ {
-        var value = NativeString(text).replace(LEADING, '');
+        var value = runtime.toString(text).replace(LEADING, '');
 
         if(radix === void null || +radix === 0)
             radix = /^[+-]?0[xX]/.test(value) ? 16 : 10;
@@ -24348,7 +24779,7 @@
         return nativeParseInt(value, radix);
     });
 
-    install(Number, 'parseInt', global.parseInt);
+    install(NumberFunction, 'parseInt', global.parseInt);
 
     install(Math, 'trunc', function(x) {
         x = +x;
@@ -24528,7 +24959,52 @@
         return x < 0 ? -grown : grown;
     });
 
-    install(Date, 'now', function() { return +new Date; });
+    // Date (§21.4.2)
+
+    /*
+     * DateFunction
+     * The global Date (§21.4.2.1). Called, it gives the current time as JScript
+     * writes it. With `new` (a fresh instance, D20), an argument that has a
+     * Symbol.toPrimitive method converts through it first: a single argument
+     * with no hint, so a String it gives is parsed, and several with hint
+     * "number". JScript's Date then makes the object.
+     */
+    var DateFunction = function(year /*:any*/, monthIndex /*:any*/, day /*:any*/, hours /*:any*/, minutes /*:any*/, seconds /*:any*/, ms /*:any*/) /*:any*/ {
+        var args = []
+            , value;
+
+        if(!(this instanceof DateFunction && this.constructor === DateFunction && objectToString.call(this) !== '[object Date]'))
+            return NativeDate();
+
+        if(arguments.length === 1) {
+            value = arguments[0];
+
+            if(objectToString.call(value) === '[object Date]')
+                return new NativeDate(value.getTime());
+
+            if(hasToPrimitive(value))
+                value = runtime.toPrimitive(value);
+
+            if(value instanceof SymbolValue)
+                throw new TypeError("Cannot convert a Symbol value to a number");
+
+            return new NativeDate(value);
+        }
+
+        for(var index = 0; index < arguments.length; ++index)
+            args.push(hasToPrimitive(arguments[index]) || arguments[index] instanceof SymbolValue ? toNumber(arguments[index]) : arguments[index]);
+
+        return nativeConstruct(NativeDate, args);
+    };
+
+    runtime.named(DateFunction, 'Date', null);
+    DateFunction.prototype = NativeDate.prototype;
+    install(NativeDate.prototype, 'constructor', DateFunction);
+    install(DateFunction, 'UTC', NativeDate.UTC);
+    install(DateFunction, 'parse', NativeDate.parse);
+    install(global, 'Date', DateFunction);
+
+    install(DateFunction, 'now', function() { return +new NativeDate; });
 
     var boundMakers = [];
 
@@ -25202,10 +25678,10 @@
 
     // Symbol.for / keyFor (§20.4.2.2, §20.4.2.6) and well-known symbol lookup.
     SymbolFunction['for'] = function(name /*:any*/) /*:SymbolValue*/ {
-        var key = '$' + NativeString(name);
+        var key = '$' + runtime.toString(name);
 
         if(!own(registry, key))
-            registry[key] = new SymbolValue(NativeString(name));
+            registry[key] = new SymbolValue(key.slice(1));
 
         return registry[key];
     };
@@ -25295,7 +25771,7 @@
             if(timers[index].due < timers[next].due || (timers[index].due === timers[next].due && timers[index].order < timers[next].order))
                 next = index;
 
-        wait = timers[next].due - (+new Date);
+        wait = timers[next].due - (+new NativeDate);
 
         if(wait > 0) {
             if(typeof WScript === 'undefined' || typeof WScript.Sleep === 'undefined')
@@ -25307,7 +25783,7 @@
         timer = timers[next];
 
         if(timer.repeat) {
-            timer.due   = (+new Date) + timer.delay;
+            timer.due   = (+new NativeDate) + timer.delay;
             timer.order = ++timerOrder;
         } else {
             nativeSplice.call(timers, next, 1);
@@ -25359,7 +25835,7 @@
             extra.push(args[index]);
 
         if(typeof callback !== 'function') {
-            var code = NativeString(callback);
+            var code = runtime.toString(callback);
 
             callback = function() {
                 (0, eval)(code);
@@ -25367,7 +25843,7 @@
         }
 
         delay = Math.max(0, +delay || 0);
-        timers.push({ id: ++timerId, callback: callback, args: extra, delay: delay, due: (+new Date) + delay, order: ++timerOrder, repeat: repeat });
+        timers.push({ id: ++timerId, callback: callback, args: extra, delay: delay, due: (+new NativeDate) + delay, order: ++timerOrder, repeat: repeat });
 
         return timerId;
     }
@@ -26672,6 +27148,14 @@
     })();
 
     install(SymbolValue.prototype, SymbolToStringTag.key, 'Symbol');
+
+    // Symbol.prototype[Symbol.toPrimitive] (§20.4.3.5): the Symbol itself.
+    install(SymbolValue.prototype, SymbolToPrimitive.key, function(hint /*:any*/) /*:SymbolValue*/ {
+        if(!(this instanceof SymbolValue))
+            throw new TypeError("Symbol.prototype[Symbol.toPrimitive] requires that 'this' be a Symbol");
+
+        return this;
+    });
     runtime.defineAccessor(SymbolValue.prototype, 'description', runtime.named(function() {
         if(!(this instanceof SymbolValue))
             throw new TypeError("Symbol.prototype.description called on an incompatible receiver");
@@ -29116,11 +29600,11 @@
         if(separator instanceof SymbolValue)
             throw new TypeError("Cannot convert a Symbol value to a string");
 
-        glue = separator === void null ? ',' : NativeString(separator);
+        glue = separator === void null ? ',' : runtime.toString(separator);
 
         for(var index = 0; index < length; ++index) {
             value = getElement(view, index);
-            out  += (index > 0 ? glue : '') + (value === void null ? '' : NativeString(value));
+            out  += (index > 0 ? glue : '') + (value == null ? '' : runtime.toString(value));
         }
 
         return out;
@@ -29403,7 +29887,7 @@
 
         for(var index = 0; index < length; ++index) {
             value = getElement(view, index);
-            out  += (index > 0 ? ',' : '') + (value == null ? '' : NativeString(callable(layerGet(value, 'toLocaleString'), "toLocaleString").call(value)));
+            out  += (index > 0 ? ',' : '') + (value == null ? '' : runtime.toString(callable(layerGet(value, 'toLocaleString'), "toLocaleString").call(value)));
         }
 
         return out;
@@ -30324,7 +30808,7 @@
      * Output: a String holding the ES3 program, with .output and metadata
      */
     var baseline = function(source /*:string*/, options /*:?object*/) /*:String*/ {
-        var started = new Date
+        var started = new NativeDate
             , flags, program, analysis, lowered, output, header, match, useFlags;
 
         if(typeof source !== 'string' && !(source instanceof NativeString))
@@ -30336,7 +30820,7 @@
 
         // Already compiled: the header's hash matches the code after it.
         if(match != null && hashText(source.slice(match[0].length)) === match[1])
-            return result(source, { input: source, precompiled: true, startedTransform: started, stoppedTransform: new Date, transformingTook: 0 });
+            return result(source, { input: source, precompiled: true, startedTransform: started, stoppedTransform: new NativeDate, transformingTook: 0 });
 
         program  = parse(source, { module: !!flags.use.module, use: flags.use, ban: flags.ban });
         useFlags = mergeFlags(flags, program.flags);
@@ -30359,7 +30843,7 @@
         }
 
         if(!useFlags.ban.headers) {
-            header = ['/* @baseline ', hashText(output), ' | ', (new Date - started), 'ms | ', program.body.length, 'st */ '].join('');
+            header = ['/* @baseline ', hashText(output), ' | ', (new NativeDate - started), 'ms | ', program.body.length, 'st */ '].join('');
             output = header + output;
         }
 
@@ -30371,8 +30855,8 @@
             , features: program.features
             , flags: useFlags
             , startedTransform: started
-            , stoppedTransform: new Date
-            , transformingTook: new Date - started
+            , stoppedTransform: new NativeDate
+            , transformingTook: new NativeDate - started
         });
     };
 

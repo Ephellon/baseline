@@ -94,7 +94,7 @@ The shape of the Nov 26 API, and what the new build does with each part. Hosts u
 | `yield`, `yield.to`, `yield.all`, `GeneratorFunction` | removed (non-spec). Generators compile to state machines behind `baseline.generator`. |
 | `Iterator` | **installed:** the ES2025 global with its helpers; every built-in iterator inherits `Iterator.prototype` |
 | `DisposableStack`, `AsyncDisposableStack`, `WeakRef`, `FinalizationRegistry` | **installed** (`CONTRACT.md` §8) |
-| `Function`, `RegExp`, `String` | **replaced:** `Function` compiles ESX text; `RegExp` runs what JScript cannot on the runtime's matcher; `new String` gives each character an index property (`CONTRACT.md` D29) |
+| `Function`, `RegExp`, `String`, `Number`, `Date` | **replaced:** `Function` compiles ESX text; `RegExp` runs what JScript cannot on the runtime's matcher; `new String` gives each character an index property (`CONTRACT.md` D29); `String`, `Number` and `Date` convert their arguments through Symbol.toPrimitive (D33) |
 | `JSON`, `Date.prototype.toISOString` / `toJSON` | **installed** (§25.5, §21.4.4.36–37); JScript has none |
 | `ArrayBuffer`, `SharedArrayBuffer`, `DataView`, `Atomics`, `Int8Array` … `Float64Array`, `BigInt64Array`, `BigUint64Array` | **installed** (§25.1–25.4, §23.2); JScript has none. Elements are reached through the property layer (`CONTRACT.md` D30) |
 | `imports` | not installed (a host's own) |
