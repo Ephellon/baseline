@@ -6722,7 +6722,10 @@
 
     /*
      * Analyzer.prototype.lookup
-     * The binding a name resolves to from `scope`, or null for a global.
+     * The binding a name resolves to from `scope`, or null for a global. Every
+     * function but an arrow has an arguments object of its own (§10.2.11 step
+     * 22), so `arguments` resolves no further out than the nearest one, and is
+     * null there unless that function declares the name itself.
      */
     Analyzer.prototype.lookup = function(scope /*:Scope*/, name /*:string*/) /*:?Binding*/ {
         var key = '$' + name;
@@ -6730,6 +6733,9 @@
         while(scope != null) {
             if(own(scope.bindings, key))
                 return scope.bindings[key];
+
+            if(name === 'arguments' && scope.kind === 'function' && !scope.isArrow)
+                return null;
 
             scope = scope.parent;
         }
@@ -8117,10 +8123,31 @@
             if(scope.kind !== 'function' && scope.kind !== 'program' && (binding.lexical || binding.kind === 'catch' || binding.kind === 'let' || binding.kind === 'const' || binding.kind === 'class' || binding.kind === 'using' || binding.blockFunction))
                 binding.output = this.blockName(binding);
 
-            // A body binding the parameters name for an outer one (D25).
+            // A body binding the parameters name for an outer one (R-FN-4).
             if(binding.paramShadow)
                 binding.output = this.blockName(binding);
+
+            this.renameArguments(binding);
         }
+
+        // The parameters body bindings of their names set aside (R-FN-4).
+        if(scope.paramBindings != null)
+            for(key in scope.paramBindings)
+                if(own(scope.paramBindings, key))
+                    this.renameArguments(scope.paramBindings[key]);
+    };
+
+    /*
+     * Lowerer.prototype.renameArguments
+     * R-FN-5: a binding named `arguments` anywhere below the program's own
+     * scope gets a fresh name, since `arguments` in the output always means
+     * the native arguments object: an arrow becomes an ES3 function, which has
+     * one of its own, and the lowering reads it for parameters after a default
+     * or a pattern.
+     */
+    Lowerer.prototype.renameArguments = function(binding /*:object*/) /*:void*/ {
+        if(binding.name === 'arguments' && binding.scope.kind !== 'program')
+            binding.output = binding.name + '$' + (++this.counter);
     };
 
     /*
@@ -9371,11 +9398,25 @@
      * starts as its copy (§10.2.11 step 28.f.i.4): `a$1 = a`, with `a$1` declared
      * on the function's first line. Closures in the parameters keep the
      * parameter (Analyzer.prototype.splitParameters).
+     *
+     * R-FN-5: a var named `arguments` in a function that is not an arrow, and
+     * has no parameter of that name, starts as the arguments object (§10.2.11
+     * steps 22 and 27-28), which its renamed binding copies.
      */
     Lowerer.prototype.copyParameters = function(scope /*:object*/, out /*:Array*/) /*:void*/ {
-        for(var key in scope.bindings)
-            if(own(scope.bindings, key) && scope.bindings[key].copyOf != null)
-                out.push(esStatement(esAssign(this.bindingTarget(scope.bindings[key]), this.bindingTarget(scope.bindings[key].copyOf))));
+        var binding;
+
+        for(var key in scope.bindings) {
+            if(!own(scope.bindings, key))
+                continue;
+
+            binding = scope.bindings[key];
+
+            if(binding.copyOf != null)
+                out.push(esStatement(esAssign(this.bindingTarget(binding), this.bindingTarget(binding.copyOf))));
+            else if(binding.name === 'arguments' && binding.kind === 'var' && !scope.isArrow)
+                out.push(esStatement(esAssign(this.bindingTarget(binding), esId('arguments'))));
+        }
     };
 
     /*

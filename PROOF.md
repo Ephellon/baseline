@@ -6,7 +6,7 @@ This is the argument that `baseline.js` meets `CONTRACT.md` §2. It is a structu
 - **Why they agree:** the invariant that makes them match.
 - **Evidence:** the fixtures that exercise it.
 
-Where the code knowingly differs from the spec, the case names the deviation (`CONTRACT.md` §6, D1–D30) instead of claiming agreement.
+Where the code knowingly differs from the spec, the case names the deviation (`CONTRACT.md` §6, D1–D31) instead of claiming agreement.
 
 Two words have fixed meanings here:
 - An argument marked **proved** follows from the code and the cited lemmas alone.
@@ -126,7 +126,7 @@ Native code can break PL, which is D1 and D2.
    - `let`, `const`, `class` and `using` go to the enclosing block;
    - a function declaration is var-like at the top of a function or Script (§10.2.11, §16.1.7), and lexical in a block or at the top of a Module (§14.2.3, §16.2.1.6);
    - a sloppy block function is also bound in its function's scope, unless a lexical name between them would clash (`resolvePending`, §B.3.2.1).
-2. `Identifier.binding` is the binding §9.4.2 ResolveBinding would find, given environments shaped like the scope tree, or null for a global.
+2. `Identifier.binding` is the binding §9.4.2 ResolveBinding would find, given environments shaped like the scope tree, or null for a global. For `arguments` the search ends at the nearest non-arrow function, whose own arguments object it is when that function declares no binding of the name (§10.2.11 step 22): null there too.
 3. `scope.usesThis`, `usesArguments`, `usesNewTarget`, `usesSuper` and `hasDirectEval` are set on the nearest non-arrow function scope (`markThis`), as the spec resolves `this`, `arguments` and `new.target` from arrows (§10.2.1.2, §9.4.3).
 4. A lexical binding that a closure captures inside a loop is marked `loopCaptured`.
 5. Redeclarations are refused where §14.2.1.1, §15.2.1 and §16.2.1.1 refuse them.
@@ -577,7 +577,11 @@ In every other case the check is emitted, so the output throws exactly where E2 
 
 **R-ARROW-1 / R-ARROW-2 / R-ARROW-3 — arrows** (`thisValue`, `argumentsAlias`, `functionValue`).
 - **Lowered to:** `this`, `arguments` and `new.target` inside an arrow are the enclosing function's, aliased into vars of it. Arrows are marked non-constructible.
-- **Matches** E4's arrow rule and R4.
+- **Matches** E4's arrow rule and R4. At a program's top level there is no enclosing function to alias, so an arrow's `arguments` stays its own (D31).
+
+**R-FN-5 — bindings named `arguments`** (`renameArguments`, `copyParameters`).
+- **Lowered to:** every binding named `arguments` below the program's own scope gets a fresh name (`arguments$1`), so `arguments` in the output always means the native object: the one R-ARROW-2 aliases and the one the lowering reads parameters from. A var of that name in a function that is not an arrow, and has no parameter of the name, starts as the arguments object: `arguments$1 = arguments`, once the parameters are bound.
+- **Matches** §10.2.11: with a parameter of that name there is no arguments object (step 18), and the renamed parameter holds the argument; otherwise a var of that name is the arguments object's binding (step 27), or with parameter expressions its copy (step 28.f.i.4); a function or lexical declaration of the name replaces it (steps 18 and 36). Renaming keeps each reference on the binding F3 resolved it to.
 
 **R-STRICT-1 / R-STRICT-2 — strict mode** (`strictThis`, `bindingTarget`).
 - **Lowered to:** a strict function's `this` is read through `strictThis`, so the global object reads as undefined, and a String object the runtime did not make (JScript's box of a string `this`) as its string (D13). Methods, getters and setters read `this` plainly. A strict function's `arguments` is an unlinked copy (§10.4.4.6).
@@ -865,10 +869,10 @@ Before this document was written, it found one reachable `InternalError`: top-le
   - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels, `JSON`, `Reflect` and the smaller members, `normalize`, `BigInt.asIntN` / `asUintN`, `Number.prototype.toString(radix)`, `toFixed` / `toExponential` / `toPrecision`, the members no other fixture reached: Array, String, Number and Math, Object and Reflect, the keyed collections, Promise and the timers; String objects; and the binary data: `ArrayBuffer`, the typed arrays, `DataView`, `Atomics`, base64 and hex;
   - `regressions/`, one per defect found;
   - `errors/`.
-- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **189/189 PASS**.
+- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **191/191 PASS**.
 - **Parser checks:** `parse-check` 374/0 (33 skipped), `pattern-check` 79/0, `lex-check` over `baseline.js` and every fixture.
 - **Printer:** `roundtrip-check` re-prints ES3 sources.
-- **Internal errors:** `internal-check` 511/0.
+- **Internal errors:** `internal-check` 512/0.
 - **Built-in coverage:** `coverage.js` writes `COVERAGE.md`. Each of the 424 functions and accessors the runtime installs is called by a passing fixture in both modes, counting only the program's own calls (none made while the compiler runs or the harness logs). Each of the 62 data properties holds the value Node's has.
 - **Normalization:** `normalize-check.js`, every code point in all four forms and 200 000 random sequences against Node, 0 failures.
 - **Binary data:** `binary-check.js`, the runtime's conversions against Node's in both byte orders and both store layouts (R18), 0 failures in 1 862 824 checks.
@@ -887,7 +891,8 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-FOR-3, R-PAT-1/2 | 07-, 08-destructuring, 20-for-of, 31-generators-advanced |
 | R-FOR-4, R-ASYNC-1/2 | 19-async, 32-async-iteration |
 | R-GEN-1…4 | 14-generators, generator-lazy, 31-generators-advanced |
-| R-ARROW-1/2/3 | 11-arrows |
+| R-ARROW-1/2/3 | 11-arrows, arguments-bindings |
+| R-FN-5 | arguments-bindings |
 | R-STRICT-1/2 | strict-mode, string-objects, and `host-check.js` (a native call's strict `this`) |
 | R-PROP-1/2/3 | getter-literal, string-index, 23-reserved-word-properties, every fixture |
 | R-PROP-5 | string-objects, and `host-check.js` (a native call's sloppy `this`, `"ban force-index"`) |
@@ -953,6 +958,10 @@ Filling String objects at creation (2026-12-23) narrowed D29 to the String objec
 - Reading the string of an object that only inherits `String.prototype` threw a TypeError (`Object.keys(Object.create(String.prototype))`); the runtime now checks the internal class first.
 
 Closing D25 (2026-12-24) gave compiled code the parameters' environment (R-FN-4); `parameter-environment` now runs in both modes and fails compiled on the build before. It also found a compiled defect D25 had not stated: a body function that repeats the name of a parameter with a default or a pattern lost to the parameter's value (`function f(a = 1) { function a() {} }` left `a` a number), since JScript hoists the declaration before the parameters are bound.
+
+Writing those cases found two defects around `arguments`, now fixed (`arguments-bindings`, which fails in both modes on the build before):
+- **Shared (F3).** A plain function nested in one that declares `var arguments` resolved its own `arguments` to that var, so the interpreter gave it no arguments object.
+- **Compiled.** A binding named `arguments` kept its name in the output. An arrow reading it read its own arguments object (`function f(arguments) { return (() => arguments)(); }`), and a parameter of that name took the place of the object the lowering reads, so `function f(arguments, b = 2)` never saw `b`.
 
 ---
 
