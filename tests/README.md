@@ -11,7 +11,7 @@ node tests/run.js --baseline=OTHER.js --modes=compiled --preload=A.js;B.js
 `--baseline` tests another build, and `--preload` loads scripts before it (an older build may need polyfills); `--modes` is `compiled`, `eval` or both.
 
 Each fixture runs three ways:
-1. **Reference:** the ESX source, or its `.ref.js` translation, under Node (`harness/node-host.js`).
+1. **Reference:** the fixture, or its `.ref.js` translation when it uses the additions, under Node (`harness/node-host.js`).
 2. **Compiled:** `baseline(source).output` under `cscript` (`harness/wsh-host.js compiled`).
 3. **Evaluated:** `baseline.eval(source)` under `cscript` (`harness/wsh-host.js eval`).
 
@@ -39,7 +39,7 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 - Use only the language and the globals `log`, `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval` and `queueMicrotask` — nothing from Node or WSH.
 - Choose values that **distinguish** the right answer from the likely wrong ones. For example, `a + b ?? c` needs `b = null`, or both groupings print the same thing.
 - **Never let output order depend on two pending timers**, or on a timer beside a notified `Atomics.waitAsync`. When its loop stalls past both, Node may settle them in either order, so the reference changes with the machine's load. Start the later one from the earlier one's callback, or log each result after the one before it.
-- For syntax no engine runs (the pipe, radix-36 literals), add `NAME.ref.js`: the same program in standard JS, with each step written out by hand.
+- For the additions, which no engine runs (the pipe, radix-36 literals), add `NAME.ref.js`: the same program in standard JS, with each step written out by hand.
 - Directives on the first lines:
   - `// @expect-error SyntaxError` — compiling must throw that error (the program is never run);
   - `// @compile-only` — only check that compiling succeeds and JScript can parse the output;

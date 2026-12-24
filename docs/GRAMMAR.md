@@ -1,6 +1,6 @@
-# ESX Grammar
+# Grammar
 
-This document defines the language baseline accepts and the language it emits (**the ES3 target**). The input is **ESX**: modern ECMAScript, pinned below, together with the proposals baseline supports and the few forms baseline adds of its own (§5–§6). The parser implements exactly the input grammar below: anything outside it is a `SyntaxError`, and anything inside it is either lowered or rejected with `baseline.UnsupportedError` as `CONTRACT.md` describes.
+This document defines the language baseline accepts and the language it emits (**the ES3 target**). The input is **ESX**, modern ECMAScript as pinned below, together with **the additions**: the TC39 proposals baseline supports and the few forms baseline adds of its own (§5–§6). The additions are not part of ESX, and only baseline accepts its own forms. The parser implements exactly the input grammar below: anything outside it is a `SyntaxError`, and anything inside it is either lowered or rejected with `baseline.UnsupportedError` as `CONTRACT.md` describes.
 
 ---
 
@@ -9,7 +9,7 @@ This document defines the language baseline accepts and the language it emits (*
 - **Base language: ECMA-262, 16th edition (ES2025), including Annex B**, which is in force as it is in Node and every browser:
   - In Script code: HTML-like comments (§B.1.1), and in sloppy mode the web-compatibility semantics for function declarations in blocks (§B.3.2). Legacy octal literals and escapes are part of the main grammar (§12.9.3–4), for sloppy code only.
   - In all code: the Annex B regular-expression grammar for patterns without the `u` or `v` flag.
-- Features standardized after the 16th edition, the proposals baseline supports, and the forms baseline adds are listed in §5–§6 with the feature tag `proposals`. When the pin moves to a later edition, any of those that became standard lose that tag.
+- Features standardized after the 16th edition, the proposals baseline supports, and the forms baseline adds are listed in §5–§6, and `"ban proposals"` bans them all (§9). When the pin moves to a later edition, any of those that became standard leave that group.
 - Spec citations in code and in `PROOF.md` use section numbers from the pinned edition. Every number was checked against the published edition (tc39.es/ecma262/2025/) on 2026-12-24. A feature the pin lacks cites the ECMA-262 draft and says so (`ES2027 draft §7.5.4`), or its proposal's page.
 
 ---
@@ -63,7 +63,7 @@ None of them can appear in valid standard code, so adding them changes the meani
 `%` serves both as the modulo operator and as the pipe topic (§6.1). The lexer always emits `%`; the parser decides from position. Where an operator is expected, `%` is modulo and `%=` is compound assignment. Where an operand is expected, `%` is a `TopicReference`.
 
 ### 5.3 Numeric literals
-All of §12.9.3 applies unchanged, including the numeric-separator rules: a `_` must sit between two digits, so `1__0`, `1_`, `_1` (an identifier) and `0_1` (under `ban proposals`) are not separated numbers. baseline adds two literal forms of its own, tagged `proposals`.
+All of §12.9.3 applies unchanged, including the numeric-separator rules: a `_` must sit between two digits, so `1__0`, `1_`, `_1` (an identifier) and `0_1` (under `ban proposals`) are not separated numbers. baseline adds two literal forms of its own, in the `proposals` group.
 
 **Radix-36 literals** (`base36`):
 
@@ -99,7 +99,7 @@ Comments follow §12.4, plus Annex B HTML-like comments in Script code. A commen
 
 ## 6. Syntactic grammar: additions
 
-### 6.1 Pipe operator (`pipeline`, tagged `proposals`)
+### 6.1 Pipe operator (`pipeline`, in the `proposals` group)
 
 ```
 AssignmentExpression[In, Yield, Await] :
@@ -136,9 +136,9 @@ TopicReference :
 
 This follows the [TC39 Hack-pipes proposal](https://github.com/tc39/proposal-pipeline-operator), except that the rule above about nested functions is stricter.
 
-### 6.2 `using` declarations (`using`, tagged `proposals`)
+### 6.2 `using` declarations (`using`, in the `proposals` group)
 
-The productions are those of the TC39 Explicit Resource Management proposal: `UsingDeclaration` and `AwaitUsingDeclaration` as forms of `LexicalDeclaration`, plus their `for` / `for`-`of` head forms. Phase 1 copies them verbatim from the proposal text and records the commit or date it copied from. In outline:
+The productions are those of the TC39 Explicit Resource Management proposal: `UsingDeclaration` and `AwaitUsingDeclaration` as forms of `LexicalDeclaration`, plus their `for` / `for`-`of` head forms ([the proposal's text](https://tc39.es/proposal-explicit-resource-management/) has them in full). In outline:
 
 ```
 using [no LineTerminator here] x = expression, y = expression ;
@@ -157,7 +157,7 @@ for(using x = expression; condition; update) …
 - `using` stays an ordinary identifier everywhere else: `using(x)`, `using.x`, `var using`, and a `using` followed by a line break.
 - **Meaning:** dispose each binding in reverse order when its block exits, normally or abruptly, as the Explicit Resource Management proposal specifies (`DisposeResources`, with `SuppressedError` when disposal throws).
 
-### 6.3 Member assignment `.=` (`dot-assign`, tagged `proposals`)
+### 6.3 Member assignment `.=` (`dot-assign`, in the `proposals` group)
 
 ```
 AssignmentExpression[In, Yield, Await] :
@@ -180,7 +180,7 @@ DotAssignTail[Yield, Await] :
 - The target must be a simple assignment target: an identifier or a member expression, not a pattern or an optional chain.
 - The tail ends where the chain ends. `a .= b + 1` is a `SyntaxError`, because an assignment cannot be the left operand of `+`; write `a = a.b + 1`.
 
-### 6.4 Raw-string assignment `~=` (`raw-assign`, tagged `proposals`)
+### 6.4 Raw-string assignment `~=` (`raw-assign`, in the `proposals` group)
 
 ```
 AssignmentExpression[In, Yield, Await] :
@@ -200,7 +200,7 @@ RawSingleStringCharacter :: SourceCharacter but not one of ' or LineTerminator
 - The right side must be a raw string literal; `a ~= b` is a `SyntaxError`. The target follows the same rules as `.=`.
 - Only the `~=` punctuator makes a string raw. `path = ~"…"` is the ordinary `~` operator applied to an ordinary string, and baseline leaves it alone.
 
-### 6.5 Throw expressions (`throw-expressions`, tagged `proposals`)
+### 6.5 Throw expressions (`throw-expressions`, in the `proposals` group)
 
 From the TC39 proposal (stage 2), whose primary text is https://tc39.es/proposal-throw-expressions/ (Stage 2 Draft, January 19, 2024):
 
@@ -219,7 +219,7 @@ ExpressionStatement[Yield, Await] :
 - `in` and `instanceof` may not follow the operand either. The proposal's README forbids every binary operator there, but its punctuator set omits the two keyword operators; baseline takes the README's rule, so `throw a in b` must be written `(throw a) in b` or `throw (a in b)`.
 - **Meaning:** evaluate the operand and throw its value, as a `throw` statement does. A statement that starts with `throw` is always a `ThrowStatement`.
 
-### 6.6 Decorators and auto-accessors (`decorators`, tagged `proposals`)
+### 6.6 Decorators and auto-accessors (`decorators`, in the `proposals` group)
 
 The TC39 Decorators proposal (stage 2.7) with Decorator Metadata (stage 2.7). **Source:** the proposals' READMEs, https://github.com/tc39/proposal-decorators#readme and https://github.com/tc39/proposal-decorator-metadata#readme, which describe the current design. Their pages on https://tc39.es/ are out of date: on 2026-12-23 https://tc39.es/proposal-decorators/ still served the 2019 draft (element descriptors and hooks) and https://tc39.es/proposal-decorator-metadata/ an empty template. Where the READMEs are silent, baseline takes the order TypeScript 5 implements.
 
@@ -252,7 +252,7 @@ FieldDefinition : … | accessor [no LineTerminator here] ClassElementName Initi
 
 ## 7. Early errors
 
-The parser implements every *Static Semantics: Early Errors* clause of the pinned edition, plus the ESX ones above. These categories come up most often, and each will have negative fixtures under `tests/`:
+The parser implements every *Static Semantics: Early Errors* clause of the pinned edition, plus those of the additions above. These categories come up most often. `tests/fixtures/errors/` has negative fixtures for several of them, and `tests/tools/parse-check.js` compares baseline's verdict with Node's on several hundred inputs:
 
 | Category | Examples that must be `SyntaxError` | Spec |
 |---|---|---|
@@ -293,7 +293,7 @@ Nodes follow the [`@babel/parser` AST specification](https://github.com/babel/ba
 
 ## 9. Feature tags
 
-Each syntax feature has a tag. Tags are not flags: they are banned in groups (`CONTRACT.md` §4). `"use es3"` bans every tag; `"ban bloat"` bans the tags marked *bloat* (generators, async functions and decorators, whose lowering rewrites a whole function body or class); `"ban proposals"` bans every tag marked *proposal*. ES5 features are tagged too, because the ES3 target lacks them.
+Each syntax feature has a tag. Tags are not flags: they are banned in groups (`CONTRACT.md` §4). `"use es3"` bans every tag; `"ban bloat"` bans the tags marked *bloat* (generators, async functions and decorators, whose lowering rewrites a whole function body or class); `"ban proposals"` bans every addition (§5–§6): the tags whose edition is *proposal* or *baseline*. ES5 features are tagged too, because the ES3 target lacks them.
 
 | Tag | Edition | Covers |
 |---|---|---|
@@ -333,10 +333,10 @@ Each syntax feature has a tag. Tags are not flags: they are banned in groups (`C
 | `import-attributes` | ES2025 | `with { type: 'json' }` |
 | `pipeline` | *proposal* | `\|>` and `%` (§6.1) |
 | `using` | *proposal* | `using`, `await using` (§6.2) |
-| `base36` | *proposal* | `0_…` literals (§5.3) |
-| `radix-fractions` | *proposal* | fractional `0x` / `0o` / `0b` / `0_` literals (§5.3) |
-| `dot-assign` | *proposal* | `.=` (§6.3) |
-| `raw-assign` | *proposal* | `~=` (§6.4) |
+| `base36` | *baseline* | `0_…` literals (§5.3) |
+| `radix-fractions` | *baseline* | fractional `0x` / `0o` / `0b` / `0_` literals (§5.3) |
+| `dot-assign` | *baseline* | `.=` (§6.3) |
+| `raw-assign` | *baseline* | `~=` (§6.4) |
 | `throw-expressions` | *proposal* | `throw` as an expression (§6.5) |
 | `decorators` | *proposal*, *bloat* | `@decorators` and `accessor` (§6.6) |
 

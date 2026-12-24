@@ -88,7 +88,7 @@ Unless a rule says otherwise, it governs the **source** of `baseline.js`. The ru
 ## III. Expressions
 
 ### Operator Spacing
-- Put a single space before and after binary operators: `+`, `-`, `*`, `/`, `%`, `=`, `==`, `===`, `!=`, `!==`, `<`, `>`, `<=`, `>=`, `&&`, `||`, `<<`, `>>`, `>>>`, `&`, `|`, `^`, `in`, `instanceof`, and all compound-assignment forms (`+=`, `-=`, etc.). ESX operators (`**`, `??`, `|>`, `&&=`, `??=`, …) follow the same rule in ESX test fixtures.
+- Put a single space before and after binary operators: `+`, `-`, `*`, `/`, `%`, `=`, `==`, `===`, `!=`, `!==`, `<`, `>`, `<=`, `>=`, `&&`, `||`, `<<`, `>>`, `>>>`, `&`, `|`, `^`, `in`, `instanceof`, and all compound-assignment forms (`+=`, `-=`, etc.). In test fixtures, the newer operators (`**`, `??`, `&&=`, `??=`, …) and the additions' (`|>`, `.=`, `~=`) follow the same rule.
 - Unary operators (`!`, `~`, `-`, `+`, `++`, `--`) are written flush against their operand — no space between operator and operand. Keyword operators (`typeof`, `void`, `delete`, `new`) take one space:
   ```javascript
   var inv  = !flag;
@@ -309,9 +309,9 @@ Unless a rule says otherwise, it governs the **source** of `baseline.js`. The ru
 3. **Lexer** — source text to tokens
 4. **Parser** — tokens to syntax tree, including early errors and flag directives
 5. **Scope Analysis** — binding resolution, closure capture, temporal-dead-zone facts, fresh names
-6. **Lowering Passes** — the ordered passes that turn ESX trees into ES3 trees
+6. **Lowering Passes** — the ordered passes that turn source trees into ES3 trees
 7. **Printer** — ES3 tree to source text
-8. **Interpreter** — `baseline.eval`, which runs an ESX tree directly
+8. **Interpreter** — `baseline.eval`, which runs a source tree directly
 9. **Runtime** — spec'd global polyfills and the `baseline.*` helpers generated code calls
 10. **Orchestration** — `baseline()`, `baseline.eval()`, options and flags, headers and metadata
 
@@ -323,14 +323,14 @@ Unless a rule says otherwise, it governs the **source** of `baseline.js`. The ru
 - **Evaluation order**: every operand is evaluated exactly once, in source order. When a rewrite needs a value twice, it stores the value in a temporary. Short-circuit operators stay short-circuit: `a ?? f()` becomes an inline conditional, never a helper call, because a call would evaluate `f()` even when `a` is set.
 - **Parentheses belong to the printer**: rules build trees; the printer adds the parentheses that precedence requires. Rules never add parentheses "to be safe".
 - **Determinism**: the same input and flags always produce the same output, byte for byte, apart from the timing field in the `@baseline` header. No randomness, no clock, no dependence on property enumeration order.
-- **Hygiene**: generated names come from the scope analyser's name service — a role prefix (`tmpObj_`, `tmpFn_`, `optObj_`, …) plus a counter, with the prefix checked against every name in the file. Never build a name by hand, and never rely on a random suffix to avoid collisions.
+- **Hygiene**: generated names come from the lowerer's name service: a prefix, then a role and a counter (`bl$t0`, `bl$arguments1`). The prefix is the shortest `bl$`, `bl$$`, … that no identifier in the file starts with (`choosePrefix`). Never build a name by hand, and never rely on a random suffix to avoid collisions.
 - **Self-contained rules**: each rule is documented with its ID, its spec citation, and the equivalence it relies on, and does exactly one thing.
 
 ### Error Handling
 - baseline raises exactly four error types:
-  - `SyntaxError` — the input is not in the ESX grammar, breaks an early-error rule, or has a misplaced, misspelled, or unknown flag.
+  - `SyntaxError` — the input is not in the grammar (`GRAMMAR.md`), breaks an early-error rule, or has a misplaced, misspelled, or unknown flag.
   - `TypeError` — a bad argument or option was passed to `baseline()` or `baseline.eval()`, or a caller option contradicts a file flag.
-  - `baseline.UnsupportedError` — the input is valid ESX but asks for something ES3 cannot express (see `CONTRACT.md`).
+  - `baseline.UnsupportedError` — the input is valid but asks for something ES3 cannot express (see `CONTRACT.md`).
   - `baseline.InternalError` — a compiler invariant failed. This is always a bug in baseline, never in the input.
 - **Never return the input unchanged** because a rule could not apply, and never emit syntax that has not been lowered. If the checked input reaches a pass, the pass handles it.
 - Input errors are found **before lowering starts**: the parser and the feature check reject everything the passes do not handle. A lowering pass may only raise `baseline.InternalError`.

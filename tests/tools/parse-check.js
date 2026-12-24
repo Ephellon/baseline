@@ -1,9 +1,9 @@
 // parse-check.js
 // Compares baseline's parser with Node's on whether source text is a valid
 // program: whole files given on the command line, plus the snippets below. A
-// snippet's goal is Script unless it starts with "M:" (Module). Snippets written
-// with "ESX:" are ESX-only syntax that Node cannot judge; their expected verdict
-// follows (ok / error).
+// snippet's goal is Script unless it starts with "M:" (Module). A snippet that
+// starts with "baseline:" uses the additions (GRAMMAR.md §5-§6) or a flag, which
+// Node cannot judge; its expected verdict follows (ok / error).
 //
 // Usage: node tests/tools/parse-check.js [FILE...]
 
@@ -71,13 +71,13 @@ const SNIPPETS = [
     '{ function a(){} let a }', 'try {} catch (e) { let e }', 'try {} catch (e) { var e }', 'try {} catch ([e]) { var e }', 'switch (x) { case 1: let a; case 2: let a }', 'const a = 1; { const a = 2 }',
     'class A {} class A {}', 'let A; class A {}', 'for (let i;;) { let i }', 'for (let i;;) { var i }', 'M:function a(){} function a(){}', 'M:var a; function a(){}', 'M:import a from "x"; let a',
     'M:let a; export { a }', 'M:export { b }', 'label: { let a; } let a', 'function f() { let x; { var x } }', 'function f([a], a) {}', '(a, a) => 1',
-    // ESX additions (expected verdict after the colon)
-    'ESX:ok:x |> f(%)', 'ESX:ok:x |> f(%) |> g(%)', 'ESX:error:x |> f(1)', 'ESX:error:%', 'ESX:error:x |> (() => %)', 'ESX:ok:x |> (y |> % + 1) + %', 'ESX:ok:a = b |> c(%)', 'ESX:error:x |> % = 1',
-    'ESX:ok:a .= b', 'ESX:ok:a .= b()', 'ESX:ok:a.b .= c().d', 'ESX:error:a .= b + 1', 'ESX:error:a() .= b', 'ESX:ok:a ~= "C:\\temp"', 'ESX:ok:a ~= "C:\\"', 'ESX:error:a ~= b', 'ESX:error:a ~= `x`',
-    'ESX:ok:0_z', 'ESX:ok:0_base_n', 'ESX:ok:0x1.8', 'ESX:ok:0xF.constructor', 'ESX:ok:0_1.5n', 'ESX:error:0_1.5_n', 'ESX:ok:0_1', 'ESX:error:"ban radix-36"; 0_1', 'ESX:ok:"ban proposals"; 0x1', 'ESX:error:"ban proposals"; 0_z', 'ESX:error:"ban proposals"; a ~= "x"',
-    'ESX:ok:"ban eval"; "use strict"; x', 'ESX:error:"ban evl"', 'ESX:error:x; "ban eval"', 'ESX:ok:x; "use strict"', 'ESX:error:function f() { "ban eval" }', 'ESX:ok:"use asm"', 'ESX:error:"ban strict"', 'ESX:ok:"ban assists"; this[0]', 'ESX:error:"use assists"', 'ESX:error:"ban force-index"', 'ESX:error:"ban bloat"; function* g() {}', 'ESX:error:"ban bloat"; async function f() {}', 'ESX:error:"ban bloat"; @d class C {}', 'ESX:ok:"ban bloat"; x => 1', 'ESX:ok:"ban bloat"; { using x = y; }', 'ESX:error:"use bloat"', 'ESX:ok:"use nanish"; a ?? b', 'ESX:error:"use nan-nullish"', 'ESX:ok:"use globals"; var g', 'ESX:error:"use global-scope"', 'ESX:error:"ban generators"', 'ESX:error:"ban base36"', 'ESX:error:function f(a = 1) { let a; }', 'ESX:error:function f(a, r = () => a) { const a = 1; }', 'ESX:ok:function f(a, r = () => a) { var a; function a() {} }',
-    'ESX:error:"use es3"; let x = 1', 'ESX:ok:"use es3"; var x = 1', 'ESX:error:"ban arrows"; x => 1', 'ESX:ok:{ using x = y; }', 'ESX:error:using x = y;', 'ESX:ok:using\nx', 'ESX:ok:function f() { using x = y; }',
-    'ESX:error:switch (a) { case 1: using x = y; }', 'ESX:ok:async function f() { await using x = y; }', 'ESX:error:function f() { for (using x in y); }', 'ESX:ok:function f() { for (using x of y); }'
+    // The additions and the flags, which only baseline knows (expected verdict after the colon)
+    'baseline:ok:x |> f(%)', 'baseline:ok:x |> f(%) |> g(%)', 'baseline:error:x |> f(1)', 'baseline:error:%', 'baseline:error:x |> (() => %)', 'baseline:ok:x |> (y |> % + 1) + %', 'baseline:ok:a = b |> c(%)', 'baseline:error:x |> % = 1',
+    'baseline:ok:a .= b', 'baseline:ok:a .= b()', 'baseline:ok:a.b .= c().d', 'baseline:error:a .= b + 1', 'baseline:error:a() .= b', 'baseline:ok:a ~= "C:\\temp"', 'baseline:ok:a ~= "C:\\"', 'baseline:error:a ~= b', 'baseline:error:a ~= `x`',
+    'baseline:ok:0_z', 'baseline:ok:0_base_n', 'baseline:ok:0x1.8', 'baseline:ok:0xF.constructor', 'baseline:ok:0_1.5n', 'baseline:error:0_1.5_n', 'baseline:ok:0_1', 'baseline:error:"ban radix-36"; 0_1', 'baseline:ok:"ban proposals"; 0x1', 'baseline:error:"ban proposals"; 0_z', 'baseline:error:"ban proposals"; a ~= "x"',
+    'baseline:ok:"ban eval"; "use strict"; x', 'baseline:error:"ban evl"', 'baseline:error:x; "ban eval"', 'baseline:ok:x; "use strict"', 'baseline:error:function f() { "ban eval" }', 'baseline:ok:"use asm"', 'baseline:error:"ban strict"', 'baseline:ok:"ban assists"; this[0]', 'baseline:error:"use assists"', 'baseline:error:"ban force-index"', 'baseline:error:"ban bloat"; function* g() {}', 'baseline:error:"ban bloat"; async function f() {}', 'baseline:error:"ban bloat"; @d class C {}', 'baseline:ok:"ban bloat"; x => 1', 'baseline:ok:"ban bloat"; { using x = y; }', 'baseline:error:"use bloat"', 'baseline:ok:"use nanish"; a ?? b', 'baseline:error:"use nan-nullish"', 'baseline:ok:"use globals"; var g', 'baseline:error:"use global-scope"', 'baseline:error:"ban generators"', 'baseline:error:"ban base36"', 'baseline:error:function f(a = 1) { let a; }', 'baseline:error:function f(a, r = () => a) { const a = 1; }', 'baseline:ok:function f(a, r = () => a) { var a; function a() {} }',
+    'baseline:error:"use es3"; let x = 1', 'baseline:ok:"use es3"; var x = 1', 'baseline:error:"ban arrows"; x => 1', 'baseline:ok:{ using x = y; }', 'baseline:error:using x = y;', 'baseline:ok:using\nx', 'baseline:ok:function f() { using x = y; }',
+    'baseline:error:switch (a) { case 1: using x = y; }', 'baseline:ok:async function f() { await using x = y; }', 'baseline:error:function f() { for (using x in y); }', 'baseline:ok:function f() { for (using x of y); }'
 ];
 
 /*
@@ -135,7 +135,7 @@ function judge(label, source, module, expected) {
 }
 
 for(const snippet of SNIPPETS) {
-    if(snippet.startsWith('ESX:')) {
+    if(snippet.startsWith('baseline:')) {
         const [, verdict, ...rest] = snippet.split(':');
         const source = rest.join(':');
 

@@ -1,6 +1,6 @@
 // run.js
-// Runs the console fixtures under Node (natively, as ESX is standard JavaScript plus
-// proposals these files do not use) and under cscript through baseline (compiled), and
+// Runs the console fixtures under Node (natively, as they use ESX, standard JavaScript,
+// and none of baseline's additions) and under cscript through baseline (compiled), and
 // compares each run with the fixture's expected output.
 //
 // Usage: node tests\console\run.js [--record] [--baseline=FOLDER] [NAME …]

@@ -6,7 +6,9 @@ This document defines what "correct" means for `baseline`. `PROOF.md` argues tha
 
 ## 1. Terms
 
-- **ESX semantics** — the meaning ECMA-262 16th edition (ES2025, with Annex B) gives a program, extended by the proposals and forms baseline adds in `GRAMMAR.md` §5–§6 and by the semantics of the file's flags (§4 below).
+- **ESX** — modern ECMAScript: ECMA-262 16th edition (ES2025), with Annex B.
+- **The additions** — the TC39 proposals baseline supports and the forms baseline adds of its own (`GRAMMAR.md` §5–§6). They are not part of ESX.
+- **Source semantics** — the meaning a program has: ECMA-262's for its ESX, the proposals' and `GRAMMAR.md`'s for the additions, and the semantics of the file's flags (§4 below).
 - **JScript** — the engine `cscript` loads on the target machines. It reports the version string `11.0.16384`, and it behaves as ES3, as measured by `tests/probes/jscript-quirks.js`.
 - **Compiled code** — output of `baseline()`, and code run by `baseline.eval`. **Native code** — everything else running in the same JScript process: files loaded without baseline, `"use es3"` files, JScript's built-in functions, and COM objects.
 - **Observable behavior** — what a program does that another part of the system can see. That means:
@@ -29,16 +31,16 @@ For every call, exactly one of these happens:
 **G2 — Correct output.** `baseline(source, options)` returns code such that:
 - the code is in the ES3 target grammar (`GRAMMAR.md` §10), and contains none of the JScript hazards listed there;
 - the same input and options always give the same code, byte for byte, apart from the header's timing field;
-- running the code under JScript behaves as `source` does under ESX semantics, except for the deviations in §6.
+- running the code under JScript behaves as `source` does under source semantics, except for the deviations in §6.
 
-**G3 — Correct evaluation.** `baseline.eval(source, options)` behaves as `source` does under ESX semantics, except for the deviations in §6.
+**G3 — Correct evaluation.** `baseline.eval(source, options)` behaves as `source` does under source semantics, except for the deviations in §6.
 
-**G4 — Correct pass-through.** When a file passes the `"use es3"` check, running it natively under JScript behaves as it does under ESX semantics, except for the deviations in §6.
+**G4 — Correct pass-through.** When a file passes the `"use es3"` check, running it natively under JScript behaves as it does under source semantics, except for the deviations in §6.
 
 `baseline.InternalError` is not one of the outcomes: the proof's claim is that it is unreachable, and the tests try to reach it.
 
 `PROOF.md` proves G2 in two steps, so the two engines check each other:
-- **T1:** `baseline.eval` matches ESX semantics, shown rule by rule against spec sections.
+- **T1:** `baseline.eval` matches source semantics, shown rule by rule against spec sections.
 - **T2:** compiled output under JScript matches `baseline.eval`, shown one lowering rule at a time.
 
 ---
@@ -47,16 +49,16 @@ For every call, exactly one of these happens:
 
 | Error | Raised when | Raised by |
 |---|---|---|
-| `SyntaxError` | the input is not ESX, breaks an early-error rule, or has a misplaced, misspelled, unknown, or contradictory flag | lexer, parser |
+| `SyntaxError` | the input is neither ESX nor one of the additions, breaks an early-error rule, or has a misplaced, misspelled, unknown, or contradictory flag | lexer, parser |
 | `TypeError` | `source` is not a string; an option is unknown or has the wrong type; a caller option contradicts a file flag; `baseline.eval` is given a file that says `"ban eval"` | orchestration |
-| `baseline.UnsupportedError` | the input is valid ESX but asks for something the ES3 target cannot express (§5) | feature check, before lowering |
+| `baseline.UnsupportedError` | the input is valid but asks for something the ES3 target cannot express (§5) | feature check, before lowering |
 | `baseline.InternalError` | a compiler invariant failed — always a bug in baseline | any stage |
 
 The first three are **input errors**: each carries `line`, `column`, and `source` (the offending text) where a position applies. No input error is ever raised after lowering or evaluation starts: the feature check (§5) runs first. There are two exceptions, both source text that a running program supplies:
 - a module that a running program imports, which is parsed and checked when the import runs, so its input error arrives then, at the import;
 - the text given to `Function`, which is parsed and checked when `Function` is called, so its input error is thrown by that call, as the spec's SyntaxError is.
 
-Errors thrown **by the user's program** while it runs are not baseline errors. They are part of the program's observable behavior and must match ESX semantics like any other result.
+Errors thrown **by the user's program** while it runs are not baseline errors. They are part of the program's observable behavior and must match source semantics like any other result.
 
 ---
 
@@ -68,9 +70,9 @@ Flags are directive strings at the top of a file (`GRAMMAR.md` §4). The same na
 |---|---|---|
 | `"use strict"` | off (classes and Modules are always strict) | strict mode, as the spec defines it. JScript ignores strict mode, so baseline implements its observable effects itself. |
 | `"use module"` | chosen by `GRAMMAR.md` §3 | parse with the `Module` goal |
-| `"use es3"` | off | the file claims to contain no ESX features. baseline checks the claim (§4.1); if it holds, `baseline()` returns the source unchanged and `baseline.eval` runs it natively. |
+| `"use es3"` | off | the file claims to be plain ES3, with nothing newer and none of the additions. baseline checks the claim (§4.1); if it holds, `baseline()` returns the source unchanged and `baseline.eval` runs it natively. |
 | `"ban eval"` | allowed | `baseline.eval` refuses the file with a `TypeError`; only `baseline()` may process it |
-| `"use proposals"` / `"ban proposals"` | allowed | allow or forbid every feature tagged *proposal* in `GRAMMAR.md` §9 |
+| `"use proposals"` / `"ban proposals"` | allowed | allow or forbid the additions: every feature whose edition is *proposal* or *baseline* in `GRAMMAR.md` §9 |
 | `"ban bloat"` | allowed | forbid the features whose lowering rewrites a whole function body or class, the biggest growth in output: generators, async functions (with async generators, `await` and `for await`) and decorators (`GRAMMAR.md` §9) |
 | `"ban headers"` | headers on | no `@baseline` header and no footer |
 | `"ban assists"` | assists on | remove the checks compiled code makes by default where JScript would otherwise go wrong silently: the `this[key]` fallback, without which the `this` JScript boxes from a string reads `undefined` at its indices (D29, R-PROP-5); the Symbol.toPrimitive check at each operator, without which an operand converts natively, with valueOf and toString (D33, R-PRIM-1), and `+` with a BigInt gives a wrong value instead of a TypeError (D5, R-PRIM-2); the proxy check at each member read, write, `in` and `delete`, without which compiled code sees a proxy's empty shell (D34, R-PROP-6); and the check at each read of `toString`, without which a Symbol's `toString()` gives its internal key (D1, R-PROP-7). `baseline.eval` keeps them all. |
@@ -95,7 +97,7 @@ A full parse is required. A token scan cannot see ESX syntax built from ES3 toke
 
 ## 5. What raises `baseline.UnsupportedError`
 
-These are valid ESX that the ES3 target cannot express faithfully. Each is found by the feature check (`checkSupported`) before lowering or evaluation starts. The list shrinks when a later phase finds a faithful lowering. It never grows silently: adding an entry is a change to this contract.
+These are valid ESX that the ES3 target cannot express faithfully. Each is found by the feature check (`checkSupported`) before lowering or evaluation starts. An entry leaves the list when a faithful lowering is found. The list never grows silently: adding an entry is a change to this contract.
 
 | Feature | Engines | Why |
 |---|---|---|
@@ -108,23 +110,23 @@ These are valid ESX that the ES3 target cannot express faithfully. Each is found
 
 ## 6. Deviations
 
-The only ways in which compiled code (**C**), `baseline.eval` (**E**), or native and `"use es3"` code (**N**) may behave differently from ESX semantics. The engines column says where each applies.
+The only ways in which compiled code (**C**), `baseline.eval` (**E**), or native and `"use es3"` code (**N**) may behave differently from source semantics. The engines column says where each applies.
 
 | ID | Engines | Deviation | Cause |
 |---|---|---|---|
-| D1 | C E | Accessors (getters and setters) and Symbol-keyed properties work only through baseline's code. Native code reading such a property sees the accessor marker object, or the Symbol's internal key string. Native code that converts a Symbol to a string, JScript's own built-ins included (`[symbol].join()`), gets the same key. Baseline's code reads a Symbol's `toString` as Symbol.prototype.toString (R-PROP-7), except a compiled read by a key held in a variable (`symbol[name]()`), and every compiled read under `"ban assists"`. | ES3 has no accessor properties. They are emulated by the property layer, which only compiled and interpreted code go through. A Symbol is an object whose `toString`, as native code sees it, returns its key, so that native property access with a Symbol works. |
+| D1 | C E | Accessors (getters and setters) and Symbol-keyed properties work only through baseline's code. Native code reading such a property sees the accessor marker object, or the Symbol's internal key string. Native code that converts a Symbol to a string, JScript's own built-ins included (`[symbol].join()`), gets the same key. baseline's code reads a Symbol's `toString` as Symbol.prototype.toString (R-PROP-7), except a compiled read by a key held in a variable (`symbol[name]()`), and every compiled read under `"ban assists"`. | ES3 has no accessor properties. They are emulated by the property layer, which only compiled and interpreted code go through. A Symbol is an object whose `toString`, as native code sees it, returns its key, so that native property access with a Symbol works. |
 | D2 | C E | Non-enumerable properties (class methods, Symbol-keyed properties, runtime-installed built-ins, `name`) are hidden from baseline's `for`-`in` and from the runtime's `Object.keys`, `JSON.stringify`, etc., but not from native `for`-`in`. | ES3 cannot mark a property non-enumerable. |
 | D3 | C E | `Object.defineProperty` with a getter or setter on a host object — any COM object, or the WSH global object — throws a `TypeError`. | Host objects are not `instanceof Object`, so the property layer must leave them alone (`com-guard.js`). |
 | D4 | C | Getters or setters defined on `String.prototype`, `Number.prototype` or `Boolean.prototype` are not seen when compiled code reads through a primitive value; it reads the marker. | Compiled reads on primitives take the native path, which keeps the property layer cheap. ES2025 defines no such accessors itself. The interpreter reads them through the layer. |
 | D5 | C E | Arithmetic and comparison operators applied to BigInt values throw a `TypeError`, for two BigInts as for a BigInt beside a Number: `10n + 5n`, `10n * 2n`, `10n < 5n`, `10n == 10`, and unary `-` on a BigInt value. `+` with a string works as the spec says (`'total ' + 10n` is `"total 10"`), and so does a negative literal (`-10n`). `===` and `!==` compare BigInts by value. BigInt literals, `BigInt()`, `BigInt.asIntN` / `asUintN` and the BigInt methods work, and `typeof` reports `'bigint'`. `BigInt.asUintN` of a negative value refuses a width above 2^20 bits with a `RangeError` (the result would have that many digits); V8 allows up to 2^30. Under `"ban assists"`, compiled `+` with a BigInt gives a wrong value instead of the error. | Supporting the operators would mean rewriting every arithmetic operator in every file. `+` alone is checked, where an operand may be an object (R-PRIM-2), since JScript's `+` drops the TypeError a BigInt's conversion throws. |
-| D6 | N | Native code's `typeof` reports Symbols and BigInts as `'object'`. | They are runtime objects. Baseline's `typeof` reports them correctly. |
+| D6 | N | Native code's `typeof` reports Symbols and BigInts as `'object'`. | They are runtime objects. baseline's `typeof` reports them correctly. |
 | D7 | C E | `Function.prototype.toString` shows the generated code, or for an interpreted function its forwarding stub. | — |
 | D8 | C E N | Built-ins the runtime does not provide keep JScript's behavior, or are absent. Measured 2026-12-23 against every ES2025 member Node has on the standard objects, the absent ones are: `Object.setPrototypeOf` and `__proto__` (D14); the Annex B `__defineGetter__` family (a new `Object.prototype` property would show up in every native `for`-`in`). `Symbol.species` getters exist; the binary data methods construct through them, the runtime's Array, Map, Set, Promise and RegExp methods construct their results directly. | An ES3 object cannot change its prototype. |
 | D9 | N | In `"use es3"` files, `s[i]` on a string gives `undefined`. | `string-index` in `jscript-quirks.js`. It is native syntax, so no polyfill can repair it, and it cannot be detected statically. |
-| D10 | N | `for`-`in` key order in native code is JScript's. | Baseline's `for`-`in` goes through the runtime, which uses the spec's order. JScript's own order has not been measured yet. |
+| D10 | N | `for`-`in` key order in native code is JScript's. | baseline's `for`-`in` goes through the runtime, which uses the spec's order. JScript's own order has not been measured yet. |
 | D11 | C E N | Converting a number to a string can give a different last digit than the spec's shortest form (`1.8210604786872863` where the spec says `…864`). The value always reads back identically. | JScript's own number-to-string conversion, measured by `tests/probes/numbers.js` (110 of 425 cases differ in text, none in value). Implicit conversions (`"" + n`) are native and cannot be replaced. |
 | D12 | C E N | **N:** native code's regular expressions run on JScript's engine: a capture group that did not take part in a match is `""` instead of `undefined`, a group inside a repeated part keeps its capture from an earlier repetition, and an empty global match moves `lastIndex` on. **C E:** baseline's regular expressions follow §22.2, except that (a) case-insensitive matching uses JScript's case mapping of single code units plus the CaseFolding.txt entries it lacks, so astral letters do not fold; (b) `global`, `ignoreCase`, `multiline` and `source` of an engine RegExp read `RegExp.prototype`'s values when native code reads them, or when compiled code reads them with a computed key; (c) `Symbol.split` and `Symbol.matchAll` construct from `%RegExp%`, since the runtime has no `Symbol.species`. | `regex-unmatched-group`, `regex-quantified-group-reset` and `regex-empty-lastIndex` in `jscript-quirks.js`. A pattern JScript runs as the spec does stays native (R-REGEX-1). Any other runs on the runtime's matcher (R-REGEX-2). JScript's `RegExp.prototype` holds those four properties read-only, so no object that inherits it can have them, and compiled `.global`-style reads go through `runtime.regexField` (R-PROP-4). |
-| D13 | C E | In a strict function, a `this` that is the global object reads as `undefined`, even when passed explicitly (`f.call(globalThis)`); a String object JScript made reads as its string, even when passed explicitly (`f.call(Object('ab'))`, D29); a number or boolean `this` arrives boxed. In compiled code, methods, getters and setters read `this` as JScript passes it: the global object for a plain call, and any primitive boxed. Under `baseline.eval` this happens only when native code calls an interpreted function, and then to every strict function, methods included: interpreted calls (including `.call` / `.apply`) pass `this` exactly. Built-in methods the runtime installs also receive a primitive `this` boxed, so one that returns its receiver (`Iterator.prototype[Symbol.iterator].call(5)`) returns the wrapper object. | JScript runs everything sloppy: a plain call passes the global object, and primitives are boxed. Baseline can only recognize the global object, and the String objects it did not make itself (`strictThis`, R-STRICT-1). |
+| D13 | C E | In a strict function, a `this` that is the global object reads as `undefined`, even when passed explicitly (`f.call(globalThis)`); a String object JScript made reads as its string, even when passed explicitly (`f.call(Object('ab'))`, D29); a number or boolean `this` arrives boxed. In compiled code, methods, getters and setters read `this` as JScript passes it: the global object for a plain call, and any primitive boxed. Under `baseline.eval` this happens only when native code calls an interpreted function, and then to every strict function, methods included: interpreted calls (including `.call` / `.apply`) pass `this` exactly. Built-in methods the runtime installs also receive a primitive `this` boxed, so one that returns its receiver (`Iterator.prototype[Symbol.iterator].call(5)`) returns the wrapper object. | JScript runs everything sloppy: a plain call passes the global object, and primitives are boxed. baseline can only recognize the global object, and the String objects it did not make itself (`strictThis`, R-STRICT-1). |
 | D14 | C E | `Object.getPrototypeOf` answers from the object's `constructor.prototype`, unless the runtime recorded the object's prototype (the typed array prototypes and constructors, which answer exactly), and `Object.setPrototypeOf` is not provided; `Reflect.setPrototypeOf` returns true only when the prototype would not change. `Reflect.construct(F, args, newTarget)` with a `newTarget` other than `F` calls `F` on an object made from `newTarget.prototype`, which a class constructor `F` refuses with a TypeError. | ES3 has no access to [[Prototype]]. Objects made by `Object.create` and by classes carry the right `constructor`. |
 | D15 | C E | `Object.prototype.toString.call(null)` and `.call(undefined)` give `"[object Object]"`. | JScript passes the global object for both, so the repaired toString cannot tell them apart (`toString-null`). |
 | D16 | C | When assigning one element of an array destructuring pattern throws, the iterator is not closed. | The pattern is lowered to one expression, and ES3 has no try/catch inside an expression. Normal completion and break/return in for-of still close it. The interpreter closes it. |
@@ -174,7 +176,7 @@ These are **not** deviations, because the spec allows them: weak collections (`W
   - property-descriptor functions backed by the property layer
   - `Error` and the NativeErrors (`TypeError`, `RangeError`, `SyntaxError`, `ReferenceError`, `EvalError`, `URIError`), which take `(message, options)` and install a cause (§20.5.1.1, §20.5.8.1) where JScript's take `(number, description)`; each makes JScript's own error object, so the errors the engine throws share their prototypes (R20)
   - `Error` subclasses, including `AggregateError` and `SuppressedError`, and the spec's `Error.prototype.toString`
-  - `Function`, which compiles ESX text (CreateDynamicFunction, §20.2.1.1.1). The runtime keeps JScript's own `Function` for itself; native code that needs JScript's should capture it before `baseline.js` loads.
+  - `Function`, which compiles its text as `baseline()` does (CreateDynamicFunction, §20.2.1.1.1). The runtime keeps JScript's own `Function` for itself; native code that needs JScript's should capture it before `baseline.js` loads.
   - `Proxy` and `Proxy.revocable` (§28.2), with every trap and invariant of §10.5; `Reflect`, Object's functions, `Array.isArray`, `instanceof`, JSON, spread and `for`-`in` go through the traps (D34)
   - `Symbol.toPrimitive`, with `Date.prototype[Symbol.toPrimitive]` and `Symbol.prototype[Symbol.toPrimitive]`, which every operator, template and conversion the runtime makes honors (R-PRIM-1; D33 lists where JScript's own conversions run instead)
   - `Number` (§21.1.1.1) and `Date` (§21.4.2.1), which convert their arguments through Symbol.toPrimitive, and in `Number`'s case a BigInt to the nearest Number; `new` makes JScript's Number and Date objects, and the prototypes stay JScript's own
@@ -201,7 +203,7 @@ These are **not** deviations, because the spec allows them: weak collections (`W
   - A compiled program ends with a footer that runs the event loop (`baseline.drain()`: the jobs, then each timer when it is due), but only for the outermost program. While a module is being imported, or `baseline.globalEval` is running code, the footer leaves the jobs to the code that started it, since a job runs only when no code is running (§9.5). So a host that runs precompiled files during its own run loads them with `baseline.globalEval` or `baseline.importModule`, and drains when it ends. `"ban headers"` leaves the footer out.
   - `baseline.importModule(specifier)` reads each file with `baseline.loader(path)`, which a host may replace; the default reads UTF-8 with ADODB.Stream. A file `baseline()` already compiled (its header's hash matches) runs natively, under either engine. The hash detects a changed file, not a forged one: anyone can compute it, so a loader trusts what it loads.
   - `baseline.globalEval(code)` runs ES3 code natively at global scope, with the global object as `this`. D21 says where its declarations go.
-- **The property layer** is always on. Compiled code reads and writes properties through an inline check that skips host objects and primitives. Computed reads on strings (`s[i]`) are the one exception: they go through `charAt`, because JScript's own `s[i]` gives `undefined` (`string-index`). A computed read of `this` in a sloppy function or a method that finds nothing asks the runtime, for the String object JScript boxes a string `this` in (R-PROP-5). Measured on a tight loop with `tests/probes/com-guard.js`, it costs about 2.4–3.4× per property read and 2.0–2.2× per method call. Real programs spend only part of their time on property access, so the cost to a whole program is lower; Phase 5 measures that on real modules.
+- **The property layer** is always on. Compiled code reads and writes properties through an inline check that skips host objects and primitives. Computed reads on strings (`s[i]`) are the one exception: they go through `charAt`, because JScript's own `s[i]` gives `undefined` (`string-index`). A computed read of `this` in a sloppy function or a method that finds nothing asks the runtime, for the String object JScript boxes a string `this` in (R-PROP-5). Measured on a tight loop with `tests/probes/com-guard.js`, it costs about 2.4–3.4× per property read and 2.0–2.2× per method call. Real programs spend only part of their time on property access, so the cost to a whole program is lower.
 - **JScript's global object is a host object:** it is not `instanceof Object` (`com-guard.js`). That is the reason for D3.
 
 ### 8.1 Deprecated and obsolete features
@@ -233,8 +235,8 @@ MDN's list of deprecated and obsolete JavaScript features (read 2026-12-24), eac
 - `PROOF.md` — the written argument for T1 and T2: one case per lowering rule, keyed by rule ID (`R-FEATURE-N`), each citing its spec section.
 - `tests/probes/` — measurements of JScript itself, re-run whenever the engine or a claim here changes.
 - `tests/fixtures/` — programs run three ways and compared:
-  1. ESX under Node or QuickJS-ng, the independent reference;
+  1. the program under Node, the independent reference (a program that uses the additions has a hand translation, `.ref.js`, that Node runs instead);
   2. `baseline()` output under `cscript`;
   3. `baseline.eval` under `cscript`.
-- Negative fixtures — one per early error and per `UnsupportedError` entry, each checking the error type and its position.
+- `tests/fixtures/errors/` — inputs baseline must reject, each checking the error's type. `tests/tools/parse-check.js` compares baseline's verdict on many more inputs with Node's.
 - `tests/tools/` — the parser checked against Node (`parse-check`, `pattern-check`, `lex-check`), the printer round-tripped (`roundtrip-check`), and `internal-check`, which compiles every snippet and fixture and fails on an `InternalError` or output that is not a valid Script.

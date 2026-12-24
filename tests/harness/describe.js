@@ -1,6 +1,6 @@
 // describe.js
 // Turns values into one line of ASCII text, identically in every engine the tests
-// run on (Node, QuickJS-ng, JScript). It is loaded natively, never through baseline.
+// run on (Node and JScript). It is loaded natively, never through baseline.
 //
 // Fixtures should log primitives, arrays and plain data objects. An object with
 // getters or Symbol-keyed properties reads differently in native JScript code

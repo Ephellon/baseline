@@ -80,7 +80,7 @@ function check(label, source, module) {
 }
 
 for(const snippet of snippets()) {
-    if(snippet.startsWith('ESX:')) {
+    if(snippet.startsWith('baseline:')) {
         const [, , ...rest] = snippet.split(':');
 
         check(JSON.stringify(rest.join(':')), rest.join(':'), false);

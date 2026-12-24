@@ -1,4 +1,4 @@
-// ESX member assignment .= (GRAMMAR.md §6.3). 27-dot-assign.ref.js is the reference.
+// baseline's member assignment .= (GRAMMAR.md §6.3). 27-dot-assign.ref.js is the reference.
 var firstName = "ADA";
 firstName .= toLowerCase();
 log(firstName);

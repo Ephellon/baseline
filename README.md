@@ -170,15 +170,15 @@ WScript.Echo("Go!");
 
 **Works:** `let` and `const`, arrow functions, classes (with `#private` fields, getters, `static` blocks), template strings, destructuring, spread and rest, default parameters, `?.` and `??`, `for…of`, generators, `async`/`await`, `import`/`export`, labeled loops, `Symbol`, iterators and their helpers, `Map`, `Set`, `WeakMap`, `WeakRef`, `Promise` (with `withResolvers`, `allSettled`, `any`), `JSON`, `Proxy`, `Reflect`, typed arrays and `DataView`, the newer array and string methods (`at`, `flat`, `includes`, `toSorted`, `findLast`, `padStart`, `replaceAll`, `Object.groupBy`, …), regular-expression named groups, lookbehind and `\p{…}`, `using` declarations, BigInt values, and `setTimeout`/`setInterval`/`queueMicrotask`.
 
-**Extras** (not standard JavaScript yet):
+**Extras**, which are not standard JavaScript. The pipe and decorators are TC39 proposals, which may become standard; the other three are baseline's own, and no other tool runs them.
 
 | Extra | Example | Means |
 |---|---|---|
-| Pipe | `value \|> f(%) \|> g(%, 2)` | `g(f(value), 2)`; `%` is the value so far |
-| Decorators | `@logged method() {}` | the current TC39 proposal |
-| `.=` | `name .= trim()` | `name = name.trim()` |
-| `~=` | `path ~= "C:\Temp\new"` | assign a raw string: backslashes stay as typed |
-| Base-36 numbers | `0_zz` | 1295 |
+| Pipe (proposal) | `value \|> f(%) \|> g(%, 2)` | `g(f(value), 2)`; `%` is the value so far |
+| Decorators (proposal) | `@logged method() {}` | the current TC39 proposal |
+| `.=` (baseline) | `name .= trim()` | `name = name.trim()` |
+| `~=` (baseline) | `path ~= "C:\Temp\new"` | assign a raw string: backslashes stay as typed |
+| Base-36 numbers (baseline) | `0_zz` | 1295 |
 
 A file that starts with `"ban proposals";` refuses the extras.
 
@@ -235,8 +235,8 @@ baseline.drain();
 
 | Call | Does |
 |---|---|
-| `baseline(source, options)` | Compiles ESX to ES3. Returns a String of the compiled code, which also carries `.output` (the same text), `.precompiled` (true when `source` was already compiled; it is returned unchanged), `.flags`, `.features`, `.abstractSyntaxTree` and `.transformingTook` (milliseconds). |
-| `baseline.eval(source, options)` | Runs ESX without compiling it to text, and returns the value of its last statement. With `use: ['module']` and top-level `await`, it returns a promise. |
+| `baseline(source, options)` | Compiles modern JavaScript, with the extras, to ES3. Returns a String of the compiled code, which also carries `.output` (the same text), `.precompiled` (true when `source` was already compiled; it is returned unchanged), `.flags`, `.features`, `.abstractSyntaxTree` and `.transformingTook` (milliseconds). |
+| `baseline.eval(source, options)` | Runs modern JavaScript without compiling it to text, and returns the value of its last statement. With `use: ['module']` and top-level `await`, it returns a promise. |
 | `baseline.importModule(path)` | Loads a module file with its imports, runs it once, and returns its exports. A compiled file runs natively. Read an export from plain JScript with `baseline.get(exports, "name")`, not `exports.name`. |
 | `baseline.loader(path)` | Reads a file as UTF-8. Imports read through it; replace it to load files your own way. |
 | `baseline.drain()` | Runs every waiting promise callback and timer, until none are left. |
@@ -278,7 +278,7 @@ A file can set flags itself with directives at its top: `"use module";`, `"ban p
 
 baseline reads your code with a full ES2025 parser, then either rewrites it into the 1999 dialect JScript runs (*compiling*) or runs it directly in an interpreter (*interpreting*). Features JScript can't express natively, such as getters, Symbols and generators, go through a small runtime that compiled code calls into. The same runtime supplies the missing built-ins (`Promise`, `Map`, `JSON`, typed arrays, …), written to the ECMAScript specification.
 
-The details, for the curious:
+The details, for the curious. These documents call modern JavaScript (ES2025) **ESX**, and the extras **the additions**:
 
 - [docs/CONTRACT.md](docs/CONTRACT.md): exactly what baseline promises, every known difference from the specification, and why.
 - [docs/GRAMMAR.md](docs/GRAMMAR.md): the language it accepts and the extras.

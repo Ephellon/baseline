@@ -615,18 +615,24 @@ function describeArray(array /*:Array*/, state /*:object*/, depth /*:number*/) /
 function hex(element /*:number|bigint*/, bytes /*:number*/, state /*:object*/) /*:string*/ {
     const bits = bytes * 8;
 
-    let unsigned;
+    let unsigned, negative;
 
-    if(typeof element === 'bigint')
-        unsigned = element < 0n ? element + (1n << BigInt(bits)) : element;
-    else
-        unsigned = element < 0 ? element + 2 ** bits : element;
+    // A BigInt is read without arithmetic, which baseline does not support for
+    // BigInts (docs/CONTRACT.md D5): its sign from its digits, its two's
+    // complement from BigInt.asUintN.
+    if(typeof element === 'bigint') {
+        negative = String(element).charAt(0) === '-';
+        unsigned = BigInt.asUintN(bits, element);
+    } else {
+        negative = element < 0;
+        unsigned = negative ? element + 2 ** bits : element;
+    }
 
     const digits = unsigned.toString(16).toUpperCase().padStart(bytes * 2, '0').replace(/[0-9A-F]{4}(?!$)/g, function($0, $$, $_) {
         return $0 + '_';
     });
 
-    return tint('#' + digits, element < 0 ? 'negative' : 'byte', state);
+    return tint('#' + digits, negative ? 'negative' : 'byte', state);
 }
 
 /*
@@ -645,7 +651,8 @@ function describeTyped(view /*:object*/, state /*:object*/, depth /*:number*/) /
     if(depth > state.settings.depth)
         return tint('[' + name + ']', 'name', state);
 
-    if(integer && length > 1 && view.every((element) => element == 0))
+    // Compared as text, since a BigInt beside a Number throws (as in hex).
+    if(integer && length > 1 && view.every((element) => String(element) === '0'))
         return head + ' [' + tint('#' + '00'.repeat(bytes) + " × " + length, 'special', state) + ']';
 
     const items = [];

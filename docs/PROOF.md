@@ -32,7 +32,7 @@ For a program `P` with flags `F`, write:
 
 | Notation | Meaning |
 |---|---|
-| `⟦P⟧S` | `P`'s observable behavior under ESX semantics |
+| `⟦P⟧S` | `P`'s observable behavior under source semantics |
 | `⟦P⟧E` | its behavior under `baseline.eval` |
 | `⟦P⟧C` | the behavior of `baseline(P)` run under JScript |
 | `≈Δ` | two behaviors are equal except where a deviation in the set `Δ` applies |
@@ -47,7 +47,7 @@ Let `ΔC`, `ΔE`, `ΔN` be the deviations marked C, E and N in `CONTRACT.md` §6
 
 ### 1.3 The two theorems
 
-- **T1.** `⟦P⟧E ≈ΔE ⟦P⟧S`: the interpreter implements ESX semantics. Proved in §5, construct by construct, against spec sections.
+- **T1.** `⟦P⟧E ≈ΔE ⟦P⟧S`: the interpreter implements source semantics. Proved in §5, construct by construct, against spec sections.
 - **T2.** `⟦P⟧C ≈(ΔC ∪ ΔE) ⟦P⟧E`: compiled code behaves as the interpreter does. Proved in §6, one lowering rule at a time.
 
 **G2 from T1 and T2.** By T2 then T1, `⟦P⟧C ≈(ΔC ∪ ΔE) ⟦P⟧S`. The E-only deviations are D21, D24 and the interpreter half of D13. None of them can occur in a compiled run:
@@ -104,7 +104,7 @@ Native code can break PL, which is D1 and D2.
 
 ## 3. The front end (shared by both engines)
 
-**F1 — Parsing.** `parse(source, options)` accepts exactly the ESX `Script` or `Module` that the flags allow, and builds the tree `GRAMMAR.md` §8 describes.
+**F1 — Parsing.** `parse(source, options)` accepts exactly the `Script` or `Module` of `GRAMMAR.md`, ESX and the additions, that the flags allow, and builds the tree `GRAMMAR.md` §8 describes.
 - **Code:** sections 3 (Lexer) and 4 (Parser).
 - **Argument:** the parser is a transcription of the grammar. Each production is a method named after it.
   - The cover grammars are reparsed (`toAssignable`).
@@ -116,7 +116,7 @@ Native code can break PL, which is D1 and D2.
   - `lex-check`: 129,418 tokens over `baseline.js` and the corpus; text, gaps and positions are exact.
   - All 62 fixtures parse.
 
-**F2 — Early errors.** Every *Static Semantics: Early Errors* rule of the edition, and the ESX ones in `GRAMMAR.md` §6, raises a `SyntaxError` through `inputError` with the offending token's line and column.
+**F2 — Early errors.** Every *Static Semantics: Early Errors* rule of the edition, and those of the additions in `GRAMMAR.md` §5–§6, raises a `SyntaxError` through `inputError` with the offending token's line and column.
 - **Code:** `Parser.prototype.fail` and `Analyzer.prototype.fail`.
 - **Status:** tested, by `parse-check`'s rejecting snippets and the `errors/` fixtures.
 
@@ -258,7 +258,7 @@ Each lemma states what a runtime helper computes, in spec terms. Both engines ca
 
 ---
 
-## 5. T1 — `baseline.eval` implements ESX semantics
+## 5. T1 — `baseline.eval` implements source semantics
 
 Section 8 of `baseline.js`. The interpreter evaluates the analyzed tree directly. It shares the front end and runtime, and nothing of the lowering.
 
@@ -508,7 +508,7 @@ For each rule, the argument is that running the output under JScript produces th
 
 - **L1 — Temps.** `temp()` returns a new name each time (`release` is a no-op). So a temp is assigned exactly once on every path that reads it, before the read. A temp's value is the value of the expression it captured. **Proved.**
 - **L2 — Names.** `prepareScope` / `blockName` give every binding an output name: its own, or a fresh one when another binding of that name is declared in, or referenced from, the same function (R-BLOCK-1). Fresh names come from the name service, whose prefix (`bl$`) begins no identifier in the file. So output names are unique among bindings visible together, and an identifier's output name denotes exactly its analyzer binding (F3.2). **Proved.**
-- **L3 — Order.** Every lowering keeps the evaluation order of the ESX source:
+- **L3 — Order.** Every lowering keeps the evaluation order of the source:
   - operands stay in left-to-right position;
   - side effects that must happen first are sequenced first;
   - `&&`, `||`, `?:` and sequences keep their short circuits;
@@ -727,7 +727,7 @@ In every other case the check is emitted, so the output throws exactly where E2 
   - `for`-`in` walks `forInKeys` and checks `hasKey` (R5).
   - `for`-`of` runs `IteratorRecord.step`, closes on early exit, and aborts on a throw from the body, through a try statement around the body. It does not close when `next()` throws (R6).
   - `for await` awaits each `next()` and `return()`.
-  - The labels on a loop (`a: b: for …`, the loop's label set, §14.13.4) go onto the native loop each lowering makes (`Lowerer.prototype.labeled`), inside the statements set up around it, so `break` and `continue` target the same statement as in ESX. A label on any other statement stays on its lowered statement or block.
+  - The labels on a loop (`a: b: for …`, the loop's label set, §14.13.4) go onto the native loop each lowering makes (`Lowerer.prototype.labeled`), inside the statements set up around it, so `break` and `continue` target the same statement as in the source. A label on any other statement stays on its lowered statement or block.
 - **Matches** `forInOfStep` and `ForStatement`.
 
 **R-SWITCH-1 — switch** (`switchStatement`).
@@ -1052,6 +1052,6 @@ After publishing (2026-12-24), these were found and fixed (`bigint-add`, which f
 What this document does not establish, so that nothing above is read as more than it is:
 
 1. **The shared parts are tested, not proved.** The front end and the runtime (F1–F3, R1–R19) are shared by both engines, so T2 cannot see their defects. Their evidence is the comparison with Node in §9.
-2. **Hand-written, not machine-checked.** A machine-checked proof would need a formal model of ESX, which is out of scope.
+2. **Hand-written, not machine-checked.** A machine-checked proof would need a formal model of the source semantics, which is out of scope.
 3. **Built-ins (D8).** `COVERAGE.md` maps every built-in the runtime installs to its evidence: the passing fixtures that call it, in both modes, and the checks that go further (`normalize-check.js`, `math-check.js`). A row shows that the built-in ran inside a correct program, not that every input gives the right result. Built-ins JScript provides itself are not listed; their known defects are repaired (`jscript-quirks.js`) or stated (D12, D29).
 4. **The engine.** JScript is assumed to run ES3 as the probes measured (`CONTRACT.md` §7, assumption 2).

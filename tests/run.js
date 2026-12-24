@@ -16,7 +16,7 @@
 // Fixture conventions (see tests/README.md):
 //   NAME.esx.js        the program; it reports what it sees with log(...)
 //   NAME.ref.js        optional standard-JS translation Node runs instead, for
-//                      ESX syntax no engine has (pipe, radix-36 literals)
+//                      the additions, which no engine has (pipe, radix-36 literals)
 //   // @expect-error NAME   first-line directive: compiling must throw NAME
 //   // @compile-only        first-line directive: only check the output parses
 //   // @module              first-line directive: run as a Module from its file,

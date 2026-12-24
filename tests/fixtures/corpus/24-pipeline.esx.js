@@ -1,4 +1,4 @@
-// Corpus §24: the Hack-style pipe operator (ESX proposal). No engine runs this
+// Corpus §24: the Hack-style pipe operator (a TC39 proposal). No engine runs this
 // syntax, so 24-pipeline.ref.js is the reference translation.
 const pipe1 = 25 |> Math.min(%, 100);
 const pipe2 = -5 |> Math.abs(%);

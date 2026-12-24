@@ -15,12 +15,7 @@ log(inspect(new Uint8Array([0, 127, 255])));
 log(inspect(new Int8Array([-1, -128, 5])));
 log(inspect(new Uint16Array([0xABCD, 1])));
 log(inspect(new Int32Array([-2, 0x12345678])));
-// Baseline throws on BigInt arithmetic (its CONTRACT D5), so it cannot fill a BigInt64Array.
-try {
-    log(inspect(new BigInt64Array([-1n, 255n])));
-} catch(error) {
-    log('BigInt64Array', error.name);
-}
+log(inspect(new BigInt64Array([-1n, 255n])));
 log(inspect(new Float64Array([1.5, -0, NaN])));
 log(inspect(new Uint8Array(1024)));
 log(inspect(new Uint8Array(0)));

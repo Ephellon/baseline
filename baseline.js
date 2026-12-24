@@ -791,7 +791,7 @@
     /*
      * Lexer.prototype.readNumber
      * A NumericLiteral (§12.9.3, plus the legacy octal and leading-zero decimals
-     * that §12.9.3.1 refuses in strict code) or one of the ESX forms in GRAMMAR.md §5.3. Number
+     * that §12.9.3.1 refuses in strict code) or one of baseline's own forms in GRAMMAR.md §5.3. Number
      * tokens carry: value (Number), raw, radix, form; BigInt tokens carry value
      * (the exact decimal digit string) and raw.
      */
@@ -2161,8 +2161,9 @@
         , STRICT_RESERVED = wordSet('implements interface let package private protected public static yield');
 
     // Feature tags (GRAMMAR.md §9). They are not flags: "use es3" bans every tag,
-    // "ban proposals" the proposal tags, and "ban bloat" the tags whose lowering
-    // rewrites a whole function body or class.
+    // "ban proposals" the additions' tags (the proposals baseline supports and its
+    // own forms), and "ban bloat" the tags whose lowering rewrites a whole function
+    // body or class.
     var FEATURE_TAGS = wordSet('accessors keyword-properties trailing-commas let-const arrows classes templates destructuring defaults rest spread object-shorthand for-of generators modules binary-octal unicode-escapes regex-es2015 exponent async object-spread regex-es2018 optional-catch optional-chaining nullish bigint logical-assignment numeric-separators class-fields top-level-await regex-es2022 regex-es2024 regex-es2025 import-attributes pipeline using base36 radix-fractions dot-assign raw-assign throw-expressions decorators')
         , PROPOSAL_TAGS = wordSet('pipeline using base36 radix-fractions dot-assign raw-assign throw-expressions decorators')
         , BLOAT_TAGS    = wordSet('generators async decorators');
@@ -2199,7 +2200,7 @@
             return flag + " is no longer a flag; \"ban bloat\" bans '" + name + "' with the other features whose output grows the most";
 
         if(own(PROPOSAL_TAGS, name))
-            return flag + " is no longer a flag; \"ban proposals\" bans '" + name + "' with the other proposals";
+            return flag + " is no longer a flag; \"ban proposals\" bans '" + name + "' with the other additions to ESX";
 
         return flag + " is no longer a flag: features are banned in groups (\"ban bloat\", \"ban proposals\", \"use es3\")";
     }
@@ -2221,7 +2222,7 @@
 
     /*
      * Parser
-     * Recursive descent over the ESX grammar (GRAMMAR.md), producing the syntax
+     * Recursive descent over the grammar in GRAMMAR.md, producing the syntax
      * tree described in GRAMMAR.md §8. Early errors are raised as each construct
      * is completed; those needing whole-scope knowledge (duplicate declarations,
      * exports of undeclared names) are left to scope analysis, which still runs
@@ -2426,7 +2427,7 @@
     /*
      * Parser.prototype.applyBans
      * Recomputes the banned tags from the caller's and the file's flags, each
-     * with the flag that bans it, and tells the lexer which ESX number forms it
+     * with the flag that bans it, and tells the lexer which of baseline's number forms it
      * may read.
      */
     Parser.prototype.applyBans = function() /*:void*/ {
@@ -2851,7 +2852,7 @@
         var token = this.token(true)
             , next;
 
-        // ESX proposal (decorators): a decorated class declaration.
+        // TC39 proposal (decorators): a decorated class declaration.
         if(token.type === 'punct' && token.value === '@')
             return this.parseDecoratedClass(true, false);
 
@@ -4094,7 +4095,7 @@
         if(token.type === 'name' && token.value === 'await' && !token.escaped && (this.inAsync() || (this.module && this.fn.kind === 'module')))
             return this.parseAwait();
 
-        // ESX proposal (throw expressions, TC39 stage 2): `throw` UnaryExpression
+        // TC39 proposal (throw expressions, stage 2): `throw` UnaryExpression
         // is a UnaryExpression; a statement that starts with `throw` stays a
         // ThrowStatement, since the statement parser sees it first.
         if(token.type === 'name' && token.value === 'throw' && !token.escaped) {
@@ -4443,7 +4444,7 @@
         var token = this.token(true)
             , node, next, third;
 
-        // ESX proposal (decorators): a decorated class expression.
+        // TC39 proposal (decorators): a decorated class expression.
         if(token.type === 'punct' && token.value === '@')
             return this.parseDecoratedClass(false, true);
 
@@ -5766,7 +5767,7 @@
      */
     /*
      * Parser.prototype.parseDecorators
-     * ESX proposal (decorators, TC39 stage 2.7): `@` before a class or a class
+     * TC39 proposal (decorators, stage 2.7): `@` before a class or a class
      * element, then a name with `.` accesses and at most one call at the end,
      * or any expression in parentheses. Returns the expressions, in order.
      */
@@ -5954,7 +5955,7 @@
             }
         }
 
-        // ESX proposal (decorators): `accessor x = v` declares an auto-accessor,
+        // TC39 proposal (decorators): `accessor x = v` declares an auto-accessor,
         // a getter / setter pair over private storage. A line break after
         // `accessor` makes it a field named accessor.
         if(token.type === 'name' && token.value === 'accessor' && !token.escaped) {
@@ -7556,7 +7557,7 @@
         var scope;
 
         // Class decorators are evaluated before the class scope exists; element
-        // decorators inside it, like computed keys (ESX proposal, decorators).
+        // decorators inside it, like computed keys (the decorators proposal).
         this.walkList(node.decorators || []);
         scope = this.enter('class', node);
         scope.strict = true;
@@ -7746,8 +7747,8 @@
     // ================================================================
     // 6. Lowering Passes
     // ================================================================
-    // Lowering turns the ESX tree into an ES3 tree (STYLEGUIDE.md, Stage Rules).
-    // The desugaring pass below handles every ESX node type except the bodies of
+    // Lowering turns the source tree into an ES3 tree (STYLEGUIDE.md, Stage Rules).
+    // The desugaring pass below handles every source node type except the bodies of
     // generator and async functions, which keep YieldExpression nodes for the
     // state-machine pass (6b). Each rule's header names its ID (R-…), and
     // PROOF.md argues the rule preserves meaning (CONTRACT.md §2, T2).
@@ -9891,7 +9892,7 @@
 
     /*
      * Lowerer.prototype.boxedThis
-     * R-PROP-5: whether an ESX object expression is a `this` that can hold the
+     * R-PROP-5: whether a source object expression is a `this` that can hold the
      * String object JScript boxes a primitive receiver in: a function's own
      * `this` that strictThis does not unbox (sloppy functions, and methods,
      * getters and setters, which read `this` plainly), unless the file says
@@ -9911,7 +9912,7 @@
 
     /*
      * Lowerer.prototype.memberParts
-     * The lowered object and key of an ESX MemberExpression.
+     * The lowered object and key of a source MemberExpression.
      */
     Lowerer.prototype.memberParts = function(node /*:object*/) /*:object*/ {
         if(node.property.type === 'PrivateName')
@@ -10171,7 +10172,7 @@
 
     /*
      * Lowerer.prototype.expression
-     * One ESX expression as an ES3 expression. `used` is false when the value is
+     * One source expression as an ES3 expression. `used` is false when the value is
      * discarded; `name` is the binding name for NamedEvaluation of anonymous
      * functions and classes.
      */
@@ -12143,8 +12144,8 @@
     // ================================================================
     // 7. Printer
     // ================================================================
-    // The printer accepts only ES3 node types (GRAMMAR.md §10), so no ESX syntax
-    // can reach the output: anything else is a baseline.InternalError. It adds the
+    // The printer accepts only ES3 node types (GRAMMAR.md §10), so no syntax newer
+    // than ES3 can reach the output: anything else is a baseline.InternalError. It adds the
     // parentheses precedence requires, puts every statement back on its source
     // line where the output has not yet passed it (STYLEGUIDE.md, Generated
     // Output), and avoids the JScript hazards listed in GRAMMAR.md §10.
@@ -13222,7 +13223,7 @@
     // ================================================================
     // 8. Interpreter
     // ================================================================
-    // baseline.eval runs the ESX tree directly, without lowering (CONTRACT.md §2,
+    // baseline.eval runs the source tree directly, without lowering (CONTRACT.md §2,
     // T1): an independent implementation of the same semantics, so compiled code
     // can be checked against it. Each function activation runs on its own
     // explicit-stack Machine, so a generator or async body can suspend at
@@ -16574,7 +16575,7 @@
         return null;
     };
 
-    // ESX proposal (throw expressions): the operand's value is thrown as it is.
+    // TC39 proposal (throw expressions): the operand's value is thrown as it is.
     INTERPRETER_STEPS.ThrowExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         if(frame.state === 0) {
             frame.state = 1;
@@ -17915,7 +17916,7 @@
             , members = node.body.body
             , member, key, entry, heritage, value;
 
-        // ESX proposal (decorators): the class decorators come before the heritage.
+        // TC39 proposal (decorators): the class decorators come before the heritage.
         if(frame.state === 0) {
             if(!decoratorList(machine, frame, node.decorators || [], frame.env, 'classDecorators'))
                 return null;
@@ -18191,7 +18192,7 @@
             default: {
                 initializer = this.fieldInitializer(member, frame.classEnv, home, key);
 
-                // ESX proposal (decorators): `accessor x = v` is a getter and setter
+                // TC39 proposal (decorators): `accessor x = v` is a getter and setter
                 // over private storage, initialized like a private field (R-DECO-2).
                 if(member.type === 'ClassAccessorProperty') {
                     storage = runtime.privateName('accessor storage');
@@ -20176,7 +20177,7 @@
         return own(object, key.key);
     };
 
-    // -- Decorators (ESX proposal, TC39 stage 2.7, with decorator metadata) --
+    // -- Decorators (TC39 proposal, stage 2.7, with decorator metadata) --
     // R-DECO-1: a decorated class keeps one Decoration through its evaluation.
     // Element decorators are evaluated with the element (before its computed
     // key) and applied once every element is defined: static methods, getters,
@@ -20789,7 +20790,7 @@
         return (negative ? '-' : '') + out;
     }
 
-    // -- Built-ins the runtime installs (CONTRACT.md §8; Phase 4 completes) --
+    // -- Built-ins the runtime installs (CONTRACT.md §8) --
 
     /*
      * install
@@ -29649,7 +29650,7 @@
         return value;
     }
 
-    // Baseline's own front end and printer match many patterns where no user
+    // baseline's own front end and printer match many patterns where no user
     // code can read the statics, so they skip the copy (internalWork > 0).
     function syncLegacyStatics() /*:void*/ {
         if(LEGACY_STATICS == null || internalWork > 0)
@@ -32323,7 +32324,7 @@
 
     /*
      * baseline
-     * Compiles ESX source to ES3 (CONTRACT.md §2, G1 and G2).
+     * Compiles source (ESX and the additions) to ES3 (CONTRACT.md §2, G1 and G2).
      *
      * Input:  source  — the program text
      *         options — { use: [flag names], ban: [flag names] } (optional)
@@ -32570,7 +32571,7 @@
 
     /*
      * baseline.eval
-     * Runs ESX source directly, without compiling it (CONTRACT.md §2, T1): parsed
+     * Runs source directly, without compiling it (CONTRACT.md §2, T1): parsed
      * and analyzed as baseline() does, then interpreted (section 8). "ban eval"
      * (in the file or the options) refuses with a TypeError; "use es3" runs the
      * checked ES3 source natively. Returns the program's completion value, as
