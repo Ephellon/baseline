@@ -6,7 +6,7 @@ This is the argument that `baseline.js` meets `CONTRACT.md` §2. It is a structu
 - **Why they agree:** the invariant that makes them match.
 - **Evidence:** the fixtures that exercise it.
 
-Where the code knowingly differs from the spec, the case names the deviation (`CONTRACT.md` §6, D1–D25) instead of claiming agreement.
+Where the code knowingly differs from the spec, the case names the deviation (`CONTRACT.md` §6, D1–D30) instead of claiming agreement.
 
 Two words have fixed meanings here:
 - An argument marked **proved** follows from the code and the cited lemmas alone.
@@ -111,7 +111,7 @@ Native code can break PL, which is D1 and D2.
   - `[no LineTerminator here]` and ASI follow §12.10.
   - Goal detection restarts as a Module on a top-level `import` / `export` (`GRAMMAR.md` §3).
 - **Status: tested.**
-  - `parse-check`: 371 snippets agree with Node on accept and reject; 33 are skipped where Node cannot judge.
+  - `parse-check`: 374 snippets agree with Node on accept and reject; 33 are skipped where Node cannot judge.
   - `pattern-check`: 128 regular expressions agree with Node.
   - `lex-check`: 129,418 tokens over `baseline.js` and the corpus; text, gaps and positions are exact.
   - All 62 fixtures parse.
@@ -350,7 +350,7 @@ A Module has its own environment, with `this` undefined (§16.2.1.6.4).
   - Lexical names enter their TDZ.
   - Function declarations are created last, so they win.
 
-The spec keeps parameters and body vars in two environments when parameters have expressions (§10.2.11 step 28), and so does the interpreter: for a parameter list that is not simple, `functionBody` gives the body a new var environment inside the parameters' one, and declares there each body var that repeats a parameter's name with that parameter's value. Compiled code keeps one environment and gets the same resolution by order: for such a list the analyzer walks the parameters before it hoists the body's declarations, so their references resolve outward, and a body binding whose name they used is renamed (`paramShadow`, R-BLOCK-1's `blockName`). A body var that repeats a parameter's name stays the parameter (D25).
+The spec keeps parameters and body vars in two environments when parameters have expressions (§10.2.11 step 28), and so does the interpreter: for a parameter list that is not simple, `functionBody` gives the body a new var environment inside the parameters' one, and declares there each body var that repeats a parameter's name with that parameter's value. Compiled code keeps one environment and gets the same resolution by order: for such a list the analyzer walks the parameters before it hoists the body's declarations, so their references resolve outward, and a body binding whose name they used is renamed (`paramShadow`, R-BLOCK-1's `blockName`). A body function that repeats a parameter's name, and a body var that repeats the name of a parameter they refer to, is a second binding, renamed the same way, and a var starts as the parameter's copy (R-FN-4).
 
 **E6 — Per-iteration copies.** `copyIteration` is CreatePerIterationEnvironment (§14.7.4.4). It copies the head's `let` bindings into a new environment whose parent is the loop's outer one:
 - once before the first test;
@@ -570,6 +570,10 @@ In every other case the check is emitted, so the output throws exactly where E2 
   - A named function expression whose body uses its name gets a wrapper that declares it, so the name is visible only inside (§15.2.5) and JScript cannot leak it (`nfe-leak`).
   - NamedEvaluation sites are named (`named`); others stay unnamed (D19).
 - **Matches** `makeFunction` and E5, given R4.
+
+**R-FN-4 — the parameters' environment** (`splitParameters`, `copyParameters`).
+- **Lowered to:** for a parameter list that is not simple, the analyzer walks the parameters, then declares the body. A body function that repeats a parameter's name, or a body var that repeats the name of a parameter the parameters refer to (a default, a computed key or a closure reads or writes it), gets a binding of its own, renamed by `blockName`; the parameter keeps its name and its references. Once the parameters are bound, each such var is assigned the parameter's value: `a$1 = a`. A function of that name is declared under the new name, which JScript hoists; under the old one, JScript would hoist it before the parameters are bound, and the parameter's value would replace it.
+- **Matches** §10.2.11 step 28: the body's var environment holds a binding per var name, initialized to the parameter's value when the names match and the name is not a function's (28.f.i.4), and function objects are set in it last (step 36). A var whose parameter nothing in the parameters refers to stays one binding with it: only the parameters' own code could tell them apart, and the var would start with the parameter's value. E5 makes the same environments (`functionBody`).
 
 **R-ARROW-1 / R-ARROW-2 / R-ARROW-3 — arrows** (`thisValue`, `argumentsAlias`, `functionValue`).
 - **Lowered to:** `this`, `arguments` and `new.target` inside an arrow are the enclosing function's, aliased into vars of it. Arrows are marked non-constructible.
@@ -861,10 +865,10 @@ Before this document was written, it found one reachable `InternalError`: top-le
   - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels, `JSON`, `Reflect` and the smaller members, `normalize`, `BigInt.asIntN` / `asUintN`, `Number.prototype.toString(radix)`, `toFixed` / `toExponential` / `toPrecision`, the members no other fixture reached: Array, String, Number and Math, Object and Reflect, the keyed collections, Promise and the timers; String objects; and the binary data: `ArrayBuffer`, the typed arrays, `DataView`, `Atomics`, base64 and hex;
   - `regressions/`, one per defect found;
   - `errors/`.
-- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **188/188 PASS**.
-- **Parser checks:** `parse-check` 371/0 (33 skipped), `pattern-check` 79/0, `lex-check` over `baseline.js` and every fixture.
+- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **189/189 PASS**.
+- **Parser checks:** `parse-check` 374/0 (33 skipped), `pattern-check` 79/0, `lex-check` over `baseline.js` and every fixture.
 - **Printer:** `roundtrip-check` re-prints ES3 sources.
-- **Internal errors:** `internal-check` 508/0.
+- **Internal errors:** `internal-check` 511/0.
 - **Built-in coverage:** `coverage.js` writes `COVERAGE.md`. Each of the 424 functions and accessors the runtime installs is called by a passing fixture in both modes, counting only the program's own calls (none made while the compiler runs or the harness logs). Each of the 62 data properties holds the value Node's has.
 - **Normalization:** `normalize-check.js`, every code point in all four forms and 200 000 random sequences against Node, 0 failures.
 - **Binary data:** `binary-check.js`, the runtime's conversions against Node's in both byte orders and both store layouts (R18), 0 failures in 1 862 824 checks.
@@ -877,6 +881,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
 |---|---|
 | R-NAME-1/2, R-TDZ-1, R-BLOCK-1/2, R-DECL-1 | 05-let-const, block-scope-shadow, const-assignment, temporal-dead-zone, hoisted-function-tdz |
 | R-BLOCK-3, R-FN-1/2/3 | 12-default-params, 13-rest-params, hoisted-function-tdz, 35-function-names |
+| R-FN-4 | parameter-environment, parameter-scope |
 | R-LOOP-1, R-FOR-1 | 20-for-of, for-of-closure, 30-control-flow |
 | R-FOR-2 | 33-classes-advanced (for-in over an instance), 35-function-names |
 | R-FOR-3, R-PAT-1/2 | 07-, 08-destructuring, 20-for-of, 31-generators-advanced |
@@ -947,6 +952,8 @@ Filling String objects at creation (2026-12-23) narrowed D29 to the String objec
 - A strict function that native code called with a string `this` (`[0].map(f, 'ab')`) saw it boxed, in both engines.
 - Reading the string of an object that only inherits `String.prototype` threw a TypeError (`Object.keys(Object.create(String.prototype))`); the runtime now checks the internal class first.
 
+Closing D25 (2026-12-24) gave compiled code the parameters' environment (R-FN-4); `parameter-environment` now runs in both modes and fails compiled on the build before. It also found a compiled defect D25 had not stated: a body function that repeats the name of a parameter with a default or a pattern lost to the parameter's value (`function f(a = 1) { function a() {} }` left `a` a number), since JScript hoists the declaration before the parameters are bound.
+
 ---
 
 ## 10. Open obligations
@@ -956,5 +963,4 @@ What this document does not establish, so that nothing above is read as more tha
 1. **The shared parts are tested, not proved.** The front end and the runtime (F1–F3, R1–R18) are shared by both engines, so T2 cannot see their defects. Their evidence is the comparison with Node in §9.
 2. **Hand-written, not machine-checked.** A machine-checked proof would need a formal model of ESX, which is out of scope.
 3. **Built-ins (D8).** `COVERAGE.md` maps every built-in the runtime installs to its evidence: the passing fixtures that call it, in both modes, and the checks that go further (`normalize-check.js`, `math-check.js`). A row shows that the built-in ran inside a correct program, not that every input gives the right result. Built-ins JScript provides itself are not listed; their known defects are repaired (`jscript-quirks.js`) or stated (D12, D29).
-4. **Known small gap.** In compiled code a body var that repeats a parameter's name is the parameter itself, not the copy §10.2.11 step 28 makes (D25); `baseline.eval` has the copy (E5).
-5. **The engine.** JScript is assumed to run ES3 as the probes measured (`CONTRACT.md` §7, assumption 2).
+4. **The engine.** JScript is assumed to run ES3 as the probes measured (`CONTRACT.md` §7, assumption 2).

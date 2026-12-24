@@ -7324,7 +7324,7 @@
 
         // Parameters with defaults or patterns resolve before the body's
         // declarations exist, so they never see them (§10.2.11 step 28). A body
-        // binding whose name they use for something else is renamed (D25).
+        // binding whose name they use for something else is renamed.
         if(scope.hasSimpleParams && body.type === 'BlockStatement')
             this.hoist(body.body, scope, scope);
 
@@ -7335,13 +7335,8 @@
 
         this.paramReferences.pop();
 
-        if(!scope.hasSimpleParams && body.type === 'BlockStatement') {
-            this.hoist(body.body, scope, scope);
-
-            for(var key in scope.paramNames)
-                if(own(scope.paramNames, key) && own(scope.bindings, key) && scope.bindings[key].kind !== 'param')
-                    scope.bindings[key].paramShadow = true;
-        }
+        if(!scope.hasSimpleParams && body.type === 'BlockStatement')
+            this.splitParameters(scope, body.body);
 
         if(body.type === 'BlockStatement')
             this.walkList(body.body);
@@ -7355,6 +7350,84 @@
 
         if(node.type === 'FunctionDeclaration' && node.id != null)
             this.names[node.id.name] = true;
+    };
+
+    /*
+     * Analyzer.prototype.splitParameters
+     * Declares the body of a function whose parameters have defaults or
+     * patterns, once the parameters are walked. The body's vars live in an
+     * environment of their own (§10.2.11 step 28), so a body function that
+     * repeats a parameter's name, or a body var that repeats the name of a
+     * parameter the parameters refer to, is a second binding: a var starts as
+     * a copy of the parameter (`copyOf`), a function as itself. The parameter
+     * moves to `paramBindings`, where only the parameters' own references
+     * reach it. A var whose parameter nothing in the parameters refers to
+     * stays one binding with it, since nothing can tell the two apart. Any
+     * body binding whose name the parameters use is renamed (`paramShadow`).
+     */
+    Analyzer.prototype.splitParameters = function(scope /*:Scope*/, list /*:Array*/) /*:void*/ {
+        var params    = {}
+            , functions = {}
+            , key, binding, index;
+
+        // A function declaration would be hoisted over the parameter's value,
+        // which compiled code binds after JScript hoists it.
+        for(index = 0; index < list.length; ++index)
+            if(list[index].type === 'FunctionDeclaration' && list[index].id != null)
+                functions['$' + list[index].id.name] = true;
+
+        // The parameters' references so far: each parameter's own name, and
+        // what their defaults, keys and closures read or write.
+        parameters: for(key in scope.bindings) {
+            if(!own(scope.bindings, key) || scope.bindings[key].kind !== 'param')
+                continue parameters;
+
+            binding = scope.bindings[key];
+
+            if(own(functions, key)) {
+                params[key] = binding;
+                continue parameters;
+            }
+
+            for(index = 0; index < binding.references.length; ++index)
+                if(binding.references[index] !== binding.node) {
+                    params[key] = binding;
+                    continue parameters;
+                }
+        } // :parameters
+
+        for(key in params)
+            if(own(params, key))
+                delete scope.bindings[key];
+
+        this.hoist(list, scope, scope);
+        scope.paramBindings = {};
+
+        for(key in params) {
+            if(!own(params, key))
+                continue;
+
+            if(!own(scope.bindings, key)) {
+                scope.bindings[key] = params[key];
+
+                continue;
+            }
+
+            binding = scope.bindings[key];
+
+            // The body's lexical names may not repeat a parameter (§15.2.1).
+            if(binding.lexical)
+                this.fail("'" + binding.name + "' has already been declared", binding.node);
+
+            if(binding.kind === 'var')
+                binding.copyOf = params[key];
+
+            scope.paramBindings[key] = params[key];
+        }
+
+        for(key in scope.paramNames)
+            if(own(scope.paramNames, key) && own(scope.bindings, key) && scope.bindings[key].kind !== 'param')
+                scope.bindings[key].paramShadow = true;
     };
 
     /*
@@ -8087,15 +8160,16 @@
 
         /*
          * visit
-         * Counts the bindings declared in `scope` and every scope inside it that
-         * still belongs to the same ES3 function.
+         * Counts each binding of one map once. Every scope that still belongs
+         * to the same ES3 function is visited, with the parameters that body
+         * bindings of the same names set aside (Analyzer.prototype.splitParameters).
          */
-        function visit(scope /*:object*/) /*:void*/ {
-            for(var key in scope.bindings) {
-                if(!own(scope.bindings, key))
+        function visit(bindings /*:object*/) /*:void*/ {
+            for(var key in bindings) {
+                if(!own(bindings, key))
                     continue;
 
-                var binding = scope.bindings[key];
+                var binding = bindings[key];
 
                 if(binding.uid == null)
                     binding.uid = ++self.counter;
@@ -8109,8 +8183,13 @@
         }
 
         this.walkScopes(this.program.scope, function(scope) {
-            if(scope.fn === fnScope)
-                visit(scope);
+            if(scope.fn !== fnScope)
+                return;
+
+            visit(scope.bindings);
+
+            if(scope.paramBindings != null)
+                visit(scope.paramBindings);
         });
 
         // References from inside this function to bindings outside it, and to
@@ -9205,6 +9284,7 @@
         }
 
         this.declareParamNames(node);
+        this.copyParameters(scope, prologue);
 
         if(node.body.type === 'BlockStatement') {
             this.enterFunctionBody(scope, body, node.body.body);
@@ -9283,6 +9363,19 @@
                 if(names[item].binding.env == null)
                     this.hoistVar(names[item].binding.output);
         }
+    };
+
+    /*
+     * Lowerer.prototype.copyParameters
+     * R-FN-4: once the parameters are bound, a body var that repeats one's name
+     * starts as its copy (§10.2.11 step 28.f.i.4): `a$1 = a`, with `a$1` declared
+     * on the function's first line. Closures in the parameters keep the
+     * parameter (Analyzer.prototype.splitParameters).
+     */
+    Lowerer.prototype.copyParameters = function(scope /*:object*/, out /*:Array*/) /*:void*/ {
+        for(var key in scope.bindings)
+            if(own(scope.bindings, key) && scope.bindings[key].copyOf != null)
+                out.push(esStatement(esAssign(this.bindingTarget(scope.bindings[key]), this.bindingTarget(scope.bindings[key].copyOf))));
     };
 
     /*
@@ -13671,7 +13764,7 @@
     Interpreter.prototype.declareParameters = function(node /*:object*/, env /*:Env*/, args /*:Array*/, code /*:FunctionCode*/) /*:boolean*/ {
         var scope    = node.scope
             , params   = node.params
-            , existing = own(scope.bindings, '$arguments') ? scope.bindings.$arguments : null
+            , existing = scope.paramBindings != null && own(scope.paramBindings, '$arguments') ? scope.paramBindings.$arguments : own(scope.bindings, '$arguments') ? scope.bindings.$arguments : null
             , names, index, needed;
 
         if(scope.hasSimpleParams) {
