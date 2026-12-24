@@ -2158,9 +2158,12 @@
     var KEYWORDS        = wordSet('break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with')
         , STRICT_RESERVED = wordSet('implements interface let package private protected public static yield');
 
-    // Feature tags (GRAMMAR.md §9). Proposal tags are also banned by "ban proposals".
-    var FEATURE_TAGS = wordSet('accessors keyword-properties trailing-commas let-const arrows classes templates destructuring defaults rest spread object-shorthand for-of generators modules binary-octal unicode-escapes regex-es2015 exponent async object-spread regex-es2018 optional-catch optional-chaining nullish bigint logical-assignment numeric-separators class-fields top-level-await regex-es2022 regex-es2024 regex-es2025 import-attributes pipeline using radix-36 radix-fractions dot-assign raw-assign throw-expressions decorators')
-        , PROPOSAL_TAGS = wordSet('pipeline using radix-36 radix-fractions dot-assign raw-assign throw-expressions decorators');
+    // Feature tags (GRAMMAR.md §9). They are not flags: "use es3" bans every tag,
+    // "ban proposals" the proposal tags, and "ban bloat" the tags whose lowering
+    // rewrites a whole function body or class.
+    var FEATURE_TAGS = wordSet('accessors keyword-properties trailing-commas let-const arrows classes templates destructuring defaults rest spread object-shorthand for-of generators modules binary-octal unicode-escapes regex-es2015 exponent async object-spread regex-es2018 optional-catch optional-chaining nullish bigint logical-assignment numeric-separators class-fields top-level-await regex-es2022 regex-es2024 regex-es2025 import-attributes pipeline using base36 radix-fractions dot-assign raw-assign throw-expressions decorators')
+        , PROPOSAL_TAGS = wordSet('pipeline using base36 radix-fractions dot-assign raw-assign throw-expressions decorators')
+        , BLOAT_TAGS    = wordSet('generators async decorators');
 
     // What may not follow a throw expression's operand (proposal-throw-expressions
     // ThrowExpressionInvalidPunctuator, plus the keyword operators in and
@@ -2168,15 +2171,36 @@
     // in parentheses.
     var THROW_INVALID_AFTER = wordSet(', < > <= >= == != === !== + - * / % ** << >> >>> & | ^ && || ?? = += -= *= /= %= **= <<= >>= >>>= &= |= ^= &&= ||= ??= ? in instanceof');
 
-    // Flag names and the directive word each accepts (CONTRACT.md §4). Every feature
-    // tag can also be banned.
-    var FLAG_WORDS = { 'strict': 'use', 'module': 'use', 'es3': 'use', 'nan-nullish': 'use', 'global-scope': 'use', 'proposals': 'both', 'eval': 'ban', 'headers': 'ban', 'force-index': 'ban' };
+    // Flag names and the directive word each accepts (CONTRACT.md §4), and the
+    // names that were flags before, with the flag that replaces each.
+    var FLAG_WORDS = { 'strict': 'use', 'module': 'use', 'es3': 'use', 'proposals': 'both', 'bloat': 'ban', 'nanish': 'use', 'assists': 'ban', 'globals': 'use', 'eval': 'ban', 'headers': 'ban' }
+        , RENAMED_FLAGS = { 'nan-nullish': 'use nanish', 'global-scope': 'use globals', 'force-index': 'ban assists' };
 
-    (function() {
-        for(var tag in FEATURE_TAGS)
-            if(own(FEATURE_TAGS, tag) && !own(FLAG_WORDS, tag))
-                FLAG_WORDS[tag] = 'ban';
-    })();
+    /*
+     * removedFlag
+     * Why a flag name is no longer one (CONTRACT.md §4): renamed, or a feature
+     * tag, which is now banned only with its group. Null for any other name.
+     */
+    function removedFlag(word /*:string*/, name /*:string*/) /*:?string*/ {
+        var flag = '"' + word + ' ' + name + '"';
+
+        if(own(RENAMED_FLAGS, name))
+            return flag + " is now \"" + RENAMED_FLAGS[name] + "\"";
+
+        if(name === 'radix-36')
+            name = 'base36';
+
+        if(!own(FEATURE_TAGS, name))
+            return null;
+
+        if(own(BLOAT_TAGS, name))
+            return flag + " is no longer a flag; \"ban bloat\" bans '" + name + "' with the other features whose output grows the most";
+
+        if(own(PROPOSAL_TAGS, name))
+            return flag + " is no longer a flag; \"ban proposals\" bans '" + name + "' with the other proposals";
+
+        return flag + " is no longer a flag: features are banned in groups (\"ban bloat\", \"ban proposals\", \"use es3\")";
+    }
 
     var FOREIGN_DIRECTIVES = { 'use asm': true, 'use client': true, 'use server': true };
 
@@ -2399,24 +2423,31 @@
 
     /*
      * Parser.prototype.applyBans
-     * Recomputes the banned tags from the caller's and the file's flags, and tells
-     * the lexer which ESX number forms it may read.
+     * Recomputes the banned tags from the caller's and the file's flags, each
+     * with the flag that bans it, and tells the lexer which ESX number forms it
+     * may read.
      */
     Parser.prototype.applyBans = function() /*:void*/ {
-        var bans = {}
-            , all  = this.caller.use.es3 || this.flags.use.es3;
+        var bans      = {}
+            , all       = this.caller.use.es3 || this.flags.use.es3
+            , bloat     = this.caller.ban.bloat || this.flags.ban.bloat
+            , proposals = this.caller.ban.proposals || this.flags.ban.proposals;
 
         for(var tag in FEATURE_TAGS) {
             if(!own(FEATURE_TAGS, tag))
                 continue;
 
-            if(all || this.caller.ban[tag] || this.flags.ban[tag] || (PROPOSAL_TAGS[tag] && (this.caller.ban.proposals || this.flags.ban.proposals)))
-                bans[tag] = true;
+            if(all)
+                bans[tag] = '"use es3"';
+            else if(bloat && own(BLOAT_TAGS, tag))
+                bans[tag] = '"ban bloat"';
+            else if(proposals && own(PROPOSAL_TAGS, tag))
+                bans[tag] = '"ban proposals"';
         }
 
         this.bans = bans;
-        this.lexer.radix36        = !bans['radix-36'];
-        this.lexer.radixFractions = !bans['radix-fractions'];
+        this.lexer.radix36        = !own(bans, 'base36');
+        this.lexer.radixFractions = !own(bans, 'radix-fractions');
     };
 
     /*
@@ -2425,7 +2456,7 @@
      */
     Parser.prototype.feature = function(tag /*:string*/, at /*:object*/) /*:void*/ {
         if(own(this.bans, tag))
-            this.fail("'" + tag + "' syntax is banned by a flag (CONTRACT.md §4)", at);
+            this.fail("'" + tag + "' syntax is banned by " + this.bans[tag] + " (CONTRACT.md §4)", at);
 
         this.features[tag] = true;
     };
@@ -2739,7 +2770,7 @@
         }
 
         if(!own(FLAG_WORDS, words[2]))
-            this.fail("Unknown flag \"" + text + "\"", statement);
+            this.fail(removedFlag(words[1], words[2]) || "Unknown flag \"" + text + "\"", statement);
 
         if(FLAG_WORDS[words[2]] !== 'both' && FLAG_WORDS[words[2]] !== words[1])
             this.fail("\"" + text + "\" is not a flag; did you mean \"" + FLAG_WORDS[words[2]] + " " + words[2] + "\"?", statement);
@@ -4415,7 +4446,7 @@
                 this.feature('bigint', token);
 
                 if(token.raw.slice(0, 2) === '0_')
-                    this.feature('radix-36', token);
+                    this.feature('base36', token);
                 else if(/^0[bBoO]/.test(token.raw))
                     this.feature('binary-octal', token);
 
@@ -4580,7 +4611,7 @@
         this.advance();
 
         if(token.form === 'radix36')
-            this.feature('radix-36', token);
+            this.feature('base36', token);
         else if(token.form === 'binary' || token.form === 'octal')
             this.feature('binary-octal', token);
 
@@ -8063,7 +8094,7 @@
             if(!own(globals.seen, '$' + fn.vars[index]))
                 prelude.push(esDeclarator(fn.vars[index], null));
 
-        // R-GLOBAL-1: under "use global-scope", the Script's own names are made
+        // R-GLOBAL-1: under "use globals", the Script's own names are made
         // properties of the global object before anything runs, rather than
         // vars of the code around it (CreateGlobalVarBinding, §9.1.1.4.17).
         if(globals.names.length)
@@ -8079,13 +8110,13 @@
 
     /*
      * Lowerer.prototype.isGlobalBinding / globalNames
-     * Under "use global-scope", the bindings a Script declares at its top level
+     * Under "use globals", the bindings a Script declares at its top level
      * (var, function, and the lexical ones, which compiled code keeps as globals
      * anyway, CONTRACT.md D22) are properties of the global object. globalNames
      * lists them as string literals, with a `seen` set of their output names.
      */
     Lowerer.prototype.isGlobalBinding = function(binding /*:object*/) /*:boolean*/ {
-        return !!this.flags.use['global-scope'] && this.program.sourceType !== 'module' && binding.scope === this.program.scope;
+        return !!this.flags.use.globals && this.program.sourceType !== 'module' && binding.scope === this.program.scope;
     };
 
     Lowerer.prototype.globalNames = function() /*:object*/ {
@@ -9218,7 +9249,7 @@
 
         value = this.functionValue(node, binding);
 
-        // Under "use global-scope" a Script's own function is a property of the
+        // Under "use globals" a Script's own function is a property of the
         // global object, assigned on entry (CreateGlobalFunctionBinding, §9.1.1.4.18).
         if(value.type !== 'FunctionExpression' || node.generator || node.async || this.isGlobalBinding(binding)) {
             if(!this.isGlobalBinding(binding))
@@ -9760,12 +9791,12 @@
      * String object JScript boxes a primitive receiver in: a function's own
      * `this` that strictThis does not unbox (sloppy functions, and methods,
      * getters and setters, which read `this` plainly), unless the file says
-     * "ban force-index" (CONTRACT.md D29).
+     * "ban assists" (CONTRACT.md D29).
      */
     Lowerer.prototype.boxedThis = function(node /*:object*/) /*:boolean*/ {
         var fn = this.nonArrow();
 
-        if(node.type !== 'ThisExpression' || this.flags.ban['force-index'] || fn.scope == null || fn.scope.node.type === 'Program')
+        if(node.type !== 'ThisExpression' || this.flags.ban.assists || fn.scope == null || fn.scope.node.type === 'Program')
             return false;
 
         if(fn.kind === 'method' || fn.kind === 'getter' || fn.kind === 'setter')
@@ -10555,7 +10586,7 @@
     /*
      * Lowerer.prototype.logical
      * R-LOGIC-1: && and || stay; `a ?? b` is `(t = a) != null ? t : b`, short-
-     * circuit like the spec (§13.13.1). With "use nan-nullish", NaN counts too.
+     * circuit like the spec (§13.13.1). With "use nanish", NaN counts too.
      */
     Lowerer.prototype.logical = function(node /*:object*/) /*:object*/ {
         var temp, result, test;
@@ -10566,7 +10597,7 @@
         temp = this.temp();
         test = esBinary('!=', esAssign(esId(temp), this.expression(node.left, true)), esNull());
 
-        if(this.flags.use['nan-nullish'])
+        if(this.flags.use.nanish)
             test = esBinary('&&', test, esBinary('===', esId(temp), esId(temp)));
 
         result = esConditional(test, esId(temp), this.expression(node.right, true));
@@ -15979,11 +16010,11 @@
         }
 
         // R-LOGIC-1 (§13.13.1): the right side runs only when it decides the
-        // value. With "use nan-nullish", NaN counts as nullish for `??`.
+        // value. With "use nanish", NaN counts as nullish for `??`.
         if(frame.state === 1) {
             left = machine.value;
 
-            if(node.operator === '&&' ? !left : node.operator === '||' ? !!left : !(left == null || (this.flags.use['nan-nullish'] && left !== left))) {
+            if(node.operator === '&&' ? !left : node.operator === '||' ? !!left : !(left == null || (this.flags.use.nanish && left !== left))) {
                 machine.yieldValue(left);
 
                 return null;
@@ -17879,7 +17910,7 @@
     /*
      * runtime.declareGlobals
      * R-GLOBAL-1: CreateGlobalVarBinding (§9.1.1.4.17) for each name a
-     * "use global-scope" Script declares: a property of the global object,
+     * "use globals" Script declares: a property of the global object,
      * undefined unless it already exists.
      */
     runtime.declareGlobals = function(names /*:Array*/) /*:void*/ {
@@ -30036,10 +30067,10 @@
     function readOptions(options /*:any*/) /*:object*/ {
         var out    = { use: {}, ban: {}, path: null }
             , legacy = {
-                treat_nan_as_undefined: "use: ['nan-nullish']"
+                treat_nan_as_undefined: "use: ['nanish']"
                 , allow_proposals: "use / ban: ['proposals']"
                 , include_headers_and_footers: "ban: ['headers']"
-                , explicitly_assign_top_scope_to_global: "use: ['global-scope']"
+                , explicitly_assign_top_scope_to_global: "use: ['globals']"
                 , automatically_dispose_using: "nothing (using always disposes at block exit)"
             };
 
@@ -30075,7 +30106,7 @@
                 var name = options[key][index];
 
                 if(typeof name !== 'string' || !own(FLAG_WORDS, name))
-                    throw new TypeError("Unknown flag '" + name + "' in the '" + key + "' option");
+                    throw new TypeError((typeof name === 'string' && removedFlag(key, name)) || "Unknown flag '" + name + "' in the '" + key + "' option");
 
                 if(FLAG_WORDS[name] !== 'both' && FLAG_WORDS[name] !== key)
                     throw new TypeError("'" + name + "' cannot be passed in '" + key + "'; use '" + FLAG_WORDS[name] + "'");
@@ -30316,16 +30347,16 @@
     /*
      * checkFlags
      * Flags that cannot hold together for this program are refused, rather
-     * than silently ignored (CONTRACT.md §4): "use global-scope" is about a
+     * than silently ignored (CONTRACT.md §4): "use globals" is about a
      * Script's declarations, which a Module does not make global, and needs
      * compiled output, which a "use es3" file does not get.
      */
     function checkFlags(flags /*:object*/, program /*:object*/) /*:void*/ {
-        if(flags.use['global-scope'] && program.sourceType === 'module')
-            throw inputError(SyntaxError, "\"use global-scope\" applies to Scripts; a Module's declarations are its own", null, null, null, null);
+        if(flags.use.globals && program.sourceType === 'module')
+            throw inputError(SyntaxError, "\"use globals\" applies to Scripts; a Module's declarations are its own", null, null, null, null);
 
-        if(flags.use['global-scope'] && flags.use.es3)
-            throw inputError(SyntaxError, "\"use global-scope\" and \"use es3\" contradict each other: an ES3 file is passed through unchanged", null, null, null, null);
+        if(flags.use.globals && flags.use.es3)
+            throw inputError(SyntaxError, "\"use globals\" and \"use es3\" contradict each other: an ES3 file is passed through unchanged", null, null, null, null);
     }
 
     /*

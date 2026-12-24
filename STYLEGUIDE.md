@@ -376,9 +376,11 @@ var FLAG_WORDS = {
     'strict':           'use'
     , 'module':         'use'
     , 'es3':            'use'
-    , 'nan-nullish':    'use'
-    , 'global-scope':   'use'
     , 'proposals':      'both'
+    , 'bloat':          'ban'
+    , 'nanish':         'use'
+    , 'assists':        'ban'
+    , 'globals':        'use'
     , 'eval':           'ban'
     , 'headers':        'ban'
 };

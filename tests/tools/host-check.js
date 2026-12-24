@@ -65,7 +65,7 @@ var checks = [
     , ['native code reads a new String', "const s = new String('ab'); nativeRead(s, 0) + nativeRead(s, 1) + ':' + nativeRead(Object('ab'), 0)", 'ab:undefined']
     , ['a native call\'s strict this', "nativeCall(function() { 'use strict'; return typeof this + ':' + this[1]; }, 'ab')", 'string:b']
     , ['a native call\'s sloppy this', "nativeCall(function() { return typeof this + ':' + this[1] + ':' + (1 in this); }, 'ab')", 'object:b:false']
-    , ['"ban force-index"', "nativeCall(function() { return this[1] + ':' + this.length; }, 'ab')", 'undefined:2', { ban: ['force-index'] }, 'b:2']
+    , ['"ban assists"', "nativeCall(function() { return this[1] + ':' + this.length; }, 'ab')", 'undefined:2', { ban: ['assists'] }, 'b:2']
 ];
 
 var failures = 0;

@@ -44,7 +44,7 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
   - `// @module` — run as a Module from its own path, so relative imports resolve beside it. Node runs it with `vm.SourceTextModule`; the compiled run loads it through `baseline.importModule`, and the evaluated run through `baseline.eval(source, { use: ['module'], path })`. Put the files it imports in a subfolder with the extension `.mod.js`, so they are not taken for fixtures;
   - `// @eval-only` — run under `baseline.eval` only, for what compiled code refuses (`CONTRACT.md` §5: `with`, direct eval);
   - `// @compiled-only` — run compiled only, for what `baseline.eval` refuses;
-  - `// @wrapped` — the compiled run evaluates the output inside a function, as a REPL helper or script loader might (`"use global-scope"`).
+  - `// @wrapped` — the compiled run evaluates the output inside a function, as a REPL helper or script loader might (`"use globals"`).
 - A directive is a plain comment with a space after `//`, so it is never a magic comment: those (`//#`, `//@`) put their marker right after the `//` (ECMA-426 §11.1.2.1.1).
 
 ## Probes
@@ -57,7 +57,7 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 
 `tools/normalize-check.js` compares `String.prototype.normalize` with Node's on every code point in all four forms, then on random sequences: `node tests/tools/normalize-check.js` (about four minutes).
 
-`tools/host-check.js` runs what only a WSH host can show (assignment through a COM parameterized property, `typeof` of COM members, String objects as native code and JScript's boxing of `this` see them, `"ban force-index"`) through both engines against stated results: `cscript //nologo tests\tools\host-check.js`.
+`tools/host-check.js` runs what only a WSH host can show (assignment through a COM parameterized property, `typeof` of COM members, String objects as native code and JScript's boxing of `this` see them, `"ban assists"`) through both engines against stated results: `cscript //nologo tests\tools\host-check.js`.
 
 `tools/coverage.js` writes `COVERAGE.md`, which lists every function and accessor the runtime installs on a built-in with the fixtures that run it: `node tests/tools/coverage.js --write`. It runs the suite through an instrumented copy of `baseline.js`: `harness/coverage-probe.js` comes first, and each such function starts with a call to it. `run.js --coverage=DIR` collects what each run called. A call counts only in a passing run, and only when the program made it: not while the compiler runs, nor while `log()` writes a line, nor when a one-line control program makes it too. Each data property's value is compared with Node's. Run it again after changing the runtime or the fixtures (about five minutes).
 

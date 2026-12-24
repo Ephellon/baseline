@@ -58,7 +58,7 @@ Tags are from `GRAMMAR.md` §9.
 | `class-fields` | yes | `corpus/06` | never finishes compiling |
 | `pipeline` | yes (`PIPELINE`) | `corpus/24` | basic chains pass; `f(1) \|> [%, f(2), %]` loses the topic |
 | `using` | yes (disposes at program end) | `errors/using-script-top-level` | accepted at Script top level |
-| `radix-36` | yes | `corpus/25` | `0_baseline` is 727936938 instead of 885491199914 (32-bit overflow in `parseNumber`) |
+| `base36` | yes | `corpus/25` | `0_baseline` is 727936938 instead of 885491199914 (32-bit overflow in `parseNumber`) |
 | `radix-fractions` | yes | `corpus/25` | not reached |
 | typeof of newer types | yes (`TYPEOF`) | `corpus/15` | invalid ES3 |
 | strict mode | no | `regressions/strict-mode` | `this` in a plain call is the global object |
@@ -79,8 +79,8 @@ The shape of the Nov 26 API, and what the new build does with each part. Hosts u
 | `baseline(source, options)` → String with `.output`, `.abstractSyntaxTree`, `.transformedSyntaxTree`, `.startedTransform`, `.stoppedTransform`, `.transformingTook` | loaders, REPL helpers | kept, plus `.input`, `.precompiled`, `.features` and `.flags` |
 | `.tokens` on that String, `baseline.metadata`, `baseline.options` | nothing outside the old build | dropped (the parser reads tokens on demand) |
 | `baseline.eval(source, options)` | — | **new:** runs ESX directly (`CONTRACT.md` G3); returns the completion value |
-| options `include_headers_and_footers`, `explicitly_assign_top_scope_to_global` | REPL helpers | a `TypeError` naming the new form: `ban: ['headers']`, `use: ['global-scope']` (`CONTRACT.md` §4). A REPL can also use `baseline.eval`, which already gives Script semantics (vars on the global object, `let`/`const` kept across inputs). |
-| options `treat_nan_as_undefined`, `allow_proposals`, `automatically_dispose_using` | — | a `TypeError` naming `use: ['nan-nullish']`, `use`/`ban: ['proposals']`; the last is removed |
+| options `include_headers_and_footers`, `explicitly_assign_top_scope_to_global` | REPL helpers | a `TypeError` naming the new form: `ban: ['headers']`, `use: ['globals']` (`CONTRACT.md` §4). A REPL can also use `baseline.eval`, which already gives Script semantics (vars on the global object, `let`/`const` kept across inputs). |
+| options `treat_nan_as_undefined`, `allow_proposals`, `automatically_dispose_using` | — | a `TypeError` naming `use: ['nanish']`, `use`/`ban: ['proposals']`; the last is removed |
 | option `path` | — | **new:** where the source came from, for `baseline.eval`'s module resolution |
 | `/* @baseline <hash> \| Nms \| Nst */` header, and the precompiled-input check | loaders | kept; the header is on line 1 with the code, and counts statements |
 | `baseline.coalesce`, `nullish`, `defined`, `toAny`, `stopAny`, `_Map` | generated code only, and builds derived from the old one | removed: inline code and spec'd globals replace them; a derived build keeps its own |

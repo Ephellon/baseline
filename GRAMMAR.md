@@ -65,7 +65,7 @@ None of them can appear in valid standard code, so adding them changes the meani
 ### 5.3 Numeric literals
 All of §12.9.3 applies unchanged, including the numeric-separator rules: a `_` must sit between two digits, so `1__0`, `1_`, `_1` (an identifier) and `0_1` (under `ban proposals`) are not separated numbers. ESX adds two literal forms, tagged `proposals`.
 
-**Radix-36 literals** (`radix-36`):
+**Radix-36 literals** (`base36`):
 
 ```
 NumericLiteral    :: … | Radix36IntegerLiteral | Radix36IntegerLiteral BigIntRadix36Suffix
@@ -293,7 +293,7 @@ Nodes follow `babel-parser-spec.md` (the `@babel/parser` AST), with these differ
 
 ## 9. Feature tags
 
-Each syntax feature has a tag. `"ban TAG"` makes that syntax a `SyntaxError` in the file; `"use es3"` bans every tag; `"ban proposals"` bans every tag marked *proposal*. ES5 features are tagged too, because the ES3 target lacks them.
+Each syntax feature has a tag. Tags are not flags: they are banned in groups (`CONTRACT.md` §4). `"use es3"` bans every tag; `"ban bloat"` bans the tags marked *bloat* (generators, async functions and decorators, whose lowering rewrites a whole function body or class); `"ban proposals"` bans every tag marked *proposal*. ES5 features are tagged too, because the ES3 target lacks them.
 
 | Tag | Edition | Covers |
 |---|---|---|
@@ -310,13 +310,13 @@ Each syntax feature has a tag. `"ban TAG"` makes that syntax a `SyntaxError` in 
 | `spread` | ES2015 | spread in calls, `new`, and array literals |
 | `object-shorthand` | ES2015 | shorthand properties, computed keys, method shorthand |
 | `for-of` | ES2015 | `for`-`of` loops |
-| `generators` | ES2015 | generator functions, `yield`, `yield*` |
+| `generators` | ES2015, *bloat* | generator functions, `yield`, `yield*` |
 | `modules` | ES2015 / ES2020 | `import` / `export` declarations, `import()`, `import.meta` |
 | `binary-octal` | ES2015 | `0b` / `0o` literals |
 | `unicode-escapes` | ES2015 | `\u{…}` in strings, templates and identifiers |
 | `regex-es2015` | ES2015 | regex flags `u` and `y` |
 | `exponent` | ES2016 | `**`, `**=` |
-| `async` | ES2017 / ES2018 | async functions and arrows, `await`, async generators, `for await` |
+| `async` | ES2017 / ES2018, *bloat* | async functions and arrows, `await`, async generators, `for await` |
 | `object-spread` | ES2018 | object rest and spread |
 | `regex-es2018` | ES2018 | flag `s`, named groups, lookbehind, `\p{…}` |
 | `optional-catch` | ES2019 | `catch` without a binding |
@@ -333,12 +333,12 @@ Each syntax feature has a tag. `"ban TAG"` makes that syntax a `SyntaxError` in 
 | `import-attributes` | ES2025 | `with { type: 'json' }` |
 | `pipeline` | *proposal* | `\|>` and `%` (§6.1) |
 | `using` | *proposal* | `using`, `await using` (§6.2) |
-| `radix-36` | *proposal* | `0_…` literals (§5.3) |
+| `base36` | *proposal* | `0_…` literals (§5.3) |
 | `radix-fractions` | *proposal* | fractional `0x` / `0o` / `0b` / `0_` literals (§5.3) |
 | `dot-assign` | *proposal* | `.=` (§6.3) |
 | `raw-assign` | *proposal* | `~=` (§6.4) |
 | `throw-expressions` | *proposal* | `throw` as an expression (§6.5) |
-| `decorators` | *proposal* | `@decorators` and `accessor` (§6.6) |
+| `decorators` | *proposal*, *bloat* | `@decorators` and `accessor` (§6.6) |
 
 ---
 

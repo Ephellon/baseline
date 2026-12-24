@@ -147,7 +147,7 @@ if(hostMode === 'eval') {
 
     // A `// @wrapped` fixture's output is evaluated inside a function, as a host
     // as a REPL helper or script loader might, so its declarations are that function's
-    // unless "use global-scope" makes them global.
+    // unless "use globals" makes them global.
     try {
         if(hostWrapped)
             (function() { eval(hostCode); })();

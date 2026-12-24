@@ -111,7 +111,7 @@ Native code can break PL, which is D1 and D2.
   - `[no LineTerminator here]` and ASI follow §12.10.
   - Goal detection restarts as a Module on a top-level `import` / `export` (`GRAMMAR.md` §3).
 - **Status: tested.**
-  - `parse-check`: 374 snippets agree with Node on accept and reject; 33 are skipped where Node cannot judge.
+  - `parse-check`: 387 snippets agree with Node on accept and reject; 33 are skipped where Node cannot judge.
   - `pattern-check`: 128 regular expressions agree with Node.
   - `lex-check`: 129,418 tokens over `baseline.js` and the corpus; text, gaps and positions are exact.
   - All 62 fixtures parse.
@@ -412,7 +412,7 @@ So `baseline.eval` returns a Script's completion value, as indirect eval would. 
 | unary operators | §13.5 | `typeof` of an unresolvable name is `"undefined"`; `delete` per §13.5.1.2 (strict TypeError for what cannot be deleted; `delete super.x` is a ReferenceError) |
 | `++` / `--` | §13.4.2.1 | ToNumeric of the old value, then the write |
 | binary operators | §13.6–13.12 | JScript's operators; `**` through the captured Math.pow; `in` with ToPropertyKey; `instanceof` honors `Symbol.hasInstance` (§13.10.2) |
-| `&&` `\|\|` `??` | §13.13.1 | short-circuit; `"use nan-nullish"` counts NaN |
+| `&&` `\|\|` `??` | §13.13.1 | short-circuit; `"use nanish"` counts NaN |
 | conditional, comma | §13.14, §13.16 | |
 | assignment | §13.15.2 | reference first; compound operators read once; logical ones stop early and name an anonymous right side; `f() = v` calls `f`, then throws ReferenceError (`GRAMMAR.md` §8) |
 | destructuring | §13.15.5, §8.6.2–3 | §5.7 below |
@@ -639,7 +639,7 @@ In every other case the check is emitted, so the output throws exactly where E2 
 **R-BINARY-1 / R-LOGIC-1 — operators** (`binary`, `logical`).
 - **Lowered to:**
   - ES3 operators stay as they are, and `**` calls the captured `Math.pow`.
-  - `a ?? b` becomes `(t = a) != null ? t : b`, with `t === t` added under `"use nan-nullish"`.
+  - `a ?? b` becomes `(t = a) != null ? t : b`, with `t === t` added under `"use nanish"`.
   - `#x in o` becomes `privHas`.
 - `instanceof` calls `runtime.instanceOf`, the InstanceofOperator both engines share (§13.10.2, `instanceof-has-instance`).
 - **Matches** `binaryOperation` and the `LogicalExpression` step.
@@ -682,7 +682,7 @@ In every other case the check is emitted, so the output throws exactly where E2 
 - **Matches** the interpreter's `getV`, which does the same for those names.
 
 **R-PROP-5 — `this[key]` reads** (`memberRead`, `boxedThis`).
-- **Lowered to:** for a computed read of `this` in a sloppy function, a method, a getter or a setter, R-PROP-1's template with `t2 === void 0 ? bl$.getIndexOf(t1, key) : t2` in place of its last `t2`; `"ban force-index"` leaves R-PROP-1's. `getIndexOf` gives the character at a canonical index within a String object's length (StringGetOwnProperty, §10.4.3.5), and undefined for any other key or object.
+- **Lowered to:** for a computed read of `this` in a sloppy function, a method, a getter or a setter, R-PROP-1's template with `t2 === void 0 ? bl$.getIndexOf(t1, key) : t2` in place of its last `t2`; `"ban assists"` leaves R-PROP-1's. `getIndexOf` gives the character at a canonical index within a String object's length (StringGetOwnProperty, §10.4.3.5), and undefined for any other key or object.
 - **Matches** R1. A read that finds a value, or an accessor, takes R-PROP-1's path. A read that finds undefined gives undefined, unless the object is a String object and the key one of its indices: then the spec's String exotic [[GetOwnProperty]] gives the character, as `layerGet`'s fallback does for the interpreter. The String object JScript boxes a string `this` in holds no index properties, so on it every index read takes this path (D29).
 
 **R-THROW-1 — throw expressions** (proposal; `expression`).
@@ -748,9 +748,9 @@ In every other case the check is emitted, so the output throws exactly where E2 
   Each declaration registers its value (`use`).
 - **Matches** `addDisposable` plus `beginDisposal` / `disposeStep`, which drive the same DisposeCapability (R10).
 
-**R-GLOBAL-1 — `"use global-scope"`** (`lowerProgram`, `functionDeclaration`).
+**R-GLOBAL-1 — `"use globals"`** (`lowerProgram`, `functionDeclaration`).
 - **Lowered to:** a Script's own names leave the prelude's `var` list; `runtime.declareGlobals([names])` makes each a global property (undefined unless it exists, CreateGlobalVarBinding §9.1.1.4.17) before anything runs, and top-level functions are assigned on entry (CreateGlobalFunctionBinding). Code that names them then resolves to the global object, wherever the host evaluates the output.
-- **Matches** `instantiateProgram`, which gives every interpreted Script these semantics (`37-global-scope`, run wrapped in a function).
+- **Matches** `instantiateProgram`, which gives every interpreted Script these semantics (`37-globals`, run wrapped in a function).
 
 **R-DECO-1 / R-DECO-2 — decorators and auto-accessors** (proposal; `classValue`).
 - **Lowered to:** the class function takes the class decorators (evaluated first) before the heritage; it creates a Decoration (R16) after `classSetup`; each element's decorators are evaluated into a var before its computed key, and the element is registered after it is defined; fields get `initializer` / `after`; the static elements begin with `apply()`, which the inner class name follows to the final class; the function returns `finish()`. `accessor x = v` is `autoAccessor` over private storage plus a field for that storage (R-DECO-2).
@@ -865,14 +865,14 @@ Before this document was written, it found one reachable `InternalError`: top-le
 ### 9.1 What runs
 
 - **Fixtures** (`node tests/run.js`):
-  - `corpus/`: one per feature, plus combinations, control flow, advanced generators, async iteration, advanced classes, modules across files, function names, the eval-only features, `"use global-scope"`, throw expressions and decorators;
+  - `corpus/`: one per feature, plus combinations, control flow, advanced generators, async iteration, advanced classes, modules across files, function names, the eval-only features, `"use globals"`, throw expressions and decorators;
   - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels, `JSON`, `Reflect` and the smaller members, `normalize`, `BigInt.asIntN` / `asUintN`, `Number.prototype.toString(radix)`, `toFixed` / `toExponential` / `toPrecision`, the members no other fixture reached: Array, String, Number and Math, Object and Reflect, the keyed collections, Promise and the timers; String objects; and the binary data: `ArrayBuffer`, the typed arrays, `DataView`, `Atomics`, base64 and hex;
   - `regressions/`, one per defect found;
   - `errors/`.
 - **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **191/191 PASS**.
-- **Parser checks:** `parse-check` 374/0 (33 skipped), `pattern-check` 79/0, `lex-check` over `baseline.js` and every fixture.
+- **Parser checks:** `parse-check` 387/0 (33 skipped), `pattern-check` 79/0, `lex-check` over `baseline.js` and every fixture.
 - **Printer:** `roundtrip-check` re-prints ES3 sources.
-- **Internal errors:** `internal-check` 512/0.
+- **Internal errors:** `internal-check` 525/0.
 - **Built-in coverage:** `coverage.js` writes `COVERAGE.md`. Each of the 424 functions and accessors the runtime installs is called by a passing fixture in both modes, counting only the program's own calls (none made while the compiler runs or the harness logs). Each of the 62 data properties holds the value Node's has.
 - **Normalization:** `normalize-check.js`, every code point in all four forms and 200 000 random sequences against Node, 0 failures.
 - **Binary data:** `binary-check.js`, the runtime's conversions against Node's in both byte orders and both store layouts (R18), 0 failures in 1 862 824 checks.
@@ -895,7 +895,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-FN-5 | arguments-bindings |
 | R-STRICT-1/2 | strict-mode, string-objects, and `host-check.js` (a native call's strict `this`) |
 | R-PROP-1/2/3 | getter-literal, string-index, 23-reserved-word-properties, every fixture |
-| R-PROP-5 | string-objects, and `host-check.js` (a native call's sloppy `this`, `"ban force-index"`) |
+| R-PROP-5 | string-objects, and `host-check.js` (a native call's sloppy `this`, `"ban assists"`) |
 | R-OBJ-1, R-SPREAD-1, R-ARRAY-1 | 09-object-literals, 21-array-spread, 22-object-spread, object-shorthand-spread |
 | R-OPT-1 | 10-optional-chaining, optional-chain-short-circuit |
 | R-LOGIC-1, R-ASSIGN-1 | 16-logical-assignment, 18-nullish, nullish-precedence, nullish-unary |
@@ -909,7 +909,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-MOD-1 | 04-modules (compile check), 34-modules |
 | R-USING-1/2 | 29-using, await-using-order, disposable-stack |
 | R-REGEX-1/2, R-PROP-4 | regex-engine |
-| R-GLOBAL-1 | 37-global-scope |
+| R-GLOBAL-1 | 37-globals |
 | R-THROW-1 | 38-throw-expressions |
 | R-DECO-1/2 | 39-decorators |
 | R12, R14, R15 | iterator-helpers, set-methods, function-constructor, weak-references, disposable-stack |

@@ -1,7 +1,7 @@
 // @wrapped
-"use global-scope";
+"use globals";
 
-// The compiled run evaluates this Script inside a function; "use global-scope"
+// The compiled run evaluates this Script inside a function; "use globals"
 // still makes its top-level declarations properties of the global object, as a
 // Script's are (§16.1.7).
 
