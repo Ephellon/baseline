@@ -24359,7 +24359,7 @@
     });
 
     // RegExp.prototype[Symbol.split] (§22.2.6.14), with the splitter made from
-    // %RegExp% (the runtime has no Symbol.species, CONTRACT.md D8).
+    // %RegExp%, not the species constructor (CONTRACT.md D8, D12).
     install(RegExpPrototype, SymbolSplit.key, function(text /*:any*/, limit /*:any*/) /*:Array*/ {
         var string = runtime.toString(text)
             , max    = limit === void null ? 4294967295 : (toNumber(limit) >>> 0)

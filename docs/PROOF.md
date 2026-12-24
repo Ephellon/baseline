@@ -111,10 +111,11 @@ Native code can break PL, which is D1 and D2.
   - `[no LineTerminator here]` and ASI follow §12.10.
   - Goal detection restarts as a Module on a top-level `import` / `export` (`GRAMMAR.md` §3).
 - **Status: tested.**
-  - `parse-check`: 387 snippets agree with Node on accept and reject; 33 are skipped where Node cannot judge.
-  - `pattern-check`: 128 regular expressions agree with Node.
-  - `lex-check`: 129,418 tokens over `baseline.js` and the corpus; text, gaps and positions are exact.
-  - All 62 fixtures parse.
+  - `parse-check`: its snippets agree with Node on accept and reject; those only baseline can judge carry the verdict they expect.
+  - `pattern-check`: the regular expressions in `baseline.js`, the fixtures and its edge cases agree with Node.
+  - `lex-check`: over `baseline.js` and the corpus, each token's text, the gaps between tokens and the positions are exact.
+  - Every fixture parses, except those in `errors/`, which fail as they expect.
+  - §9.1 gives the counts.
 
 **F2 — Early errors.** Every *Static Semantics: Early Errors* rule of the edition, and those of the additions in `GRAMMAR.md` §5–§6, raises a `SyntaxError` through `inputError` with the offending token's line and column.
 - **Code:** `Parser.prototype.fail` and `Analyzer.prototype.fail`.
@@ -678,7 +679,7 @@ In every other case the check is emitted, so the output throws exactly where E2 
 
 **R-ASSIGN-2 — a call as an assignment target** (`assignment`, `runtime.callTarget`).
 - **Lowered to:** `t = callTarget(object, key), callArgs(t, [args]), hostPut(t, value)`, with `hostRead(t)` for a compound operator. A host base is kept for JScript's native `o[k](…) = v`; any other base reads the method, evaluates the arguments, makes the call and throws the ReferenceError before the right side.
-- **Matches** the interpreter's assignment step, which takes the same two paths. Checked under cscript by `tests/tools/host-check.js` (24 checks), since the reference has no COM objects.
+- **Matches** the interpreter's assignment step, which takes the same two paths. Checked under cscript by `tests/tools/host-check.js` (its first nine entries, in both modes), since the reference has no COM objects.
 
 **R-ASSIGN-1 / R-DOT-1 — assignment** (`assignment`).
 - **Lowered to:**
@@ -818,7 +819,7 @@ bl$.asyncGenerator(outer)
 - Strings are quoted with escapes (`quoteString`), and numbers printed exactly (`numberText`).
 - Precedence and dangling `else` are parenthesized.
 
-**Status:** proved by the case analysis in the printer, and tested: `wsh-host check` makes JScript parse every compiled fixture, and `internal-check` makes Node parse the output of 465 inputs.
+**Status:** proved by the case analysis in the printer, and tested: `wsh-host check` makes JScript parse every compiled fixture, and `internal-check` makes Node parse the output of every input it compiles (§9.1).
 
 **P2 — Determinism.** The lowering and the printer are functions of the tree and the flags:
 - fresh names come from a counter;
@@ -871,7 +872,7 @@ Each `internalError` site and the invariant that keeps it from firing:
 | Site | Invariant |
 |---|---|
 | scope analysis: unknown node type | the parser builds only node types in `CHILDREN` (F1) |
-| lowering: unknown statement or expression | `statement` and `expression` handle every type the parser builds in statement or expression position; checked by `internal-check` over 465 inputs |
+| lowering: unknown statement or expression | `statement` and `expression` handle every type the parser builds in statement or expression position; checked by `internal-check` (§9.1) |
 | lowering: `with`, unsupported regex, direct eval | refused by `checkSupported` first (F4) |
 | lowering: unexpected property key | property keys are identifiers, strings, numbers, BigInts, computed or private (F1) |
 | lowering: `super` outside a method, `super()` outside a derived constructor | early errors (F2) |
@@ -902,8 +903,8 @@ Before this document was written, it found one reachable `InternalError`: top-le
   - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels, `JSON`, `Reflect` and the smaller members, `normalize`, `BigInt.asIntN` / `asUintN`, `Number.prototype.toString(radix)`, `toFixed` / `toExponential` / `toPrecision`, the members no other fixture reached: Array, String, Number and Math, Object and Reflect, the keyed collections, Promise and the timers; String objects; the deprecated features that stay (CONTRACT.md §8.1); Symbol.toPrimitive; Proxy; and the binary data: `ArrayBuffer`, the typed arrays, `DataView`, `Atomics`, base64 and hex;
   - `regressions/`, one per defect found;
   - `errors/`.
-- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **197/197 PASS**.
-- **Parser checks:** `parse-check` 387/0 (33 skipped), `pattern-check` 79/0, `lex-check` over `baseline.js` and every fixture.
+- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **215/215 PASS**.
+- **Parser checks:** `parse-check` 387/0 (33 skipped), `pattern-check` 270/0 over `baseline.js` and every fixture, `lex-check` 203,566 tokens over `baseline.js` and the corpus, 0 problems.
 - **Printer:** `roundtrip-check` re-prints ES3 sources.
 - **Internal errors:** `internal-check` 537/0, each fixture's output also recognized as precompiled and not once one character changes.
 - **Built-in coverage:** `coverage.js` writes `COVERAGE.md`. Each of the 456 functions and accessors the runtime installs is called by a passing fixture in both modes, counting only the program's own calls (none made while the compiler runs or the harness logs). Each of the 67 data properties holds the value Node's has.

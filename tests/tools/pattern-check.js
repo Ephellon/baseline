@@ -82,6 +82,18 @@ for(const [pattern, flags] of patterns) {
         parsePattern(pattern, flags, (message, offset) => {
             throw new SyntaxError(message + ' at ' + offset);
         });
+
+        // A v-flag class's set operations are checked when the runtime's matcher
+        // builds the pattern, which compiling a literal always does; a literal it
+        // cannot run (an UnsupportedError) is still valid.
+        if(flags.includes('v'))
+            try {
+                baseline('(/' + pattern + '/' + flags + ');');
+            } catch(error) {
+                // The runtime's own SyntaxError, so compared by name.
+                if(error.name === 'SyntaxError')
+                    throw error;
+            }
     } catch(error) {
         oursOk = false;
         oursMessage = error.message;

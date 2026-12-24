@@ -82,7 +82,7 @@ BigIntRadix36Suffix :: _n   [lookahead ∉ IdentifierPartChar]
 **Radix fractions** (`radix-fractions`):
 
 ```
-NumericLiteral :: … | NonDecimalIntegerLiteral . RadixDigits
+NumericLiteral :: … | NonDecimalIntegerLiteral . RadixDigits | Radix36IntegerLiteral . RadixDigits
 ```
 
 - `0x1.8`, `0o0.4`, `0b0.1` and `0_z.i` have a fractional part in the literal's own radix; `RadixDigits` uses that radix's digits and separators.
