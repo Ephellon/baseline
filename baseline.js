@@ -22527,18 +22527,19 @@
      */
     function BigIntValue(digits /*:string*/) {
         this.digits = digits;
+        hide(this, 'digits');
     }
 
-    BigIntValue.prototype.toString = function(radix /*:?number*/) /*:string*/ {
+    install(BigIntValue.prototype, 'toString', function(radix /*:?number*/) /*:string*/ {
         if(radix == null || radix === 10)
             return this.digits;
 
         return bigToRadix(this.digits, radix);
-    };
+    });
 
-    BigIntValue.prototype.valueOf = function() /*:void*/ {
+    install(BigIntValue.prototype, 'valueOf', function() /*:void*/ {
         throw new TypeError("BigInt arithmetic is not supported (D5, https://github.com/Ephellon/baseline/blob/master/docs/CONTRACT.md#6-deviations)");
-    };
+    });
 
     var bigints = {};
 
@@ -23476,7 +23477,9 @@
     var BigIntFunction = function(value /*:any*/) /*:BigIntValue*/ {
         var primitive, text;
 
-        if(this instanceof BigIntFunction)
+        // A fresh instance means `new` (D20); a BigInt `this`, as in
+        // `(1n).constructor(2)`, shares the prototype but holds its digits.
+        if(this instanceof BigIntFunction && !own(this, 'digits'))
             throw new TypeError("BigInt is not a constructor");
 
         primitive = toNumericPrimitive(value);
@@ -23497,6 +23500,7 @@
 
     BigIntFunction.prototype = BigIntValue.prototype;
     install(global, 'BigInt', BigIntFunction);
+    install(BigIntValue.prototype, 'constructor', BigIntFunction);
 
     // BigInt.asIntN / asUintN (§21.2.2.1-2): a BigInt modulo 2^bits, as a
     // signed or unsigned value, worked on binary digit strings.
