@@ -27072,15 +27072,68 @@
         return reviver.call(holder, name, value);
     }
 
+    // JSON.parse's fast path. JScript's own matcher shows that a text is JSON:
+    // its escapes become '@', then its strings \x01, then its numbers and
+    // literal names \x02; the white space between tokens goes; and each
+    // innermost array or object whose members are all markers becomes \x02, a
+    // pass per level, until one marker is left. No JSON text holds a marker
+    // itself, since control characters are refused even inside strings.
+    // JScript's eval then builds the value, exactly: it reads a number as
+    // ToNumber does (JSONParser's `+text`), and keeps every code unit a string
+    // literal holds. Every other text goes to JSONParser, which finds the
+    // error, as does a text nested deeper than JSON_FAST_LEVELS.
+    var JSON_FAST_MARKERS = /[\x01\x02]/
+        , JSON_FAST_ESCAPES = /\\(?:["\\\/bfnrt]|u[0-9a-fA-F]{4})/g
+        , JSON_FAST_STRINGS = /"[^"\\\x00-\x1F]*"/g
+        , JSON_FAST_SCALARS = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|true|false|null/g
+        , JSON_FAST_SPACE   = /[ \t\n\r]+/g
+        , JSON_FAST_ARRAYS  = /\[(?:[\x01\x02](?:,[\x01\x02])*)?\]/g
+        , JSON_FAST_OBJECTS = /\{(?:\x01:[\x01\x02](?:,\x01:[\x01\x02])*)?\}/g
+        , JSON_FAST_LEVELS  = 64;
+
+    /**
+     * Whether a text is JSON nested at most JSON_FAST_LEVELS deep, which
+     * JScript's eval may then build.
+     *
+     * @param {string} text
+     * @returns {boolean}
+     */
+    function isJSONText(text /*:string*/) /*:boolean*/ {
+        var shape, before;
+
+        if(nativeTest.call(JSON_FAST_MARKERS, text))
+            return false;
+
+        shape = nativeReplace.call(text, JSON_FAST_ESCAPES, '@');
+        shape = nativeReplace.call(shape, JSON_FAST_STRINGS, '\x01');
+        shape = nativeReplace.call(shape, JSON_FAST_SCALARS, '\x02');
+        shape = nativeReplace.call(shape, JSON_FAST_SPACE, '');
+
+        for(var level = 0; shape.length > 1 && level < JSON_FAST_LEVELS; ++level) {
+            before = shape;
+            shape  = nativeReplace.call(nativeReplace.call(shape, JSON_FAST_ARRAYS, '\x02'), JSON_FAST_OBJECTS, '\x02');
+
+            if(shape === before)
+                return false;
+        }
+
+        return shape === '\x01' || shape === '\x02';
+    }
+
     install(JSONObject, 'parse', function(text /*:any*/, reviver /*:any*/) /*:any*/ {
-        var parser = new JSONParser(runtime.toString(text))
-            , value  = parser.value()
-            , root;
+        var source = runtime.toString(text)
+            , parser, value, root;
 
-        parser.space();
+        if(isJSONText(source)) {
+            value = nativeEval('(' + source + ')');
+        } else {
+            parser = new JSONParser(source);
+            value  = parser.value();
+            parser.space();
 
-        if(parser.pos < parser.text.length)
-            parser.fail("unexpected text after the value");
+            if(parser.pos < parser.text.length)
+                parser.fail("unexpected text after the value");
+        }
 
         if(typeof reviver !== 'function')
             return value;
