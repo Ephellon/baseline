@@ -11,8 +11,8 @@ rem so a change to baseline.js there takes effect at once, and putting that fold
 rem lets you type xscript anywhere.
 rem
 rem cscript takes every switch that starts with //, wherever it is on the line, and refuses
-rem one it does not know. So this file sorts them. xscript's own (//C, //R, //S, //H, //Logo,
-rem //NoLogo, //?) stay here; cscript's (//B, //I, //D, //X, //T:nn, //U) go to cscript;
+rem one it does not know. So this file sorts them. xscript's own (//C, //R, //S, //H, //Job,
+rem //Logo, //NoLogo, //?) stay here; cscript's (//B, //I, //D, //X, //T:nn, //U) go to cscript;
 rem xscript.js learns all of them from XSCRIPT_OPTIONS. //E is refused: it would choose the
 rem engine for xscript.js itself. //S saves the switches given with it in
 rem %APPDATA%\xscript\options.txt, and later runs take those first.
@@ -75,6 +75,7 @@ set "OPT=%~1"
 if /i "%OPT%"=="//C" goto own
 if /i "%OPT%"=="//R" goto own
 if /i "%OPT%"=="//?" goto own
+if /i "%OPT:~0,6%"=="//Job:" goto own
 if /i "%OPT%"=="//Logo" goto logo
 if /i "%OPT%"=="//NoLogo" goto logo
 if /i "%OPT%"=="//S" goto save

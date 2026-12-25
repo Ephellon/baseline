@@ -80,6 +80,7 @@ xscript takes switches the way cscript does, anywhere on the line (`xscript //?`
 | `//T:nn` | stop the script after *nn* seconds |
 | `//B` | batch mode: errors and prompts show nothing, and the exit code is 0, as with cscript |
 | `//I` | interactive mode, the default |
+| `//Job:id` | run this job of a `.wsf` file (see below) |
 | `//H:WScript` | run with `wscript.exe` this time (output then shows in pop-up windows); `//H:CScript` is the default. Unlike cscript's `//H`, it changes no setting |
 | `//Logo` | show cscript's banner and baseline's (`{ [base line] }`, in rainbow colors when the window shows colors); `//NoLogo`, the default, hides them |
 | `//S` | save the other switches you give with it, for every later run (in `%APPDATA%\xscript\options.txt`); `xscript //S` alone clears them |
@@ -87,6 +88,27 @@ xscript takes switches the way cscript does, anywhere on the line (`xscript //?`
 | `//D`, `//X` | cscript's debugger switches: allow `debugger` statements, or start the script in the debugger |
 
 `//E` is refused: it would choose the script engine for xscript itself. Quote an argument that holds `&`, `|`, `<`, `>` or `^`.
+
+**Windows Script Files:** xscript runs a `.wsf` file too, with modern JavaScript in its scripts:
+
+```xml
+<?xml version="1.0"?>
+<job id="main">
+  <object id="dict" progid="Scripting.Dictionary"/>
+  <resource id="greeting">Hello</resource>
+  <script language="JScript" src="lib.js"/>
+  <script language="JScript" accent="esx"><![CDATA[
+    dict.Add("one", 1);
+    WScript.Echo(`${getResource("greeting")}, ${dict.Count}`);
+  ]]></script>
+</job>
+```
+
+- `//Job:id` picks a job. Without it, xscript runs the first job with scripts marked `accent="esx"`, or else the first job.
+- A job's scripts run in order and share their globals. When some are marked `accent="esx"`, only those run; otherwise every JScript script runs, as modern JavaScript. `src=` is relative to the `.wsf` file.
+- Each `<object>` becomes a global, and `getResource(id)` returns a `<resource>`'s text.
+- Refused: a script in another language (VBScript), `<reference>`, and `<object events="true">`. `//C` compiles `.js` files only.
+- Plain cscript can't run a `.wsf` file with modern JavaScript in any of its jobs: it compiles every job's scripts, `src=` files included, before it runs one.
 
 ## Writing scripts
 
@@ -297,7 +319,7 @@ A file can set flags itself with directives at its top: `"use module";`, `"ban p
 | You see | Try |
 |---|---|
 | `'baseline' is undefined` | The `eval(…)` that loads `baseline.js` must be at the top level of the file, not inside a function. |
-| `Cannot retrieve referenced URL` | `baseline.js` is too big for a `.wsf` file's `<script src="…">`. Load it with `eval`, as `run.js` does. |
+| `Cannot retrieve referenced URL` | `baseline.js` is too big for a `.wsf` file's `<script src="…">`. Run the `.wsf` file with `xscript`, or load `baseline.js` with `eval`, as `xscript.js` does. |
 | `'console' is undefined` | Put the `console` folder next to `run.js`, or use `WScript.Echo`. |
 | Your timers or `then` callbacks never run | In your own host, call `baseline.drain()` at the end. |
 | A pop-up window for every line | You ran `wscript`; use `cscript`. |

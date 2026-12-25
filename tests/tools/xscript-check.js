@@ -41,6 +41,65 @@ fs.writeFileSync(path.join(folder, 'awaits.js'), "await null;\nthrow new Error('
 fs.writeFileSync(path.join(folder, 'host.js'), "const out = new ActiveXObject('Scripting.FileSystemObject').CreateTextFile(WScript.Arguments.Item(1), true);\nout.WriteLine(WScript.FullName.replace(/^.*\\\\/, '').toLowerCase());\nout.Close();\n");
 fs.writeFileSync(path.join(folder, 'child.js'), "const run = new ActiveXObject('WScript.Shell').Exec('cmd /c echo [%XSCRIPT_OPTIONS%]');\nWScript.Echo(run.StdOut.ReadLine());\n");
 
+// Windows Script Files: a job with an object, a resource, a src script and two written
+// in the file sharing their globals; a legacy job before a marked one; marked and
+// unmarked scripts in one job; a file without an XML declaration, whose script holds
+// < and & outside CDATA; and what xscript refuses.
+const lines = (...text) => text.join('\n') + '\n';
+
+fs.mkdirSync(path.join(folder, 'lib'));
+fs.writeFileSync(path.join(folder, 'lib', 'shout.js'), lines('function shout(text) {', '    return `${text.toUpperCase()}!`;', '}'));
+fs.writeFileSync(path.join(folder, 'basic.wsf'), lines(
+    '<?xml version="1.0"?>',
+    '<job id="main">',
+    '  <object id="dict" progid="Scripting.Dictionary"/>',
+    '  <resource id="greeting">Hello &amp; welcome</resource>',
+    '  <script language="JScript" src="lib/shout.js"/>',
+    '  <script language="JScript"><![CDATA[',
+    '    let count = 0;',
+    '    const greet = (name) => `${getResource("greeting")}, ${shout(name)}`;',
+    '  ]]></script>',
+    '  <script language="JScript">',
+    '    dict.Add("seen", ++count);',
+    '    WScript.Echo(greet(WScript.Arguments.length > 1 ? WScript.Arguments.Item(1) : "world") + " (" + dict.Item("seen") + ", 1 &lt; 2)");',
+    '  </script>',
+    '</job>'));
+fs.writeFileSync(path.join(folder, 'pair.wsf'), lines(
+    '<?xml version="1.0"?>',
+    '<package>',
+    '  <job id="legacy"><script language="JScript"><![CDATA[ WScript.Echo("legacy job"); ]]></script></job>',
+    '  <job id="modern"><script language="JScript" accent="esx"><![CDATA[ WScript.Echo(`modern job: ${[1, 2].map((n) => n * 2)}`); ]]></script></job>',
+    '</package>'));
+fs.writeFileSync(path.join(folder, 'mixed.wsf'), lines(
+    '<?xml version="1.0"?>',
+    '<job>',
+    '  <script language="VBScript"><![CDATA[ WScript.Echo "unmarked VBScript" ]]></script>',
+    '  <script language="JScript"><![CDATA[ WScript.Echo("unmarked JScript"); ]]></script>',
+    '  <script language="JScript" accent="esx"><![CDATA[ WScript.Echo(`only the marked script`); ]]></script>',
+    '</job>'));
+fs.writeFileSync(path.join(folder, 'loose.wsf'), lines(
+    '<job>',
+    '<script language="JScript">',
+    'var a = 1, b = 2;',
+    'if(a < b && b > 0)',
+    '    WScript.Echo("loose file: " + (a < b) + " & no CDATA");',
+    '</script>',
+    '</job>'));
+fs.writeFileSync(path.join(folder, 'refused.wsf'), lines(
+    '<?xml version="1.0"?>',
+    '<package>',
+    '  <job id="vbs"><script language="VBScript"><![CDATA[ WScript.Echo "VBScript" ]]></script></job>',
+    '  <job id="ref"><reference object="Scripting.FileSystemObject"/><script language="JScript"><![CDATA[ WScript.Echo(1); ]]></script></job>',
+    '  <job id="events"><object id="dict" progid="Scripting.Dictionary" events="true"/><script language="JScript"><![CDATA[ WScript.Echo(1); ]]></script></job>',
+    '  <job id="classid"><object id="dict" classid="clsid:EE09B103-97E0-11CF-978F-00A02463E06F"/><script language="JScript"><![CDATA[ dict.Add("a", 1); WScript.Echo("by classid: " + dict.Count); ]]></script></job>',
+    '  <job id="error">',
+    '    <script language="JScript"><![CDATA[',
+    '      let fine = 1;',
+    '      let broken = ;',
+    '    ]]></script>',
+    '  </job>',
+    '</package>'));
+
 /*
  * run
  * Runs a command in the scratch folder, with the scratch APPDATA, and returns
@@ -128,6 +187,21 @@ check('shows no thrown error under //B, exit 0', ['//B', 'throws.js'], '');
 check("shows no timer's error under //B, exit 0", ['//B', 'timer.js'], '');
 check('shows no lost rejection under //B, exit 0', ['//B', 'lost.js'], '');
 check('keeps XSCRIPT_OPTIONS from the programs a script starts', ['//T:30', 'child.js'], '[%XSCRIPT_OPTIONS%]');
+
+check('runs a .wsf job: an object, a resource, src= and shared globals', ['basic.wsf', 'Sam'], 'Hello & welcome, SAM! (1, 1 < 2)');
+check('runs the first job with marked scripts by default', ['pair.wsf'], 'modern job: 2,4');
+check('runs the job //Job names', ['//Job:legacy', 'pair.wsf'], 'legacy job');
+check('takes a job name in any case', ['//Job:MODERN', 'pair.wsf'], 'modern job: 2,4');
+check('refuses a job the file lacks', ['//Job:missing', 'pair.wsf'], 'Uncaught Error: This .wsf file has no job "missing"', 1);
+check('runs only the marked scripts of a job that has some', ['mixed.wsf'], 'only the marked script');
+check('reads a file without an XML declaration as WSH does', ['loose.wsf'], 'loose file: true & no CDATA');
+check('refuses a VBScript script', ['//Job:vbs', 'refused.wsf'], "Uncaught Error: xscript runs JavaScript; this job's script on line 3 is VBScript", 1);
+check('refuses a <reference>', ['//Job:ref', 'refused.wsf'], 'Uncaught Error: <reference> is not supported: write the constants it would define as values', 1);
+check('refuses an <object> with events', ['//Job:events', 'refused.wsf'], 'Uncaught Error: <object id="dict"> asks for events, which are not supported', 1);
+check('makes an <object> from its classid', ['//Job:classid', 'refused.wsf'], 'by classid: 1');
+check("gives an error the line it has in the file", ['//Job:error', 'refused.wsf'], "Uncaught SyntaxError: Unexpected ';' (line 10, column 20)", 1);
+check('refuses //C for a .wsf file', ['//C', 'basic.wsf'], 'Uncaught Error: //C compiles .js files; a .wsf file runs as it is: xscript basic.wsf', 1);
+check('runs a .wsf file through run.js too', ['//nologo', path.join(ROOT, 'run.js'), 'basic.wsf', 'Kim'], 'Hello & welcome, KIM! (1, 1 < 2)', 0, { command: 'cscript' });
 
 run(XSCRIPT, ['//H:WScript', 'host.js', 'wscript-ran.txt']);
 checkFile('runs under wscript.exe for //H:WScript', 'wscript-ran.txt', 'wscript.exe');
