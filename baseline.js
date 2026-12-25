@@ -16,6 +16,10 @@
     // own generated helpers after it installs the compiling Function (section 9);
     // NativeString, NativeNumber and NativeDate are JScript's String, Number and
     // Date, which it keeps using after it installs its own (section 9).
+    // nativeTest, nativeExec and the String methods that take a pattern are
+    // JScript's own, which the runtime replaces in place (section 9). baseline's
+    // own matches call these: a call through the replacements costs a copy of
+    // the legacy statics, and would show baseline's match in RegExp.$1.
     var hasOwnProperty = Object.prototype.hasOwnProperty
         , objectToString = Object.prototype.toString
         , fromCharCode   = String.fromCharCode
@@ -24,6 +28,11 @@
         , NativeString   = String
         , NativeNumber   = Number
         , NativeDate     = Date
+        , nativeTest     = RegExp.prototype.test
+        , nativeExec     = RegExp.prototype.exec
+        , nativeReplace  = String.prototype.replace
+        , nativeMatch    = String.prototype.match
+        , nativeSearch   = String.prototype.search
         , MAX_SAFE       = 9007199254740991;
 
     /**
@@ -946,7 +955,7 @@
             if(this.strict)
                 this.fail("Octal literals and leading zeros are not allowed in strict mode", start);
 
-            if(/^[0-7]+$/.test(read.digits)) {
+            if(nativeTest.call(/^[0-7]+$/, read.digits)) {
                 radix   = 8;
                 form    = 'legacy-octal';
                 integer = read.digits;
@@ -1307,7 +1316,7 @@
                     cooked += escape.text;
                 }
 
-                raw += source.slice(pos, escape.end).replace(/\r\n?/g, function($0, $$, $_) {
+                raw += nativeReplace.call(source.slice(pos, escape.end), /\r\n?/g, function($0, $$, $_) {
                     return '\n';
                 });
                 pos   = escape.end;
@@ -1430,7 +1439,7 @@
             if(!isIdentifierPart(code))
                 break flags;
 
-            if(!/^[dgimsuvy]$/.test(source.charAt(pos)) || flags.indexOf(source.charAt(pos)) >= 0)
+            if(!nativeTest.call(/^[dgimsuvy]$/, source.charAt(pos)) || flags.indexOf(source.charAt(pos)) >= 0)
                 this.fail("Invalid regular expression flag '" + source.charAt(pos) + "'", pos);
 
             flags += source.charAt(pos);
@@ -1628,7 +1637,7 @@
             min = 0;
             max = 1;
         } else if(char === '{') {
-            braced = /^\{(\d+)(,(\d*))?\}/.exec(this.text.slice(this.pos));
+            braced = nativeExec.call(/^\{(\d+)(,(\d*))?\}/, this.text.slice(this.pos));
 
             if(braced == null) {
                 if(this.unicode)
@@ -1700,7 +1709,7 @@
             } break;
 
             case '{': {
-                if(this.unicode || /^\{\d+(,\d*)?\}/.test(this.text.slice(this.pos)))
+                if(this.unicode || nativeTest.call(/^\{\d+(,\d*)?\}/, this.text.slice(this.pos)))
                     this.fail("Nothing to repeat", start);
             } break;
 
@@ -1773,7 +1782,7 @@
         }
 
         // (?:…) and the ES2025 pattern modifiers (?ims-ims:…)
-        match = /^([ims]*)(-([ims]*))?:/.exec(rest);
+        match = nativeExec.call(/^([ims]*)(-([ims]*))?:/, rest);
 
         if(match == null)
             this.fail("Invalid group", start);
@@ -1893,7 +1902,7 @@
             return -1;
 
         if((this.unicode || inName) && text.charAt(start + 2) === '{') {
-            match = /^\\u\{([0-9a-fA-F]+)\}/.exec(text.slice(start));
+            match = nativeExec.call(/^\\u\{([0-9a-fA-F]+)\}/, text.slice(start));
 
             if(match == null || parseInt(match[1], 16) > 0x10FFFF)
                 return -1;
@@ -1903,7 +1912,7 @@
             return parseInt(match[1], 16);
         }
 
-        match = /^\\u([0-9a-fA-F]{4})/.exec(text.slice(start));
+        match = nativeExec.call(/^\\u([0-9a-fA-F]{4})/, text.slice(start));
 
         if(match == null)
             return -1;
@@ -1912,7 +1921,7 @@
         this.pos += 6;
 
         if((this.unicode || inName) && cp >= 0xD800 && cp <= 0xDBFF /* lead surrogates */) {
-            match = /^\\u([dD][c-fC-F][0-9a-fA-F]{2})/.exec(text.slice(this.pos));
+            match = nativeExec.call(/^\\u([dD][c-fC-F][0-9a-fA-F]{2})/, text.slice(this.pos));
 
             if(match != null) {
                 low = parseInt(match[1], 16);
@@ -1945,8 +1954,8 @@
             return { kind: 'escape', letter: next };
         }
 
-        if(/[1-9]/.test(next)) {
-            match  = /^\\(\d+)/.exec(text.slice(start));
+        if(nativeTest.call(/[1-9]/, next)) {
+            match  = nativeExec.call(/^\\(\d+)/, text.slice(start));
             number = parseInt(match[1], 10);
 
             // Annex B: a number above the group count is not a backreference; it reads
@@ -1976,7 +1985,7 @@
         if((next === 'p' || next === 'P') && this.unicode)
             return this.propertyEscape();
 
-        if(/[dDwWsS]/.test(next)) {
+        if(nativeTest.call(/[dDwWsS]/, next)) {
             this.pos += 2;
 
             return { kind: 'escape', letter: next };
@@ -1992,7 +2001,7 @@
      * @returns {object}
      */
     PatternParser.prototype.propertyEscape = function() /*:object*/ {
-        var match = /^\\([pP])\{([A-Za-z_]+(=[A-Za-z0-9_]+)?)\}/.exec(this.text.slice(this.pos));
+        var match = nativeExec.call(/^\\([pP])\{([A-Za-z_]+(=[A-Za-z0-9_]+)?)\}/, this.text.slice(this.pos));
 
         if(match == null)
             this.fail("Invalid property escape", this.pos);
@@ -2030,7 +2039,7 @@
                 inClass = true
             } else if(char === ']') {
                 inClass = false
-            } else if(char === '(' && !inClass && (text.charAt(index + 1) !== '?' || (text.charAt(index + 2) === '<' && !/[=!]/.test(text.charAt(index + 3))))) {
+            } else if(char === '(' && !inClass && (text.charAt(index + 1) !== '?' || (text.charAt(index + 2) === '<' && !nativeTest.call(/[=!]/, text.charAt(index + 3))))) {
                 ++count
             }
         }
@@ -2063,7 +2072,7 @@
         if(next === 'c') {
             letter = text.charAt(start + 2);
 
-            if(/[A-Za-z]/.test(letter) || (inClass && !this.unicode && /[0-9_]/.test(letter))) {
+            if(nativeTest.call(/[A-Za-z]/, letter) || (inClass && !this.unicode && nativeTest.call(/[0-9_]/, letter))) {
                 this.pos += 3;
 
                 return letter.charCodeAt(0) % 32;
@@ -2078,14 +2087,14 @@
             return 92;
         }
 
-        if(next === '0' && !/[0-9]/.test(text.charAt(start + 2))) {
+        if(next === '0' && !nativeTest.call(/[0-9]/, text.charAt(start + 2))) {
             this.pos += 2;
 
             return 0;
         }
 
         if(next === 'x') {
-            match = /^\\x([0-9a-fA-F]{2})/.exec(text.slice(start));
+            match = nativeExec.call(/^\\x([0-9a-fA-F]{2})/, text.slice(start));
 
             if(match != null) {
                 this.pos += 4;
@@ -2116,7 +2125,7 @@
         }
 
         if(this.unicode) {
-            if(/[\^$\\.*+?()[\]{}|\/]/.test(next) || (inClass && next === '-')) {
+            if(nativeTest.call(/[\^$\\.*+?()[\]{}|\/]/, next) || (inClass && next === '-')) {
                 this.pos += 2;
 
                 return next.charCodeAt(0);
@@ -2126,7 +2135,7 @@
         }
 
         // Annex B: legacy octal escapes, then identity escapes of any other character.
-        match = /^\\([0-3][0-7]{0,2}|[4-7][0-7]?)/.exec(text.slice(start));
+        match = nativeExec.call(/^\\([0-3][0-7]{0,2}|[4-7][0-7]?)/, text.slice(start));
 
         if(match != null) {
             this.pos += match[0].length;
@@ -2246,7 +2255,7 @@
             return { kind: 'char', cp: 8 };
         }
 
-        if(/[dDwWsS]/.test(next)) {
+        if(nativeTest.call(/[dDwWsS]/, next)) {
             this.pos += 2;
 
             return { kind: 'escape', letter: next };
@@ -2255,12 +2264,12 @@
         if((next === 'p' || next === 'P') && this.unicode)
             return this.propertyEscape();
 
-        if(/[1-9]/.test(next)) {
+        if(nativeTest.call(/[1-9]/, next)) {
             if(this.unicode)
                 this.fail("Invalid class escape", this.pos);
 
             // Annex B: in a class, a decimal escape is a legacy octal or identity escape.
-            match = /^\\([0-3][0-7]{0,2}|[4-7][0-7]?)/.exec(text.slice(this.pos));
+            match = nativeExec.call(/^\\([0-3][0-7]{0,2}|[4-7][0-7]?)/, text.slice(this.pos));
 
             if(match != null) {
                 this.pos += match[0].length;
@@ -2888,7 +2897,7 @@
      */
     Parser.prototype.isDirectiveStatement = function(statement /*:object*/) /*:boolean*/ {
         return statement.expression.end === statement.end
-            || /^\s*;?$/.test(this.source.slice(statement.expression.end, statement.end));
+            || nativeTest.call(/^\s*;?$/, this.source.slice(statement.expression.end, statement.end));
     };
 
     /**
@@ -2903,7 +2912,7 @@
      */
     Parser.prototype.directive = function(statement /*:object*/, directives /*:Array*/, isProgram /*:boolean*/) /*:void*/ {
         var text  = statement.directive
-            , words = /^(use|ban) ([a-z][a-z0-9-]*)$/.exec(text);
+            , words = nativeExec.call(/^(use|ban) ([a-z][a-z0-9-]*)$/, text);
 
         if(text === 'use strict') {
             if(this.fn.simpleParams === false)
@@ -2998,7 +3007,7 @@
         if(statement.type !== 'ExpressionStatement' || statement.expression.type !== 'StringLiteral' || statement.expression.parenthesized)
             return;
 
-        words = /^(use|ban) ([a-z][a-z0-9-]*)$/.exec(statement.expression.raw.slice(1, -1));
+        words = nativeExec.call(/^(use|ban) ([a-z][a-z0-9-]*)$/, statement.expression.raw.slice(1, -1));
 
         if(words != null && words[2] !== 'strict' && own(FLAG_WORDS, words[2]))
             this.fail("Flags must come before the first statement (https://github.com/Ephellon/baseline/blob/master/docs/GRAMMAR.md#4-flag-directives)", statement);
@@ -4723,7 +4732,7 @@
 
                 if(token.raw.slice(0, 2) === '0_')
                     this.feature('base36', token);
-                else if(/^0[bBoO]/.test(token.raw))
+                else if(nativeTest.call(/^0[bBoO]/, token.raw))
                     this.feature('binary-octal', token);
 
                 if(token.raw.indexOf('_') >= 0 && token.raw.slice(0, 2) !== '0_')
@@ -4936,7 +4945,7 @@
             throw inputError(SyntaxError, "Invalid regular expression: " + message, parser.source, token.start + 1 + offset, token.line, token.column + 1 + offset);
         });
 
-        if(/[uy]/.test(flags))
+        if(nativeTest.call(/[uy]/, flags))
             this.feature('regex-es2015', token);
 
         if(flags.indexOf('s') >= 0 || info.features.namedGroups || info.features.lookbehind || info.features.properties)
@@ -6716,7 +6725,7 @@
     Parser.prototype.checkComponentNames = function(node /*:object*/, side /*:string*/) /*:void*/ {
         var specifiers = node.specifiers || [];
 
-        if(node.source == null || !/^script:/i.test(node.source.value))
+        if(node.source == null || !nativeTest.call(/^script:/i, node.source.value))
             return;
 
         if(node.type === 'ExportAllDeclaration' && node.exported == null)
@@ -10843,7 +10852,7 @@
             } break;
 
             case 'NumericLiteral': {
-                return { type: 'NumericLiteral', value: node.value, raw: node.form === 'legacy-octal' && !this.fn.strict ? node.raw : (node.raw != null && node.raw.indexOf('_') < 0 && /^(0[xX][0-9a-fA-F]+|[0-9.eE+-]+)$/.test(node.raw) ? node.raw : null) }
+                return { type: 'NumericLiteral', value: node.value, raw: node.form === 'legacy-octal' && !this.fn.strict ? node.raw : (node.raw != null && node.raw.indexOf('_') < 0 && nativeTest.call(/^(0[xX][0-9a-fA-F]+|[0-9.eE+-]+)$/, node.raw) ? node.raw : null) }
             } break;
 
             case 'StringLiteral': {
@@ -12725,10 +12734,10 @@
      * @returns {object} the specifier, as a string literal
      */
     Lowerer.prototype.moduleSpecifier = function(specifier /*:string*/) /*:object*/ {
-        var found = /^(script:)([^#]*)(#.*)?$/i.exec(specifier)
+        var found = nativeExec.call(/^(script:)([^#]*)(#.*)?$/i, specifier)
             , from, to, common, steps;
 
-        if(found == null || this.flags.path == null || this.flags.output == null || /^([A-Za-z]:|[\\\/]{2})/.test(found[2]))
+        if(found == null || this.flags.path == null || this.flags.output == null || nativeTest.call(/^([A-Za-z]:|[\\\/]{2})/, found[2]))
             return esString(specifier);
 
         from = pathSteps(this.flags.output);
@@ -12737,7 +12746,7 @@
         to.pop();
         to   = pathSteps(to.concat(pathSteps(found[2])).join('\\'));
 
-        if(/:$/.test(from[0] || '') && /:$/.test(to[0] || '') && from[0].toLowerCase() !== to[0].toLowerCase())
+        if(nativeTest.call(/:$/, from[0] || '') && nativeTest.call(/:$/, to[0] || '') && from[0].toLowerCase() !== to[0].toLowerCase())
             return esString(found[1] + to.join('/') + (found[3] || ''));
 
         for(common = 0; common < from.length && common < to.length - 1 && from[common].toLowerCase() === to[common].toLowerCase(); ++common)
@@ -12765,7 +12774,7 @@
             if(pieces[index] === '' || pieces[index] === '.')
                 continue;
 
-            if(pieces[index] === '..' && steps.length && steps[steps.length - 1] !== '..' && !/:$/.test(steps[steps.length - 1]))
+            if(pieces[index] === '..' && steps.length && steps[steps.length - 1] !== '..' && !nativeTest.call(/:$/, steps[steps.length - 1]))
                 steps.pop();
             else
                 steps.push(pieces[index]);
@@ -13195,7 +13204,7 @@
         var raw   = node.raw
             , value = node.value;
 
-        if(raw != null && /^(0[xX][0-9a-fA-F]+|0[0-7]*|([1-9][0-9]*|0)?(\.[0-9]*)?([eE][+-]?[0-9]+)?)$/.test(raw) && raw !== '.' && raw.length)
+        if(raw != null && nativeTest.call(/^(0[xX][0-9a-fA-F]+|0[0-7]*|([1-9][0-9]*|0)?(\.[0-9]*)?([eE][+-]?[0-9]+)?)$/, raw) && raw !== '.' && raw.length)
             return raw;
 
         if(value !== value)
@@ -13289,7 +13298,7 @@
         // puts one back where two tokens would merge. Literals never start or end
         // with a space.
         if(this.format === 'minify')
-            text = text.replace(/^ +| +$/g, '');
+            text = nativeReplace.call(text, /^ +| +$/g, '');
 
         if(!text.length)
             return;
@@ -13304,7 +13313,7 @@
 
         first = text.charAt(0);
 
-        if((/[\w$]/.test(this.lastChar) && /[\w$]/.test(first)) || ((this.lastChar === '+' || this.lastChar === '-') && this.lastChar === first) || (this.lastChar === '/' && first === '/') || (this.lastChar === '<' && first === '!'))
+        if((nativeTest.call(/[\w$]/, this.lastChar) && nativeTest.call(/[\w$]/, first)) || ((this.lastChar === '+' || this.lastChar === '-') && this.lastChar === first) || (this.lastChar === '/' && first === '/') || (this.lastChar === '<' && first === '!'))
             this.out.push(' ');
 
         this.out.push(text);
@@ -13432,13 +13441,13 @@
                 this.moveTo(this.lineOf(comment.start), false);
             text = comment.text;
 
-            if(/^@\s*source(Mapping)?URL=/.test(text))
+            if(nativeTest.call(/^@\s*source(Mapping)?URL=/, text))
                 text = '#' + text.slice(1);
             else if(text.charAt(0) === '@')
                 text = ' ' + text;
 
             if(comment.kind === 'block')
-                this.write('/*' + text.replace(/\*\/$/, '') + '*/');
+                this.write('/*' + nativeReplace.call(text, /\*\/$/, '') + '*/');
             else
                 this.write('//' + text);
 
@@ -14142,7 +14151,7 @@
             case 'UnaryExpression': {
                 this.write(node.operator);
 
-                if(/^[a-z]/.test(node.operator))
+                if(nativeTest.call(/^[a-z]/, node.operator))
                     this.write(' ');
 
                 this.expression(node.argument, PRECEDENCE.UnaryExpression);
@@ -14361,7 +14370,7 @@
      */
     function withHas(object /*:any*/, name /*:string*/) /*:boolean*/ {
         if(!(object instanceof Object))
-            return typeof object === 'string' ? (name === 'length' || /^(0|[1-9][0-9]*)$/.test(name) && +name < object.length || name in String.prototype) : name in object;
+            return typeof object === 'string' ? (name === 'length' || nativeTest.call(/^(0|[1-9][0-9]*)$/, name) && +name < object.length || name in String.prototype) : name in object;
 
         return name in object;
     }
@@ -14935,7 +14944,7 @@
             throw new TypeError("Cannot convert undefined or null to object");
 
         if(!(object instanceof Object) && typeof object !== 'function') {
-            if(typeof object === 'string' && (key === 'length' || /^(0|[1-9][0-9]*)$/.test(key) && +key < object.length))
+            if(typeof object === 'string' && (key === 'length' || nativeTest.call(/^(0|[1-9][0-9]*)$/, key) && +key < object.length))
                 deleted = false;
             else if(typeof object === 'object')
                 deleted = delete object[key];
@@ -19980,7 +19989,7 @@
     runtime.stringIndex = function(text /*:string*/, key /*:any*/) /*:any*/ {
         var name = NativeString(key);
 
-        if(/^(0|[1-9][0-9]*)$/.test(name) && +name < text.length)
+        if(nativeTest.call(/^(0|[1-9][0-9]*)$/, name) && +name < text.length)
             return text.charAt(+name);
 
         return text[name];
@@ -20020,7 +20029,7 @@
      * @returns {boolean}
      */
     function isCharIndex(text /*:string*/, name /*:string*/) /*:boolean*/ {
-        return /^(0|[1-9][0-9]*)$/.test(name) && +name < text.length;
+        return nativeTest.call(/^(0|[1-9][0-9]*)$/, name) && +name < text.length;
     }
 
     /**
@@ -20495,7 +20504,8 @@
     function ownKeys(object /*:object*/) /*:Array*/ {
         var indices = []
             , names   = []
-            , text    = stringData(object);
+            , text    = stringData(object)
+            , number;
 
         if(proxyOf(object) != null)
             return proxyEnumerableKeys(proxyOf(object));
@@ -20504,14 +20514,24 @@
             indices.push(index);
 
         for(var key in object) {
-            if(!own(object, key) || !isEnumerable(object, key) || (text != null && /^(0|[1-9][0-9]*)$/.test(key) && +key < text.length))
+            // Own and enumerable: isEnumerable, written out, since this runs
+            // for each key of every Object.keys, spread and JSON.stringify.
+            if(isHiddenKey(key) || !hasOwnProperty.call(object, key) || hasOwnProperty.call(object, HIDDEN + key))
                 continue;
 
-            if(/^(0|[1-9][0-9]*)$/.test(key) && +key < 4294967295)
-                indices.push(+key);
+            number = nativeTest.call(/^(0|[1-9][0-9]*)$/, key) ? +key : -1;
+
+            if(text != null && number >= 0 && number < text.length)
+                continue;
+
+            if(number >= 0 && number < 4294967295)
+                indices.push(number);
             else
                 names.push(key);
         }
+
+        if(!indices.length)
+            return names;
 
         indices.sort(function(a, b) {
             return a - b;
@@ -20944,7 +20964,7 @@
                 // The runtime's own keys (and private names) stay behind; a
                 // non-enumerable static stays non-enumerable.
                 statics: for(var key in Super) {
-                    if(!own(Super, key) || key === 'prototype' || /^\x01(bl|priv)\x01/.test(key))
+                    if(!own(Super, key) || key === 'prototype' || nativeTest.call(/^\x01(bl|priv)\x01/, key))
                         continue statics;
 
                     Class[key] = Super[key];
@@ -21658,8 +21678,8 @@
         if(base == null)
             base = moduleStack.length ? moduleStack[moduleStack.length - 1].path : '';
 
-        if(/^\.\.?[\\\/]/.test(specifier) && base.length)
-            return base.replace(/[^\\\/]*$/, '') + specifier.replace(/^\.[\\\/]/, '');
+        if(nativeTest.call(/^\.\.?[\\\/]/, specifier) && base.length)
+            return nativeReplace.call(base, /[^\\\/]*$/, '') + nativeReplace.call(specifier, /^\.[\\\/]/, '');
 
         return specifier;
     }
@@ -21686,7 +21706,7 @@
     runtime.importModule = function(specifier /*:string*/, evaluator /*:?function*/, base /*:?string*/) /*:object*/ {
         var path, record, source;
 
-        if(/^script:/i.test(specifier))
+        if(nativeTest.call(/^script:/i, specifier))
             return importComponent(specifier, base);
 
         path = resolveSpecifier(specifier, base);
@@ -21741,15 +21761,15 @@
     function importComponent(specifier /*:string*/, base /*:?string*/) /*:object*/ {
         var rest = specifier.slice(7)
             , hash = rest.indexOf('#')
-            , file = (hash < 0 ? rest : rest.slice(0, hash)).replace(/\//g, '\\')
+            , file = nativeReplace.call(hash < 0 ? rest : rest.slice(0, hash), /\//g, '\\')
             , id   = hash < 0 ? '' : rest.slice(hash)
             , key, record, component;
 
         if(base == null)
             base = moduleStack.length ? moduleStack[moduleStack.length - 1].path : '';
 
-        if(!/^([A-Za-z]:|\\\\)/.test(file) && /[\\\/]/.test(base))
-            file = base.replace(/[^\\\/]*$/, '') + file;
+        if(!nativeTest.call(/^([A-Za-z]:|\\\\)/, file) && nativeTest.call(/[\\\/]/, base))
+            file = nativeReplace.call(base, /[^\\\/]*$/, '') + file;
 
         if(typeof GetObject === 'undefined')
             throw new TypeError("A script: module needs Windows Script Host's GetObject: " + specifier);
@@ -23406,20 +23426,20 @@
      * @returns {BigIntValue}
      */
     function stringToBigInt(text /*:string*/) /*:BigIntValue*/ {
-        var trimmed = text.replace(LEADING, '').replace(TRAILING, '')
+        var trimmed = nativeReplace.call(nativeReplace.call(text, LEADING, ''), TRAILING, '')
             , radix   = { b: 2, o: 8, x: 16 }[trimmed.charAt(1).toLowerCase()]
             , digits;
 
         if(trimmed === '')
             return runtime.bigint('0');
 
-        if(/^0[bB][01]+$|^0[oO][0-7]+$|^0[xX][0-9a-fA-F]+$/.test(trimmed))
+        if(nativeTest.call(/^0[bB][01]+$|^0[oO][0-7]+$|^0[xX][0-9a-fA-F]+$/, trimmed))
             return runtime.bigint(natToDecimal(natFromDigits(trimmed.slice(2), radix)));
 
-        if(!/^[+-]?[0-9]+$/.test(trimmed))
+        if(!nativeTest.call(/^[+-]?[0-9]+$/, trimmed))
             throw new SyntaxError("Cannot convert " + text + " to a BigInt");
 
-        digits = natToDecimal(natFromDigits(trimmed.replace(/^[+-]/, ''), 10));
+        digits = natToDecimal(natFromDigits(nativeReplace.call(trimmed, /^[+-]/, ''), 10));
 
         return runtime.bigint(trimmed.charAt(0) === '-' && digits !== '0' ? '-' + digits : digits);
     }
@@ -24416,15 +24436,15 @@
         , TRAILING   = new NativeRegExp(WHITESPACE + '+$');
 
     install(StringProto, 'trim', function() /*:string*/ {
-        return thisString(this, 'trim').replace(LEADING, '').replace(TRAILING, '');
+        return nativeReplace.call(nativeReplace.call(thisString(this, 'trim'), LEADING, ''), TRAILING, '');
     });
 
     install(StringProto, 'trimStart', function() /*:string*/ {
-        return thisString(this, 'trimStart').replace(LEADING, '');
+        return nativeReplace.call(thisString(this, 'trimStart'), LEADING, '');
     });
 
     install(StringProto, 'trimEnd', function() /*:string*/ {
-        return thisString(this, 'trimEnd').replace(TRAILING, '');
+        return nativeReplace.call(thisString(this, 'trimEnd'), TRAILING, '');
     });
 
     /**
@@ -24568,7 +24588,8 @@
      * nativeRegExpSplit
      * RegExp.prototype[Symbol.split] for a native RegExp (§22.2.6.14), on
      * JScript's matcher: it keeps the empty pieces and captures JScript's own
-     * split drops (split-captures, split-empty-match).
+     * split drops (split-captures, split-empty-match). Its caller copies the
+     * legacy statics once, after the last match.
      */
     var nativeSplit = StringProto.split;
 
@@ -24582,13 +24603,13 @@
         pattern = new NativeRegExp(separator.source, 'g' + (separator.ignoreCase ? 'i' : '') + (separator.multiline ? 'm' : ''));
 
         if(!text.length)
-            return pattern.test(text) ? out : [text];
+            return nativeTest.call(pattern, text) ? out : [text];
 
         last = 0;
 
         scan: for(position = 0; position < text.length; ) {
             pattern.lastIndex = position;
-            match = pattern.exec(text);
+            match = nativeExec.call(pattern, text);
 
             if(match == null)
                 break scan;
@@ -25062,7 +25083,7 @@
             , ranges;
 
         if(key == null) {
-            if(own(UNICODE_STRING_PROPERTIES, node.name) || /^(Script|sc|Script_Extensions|scx)=/.test(node.name))
+            if(own(UNICODE_STRING_PROPERTIES, node.name) || nativeTest.call(/^(Script|sc|Script_Extensions|scx)=/, node.name))
                 throw inputError(UnsupportedError, "The Unicode property " + node.name + " is not in the runtime's tables (https://github.com/Ephellon/baseline/blob/master/docs/CONTRACT.md#5-what-raises-baselineunsupportederror)", null, null, null, null);
 
             throw new SyntaxError("Invalid regular expression: unknown Unicode property name or value '" + node.name + "'");
@@ -25193,7 +25214,7 @@
                 , cp, parser;
 
             if(char === '\\') {
-                if(/^\\[dDsSwW]/.test(peek(2)) || /^\\[pPq]/.test(peek(2)))
+                if(nativeTest.call(/^\\[dDsSwW]/, peek(2)) || nativeTest.call(/^\\[pPq]/, peek(2)))
                     return -1;
 
                 if(raw.charAt(pos + 1) === 'b') {
@@ -25202,7 +25223,7 @@
                     return 8;
                 }
 
-                if(/[&\-!#%,:;<=>@`~]/.test(raw.charAt(pos + 1))) {
+                if(nativeTest.call(/[&\-!#%,:;<=>@`~]/, raw.charAt(pos + 1))) {
                     pos += 2;
 
                     return raw.charCodeAt(pos - 1);
@@ -25215,7 +25236,7 @@
                 return cp;
             }
 
-            if(/[()\[\]{}\/\-|]/.test(char) || /^(&&|!!|##|\$\$|%%|\*\*|\+\+|,,|\.\.|::|;;|<<|==|>>|\?\?|@@|\^\^|``|~~)/.test(peek(2)))
+            if(nativeTest.call(/[()\[\]{}\/\-|]/, char) || nativeTest.call(/^(&&|!!|##|\$\$|%%|\*\*|\+\+|,,|\.\.|::|;;|<<|==|>>|\?\?|@@|\^\^|``|~~)/, peek(2)))
                 fail("Invalid set operation in character class");
 
             cp = codePointAt(raw, pos);
@@ -25231,7 +25252,7 @@
             if(raw.charAt(pos) === '[')
                 return nested();
 
-            if(raw.charAt(pos) === '\\' && /[dDsSwW]/.test(raw.charAt(pos + 1))) {
+            if(raw.charAt(pos) === '\\' && nativeTest.call(/[dDsSwW]/, raw.charAt(pos + 1))) {
                 set = new CharSet();
                 set.tests.push(compiler.escapeTest(raw.charAt(pos + 1), rer));
                 pos += 2;
@@ -25239,7 +25260,7 @@
                 return set;
             }
 
-            if(raw.charAt(pos) === '\\' && /[pP]/.test(raw.charAt(pos + 1))) {
+            if(raw.charAt(pos) === '\\' && nativeTest.call(/[pP]/, raw.charAt(pos + 1))) {
                 parser = new PatternParser(raw.slice(pos), 'v', false, function(message) { fail(message); });
                 set    = new CharSet();
                 set.tests.push(propertyTest(parser.propertyEscape()));
@@ -25631,7 +25652,7 @@
     function regexNative(parsed /*:object*/, flags /*:string*/) /*:boolean*/ {
         var features = parsed.features;
 
-        if(/[^gim]/.test(flags) || features.namedGroups || features.lookbehind || features.properties || features.modifiers || features.unicodeSets)
+        if(nativeTest.call(/[^gim]/, flags) || features.namedGroups || features.lookbehind || features.properties || features.modifiers || features.unicodeSets)
             return false;
 
         return !riskyGroup(parsed.tree, false);
@@ -25699,7 +25720,7 @@
             }
         });
 
-        program.rer = { ignoreCase: flags.indexOf('i') >= 0, multiline: flags.indexOf('m') >= 0, dotAll: flags.indexOf('s') >= 0, unicode: /[uv]/.test(flags) };
+        program.rer = { ignoreCase: flags.indexOf('i') >= 0, multiline: flags.indexOf('m') >= 0, dotAll: flags.indexOf('s') >= 0, unicode: nativeTest.call(/[uv]/, flags) };
 
         if(!program.native)
             regexMatcher(program);
@@ -25888,7 +25909,7 @@
             , program   = state.program
             , global    = flags.indexOf('g') >= 0
             , sticky    = flags.indexOf('y') >= 0
-            , unicode   = /[uv]/.test(flags)
+            , unicode   = nativeTest.call(/[uv]/, flags)
             , lastIndex = global || sticky ? toLength(layerGet(regex, 'lastIndex')) : 0
             , result, match, groups, indices, value;
 
@@ -25973,11 +25994,6 @@
      * is put back where the spec leaves it (regex-empty-lastIndex), and whose
      * result gets the `groups` the spec gives every match.
      */
-    var nativeExec    = NativeRegExp.prototype.exec
-        , nativeReplace = StringProto.replace
-        , nativeMatch   = StringProto.match
-        , nativeSearch  = StringProto.search;
-
     function regexpExec(text /*:any*/) /*:?Array*/ {
         var state = regexState(this)
             , string, match;
@@ -26100,7 +26116,7 @@
                 out += text.slice(tail);
                 index += 2;
             } else if(char >= '0' && char <= '9') {
-                digits = /^\d\d?/.exec(template.slice(index + 1))[0];
+                digits = nativeExec.call(/^\d\d?/, template.slice(index + 1))[0];
                 number = +digits;
 
                 if(digits.length === 2 && number > captures.length) {
@@ -26242,7 +26258,7 @@
         if(flags.indexOf('g') < 0)
             return regExpExec(this, string);
 
-        unicode = /[uv]/.test(flags);
+        unicode = nativeTest.call(/[uv]/, flags);
         this.lastIndex = 0;
         out = [];
 
@@ -26284,7 +26300,7 @@
 
         flags   = runtime.toString(layerGet(this, 'flags'));
         global  = flags.indexOf('g') >= 0;
-        unicode = /[uv]/.test(flags);
+        unicode = nativeTest.call(/[uv]/, flags);
 
         if(global)
             this.lastIndex = 0;
@@ -26373,7 +26389,7 @@
             return synced(nativeRegExpSplit(string, this, max));
 
         flags    = runtime.toString(layerGet(this, 'flags'));
-        unicode  = /[uv]/.test(flags);
+        unicode  = nativeTest.call(/[uv]/, flags);
         splitter = new RegExpFunction(this, flags.indexOf('y') >= 0 ? flags : flags + 'y');
         size     = string.length;
 
@@ -26443,7 +26459,7 @@
         matcher = new RegExpFunction(this, flags);
         matcher.lastIndex = toLength(layerGet(this, 'lastIndex'));
         global  = flags.indexOf('g') >= 0;
-        unicode = /[uv]/.test(flags);
+        unicode = nativeTest.call(/[uv]/, flags);
 
         return new RegExpStringIterator(function() /*:object*/ {
             var match;
@@ -27070,36 +27086,46 @@
         return internalize(root, '', reviver);
     });
 
+    // JSON_SHORT_ESCAPES are QuoteJSONString's one-character escapes, by code
+    // unit. JSON_QUOTED finds a character that needs an escape, or a surrogate;
+    // JSON_QUOTED_ALL matches each of them, a surrogate pair as one.
+    var SURROGATES           = fromCharCode(0xD800 /* first lead surrogate */) + '-' + fromCharCode(0xDFFF /* last trail surrogate */)
+        , SURROGATE_PAIR     = '[' + fromCharCode(0xD800) + '-' + fromCharCode(0xDBFF) + '][' + fromCharCode(0xDC00) + '-' + fromCharCode(0xDFFF) + ']'
+        , JSON_SHORT_ESCAPES = { 8: '\\b', 9: '\\t', 10: '\\n', 12: '\\f', 13: '\\r', 34: '\\"', 92: '\\\\' }
+        , JSON_QUOTED        = new NativeRegExp('["\\\\\\x00-\\x1F' + SURROGATES + ']')
+        , JSON_QUOTED_ALL    = new NativeRegExp('["\\\\\\x00-\\x1F]|' + SURROGATE_PAIR + '|[' + SURROGATES + ']', 'g');
+
     /**
      * QuoteJSONString (§25.5.2.3): the short escapes, \u00XX for other control
-     * characters, and \uXXXX for a lone surrogate (well-formed stringify).
+     * characters, and \uXXXX for a lone surrogate (well-formed stringify). A
+     * string that needs none is quoted whole.
      *
      * @param {string} text
      * @returns {string}
      */
     function quoteJSON(text /*:string*/) /*:string*/ {
-        var out    = '"'
-            , simple = { 8: '\\b', 9: '\\t', 10: '\\n', 12: '\\f', 13: '\\r', 34: '\\"', 92: '\\\\' }
-            , code, next;
+        if(!nativeTest.call(JSON_QUOTED, text))
+            return '"' + text + '"';
 
-        for(var index = 0; index < text.length; ++index) {
-            code = text.charCodeAt(index);
+        return '"' + nativeReplace.call(text, JSON_QUOTED_ALL, quoteJSONCharacter) + '"';
+    }
 
-            if(own(simple, code)) {
-                out += simple[code];
-            } else if(code < 0x20 /* <SP> */) {
-                out += '\\u' + ('0000' + code.toString(16)).slice(-4);
-            } else if(code >= 0xD800 && code <= 0xDBFF /* lead surrogates */ && (next = text.charCodeAt(index + 1)) >= 0xDC00 && next <= 0xDFFF /* trail surrogates */) {
-                out += text.charAt(index) + text.charAt(index + 1);
-                ++index;
-            } else if(code >= 0xD800 && code <= 0xDFFF /* surrogates */) {
-                out += '\\u' + code.toString(16);
-            } else {
-                out += text.charAt(index);
-            }
-        }
+    /**
+     * One match of JSON_QUOTED_ALL, escaped; a surrogate pair stays as it is.
+     *
+     * @param {string} found
+     * @returns {string}
+     */
+    function quoteJSONCharacter(found /*:string*/) /*:string*/ {
+        var code = found.charCodeAt(0);
 
-        return out + '"';
+        if(found.length === 2)
+            return found;
+
+        if(own(JSON_SHORT_ESCAPES, code))
+            return JSON_SHORT_ESCAPES[code];
+
+        return '\\u' + ('0000' + code.toString(16)).slice(-4);
     }
 
     /**
@@ -27115,30 +27141,36 @@
      */
     function serializeJSON(state /*:object*/, key /*:string*/, holder /*:object*/) /*:any*/ {
         var value = layerGet(holder, key)
-            , type, toJSON, tag;
+            , type  = typeof value
+            , toJSON, tag;
 
-        if(isObject(value) || value instanceof BigIntValue) {
-            toJSON = layerGet(value, 'toJSON');
+        // Only an object or a BigInt has a toJSON to call, and only an object
+        // is unwrapped: a primitive that no replacer sees goes straight to its
+        // text.
+        if(type === 'object' || type === 'function' || state.replacer != null) {
+            if(isObject(value) || value instanceof BigIntValue) {
+                toJSON = layerGet(value, 'toJSON');
 
-            if(typeof toJSON === 'function')
-                value = toJSON.call(value, key);
+                if(typeof toJSON === 'function')
+                    value = toJSON.call(value, key);
+            }
+
+            if(state.replacer != null)
+                value = state.replacer.call(holder, key, value);
+
+            if(isObject(value)) {
+                tag = objectToString.call(value);
+
+                if(tag === '[object Number]')
+                    value = toNumber(value);
+                else if(tag === '[object String]')
+                    value = runtime.toString(value);
+                else if(tag === '[object Boolean]')
+                    value = value.valueOf();
+            }
+
+            type = runtime.typeOf(value);
         }
-
-        if(state.replacer != null)
-            value = state.replacer.call(holder, key, value);
-
-        if(isObject(value)) {
-            tag = objectToString.call(value);
-
-            if(tag === '[object Number]')
-                value = toNumber(value);
-            else if(tag === '[object String]')
-                value = runtime.toString(value);
-            else if(tag === '[object Boolean]')
-                value = value.valueOf();
-        }
-
-        type = runtime.typeOf(value);
 
         if(value === null)
             return 'null';
@@ -27719,7 +27751,7 @@
      * @returns {number}
      */
     function parseDate(text /*:string*/) /*:number*/ {
-        var match = ISO_DATE.exec(text)
+        var match = nativeExec.call(ISO_DATE, text)
             , date, year, month, day, hour, minute, second, ms, offset, time;
 
         if(match === null)
@@ -30692,7 +30724,7 @@
             throw new RangeError("The normalization form should be one of NFC, NFD, NFKC, NFKD.");
 
         // Nothing below U+00A0 decomposes or combines.
-        if(NORMALIZED_LATIN.test(text))
+        if(nativeTest.call(NORMALIZED_LATIN, text))
             return text;
 
         tables = normalizationTables();
@@ -34823,7 +34855,7 @@
         while(read < text.length && bytes.length < maxLength) {
             pair = text.slice(read, read + 2);
 
-            if(!/^[0-9A-Fa-f]{2}$/.test(pair))
+            if(!nativeTest.call(/^[0-9A-Fa-f]{2}$/, pair))
                 return { read: read, bytes: bytes, error: new SyntaxError("Invalid hex string") };
 
             read += 2;
@@ -35112,7 +35144,7 @@
      * @returns {boolean}
      */
     function isPrecompiled(source /*:string*/) /*:boolean*/ {
-        var match = HEADER.exec(source);
+        var match = nativeExec.call(HEADER, source);
 
         return match != null && hashText(source.slice(match[0].length)) === match[1];
     }
