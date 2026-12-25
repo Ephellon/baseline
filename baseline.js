@@ -15997,7 +15997,7 @@
 
         if(frame.state === 0) {
             frame.state   = 1;
-            frame.record  = runtime.iterator(frame.value);
+            frame.record  = getIterator(frame.value, false);
             frame.index   = 0;
             frame.handler = arrayPatternAbrupt;
         }
@@ -16913,7 +16913,7 @@
                 frame.record  = runtime.asyncIterator(value);
                 frame.handler = forAwaitAbrupt;
             } else {
-                frame.record  = runtime.iterator(value);
+                frame.record  = getIterator(value, false);
                 frame.handler = forOfAbrupt;
             }
         }
@@ -18956,7 +18956,7 @@
             , record, received, inner, method, value;
 
         if(frame.state === 1) {
-            frame.record   = isAsync ? runtime.asyncIterator(machine.value) : runtime.iterator(machine.value);
+            frame.record   = isAsync ? runtime.asyncIterator(machine.value) : getIterator(machine.value, false);
             frame.received = new Completion('normal', void null, null);
             frame.state    = 10;
         }
@@ -22385,8 +22385,11 @@
      * Wraps an iterator for compiled code: step() advances and reports whether a
      * value came (in .value); close() and abort() are IteratorClose for normal and
      * throw completions. A record that finished or threw is never closed again.
+     * `list` is the ListState of a built-in array iterator whose next is the
+     * built-in one, which step() advances itself (getIterator); such a record
+     * may have no iterator object until object() makes one.
      *
-     * @param {object} iterator
+     * @param {?object} iterator
      * @param {*} next
      */
     function IteratorRecord(iterator /*:object*/, next /*:any*/) {
@@ -22394,6 +22397,7 @@
         this.next     = next;
         this.done     = false;
         this.value    = void null;
+        this.list     = null;
     }
 
     IteratorRecord.prototype.step = function() /*:boolean*/ {
@@ -22401,6 +22405,24 @@
 
         if(this.done)
             return false;
+
+        if(this.list != null) {
+            try {
+                if(listAdvance(this.list)) {
+                    this.value = this.list.value;
+
+                    return true;
+                }
+            } catch(error) {
+                this.done = true;
+
+                throw error;
+            }
+
+            this.done = true;
+
+            return false;
+        }
 
         try {
             result = this.next.call(this.iterator);
@@ -22433,6 +22455,26 @@
         return out;
     };
 
+    /**
+     * IteratorRecord.prototype.object / closes
+     * The iterator object, made for a record that has none, over the same
+     * ListState; and whether closing could find a return method. A record
+     * without its object would find what a fresh array iterator finds: nothing
+     * of its own, then %ArrayIteratorPrototype% and what it inherits.
+     *
+     * @returns {object}
+     */
+    IteratorRecord.prototype.object = function() /*:object*/ {
+        if(this.iterator == null)
+            this.iterator = listIteratorOf(this.list);
+
+        return this.iterator;
+    };
+
+    IteratorRecord.prototype.closes = function() /*:boolean*/ {
+        return this.iterator != null || ArrayIterator.prototype['return'] !== void null || ArrayIterator.prototype[PROXY_KEY] !== void null;
+    };
+
     IteratorRecord.prototype.close = function() /*:void*/ {
         var closer, result;
 
@@ -22440,7 +22482,11 @@
             return;
 
         this.done = true;
-        closer = layerGet(this.iterator, 'return');
+
+        if(!this.closes())
+            return;
+
+        closer = layerGet(this.object(), 'return');
 
         if(closer == null)
             return;
@@ -22454,13 +22500,16 @@
     IteratorRecord.prototype.abort = function() /*:void*/ {
         var closer;
 
-        if(this.done)
+        if(this.done || !this.closes()) {
+            this.done = true;
+
             return;
+        }
 
         this.done = true;
 
         try {
-            closer = layerGet(this.iterator, 'return');
+            closer = layerGet(this.object(), 'return');
 
             if(closer != null)
                 closer.call(this.iterator);
@@ -22471,25 +22520,51 @@
     };
 
     /**
-     * GetIterator(value, sync) (§7.4.4).
+     * getIterator / runtime.iterator
+     * GetIterator(value, sync) (§7.4.4). runtime.iterator may give a record
+     * without its iterator object (`lazy`), which step(), rest(), close() and
+     * abort() need no object for; a caller that reads the record's `iterator`
+     * or `next` calls getIterator for a record that has both.
      *
      * @param {*} value
+     * @param {boolean} lazy
      * @returns {IteratorRecord}
      */
-    runtime.iterator = function(value /*:any*/) /*:IteratorRecord*/ {
-        var method, iterator;
+    function getIterator(value /*:any*/, lazy /*:boolean*/) /*:IteratorRecord*/ {
+        var method, iterator, record;
 
         method = value == null ? null : layerGet(value, SymbolIterator.key);
 
         if(typeof method !== 'function')
             throw new TypeError((value === null ? "null" : typeof value) + " is not iterable");
 
+        // Array.prototype.values makes an iterator over indexable(value) that
+        // no code can reach yet, whose next, read now, would be the built-in
+        // one: the record starts with its ListState alone.
+        if(lazy && method === arrayValues && ArrayIterator.prototype.next === ARRAY_NEXT) {
+            record = new IteratorRecord(null, ARRAY_NEXT);
+            record.list = new ListState(indexable(value, "Array.prototype.values"), 'values');
+
+            return record;
+        }
+
         iterator = method.call(value);
 
         if(!(iterator instanceof Object))
             throw new TypeError("Result of the Symbol.iterator method is not an object");
 
-        return new IteratorRecord(iterator, layerGet(iterator, 'next'));
+        record = new IteratorRecord(iterator, layerGet(iterator, 'next'));
+
+        // The built-in next of an array iterator would call its step function,
+        // which only advances its ListState and wraps the value.
+        if(record.next === ARRAY_NEXT && iterator instanceof ArrayIterator && own(iterator, ITERATOR_STATE) && iterator[ITERATOR_STATE].list != null)
+            record.list = iterator[ITERATOR_STATE].list;
+
+        return record;
+    }
+
+    runtime.iterator = function(value /*:any*/) /*:IteratorRecord*/ {
+        return getIterator(value, true);
     };
 
     /**
@@ -22780,7 +22855,8 @@
     var ArrayIterator    = iteratorKind('Array Iterator')
         , StringIterator = iteratorKind('String Iterator')
         , MapIterator    = iteratorKind('Map Iterator')
-        , SetIterator    = iteratorKind('Set Iterator');
+        , SetIterator    = iteratorKind('Set Iterator')
+        , ARRAY_NEXT     = ArrayIterator.prototype.next;
 
     /**
      * ToObject for the array methods, except that a String object reads as its
@@ -22799,26 +22875,67 @@
 
     /**
      * CreateArrayIterator (§23.1.5.1): the keys, values or entries of an
-     * array-like, reading its length again at every step.
+     * array-like, reading its length again at every step. The iterator's step
+     * function carries its ListState as `.list`, so an IteratorRecord whose
+     * next is the built-in one advances the same state without the call and
+     * the result object (runtime.iterator).
      *
      * @param {*} target
      * @param {string} kind
      * @returns {object}
      */
     function listIterator(target /*:any*/, kind /*:string*/) /*:object*/ {
-        var index = 0;
+        return listIteratorOf(new ListState(target, kind));
+    }
 
-        return new ArrayIterator(function() /*:object*/ {
-            if(target == null || index >= lengthOf(target)) {
-                target = null;
+    function listIteratorOf(state /*:ListState*/) /*:object*/ {
+        var step = function() /*:object*/ {
+            return listAdvance(state) ? { value: state.value, done: false } : { value: void null, done: true };
+        };
 
-                return { value: void null, done: true };
-            }
+        step.list = state;
 
-            var position = index++;
+        return new ArrayIterator(step);
+    }
 
-            return { value: kind === 'keys' ? position : kind === 'values' ? elementAt(target, position) : [position, elementAt(target, position)], done: false };
-        });
+    /**
+     * ListState / listAdvance
+     * Where an array iterator stands. listAdvance moves it one step, leaving
+     * the step's value in `value`, or reports that it has finished; once
+     * finished it lets go of its target. `array` marks a JScript Array, whose
+     * length is a plain number and whose elements read as layerGet reads them.
+     *
+     * @param {*} target
+     * @param {string} kind
+     */
+    function ListState(target /*:any*/, kind /*:string*/) {
+        this.target = target;
+        this.kind   = kind;
+        this.index  = 0;
+        this.value  = void null;
+        this.array  = target instanceof Object && isArray(target);
+    }
+
+    function listAdvance(state /*:ListState*/) /*:boolean*/ {
+        var target = state.target
+            , position, value;
+
+        if(target == null || state.index >= (state.array ? target.length : lengthOf(target))) {
+            state.target = null;
+
+            return false;
+        }
+
+        position = state.index++;
+
+        if(state.kind !== 'values')
+            state.value = state.kind === 'keys' ? position : [position, elementAt(target, position)];
+        else if(state.array && (value = target[position]) !== void null)
+            state.value = value instanceof Accessor ? value.read(target) : value === symbolKey ? symbolToString : value;
+        else
+            state.value = elementAt(target, position);
+
+        return true;
     }
 
     function arrayValues() /*:object*/ {
@@ -29817,7 +29934,7 @@
 
             // A compiled yield* hands the generator to the inner iterator.
             while(outcome.kind === 'delegate') {
-                var record = runtime.iterator(outcome.value);
+                var record = getIterator(outcome.value, false);
 
                 state.delegate = { iterator: record.iterator, next: record.next };
                 result = record.next.call(record.iterator, void null);
@@ -30324,7 +30441,7 @@
             return { iterator: iterator, next: layerGet(iterator, 'next'), done: false };
         }
 
-        record = runtime.iterator(value);
+        record = getIterator(value, false);
 
         var wrapper = {
             next: function(argument) {
