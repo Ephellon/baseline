@@ -27383,13 +27383,24 @@
     install(NumberFunction, 'parseFloat', parseFloat);
 
     // Repair: parseInt reads "08" as 8 (parseInt-leading-zero, §19.2.5).
+    // The white space and the "0x" are found with JScript's own replace and
+    // character tests: the runtime's replace and test would each cost a match
+    // and a copy of the legacy statics (syncLegacyStatics), thirty times the
+    // rest of the call, and would show parseInt's match in RegExp.$1.
     var nativeParseInt = parseInt;
 
     install(global, 'parseInt', function(text /*:any*/, radix /*:any*/) /*:number*/ {
-        var value = runtime.toString(text).replace(LEADING, '');
+        var value = runtime.toString(text)
+            , code  = value.charCodeAt(0)
+            , sign;
 
-        if(radix === void null || +radix === 0)
-            radix = /^[+-]?0[xX]/.test(value) ? 16 : 10;
+        if(!(code >= 48 /* '0' */ && code <= 57 /* '9' */))
+            value = nativeReplace.call(value, LEADING, '');
+
+        if(radix === void null || +radix === 0) {
+            sign  = value.charAt(0) === '+' || value.charAt(0) === '-' ? 1 : 0;
+            radix = value.charAt(sign) === '0' && (value.charAt(sign + 1) === 'x' || value.charAt(sign + 1) === 'X') ? 16 : 10;
+        }
 
         return nativeParseInt(value, radix);
     });
