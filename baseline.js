@@ -28239,44 +28239,68 @@
 
     /**
      * Runs promise jobs until none remain; an error from a job is reported and
-     * does not stop the others (HTML: report the exception).
+     * does not stop the others (HTML: report the exception). Then each promise
+     * rejected meanwhile that still has no handler is reported.
      */
     function runJobs() /*:void*/ {
         while(jobs.length) {
             try {
                 jobs.shift()();
             } catch(error) {
-                reportError(error);
+                reportError(error, false);
             }
         }
+
+        reportRejections();
     }
 
-    var uncaughtCount = 0;
+    var uncaughtCount = 0
+        , rejections  = [];
 
     /**
-     * An uncaught error from a job or a timer, written to the standard error
-     * stream and counted (runtime.uncaughtErrors).
+     * An uncaught error from a job or a timer, or the reason of a rejection
+     * nothing handled, written to the standard error stream and counted
+     * (runtime.uncaughtErrors).
      *
      * @param {*} error
+     * @param {boolean} inPromise - a rejection's reason, printed as browsers print one
      */
-    function reportError(error /*:any*/) /*:void*/ {
+    function reportError(error /*:any*/, inPromise /*:boolean*/) /*:void*/ {
         ++uncaughtCount;
 
         if(typeof WScript !== 'undefined' && WScript.StdErr != null)
-            WScript.StdErr.WriteLine("Uncaught " + (error != null && error.name != null ? error.name + ": " + error.message : NativeString(error)));
+            WScript.StdErr.WriteLine("Uncaught " + (inPromise ? "(in promise) " : "") + (error != null && error.name != null ? error.name + ": " + error.message : NativeString(error)));
+    }
+
+    /**
+     * HostPromiseRejectionTracker (§27.2.1.9), as HTML and Node implement it:
+     * rejectPromise lists a promise that has no handler yet, and once the jobs
+     * have run, each listed promise that still has none is reported. A handler
+     * added later, from a timer, comes too late to undo the report.
+     */
+    function reportRejections() /*:void*/ {
+        var rejected = rejections;
+
+        rejections = [];
+
+        for(var index = 0; index < rejected.length; ++index)
+            if(!rejected[index]['\x01bl\x01handled'])
+                reportError(rejected[index]['\x01bl\x01result'], true);
     }
 
     /**
      * Tells how many errors nothing caught have been reported so far:
-     * errors thrown by a promise callback or a timer, which `baseline.drain()`
-     * reports and then carries on past. A script that runs modern code checks it
-     * after draining, to tell whether the run went wrong.
+     * errors thrown by a promise callback or a timer, and promises rejected with
+     * no `catch` or `then` to handle them, which `baseline.drain()` reports and
+     * then carries on past. A script that runs modern code checks it after
+     * draining, to tell whether the run went wrong.
      *
      * For experienced developers:
      * reporting the exception, as HTML calls it, prints `Uncaught NAME: MESSAGE` to the
-     * standard error stream, and counts. An error thrown by the program's own top
-     * level is the caller's to catch, and an unhandled rejection is not counted:
-     * the runtime does not track whether a rejected promise has handlers.
+     * standard error stream, and counts. A rejection is reported once the promise jobs
+     * after a script or a timer have run, if the promise still has no handler then,
+     * as `Uncaught (in promise) NAME: MESSAGE`. An error thrown by the program's own
+     * top level is the caller's to catch.
      *
      * @returns {number} the count, from 0
      */
@@ -28352,7 +28376,7 @@
         try {
             timer.callback.apply(global, timer.args);
         } catch(error) {
-            reportError(error);
+            reportError(error, false);
         }
 
         runJobs();
@@ -28367,7 +28391,8 @@
      * For experienced developers:
      * a synchronous await, for hosts that need one (WSH scripts, a script loader's
      * await()). Not a spec'd function. A promise nothing can settle any more (no
-     * jobs, no timers) is a TypeError rather than a hang.
+     * jobs, no timers) is a TypeError rather than a hang. As with await, the
+     * promise counts as handled, so its rejection is thrown and not also reported.
      *
      * @param {*} value - a promise, another thenable, or any value
      * @returns {*} what it settles with
@@ -28376,6 +28401,7 @@
     runtime.wait = function(value /*:any*/) /*:any*/ {
         var promise = promiseResolve(value);
 
+        promise['\x01bl\x01handled'] = true;
         runJobs();
 
         while(promise['\x01bl\x01state'] === 'pending')
@@ -28482,6 +28508,7 @@
         this['\x01bl\x01state']     = 'pending';
         this['\x01bl\x01result']    = void null;
         this['\x01bl\x01reactions'] = [];
+        this['\x01bl\x01handled']   = false;
         hide(this, '\x01bl\x01state');
         resolving = createResolvingFunctions(this);
 
@@ -28581,6 +28608,10 @@
 
     function rejectPromise(promise /*:object*/, reason /*:any*/) /*:void*/ {
         settle(promise, 'rejected', reason);
+
+        // HostPromiseRejectionTracker(promise, "reject"): reportRejections.
+        if(!promise['\x01bl\x01handled'])
+            rejections.push(promise);
     }
 
     function settle(promise /*:object*/, state /*:string*/, value /*:any*/) /*:void*/ {
@@ -28629,7 +28660,8 @@
     }
 
     /**
-     * PerformPromiseThen (§27.2.5.4.1).
+     * PerformPromiseThen (§27.2.5.4.1). It marks the promise as handled, so a
+     * rejection still listed for reportRejections is not reported.
      *
      * @param {object} promise
      * @param {*} onFulfilled
@@ -28644,6 +28676,8 @@
             promise['\x01bl\x01reactions'].push(reaction);
         else
             queueReaction(reaction, state, promise['\x01bl\x01result']);
+
+        promise['\x01bl\x01handled'] = true;
     }
 
     /**

@@ -2,8 +2,9 @@
 // Checks what only a WSH host can show: assignment through a COM object's
 // parameterized property (R-ASSIGN-2), typeof of COM members (D28), a COM
 // object called as a function, optional calls of COM methods (R-OPT-1), String
-// objects as native code and JScript's own boxing see them (D29), and how a
-// compiled program leaves the event loop to the code that runs it (R7, R11).
+// objects as native code and JScript's own boxing see them (D29), how a
+// compiled program leaves the event loop to the code that runs it (R7, R11),
+// and the rejection tracker's count, which no program can read.
 // Each snippet runs compiled and under baseline.eval and must give the stated
 // result; Node cannot be the reference, since it has no COM objects, does not
 // box a strict function's `this`, and runs no compiled footers.
@@ -101,6 +102,13 @@ var checks = [
     // baseline.promiseState, which no program can compute and Node has no
     // counterpart for in the language.
     , ['baseline.promiseState', "let late; const pending = new Promise((resolve) => { late = resolve; }); const before = baseline.promiseState(pending).state; late(5); baseline.drain(); const rejected = Promise.reject(new Error('no')); rejected.catch(() => {}); baseline.drain(); [before, baseline.promiseState(pending).state, baseline.promiseState(pending).value, baseline.promiseState(rejected).state, baseline.promiseState(rejected).value.message, 'value' in baseline.promiseState(new Promise(() => {})), baseline.promiseState(5), baseline.promiseState({ then() {} })].join()", 'pending,fulfilled,5,rejected,no,false,,']
+
+    // The rejection tracker (§27.2.1.9), counted by baseline.uncaughtErrors:
+    // rejections that something handles, the runtime's own included (await,
+    // for await, the combinators, baseline.wait); two that nothing handles; and
+    // one whose handler comes from a later timer. The last three print a line
+    // each on the standard error stream.
+    , ['rejections nothing handled are counted', "const count = () => baseline.uncaughtErrors(); let start = count(); Promise.reject(1).catch(() => {}); (async () => { try { await Promise.reject(2); } catch(e) {} })(); Promise.all([Promise.reject(3)]).catch(() => {}); Promise.allSettled([Promise.reject(4)]); (async () => { try { for await (const x of [Promise.reject(5)]); } catch(e) {} })(); try { baseline.wait(Promise.reject(6)); } catch(e) {} baseline.drain(); const handled = count() - start; start = count(); Promise.reject(new Error('expected by host-check')); Promise.reject(new Error('expected by host-check, after finally')).finally(() => {}); baseline.drain(); const lost = count() - start; start = count(); const later = Promise.reject(new Error('expected by host-check, handled too late')); setTimeout(() => later.catch(() => {}), 0); baseline.drain(); [handled, lost, count() - start].join()", '0,2,1']
 ];
 
 var failures = 0;

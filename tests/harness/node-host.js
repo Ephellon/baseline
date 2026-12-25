@@ -42,7 +42,9 @@ context.setInterval    = setInterval;
 context.clearInterval  = clearInterval;
 context.queueMicrotask = queueMicrotask;
 
-// Unhandled rejections are not observable in WSH either; ignore them here.
+// Node would end the run at a rejection nothing handled. The runtime prints one
+// on the standard error stream instead, which the compared output includes, so
+// a fixture that left one would not match; none does. Ignore them here.
 process.on('unhandledRejection', () => { /* INTENTIONALLY LEFT BLANK */ });
 process.on('uncaughtException', (error) => {
     failed = true;

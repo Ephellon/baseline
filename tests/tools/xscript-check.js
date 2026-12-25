@@ -2,7 +2,8 @@
 // Runs xscript.bat as a person would, from another folder, and checks what it
 // prints and its exit code: a script with arguments, cscript's own //T switch,
 // compiling a folder with //C, running the compiled copy, the usage text, and
-// run.js's report and exit code 1 for an error nothing caught.
+// run.js's report and exit code 1 for an error nothing caught, or a rejection
+// nothing handled.
 //
 // Usage: node tests/tools/xscript-check.js
 
@@ -23,6 +24,10 @@ fs.writeFileSync(path.join(app, 'main.js'), "const name = WScript.Arguments.leng
 fs.writeFileSync(path.join(folder, 'throws.js'), "throw new TypeError('on purpose');\n");
 fs.writeFileSync(path.join(folder, 'timer.js'), "setTimeout(() => { throw new RangeError('later'); }, 0);\n");
 fs.writeFileSync(path.join(folder, 'main.js'), "async function main() { await null; throw new Error('main failed'); }\nmain();\n");
+fs.writeFileSync(path.join(folder, 'lost.js'), "const lost = Promise.reject(new TypeError('lost'));\n");
+fs.writeFileSync(path.join(folder, 'handled.js'), "Promise.reject(new Error('x')).catch(() => WScript.Echo('handled'));\n");
+fs.writeFileSync(path.join(folder, 'late.js'), "const p = Promise.reject(new Error('late'));\nsetTimeout(() => p.catch(() => WScript.Echo('too late')), 0);\n");
+fs.writeFileSync(path.join(folder, 'awaits.js'), "await null;\nthrow new Error('after await');\n");
 
 /*
  * check
@@ -50,7 +55,11 @@ check('prints its usage', [], "cscript's own switches, such as //T:30 or //X, wo
 check('needs a target after //C', ['//C'], "cscript's own switches, such as //T:30 or //X, work too.", 1);
 check('reports a thrown error, exit 1', ['throws.js'], 'Uncaught TypeError: on purpose', 1);
 check("reports a timer's error, exit 1", ['timer.js'], 'Uncaught RangeError: later', 1);
-check('reports a failed async main(), exit 1', ['main.js'], 'Uncaught Error: main failed', 1);
+check('reports a failed async main(), exit 1', ['main.js'], 'Uncaught (in promise) Error: main failed', 1);
+check('reports a rejection nothing handled, exit 1', ['lost.js'], 'Uncaught (in promise) TypeError: lost', 1);
+check('keeps quiet about a handled rejection', ['handled.js'], 'handled');
+check('reports a rejection handled only by a later timer, exit 1', ['late.js'], 'Uncaught (in promise) Error: late', 1);
+check('reports a top-level await that threw, exit 1', ['awaits.js'], 'Uncaught (in promise) Error: after await', 1);
 
 fs.rmSync(folder, { recursive: true, force: true });
 console.log(failures ? `${failures} failed` : 'all passed');

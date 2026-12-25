@@ -16,11 +16,10 @@
  * and runs natively through `baseline.importModule`.
  * Any other file runs through `baseline.eval` with its own path,
  * which its relative imports and `import.meta.url` resolve against.
- * The errors counted are the file's own, those from its promise callbacks and timers
- * (`baseline.uncaughtErrors`), and a rejected promise as its last value,
+ * The errors counted are the file's own, and those the runtime reports
+ * (`baseline.uncaughtErrors`): errors from promise callbacks and timers,
+ * and rejections nothing handled,
  * such as an `async main()` that failed or a top-level `await` that threw.
- * Another rejection that nothing handles is not seen:
- * the runtime does not track handlers.
  */
 
 var fileSystem = new ActiveXObject("Scripting.FileSystemObject")
@@ -48,9 +47,7 @@ if(/\bconsole\b/.test(runSource) && !/console\.esx\.js/.test(runSource) && fileS
         baseline.eval("import './console.esx.js';", { use: ['module'], path: consoles + "\\run.js" });
 }
 
-var runResult
-    , runState
-    , runFailed = false;
+var runFailed = false;
 
 /**
  * Prints an error nothing caught, as the runtime prints one from a timer,
@@ -76,20 +73,14 @@ function reportUncaught(error /*:any*/) /*:void*/ {
 // Then the timers and promise callbacks the file left waiting run.
 try {
     if(/^\/\* @baseline [0-9a-f]{16} /.test(runSource))
-        runResult = baseline.importModule(runFile);
+        baseline.importModule(runFile);
     else
-        runResult = baseline.eval(runSource, { use: ['module'], path: runFile });
+        baseline.eval(runSource, { use: ['module'], path: runFile });
 
     baseline.drain();
 } catch(runError) {
     reportUncaught(runError);
 }
-
-// A last value that is a promise, and ended rejected, was never handled.
-runState = baseline.promiseState(runResult);
-
-if(runState != null && runState.state === 'rejected')
-    reportUncaught(runState.value);
 
 // cscript itself exits with 0 even after an error.
 if(runFailed || baseline.uncaughtErrors() > 0)
