@@ -224,16 +224,16 @@
      */
     function isIdentifierStart(cp /*:number*/) /*:boolean*/ {
         if(cp < 128)
-            return (cp >= 97 && cp <= 122) || (cp >= 65 && cp <= 90) || cp === 36 || cp === 95;
+            return (cp >= 97 /* 'a' */ && cp <= 122 /* 'z' */) || (cp >= 65 /* 'A' */ && cp <= 90 /* 'Z' */) || cp === 36 /* '$' */ || cp === 95 /* '_' */;
 
         return inRanges(ID_START, cp);
     }
 
     function isIdentifierPart(cp /*:number*/) /*:boolean*/ {
         if(cp < 128)
-            return (cp >= 97 && cp <= 122) || (cp >= 65 && cp <= 90) || (cp >= 48 && cp <= 57) || cp === 36 || cp === 95;
+            return (cp >= 97 /* 'a' */ && cp <= 122 /* 'z' */) || (cp >= 65 /* 'A' */ && cp <= 90 /* 'Z' */) || (cp >= 48 /* '0' */ && cp <= 57 /* '9' */) || cp === 36 /* '$' */ || cp === 95 /* '_' */;
 
-        return cp === 0x200C || cp === 0x200D || inRanges(ID_CONTINUE, cp);
+        return cp === 0x200C /* <ZWNJ> */ || cp === 0x200D /* <ZWJ> */ || inRanges(ID_CONTINUE, cp);
     }
 
     /*
@@ -241,7 +241,7 @@
      * ECMA-262 §12.3 LineTerminator: LF, CR, LS, PS.
      */
     function isLineBreak(code /*:number*/) /*:boolean*/ {
-        return code === 10 || code === 13 || code === 0x2028 || code === 0x2029;
+        return code === 10 /* <LF> */ || code === 13 /* <CR> */ || code === 0x2028 /* <LS> */ || code === 0x2029 /* <PS> */;
     }
 
     /*
@@ -250,16 +250,16 @@
      */
     function isWhiteSpace(code /*:number*/) /*:boolean*/ {
         if(code < 128)
-            return code === 32 || code === 9 || code === 11 || code === 12;
+            return code === 32 /* <SP> */ || code === 9 /* <TAB> */ || code === 11 /* <VT> */ || code === 12 /* <FF> */;
 
         return false
-            || code === 0xA0
-            || code === 0xFEFF
-            || code === 0x1680
-            || (code >= 0x2000 && code <= 0x200A)
-            || code === 0x202F
-            || code === 0x205F
-            || code === 0x3000;
+            || code === 0xA0 /* <NBSP> */
+            || code === 0xFEFF /* <ZWNBSP> */
+            || code === 0x1680 /* <OGHAM SPACE MARK> */
+            || (code >= 0x2000 /* <EN QUAD> */ && code <= 0x200A /* <HAIR SPACE> */)
+            || code === 0x202F /* <NARROW NO-BREAK SPACE> */
+            || code === 0x205F /* <MEDIUM MATHEMATICAL SPACE> */
+            || code === 0x3000 /* <IDEOGRAPHIC SPACE> */;
     }
 
     /*
@@ -267,14 +267,14 @@
      * The value of a digit character in base 36, or 99 for a non-digit.
      */
     function digitValue(code /*:number*/) /*:number*/ {
-        if(code >= 48 && code <= 57)
-            return code - 48;
+        if(code >= 48 /* '0' */ && code <= 57 /* '9' */)
+            return code - 48 /* '0' */;
 
-        if(code >= 97 && code <= 122)
-            return code - 87;
+        if(code >= 97 /* 'a' */ && code <= 122 /* 'z' */)
+            return code - 87 /* 'a' - 10 */;
 
-        if(code >= 65 && code <= 90)
-            return code - 55;
+        if(code >= 65 /* 'A' */ && code <= 90 /* 'Z' */)
+            return code - 55 /* 'A' - 10 */;
 
         return 99;
     }
@@ -287,10 +287,10 @@
         var high = text.charCodeAt(index)
             , low;
 
-        if(high >= 0xD800 && high <= 0xDBFF && index + 1 < text.length) {
+        if(high >= 0xD800 && high <= 0xDBFF /* lead surrogates */ && index + 1 < text.length) {
             low = text.charCodeAt(index + 1);
 
-            if(low >= 0xDC00 && low <= 0xDFFF)
+            if(low >= 0xDC00 && low <= 0xDFFF /* trail surrogates */)
                 return (high - 0xD800) * 0x400 + (low - 0xDC00) + 0x10000;
         }
 
@@ -425,7 +425,7 @@
         for(var index = 0; index < position && index < this.length; ++index) {
             var code = this.source.charCodeAt(index);
 
-            if(code === 13 && this.source.charCodeAt(index + 1) === 10)
+            if(code === 13 /* <CR> */ && this.source.charCodeAt(index + 1) === 10 /* <LF> */)
                 continue;
 
             if(isLineBreak(code)) {
@@ -484,7 +484,7 @@
             }
 
             if(isLineBreak(code)) {
-                if(code === 13 && source.charCodeAt(pos + 1) === 10)
+                if(code === 13 /* <CR> */ && source.charCodeAt(pos + 1) === 10 /* <LF> */)
                     ++pos;
 
                 ++pos;
@@ -500,14 +500,14 @@
             startLine   = cursor.line;
             startColumn = pos - cursor.lineStart + 1;
 
-            if(code === 47 && next === 47) {                       // '//'
+            if(code === 47 /* '/' */ && next === 47 /* '/' */) {
                 pos = this.skipLine(pos + 2);
                 this.record('line', source.slice(start + 2, pos), start, pos, startLine, startColumn);
 
                 continue trivia;
             }
 
-            if(code === 47 && next === 42) {                       // '/*'
+            if(code === 47 /* '/' */ && next === 42 /* '*' */) {
                 var close = source.indexOf('*/', pos + 2);
 
                 if(close < 0)
@@ -519,7 +519,7 @@
                     if(!isLineBreak(inner))
                         continue block;
 
-                    if(inner === 13 && source.charCodeAt(index + 1) === 10)
+                    if(inner === 13 /* <CR> */ && source.charCodeAt(index + 1) === 10 /* <LF> */)
                         ++index;
 
                     ++cursor.line;
@@ -533,7 +533,7 @@
                 continue trivia;
             }
 
-            if(!this.module && code === 60 && source.slice(pos, pos + 4) === '<!--') {
+            if(!this.module && code === 60 /* '<' */ && source.slice(pos, pos + 4) === '<!--') {
                 pos = this.skipLine(pos + 4);
                 this.record('html', source.slice(start + 4, pos), start, pos, startLine, startColumn);
 
@@ -541,7 +541,7 @@
             }
 
             // '-->' starts a comment only at the start of a line (§B.1.1 SingleLineHTMLCloseComment).
-            if(!this.module && code === 45 && cursor.nl && source.slice(pos, pos + 3) === '-->') {
+            if(!this.module && code === 45 /* '-' */ && cursor.nl && source.slice(pos, pos + 3) === '-->') {
                 pos = this.skipLine(pos + 3);
                 this.record('html', source.slice(start + 3, pos), start, pos, startLine, startColumn);
 
@@ -591,7 +591,7 @@
             , code, start;
 
         // A hashbang is only recognized as the very first characters (§12.5).
-        if(cursor.pos === 0 && source.charCodeAt(0) === 35 && source.charCodeAt(1) === 33) {
+        if(cursor.pos === 0 && source.charCodeAt(0) === 35 /* '#' */ && source.charCodeAt(1) === 33 /* '!' */) {
             cursor.pos = this.skipLine(2);
             this.record('hashbang', source.slice(2, cursor.pos), 0, cursor.pos, 1, 1);
         }
@@ -604,26 +604,26 @@
 
         code = source.charCodeAt(start);
 
-        if(code === 34 || code === 39)
+        if(code === 34 /* '"' */ || code === 39 /* "'" */)
             return this.readString(cursor, code);
 
-        if(code === 96)
+        if(code === 96 /* '`' */)
             return this.readTemplate(cursor, start + 1, start);
 
-        if((code >= 48 && code <= 57) || (code === 46 && digitValue(source.charCodeAt(start + 1)) < 10))
+        if((code >= 48 /* '0' */ && code <= 57 /* '9' */) || (code === 46 /* '.' */ && digitValue(source.charCodeAt(start + 1)) < 10))
             return this.readNumber(cursor);
 
-        if(code === 92 || isIdentifierStart(code < 0xD800 || code > 0xDBFF ? code : codePointAt(source, start)))
+        if(code === 92 /* '\' */ || isIdentifierStart(code < 0xD800 || code > 0xDBFF /* lead surrogates */ ? code : codePointAt(source, start)))
             return this.readName(cursor, 'name', start);
 
-        if(code === 35) {
-            if(start + 1 < this.length && (source.charCodeAt(start + 1) === 92 || isIdentifierStart(codePointAt(source, start + 1))))
+        if(code === 35 /* '#' */) {
+            if(start + 1 < this.length && (source.charCodeAt(start + 1) === 92 /* '\' */ || isIdentifierStart(codePointAt(source, start + 1))))
                 return this.readName(cursor, 'private', start + 1);
 
             this.fail("Unexpected character '#'", start);
         }
 
-        if(code === 47 && regexAllowed)
+        if(code === 47 /* '/' */ && regexAllowed)
             return this.readRegex(cursor);
 
         return this.readPunctuator(cursor);
@@ -663,13 +663,13 @@
             , cp     = 0
             , index;
 
-        if(source.charCodeAt(pos + 1) !== 117)                      // 'u'
+        if(source.charCodeAt(pos + 1) !== 117 /* 'u' */)
             return null;
 
-        if(source.charCodeAt(pos + 2) === 123) {                    // '{'
+        if(source.charCodeAt(pos + 2) === 123 /* '{' */) {
             index = pos + 3;
 
-            braced: while(index < this.length && source.charCodeAt(index) !== 125) {
+            braced: while(index < this.length && source.charCodeAt(index) !== 125 /* '}' */) {
                 var digit = digitValue(source.charCodeAt(index));
 
                 if(digit > 15)
@@ -719,7 +719,7 @@
             , cp, size, escape, token;
 
         name: while(pos < this.length) {
-            if(source.charCodeAt(pos) === 92) {
+            if(source.charCodeAt(pos) === 92 /* '\' */) {
                 escape = this.readEscapedCodePoint(pos);
 
                 if(escape == null || !(first ? isIdentifierStart(escape.cp) : isIdentifierPart(escape.cp)))
@@ -773,10 +773,10 @@
                 continue digits;
             }
 
-            if(code !== 95 || !separators)
+            if(code !== 95 /* '_' */ || !separators)
                 break digits;
 
-            if(radix === 36 && source.charCodeAt(pos + 1) === 110 && !(pos + 2 < this.length && isIdentifierPart(codePointAt(source, pos + 2))))
+            if(radix === 36 && source.charCodeAt(pos + 1) === 110 /* 'n' */ && !(pos + 2 < this.length && isIdentifierPart(codePointAt(source, pos + 2))))
                 break digits;
 
             if(pos === start || digitValue(source.charCodeAt(pos + 1)) >= radix)
@@ -805,8 +805,8 @@
             , pos    = start
             , integer, fraction = '', exponent = '', bigint = false, value, token, read, prefix;
 
-        if(code === 48 && (next === 120 || next === 88 || next === 111 || next === 79 || next === 98 || next === 66 || (next === 95 && this.radix36))) {
-            prefix = next === 95 ? '_' : source.charAt(start + 1).toLowerCase();
+        if(code === 48 /* '0' */ && (next === 120 /* 'x' */ || next === 88 /* 'X' */ || next === 111 /* 'o' */ || next === 79 /* 'O' */ || next === 98 /* 'b' */ || next === 66 /* 'B' */ || (next === 95 /* '_' */ && this.radix36))) {
+            prefix = next === 95 /* '_' */ ? '_' : source.charAt(start + 1).toLowerCase();
             radix  = { 'x': 16, 'o': 8, 'b': 2, '_': 36 }[prefix];
             form   = { 'x': 'hex', 'o': 'octal', 'b': 'binary', '_': 'radix36' }[prefix];
             read   = this.readDigits(start + 2, radix, true);
@@ -820,7 +820,7 @@
             // A radix fraction (GRAMMAR.md §5.3): in hex, only when the digits after
             // '.' are not followed by an identifier character, so 0xF.constructor stays
             // member access; in base 36, '.' always starts a fraction.
-            if(source.charCodeAt(pos) === 46 && this.radixFractions && digitValue(source.charCodeAt(pos + 1)) < radix) {
+            if(source.charCodeAt(pos) === 46 /* '.' */ && this.radixFractions && digitValue(source.charCodeAt(pos + 1)) < radix) {
                 var after = this.readDigits(pos + 1, radix, true);
 
                 if(radix === 36 || !(after.end < this.length && isIdentifierPart(codePointAt(source, after.end)))) {
@@ -829,17 +829,17 @@
                 }
             }
 
-            if(radix === 36 && source.charCodeAt(pos) === 95 && source.charCodeAt(pos + 1) === 110) {
+            if(radix === 36 && source.charCodeAt(pos) === 95 /* '_' */ && source.charCodeAt(pos + 1) === 110 /* 'n' */) {
                 bigint = true;
                 pos   += 2;
-            } else if(radix !== 36 && source.charCodeAt(pos) === 110) {
+            } else if(radix !== 36 && source.charCodeAt(pos) === 110 /* 'n' */) {
                 bigint = true;
                 ++pos;
             }
 
             if(bigint && fraction.length)
                 this.fail("A BigInt literal cannot have a fractional part", start);
-        } else if(code === 48 && digitValue(next) < 10) {
+        } else if(code === 48 /* '0' */ && digitValue(next) < 10) {
             // Legacy octal (07) and leading-zero decimal (08) literals, sloppy code only.
             read = this.readDigits(start + 1, 10, false);
             pos  = read.end;
@@ -859,10 +859,10 @@
                 exponent = this.tail.exponent;
             }
 
-            if(source.charCodeAt(pos) === 95)
+            if(source.charCodeAt(pos) === 95 /* '_' */)
                 this.fail("A numeric separator cannot follow a leading zero", pos);
         } else {
-            if(code === 46) {
+            if(code === 46 /* '.' */) {
                 integer = '';
             } else {
                 read    = this.readDigits(start, 10, true);
@@ -873,7 +873,7 @@
                     this.fail("A numeric separator cannot follow a leading zero", start + 1);
             }
 
-            if(source.charCodeAt(pos) === 110 && code !== 46) {
+            if(source.charCodeAt(pos) === 110 /* 'n' */ && code !== 46 /* '.' */) {
                 bigint = true;
                 ++pos;
             } else {
@@ -883,7 +883,7 @@
             }
         }
 
-        if(pos < this.length && (isIdentifierStart(codePointAt(source, pos)) || digitValue(source.charCodeAt(pos)) < 10 || source.charCodeAt(pos) === 92))
+        if(pos < this.length && (isIdentifierStart(codePointAt(source, pos)) || digitValue(source.charCodeAt(pos)) < 10 || source.charCodeAt(pos) === 92 /* '\' */))
             this.fail("An identifier or digit cannot directly follow a number", pos);
 
         if(bigint) {
@@ -913,13 +913,13 @@
             , tail = { fraction: '', exponent: '' }
             , read, sign;
 
-        if(source.charCodeAt(pos) === 46) {
+        if(source.charCodeAt(pos) === 46 /* '.' */) {
             read = this.readDigits(pos + 1, 10, separators);
             tail.fraction = read.digits;
             pos = read.end;
         }
 
-        if(source.charCodeAt(pos) === 101 || source.charCodeAt(pos) === 69) {
+        if(source.charCodeAt(pos) === 101 /* 'e' */ || source.charCodeAt(pos) === 69 /* 'E' */) {
             sign = source.charAt(pos + 1);
             read = this.readDigits(pos + (sign === '+' || sign === '-' ? 2 : 1), 10, separators);
 
@@ -983,7 +983,7 @@
             // LineContinuation: the escaped line break adds nothing.
             var end = pos + 2;
 
-            if(code === 13 && source.charCodeAt(end) === 10)
+            if(code === 13 /* <CR> */ && source.charCodeAt(end) === 10 /* <LF> */)
                 ++end;
 
             ++cursor.line;
@@ -992,7 +992,7 @@
             return { text: '', end: end, octal: false, invalid: false };
         }
 
-        if(code === 120) {                                          // \xHH
+        if(code === 120 /* 'x' */) {                                          // \xHH
             var high = digitValue(source.charCodeAt(pos + 2))
                 , low  = digitValue(source.charCodeAt(pos + 3));
 
@@ -1002,7 +1002,7 @@
             return { text: fromCharCode(high * 16 + low), end: pos + 4, octal: false, invalid: false };
         }
 
-        if(code === 117) {                                          // \u
+        if(code === 117 /* 'u' */) {                                          // \u
             escape = this.readEscapedCodePoint(pos);
 
             if(escape == null)
@@ -1011,18 +1011,18 @@
             return { text: fromCodePoint(escape.cp), end: escape.end, octal: false, invalid: false };
         }
 
-        if(code === 48 && digitValue(source.charCodeAt(pos + 2)) >= 10)
+        if(code === 48 /* '0' */ && digitValue(source.charCodeAt(pos + 2)) >= 10)
             return { text: '\0', end: pos + 2, octal: false, invalid: false };
 
-        if(code >= 48 && code <= 55) {
+        if(code >= 48 /* '0' */ && code <= 55 /* '7' */) {
             // Legacy octal escape (§12.9.4): up to three digits, at most \377.
             var digits = source.charAt(pos + 1)
                 , next   = source.charCodeAt(pos + 2);
 
-            if(next >= 48 && next <= 55) {
+            if(next >= 48 /* '0' */ && next <= 55 /* '7' */) {
                 digits += source.charAt(pos + 2);
 
-                if(code <= 51 && source.charCodeAt(pos + 3) >= 48 && source.charCodeAt(pos + 3) <= 55)
+                if(code <= 51 /* '3' */ && source.charCodeAt(pos + 3) >= 48 /* '0' */ && source.charCodeAt(pos + 3) <= 55 /* '7' */)
                     digits += source.charAt(pos + 3);
             }
 
@@ -1031,7 +1031,7 @@
             return { text: fromCharCode(value), end: pos + 1 + digits.length, octal: true, invalid: false };
         }
 
-        if(code === 56 || code === 57)
+        if(code === 56 /* '8' */ || code === 57 /* '9' */)
             return { text: source.charAt(pos + 1), end: pos + 2, octal: true, invalid: false };
 
         // Any other character escapes to itself (a surrogate pair stays whole).
@@ -1064,10 +1064,10 @@
             if(code === quote)
                 break string;
 
-            if(code === 10 || code === 13)
+            if(code === 10 /* <LF> */ || code === 13 /* <CR> */)
                 this.fail("Unterminated string", start);
 
-            if(code !== 92) {
+            if(code !== 92 /* '\' */) {
                 ++pos;
 
                 continue string;
@@ -1117,7 +1117,7 @@
         start = cursor.pos;
         quote = source.charCodeAt(start);
 
-        if(quote !== 34 && quote !== 39)
+        if(quote !== 34 /* '"' */ && quote !== 39 /* "'" */)
             this.fail("'~=' must be followed by a string literal", start);
 
         raw: for(pos = start + 1; ; ++pos) {
@@ -1161,16 +1161,16 @@
 
             code = source.charCodeAt(pos);
 
-            if(code === 96)
+            if(code === 96 /* '`' */)
                 break template;
 
-            if(code === 36 && source.charCodeAt(pos + 1) === 123) {
+            if(code === 36 /* '$' */ && source.charCodeAt(pos + 1) === 123 /* '{' */) {
                 tail = false;
 
                 break template;
             }
 
-            if(code === 92) {
+            if(code === 92 /* '\' */) {
                 raw += source.slice(chunk, pos);
 
                 if(cooked != null)
@@ -1202,8 +1202,8 @@
                 if(cooked != null)
                     cooked += source.slice(chunk, pos);
 
-                if(code === 13) {
-                    if(source.charCodeAt(pos + 1) === 10)
+                if(code === 13 /* <CR> */) {
+                    if(source.charCodeAt(pos + 1) === 10 /* <LF> */)
                         ++pos;
 
                     raw += '\n';
@@ -1272,7 +1272,7 @@
 
             code = source.charCodeAt(pos);
 
-            if(code === 92) {
+            if(code === 92 /* '\' */) {
                 if(pos + 1 >= this.length || isLineBreak(source.charCodeAt(pos + 1)))
                     this.fail("Unterminated regular expression", start);
 
@@ -1281,11 +1281,11 @@
                 continue body;
             }
 
-            if(code === 91) {
+            if(code === 91 /* '[' */) {
                 inClass = true
-            } else if(code === 93) {
+            } else if(code === 93 /* ']' */) {
                 inClass = false
-            } else if(code === 47 && !inClass) {
+            } else if(code === 47 /* '/' */ && !inClass) {
                 bodyEnd = pos;
 
                 break body;
@@ -1299,7 +1299,7 @@
         flags: for(++pos; pos < this.length; ++pos) {
             code = codePointAt(source, pos);
 
-            if(code === 92)
+            if(code === 92 /* '\' */)
                 this.fail("Escape sequences are not allowed in regular expression flags", pos);
 
             if(!isIdentifierPart(code))
@@ -1771,7 +1771,7 @@
         cp = parseInt(match[1], 16);
         this.pos += 6;
 
-        if((this.unicode || inName) && cp >= 0xD800 && cp <= 0xDBFF) {
+        if((this.unicode || inName) && cp >= 0xD800 && cp <= 0xDBFF /* lead surrogates */) {
             match = /^\\u([dD][c-fC-F][0-9a-fA-F]{2})/.exec(text.slice(this.pos));
 
             if(match != null) {
@@ -2239,7 +2239,7 @@
     Parser.prototype.token = function(regex /*:boolean*/) /*:object*/ {
         var token = this.tok;
 
-        if(token == null || (this.tokRegex !== regex && this.source.charCodeAt(token.start) === 47 && token.type !== 'eof')) {
+        if(token == null || (this.tokRegex !== regex && this.source.charCodeAt(token.start) === 47 /* '/' */ && token.type !== 'eof')) {
             token = this.tok = this.lexer.next(this.state, regex);
             this.tokRegex = regex;
         }
@@ -5096,7 +5096,7 @@
         }
 
         // Shorthand `{ a }` and the pattern-only `{ a = 1 }`.
-        if(name.computed || name.key.type !== 'Identifier' || this.source.charCodeAt(name.key.start) === 92 && own(KEYWORDS, name.key.name))
+        if(name.computed || name.key.type !== 'Identifier' || this.source.charCodeAt(name.key.start) === 92 /* '\' */ && own(KEYWORDS, name.key.name))
             this.unexpected(this.peek());
 
         this.feature('object-shorthand', token);
@@ -12254,12 +12254,12 @@
         chars: for(var index = 0; index < value.length; ++index) {
             code = value.charCodeAt(index);
 
-            if(code >= 0x20 && code !== 0x5C && code !== quote.charCodeAt(0) && code !== 0x2028 && code !== 0x2029 && code !== 0x7F && (code < 0xD800 || code > 0xDFFF))
+            if(code >= 0x20 /* <SP> */ && code !== 0x5C /* '\' */ && code !== quote.charCodeAt(0) && code !== 0x2028 /* <LS> */ && code !== 0x2029 /* <PS> */ && code !== 0x7F /* <DEL> */ && (code < 0xD800 || code > 0xDFFF /* surrogates */))
                 continue chars;
 
             // A surrogate pair stays as it is; a lone surrogate is escaped.
-            if(code >= 0xD800 && code <= 0xDFFF) {
-                if(code <= 0xDBFF && (value.charCodeAt(index + 1) & 0xFC00) === 0xDC00) {
+            if(code >= 0xD800 && code <= 0xDFFF /* surrogates */) {
+                if(code <= 0xDBFF /* lead surrogates */ && (value.charCodeAt(index + 1) & 0xFC00) === 0xDC00 /* trail surrogates */) {
                     ++index;
 
                     continue chars;
@@ -12272,32 +12272,32 @@
             }
 
             switch(code) {
-                case 0x5C: {
+                case 0x5C /* '\' */: {
                     escape = '\\\\'
                 } break;
 
-                case 0x0A: {
+                case 0x0A /* <LF> */: {
                     escape = '\\n'
                 } break;
 
-                case 0x0D: {
+                case 0x0D /* <CR> */: {
                     escape = '\\r'
                 } break;
 
-                case 0x09: {
+                case 0x09 /* <TAB> */: {
                     escape = '\\t'
                 } break;
 
-                case 0x08: {
+                case 0x08 /* <BS> */: {
                     escape = '\\b'
                 } break;
 
-                case 0x0C: {
+                case 0x0C /* <FF> */: {
                     escape = '\\f'
                 } break;
 
-                case 0x2028:
-                case 0x2029: {
+                case 0x2028 /* <LS> */:
+                case 0x2029 /* <PS> */: {
                     escape = '\\u' + code.toString(16)
                 } break;
 
@@ -12361,7 +12361,7 @@
         for(var index = 0; index < source.length; ++index) {
             var code = source.charCodeAt(index);
 
-            if(code === 13 && source.charCodeAt(index + 1) === 10)
+            if(code === 13 /* <CR> */ && source.charCodeAt(index + 1) === 10 /* <LF> */)
                 continue;
 
             if(isLineBreak(code))
@@ -12417,7 +12417,7 @@
         this.lastChar = text.charAt(text.length - 1);
 
         for(var index = 0; index < text.length; ++index)
-            if(text.charCodeAt(index) === 10)
+            if(text.charCodeAt(index) === 10 /* <LF> */)
                 ++this.line;
     };
 
@@ -18982,7 +18982,7 @@
      * Object.keys never report.
      */
     function isHiddenKey(key /*:string*/) /*:boolean*/ {
-        return key.charCodeAt(0) === 1;
+        return key.charCodeAt(0) === 1 /* '\x01' */;
     }
 
     /*
@@ -19499,7 +19499,7 @@
      * of their own, so every naming the spec does is done here.
      */
     runtime.named = function(fn /*:function*/, key /*:any*/, prefix /*:?string*/) /*:function*/ {
-        var symbol = key instanceof SymbolValue ? key : (typeof key === 'string' && key.charCodeAt(0) === 1 && own(symbolsByKey, key) ? symbolsByKey[key] : null)
+        var symbol = key instanceof SymbolValue ? key : (typeof key === 'string' && key.charCodeAt(0) === 1 /* '\x01' */ && own(symbolsByKey, key) ? symbolsByKey[key] : null)
             , name;
 
         if(key instanceof PrivateName)
@@ -20398,7 +20398,7 @@
         if(key instanceof PrivateName)
             return '#' + key.name;
 
-        return typeof key === 'string' && key.charCodeAt(0) === 1 && own(symbolsByKey, key) ? symbolsByKey[key] : key;
+        return typeof key === 'string' && key.charCodeAt(0) === 1 /* '\x01' */ && own(symbolsByKey, key) ? symbolsByKey[key] : key;
     }
 
     function decoratorAccess(element /*:object*/) /*:object*/ {
@@ -22641,7 +22641,7 @@
         return runtime.toString(value);
     }
 
-    var WHITESPACE = '[\\x09\\x0A\\x0B\\x0C\\x0D\\x20\\xA0\\u1680\\u2000-\\u200A\\u202F\\u205F\\u3000\\uFEFF' + fromCharCode(0x2028) + fromCharCode(0x2029) + ']';
+    var WHITESPACE = '[\\x09\\x0A\\x0B\\x0C\\x0D\\x20\\xA0\\u1680\\u2000-\\u200A\\u202F\\u205F\\u3000\\uFEFF' + fromCharCode(0x2028 /* <LS> */) + fromCharCode(0x2029 /* <PS> */) + ']';
     var LEADING    = new NativeRegExp('^' + WHITESPACE + '+')
         , TRAILING   = new NativeRegExp(WHITESPACE + '+$');
 
@@ -22871,15 +22871,15 @@
      * LineTerminator (\s), and the basic word characters (\w).
      */
     function isLineTerminator(cp /*:number*/) /*:boolean*/ {
-        return cp === 10 || cp === 13 || cp === 0x2028 || cp === 0x2029;
+        return cp === 10 /* <LF> */ || cp === 13 /* <CR> */ || cp === 0x2028 /* <LS> */ || cp === 0x2029 /* <PS> */;
     }
 
     function isRegexSpace(cp /*:number*/) /*:boolean*/ {
-        return (cp >= 9 && cp <= 13) || cp === 32 || cp === 0xA0 || cp === 0x1680 || (cp >= 0x2000 && cp <= 0x200A) || cp === 0x2028 || cp === 0x2029 || cp === 0x202F || cp === 0x205F || cp === 0x3000 || cp === 0xFEFF;
+        return (cp >= 9 /* <TAB> */ && cp <= 13 /* <CR> */) || cp === 32 /* <SP> */ || cp === 0xA0 /* <NBSP> */ || cp === 0x1680 /* <OGHAM SPACE MARK> */ || (cp >= 0x2000 /* <EN QUAD> */ && cp <= 0x200A /* <HAIR SPACE> */) || cp === 0x2028 /* <LS> */ || cp === 0x2029 /* <PS> */ || cp === 0x202F /* <NARROW NO-BREAK SPACE> */ || cp === 0x205F /* <MEDIUM MATHEMATICAL SPACE> */ || cp === 0x3000 /* <IDEOGRAPHIC SPACE> */ || cp === 0xFEFF /* <ZWNBSP> */;
     }
 
     function isBasicWord(cp /*:number*/) /*:boolean*/ {
-        return (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp === 95;
+        return (cp >= 48 /* '0' */ && cp <= 57 /* '9' */) || (cp >= 65 /* 'A' */ && cp <= 90 /* 'Z' */) || (cp >= 97 /* 'a' */ && cp <= 122 /* 'z' */) || cp === 95 /* '_' */;
     }
 
     /*
@@ -22890,10 +22890,10 @@
         var low = text.charCodeAt(index - 1)
             , high;
 
-        if(low >= 0xDC00 && low <= 0xDFFF && index >= 2) {
+        if(low >= 0xDC00 && low <= 0xDFFF /* trail surrogates */ && index >= 2) {
             high = text.charCodeAt(index - 2);
 
-            if(high >= 0xD800 && high <= 0xDBFF)
+            if(high >= 0xD800 && high <= 0xDBFF /* lead surrogates */)
                 return (high - 0xD800) * 0x400 + (low - 0xDC00) + 0x10000;
         }
 
@@ -22983,7 +22983,7 @@
         var extra = rer.unicode && rer.ignoreCase;
 
         return function(cp) {
-            return isBasicWord(cp) || (extra && (cp === 0x17F || cp === 0x212A));
+            return isBasicWord(cp) || (extra && (cp === 0x17F /* <LATIN SMALL LETTER LONG S> */ || cp === 0x212A /* <KELVIN SIGN> */));
         };
     }
 
@@ -23172,7 +23172,7 @@
      */
     RegexCompiler.prototype.escapeTest = function(letter /*:string*/, rer /*:object*/) /*:function*/ {
         var lower = letter.toLowerCase()
-            , test  = lower === 'd' ? function(cp) { return cp >= 48 && cp <= 57; } : lower === 's' ? isRegexSpace : wordTest(rer);
+            , test  = lower === 'd' ? function(cp) { return cp >= 48 /* '0' */ && cp <= 57 /* '9' */; } : lower === 's' ? isRegexSpace : wordTest(rer);
 
         return letter === lower ? test : function(cp) { return !test(cp); };
     };
@@ -24672,13 +24672,13 @@
             cp   = codePointAt(text, index);
             char = fromCodePoint(cp);
 
-            if(!out.length && isBasicWord(cp) && cp !== 95) {
+            if(!out.length && isBasicWord(cp) && cp !== 95 /* '_' */) {
                 out += '\\x' + cp.toString(16);
             } else if('^$\\.*+?()[]{}|/'.indexOf(char) >= 0) {
                 out += '\\' + char;
-            } else if(cp >= 9 && cp <= 13) {
-                out += '\\' + 'tnvfr'.charAt(cp - 9);
-            } else if(",-=<>#&!%:;@~'`\"".indexOf(char) >= 0 || isRegexSpace(cp) || (cp >= 0xD800 && cp <= 0xDFFF)) {
+            } else if(cp >= 9 /* <TAB> */ && cp <= 13 /* <CR> */) {
+                out += '\\' + 'tnvfr'.charAt(cp - 9 /* <TAB> */);
+            } else if(",-=<>#&!%:;@~'`\"".indexOf(char) >= 0 || isRegexSpace(cp) || (cp >= 0xD800 && cp <= 0xDFFF /* surrogates */)) {
                 hex = cp.toString(16);
                 out += cp <= 0xFF ? '\\x' + ('00' + hex).slice(-2) : '\\u' + ('0000' + hex).slice(-4);
             } else {
@@ -25050,7 +25050,7 @@
             if(char === '"')
                 return out;
 
-            if(code < 0x20)
+            if(code < 0x20 /* <SP> */)
                 this.fail("control character in string");
 
             if(char !== '\\') {
@@ -25137,12 +25137,12 @@
 
             if(own(simple, code)) {
                 out += simple[code];
-            } else if(code < 0x20) {
+            } else if(code < 0x20 /* <SP> */) {
                 out += '\\u' + ('0000' + code.toString(16)).slice(-4);
-            } else if(code >= 0xD800 && code <= 0xDBFF && (next = text.charCodeAt(index + 1)) >= 0xDC00 && next <= 0xDFFF) {
+            } else if(code >= 0xD800 && code <= 0xDBFF /* lead surrogates */ && (next = text.charCodeAt(index + 1)) >= 0xDC00 && next <= 0xDFFF /* trail surrogates */) {
                 out += text.charAt(index) + text.charAt(index + 1);
                 ++index;
-            } else if(code >= 0xD800 && code <= 0xDFFF) {
+            } else if(code >= 0xD800 && code <= 0xDFFF /* surrogates */) {
                 out += '\\u' + code.toString(16);
             } else {
                 out += text.charAt(index);
@@ -28183,16 +28183,16 @@
         var code = text.charCodeAt(index)
             , next;
 
-        if(code >= 0xD800 && code <= 0xDBFF) {
+        if(code >= 0xD800 && code <= 0xDBFF /* lead surrogates */) {
             next = text.charCodeAt(index + 1);
 
-            return !(next >= 0xDC00 && next <= 0xDFFF);
+            return !(next >= 0xDC00 && next <= 0xDFFF /* trail surrogates */);
         }
 
-        if(code >= 0xDC00 && code <= 0xDFFF) {
+        if(code >= 0xDC00 && code <= 0xDFFF /* trail surrogates */) {
             next = index > 0 ? text.charCodeAt(index - 1) : 0;
 
-            return !(next >= 0xD800 && next <= 0xDBFF);
+            return !(next >= 0xD800 && next <= 0xDBFF /* lead surrogates */);
         }
 
         return false;
@@ -28213,7 +28213,7 @@
             , out  = '';
 
         for(var index = 0; index < text.length; ++index)
-            out += loneSurrogate(text, index) ? fromCharCode(0xFFFD) : text.charAt(index);
+            out += loneSurrogate(text, index) ? fromCharCode(0xFFFD /* <REPLACEMENT CHARACTER> */) : text.charAt(index);
 
         return out;
     });
@@ -28474,7 +28474,7 @@
             code = text.charCodeAt(index);
             next = text.charCodeAt(index + 1);
 
-            if(code >= 0xD800 && code <= 0xDBFF && next >= 0xDC00 && next <= 0xDFFF) {
+            if(code >= 0xD800 && code <= 0xDBFF /* lead surrogates */ && next >= 0xDC00 && next <= 0xDFFF /* trail surrogates */) {
                 code = 0x10000 + (code - 0xD800) * 0x400 + (next - 0xDC00);
                 ++index;
             }

@@ -284,6 +284,14 @@ Unless a rule says otherwise, it governs the **source** of `baseline.js`. The ru
 ### Inline Comments
 - Comments explain **why**, not just what. Reserve them for non-obvious logic — spec corner cases, JScript workarounds, sentinel values, evaluation-order constraints.
 
+### Character Codes
+- A number that stands for a character carries a comment naming it, right after the number, with spaces inside (unlike a `/*:type*/` annotation): `code === 47 /* '/' */`. The numbers stay as they are, decimal or hex; a table of constants (`CHAR_CODES.SLASH`) would cost a property read at every comparison, and a comment costs nothing.
+  - A printable ASCII character is written as itself, in single quotes: `'a'`, `'/'`, `'\'`, and the apostrophe as `"'"`.
+  - Any other character is named in angle brackets, as ECMA-262 names white space and line terminators: `<TAB>`, `<LF>`, `<VT>`, `<FF>`, `<CR>`, `<SP>`, `<BS>`, `<NBSP>`, `<ZWNBSP>`, `<ZWNJ>`, `<ZWJ>`, `<LS>`, `<PS>`, `<DEL>`; one with no such name goes by its Unicode name (`<OGHAM SPACE MARK>`, `<REPLACEMENT CHARACTER>`), and a control character with neither by its `\x` escape (`'\x01'`).
+- A range names both ends: `code >= 48 /* '0' */ && code <= 57 /* '9' */`. A surrogate range is named once, after its upper bound: `code >= 0xD800 && code <= 0xDBFF /* lead surrogates */`.
+- Arithmetic names what it takes away: `code - 48 /* '0' */`, `code - 87 /* 'a' - 10 */`.
+- Limits that are not characters (`128`, `0xFFFF`, `0x10FFFF`) and the arithmetic of surrogate pairs stay bare.
+
 ### Intentionally Blank Statements
 - An empty block, function body or loop body that is meant to be empty says so with `/* INTENTIONALLY LEFT BLANK */`, after any comment that explains why:
   ```javascript
