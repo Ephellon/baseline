@@ -7,7 +7,8 @@
  *     xscript //C //R app\main.js     compiles one file, then runs the compiled copy
  *     xscript //Job:main tools.wsf    runs a job of a Windows Script File (see runWsf)
  *     xscript //C:wsc NaCl\tools.js   compiles a module into a Windows Script Component (see compileComponent)
- *     xscript //highlight hello.js    prints it with its syntax in color (see highlightFile)
+ *     xscript //highlight hello.js    prints it with its syntax in color (see highlightFile);
+ *                                     //highlight:lines numbers its lines too
  *
  * `xscript //?` lists the switches. run.js and compile.js call this file too,
  * for the commands they have always taken: `cscript //nologo run.js hello.js`
@@ -68,7 +69,7 @@ eval(fileSystem.OpenTextFile(here + "\\baseline.js").ReadAll());
  *     `job`, the job //Job names, and `format`, the output format //O names, or null
  */
 function readOptions() /*:object*/ {
-    var options = { compile: false, component: false, run: true, logo: false, help: false, job: null, format: null, highlight: false }
+    var options = { compile: false, component: false, run: true, logo: false, help: false, job: null, format: null, highlight: false, lines: false }
         , environment, given;
 
     if(typeof XSCRIPT_ENTRY == 'string') {
@@ -96,6 +97,7 @@ function readOptions() /*:object*/ {
             case '//NOLOGO': options.logo = false; break;
             case '//?': options.help = true; break;
             case '//HIGHLIGHT': options.highlight = true; break;
+            case '//HIGHLIGHT:LINES': options.highlight = true; options.lines = true; break;
             default:
                 if(/^\/\/JOB:/i.test(given[index]))
                     options.job = given[index].slice(6);
@@ -296,8 +298,9 @@ function printUsage() /*:void*/ {
         "    xscript //C FOLDER             compiles every .js file in it, into FOLDER\\dist",
         "    xscript //C FILE               compiles one file, into its folder's dist",
         "    xscript //C //R FILE           compiles one file, then runs the compiled copy",
-        "    xscript //highlight FILE       prints it with its syntax in color, and line numbers;",
-        "                                   every other switch is ignored",
+        "    xscript //highlight FILE       prints it with its syntax in color; every other",
+        "                                   switch is ignored",
+        "    xscript //highlight:lines FILE prints it so, its lines numbered",
         "",
         "Switches, anywhere on the line:",
         "    //B           batch mode: errors and prompts print nothing, and the exit code is 0",
@@ -1107,15 +1110,16 @@ function runFile(path /*:string*/) /*:void*/ {
 }
 
 /**
- * Prints a file with its syntax in color, its lines numbered, by the highlighter in the
- * highlight folder beside this file: the copy compiling made, which starts faster, while
- * it is newer than the source, or else the source, so that a color changed there shows
- * at once. Colors show where the window shows them (colorsWanted).
+ * Prints a file with its syntax in color, by the highlighter in the highlight folder
+ * beside this file: the copy compiling made, which starts faster, while it is newer
+ * than the source, or else the source, so that a color changed there shows at once.
+ * Colors show where the window shows them (colorsWanted).
  * Without the folder, the file prints as it is, without line numbers.
  *
- * @param {string} path - the file to print
+ * @param {string} path      - the file to print
+ * @param {boolean} numbered - number its lines (//highlight:lines)
  */
-function highlightFile(path /*:string*/) /*:void*/ {
+function highlightFile(path /*:string*/, numbered /*:boolean*/) /*:void*/ {
     var source    = baseline.loader(path)
         , module    = here + "\\highlight\\highlight.esx.js"
         , copy      = here + "\\highlight\\dist\\highlight.esx.js"
@@ -1131,7 +1135,7 @@ function highlightFile(path /*:string*/) /*:void*/ {
         return;
     }
 
-    lines = baseline.get(baseline.importModule(module), 'highlight')(source, { colors: colorsWanted() });
+    lines = baseline.get(baseline.importModule(module), 'highlight')(source, { colors: colorsWanted(), lineNumbers: numbered });
 
     for(var index = 0; index < lines.length; ++index)
         say(lines[index]);
@@ -1140,7 +1144,7 @@ function highlightFile(path /*:string*/) /*:void*/ {
 // //highlight prints the file and ends the run, whatever other switches came with it.
 if(xscriptOptions.highlight && WScript.Arguments.length > 0) {
     try {
-        highlightFile(fileSystem.GetAbsolutePathName(WScript.Arguments.Item(0)));
+        highlightFile(fileSystem.GetAbsolutePathName(WScript.Arguments.Item(0)), xscriptOptions.lines);
     } catch(highlightError) {
         reportUncaught(highlightError);
     }

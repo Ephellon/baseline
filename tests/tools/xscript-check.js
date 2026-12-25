@@ -8,8 +8,8 @@
 //   (saved switches, in a scratch APPDATA), //?, the refused //E, an unknown one;
 // - the exit code 1 and report for an error nothing caught, or a rejection
 //   nothing handled;
-// - //highlight, with colors and without, and from a copy of xscript without
-//   the highlight folder;
+// - //highlight and //highlight:lines, with colors and without, and from a copy
+//   of xscript without the highlight folder;
 // - that a program the script starts does not inherit XSCRIPT_OPTIONS, and that
 //   run.js and compile.js, which call xscript.js, still work.
 //
@@ -291,24 +291,26 @@ checkLines("shows an imported module's own lines", ['imports-bad.js'], [
 ], 1);
 checkLines('shows nothing under //B, exit 0', ['//B', 'pointer.js'], [''], 0);
 
-const SHINE = [' 1|// greet', ' 2|const name = "Ada";', ' 3|console.log(`hi ${name}`);'];
+const PLAIN = ['// greet', 'const name = "Ada";', 'console.log(`hi ${name}`);'];
+const SHINE = PLAIN.map((text, index) => ' ' + (index + 1) + '|' + text);
 const ESC   = String.fromCharCode(27) + '[';
 const paint = (code, text) => ESC + code + 'm' + text + ESC + '0m';
 
-checkLines('highlights a file, its lines numbered', ['//highlight', 'shine.js'], SHINE, 0, { env: { NO_COLOR: '1', FORCE_COLOR: null } });
-checkLines('paints each kind of word in its color', ['//highlight', 'shine.js'], [
+checkLines('highlights a file, without line numbers', ['//highlight', 'shine.js'], PLAIN, 0, { env: { NO_COLOR: '1', FORCE_COLOR: null } });
+checkLines('numbers its lines with //highlight:lines', ['//highlight:lines', 'shine.js'], SHINE, 0, { env: { NO_COLOR: '1', FORCE_COLOR: null } });
+checkLines('paints each kind of word in its color', ['//highlight:lines', 'shine.js'], [
     paint(90, ' 1|') + paint(90, '// greet')
     , paint(90, ' 2|') + paint(35, 'const') + ' ' + paint(31, 'name') + ' ' + paint(36, '=') + ' ' + paint(32, '"Ada"') + ';'
     , paint(90, ' 3|') + paint(31, 'console') + '.' + paint(94, 'log') + '(' + paint(32, '`hi ') + paint(36, '${') + paint(31, 'name') + paint(36, '}') + paint(32, '`') + ');'
 ], 0, { env: { FORCE_COLOR: '1', NO_COLOR: null } });
-checkLines('ignores every other switch with //highlight', ['//C', '//R', '//O:minify', '//highlight', 'shine.js'], SHINE, 0, { env: { NO_COLOR: '1', FORCE_COLOR: null } });
+checkLines('ignores every other switch with //highlight, in any case', ['//C', '//R', '//O:minify', '//Highlight:Lines', 'shine.js'], SHINE, 0, { env: { NO_COLOR: '1', FORCE_COLOR: null } });
 {
     const compiled = fs.existsSync(path.join(folder, 'dist', 'shine.js'));
 
     failures += compiled ? 1 : 0;
     console.log(compiled ? 'FAIL  compiles nothing with //highlight: dist/shine.js was written' : 'ok    compiles nothing with //highlight');
 }
-checkLines('prints the file as it is without the highlight folder', ['//highlight', 'shine.js'], ['// greet', 'const name = "Ada";', 'console.log(`hi ${name}`);'], 0, { command: path.join(folder, 'bare', 'xscript.bat'), env: { FORCE_COLOR: '1', NO_COLOR: null } });
+checkLines('prints the file as it is without the highlight folder, even with :lines', ['//highlight:lines', 'shine.js'], PLAIN, 0, { command: path.join(folder, 'bare', 'xscript.bat'), env: { FORCE_COLOR: '1', NO_COLOR: null } });
 check('compiles and runs a minified copy with //C //R //O:minify', ['//C', '//R', '//O:minify', 'app\\main.js', 'Min'], 'hello, Min');
 {
     const minified = fs.readFileSync(path.join(app, 'dist', 'main.js'), 'utf8').trim();

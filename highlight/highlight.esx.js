@@ -1,5 +1,6 @@
 // highlight.esx.js
-// Colors JavaScript for the console: `xscript //highlight FILE` prints FILE this way.
+// Colors JavaScript for the console: `xscript //highlight FILE` prints FILE this way,
+// and `xscript //highlight:lines FILE` numbers its lines too.
 //
 // This file is meant to be changed. Pick a color in COLORS below, save, and run
 //
@@ -29,7 +30,7 @@ export const COLORS = {
     , regex:       'aqua'    // regular expressions: /\d+/g
     , punctuation: 'plain'   // ( ) [ ] { } , ; and the dot
     , comment:     'grey'    // notes for people: // like this, and /* like this */
-    , lineNumber:  'grey'    // the numbers down the left side
+    , lineNumber:  'grey'    // the numbers down the left side, with //highlight:lines
 };
 
 // ---------------------------------------------------------------------------------
@@ -402,12 +403,12 @@ function sometimesKeyword(name /*:string*/, before /*:?object*/, after /*:?objec
  *
  * @param {string} source
  * @param {?object} options - { colors: paint the text (default true),
- *                            lineNumbers: number the lines (default true) }
+ *                            lineNumbers: number the lines (default false) }
  * @returns {string[]} the lines, each ready to print
  */
 export function highlight(source /*:string*/, options /*:?object*/ = undefined) /*:string[]*/ {
     const colors  = !options || options.colors !== false
-        , numbers = !options || options.lineNumbers !== false
+        , numbers = !!options && options.lineNumbers === true
         , lines   = []
         , count   = source.split(/\r\n|[\r\n\u2028\u2029]/).length
         , width   = String(count).length + 1;
