@@ -135,7 +135,9 @@ function say(text /*:string*/) /*:void*/ {
  * @param {*} error - what was thrown, or a rejected promise's reason
  */
 function reportUncaught(error /*:any*/) /*:void*/ {
-    var text = "Uncaught " + (error != null && error.name != null ? error.name + ": " + error.message : String(error));
+    var text = (error != null && typeof error.line == 'number' && typeof error.column == 'number')
+        ? errorPointer(error)
+        : "Uncaught " + (error != null && error.name != null ? error.name + ": " + error.message : String(error));
 
     runFailed = true;
 
@@ -147,6 +149,65 @@ function reportUncaught(error /*:any*/) /*:void*/ {
     } catch(noStream) {
         WScript.Echo(text);
     }
+}
+
+/**
+ * A syntax error as a picture of the code around it: three lines either side,
+ * numbered, and a `^` under the spot, with the message beside it:
+ *
+ *      10|    increment() {
+ *      11|        return this = #count;
+ *        |                    ^ Uncaught SyntaxError: Invalid left-hand side in assignment (at tour.js:11:21)
+ *      12|    }
+ *
+ * For experienced developers:
+ * the lines come from the file the error names (`path`, which baseline adds where
+ * it knows the file), or else from the one line the error carries (`source`).
+ * The `^` line copies the tabs before the spot, so it lines up however the tabs show.
+ *
+ * @param {object} error - an error with `line` and `column`, counted from 1
+ * @returns {string}
+ */
+function errorPointer(error /*:object*/) /*:string*/ {
+    var message  = String(error.message).replace(/ \(line \d+, column \d+\)$/, '')
+        , line     = error.line
+        , column   = error.column
+        , path     = error.path != null ? String(error.path) : null
+        , lines    = null
+        , breaks   = new RegExp('\\r\\n|[\\r\\n' + String.fromCharCode(0x2028, 0x2029) + ']')
+        , first, last, width, at, folder, text, out;
+
+    if(path != null)
+        try {
+            lines = String(baseline.loader(path)).split(breaks);
+        } catch(unreadable) {
+            lines = null;
+        }
+
+    // The file must hold the line the error saw; otherwise show that line alone.
+    if(lines == null || lines.length < line || (error.source != null && lines[line - 1] !== String(error.source))) {
+        lines = [];
+        lines[line - 1] = error.source != null ? String(error.source) : '';
+        first = last = line;
+    } else {
+        first = Math.max(1, line - 3);
+        last  = Math.min(lines.length, line + 3);
+    }
+
+    folder = new ActiveXObject("WScript.Shell").CurrentDirectory + "\\";
+    at     = path == null ? '' : path.toLowerCase().indexOf(folder.toLowerCase()) === 0 ? path.slice(folder.length) : path;
+    width  = String(last).length + 1;
+    out    = [];
+
+    for(var number = first; number <= last; ++number) {
+        text = lines[number - 1] == null ? '' : lines[number - 1];
+        out.push(new Array(width - String(number).length + 1).join(' ') + number + '|' + text);
+
+        if(number === line)
+            out.push(new Array(width + 1).join(' ') + '|' + text.slice(0, column - 1).replace(/[^\t]/g, ' ') + '^ Uncaught ' + error.name + ': ' + message + ' (at ' + (at ? at + ':' : '') + line + ':' + column + ')');
+    }
+
+    return out.join('\n');
 }
 
 /**

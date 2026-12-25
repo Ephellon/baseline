@@ -54,7 +54,7 @@ For every call, exactly one of these happens:
 | `baseline.UnsupportedError` | the input is valid but asks for something the ES3 target cannot express (§5) | feature check, before lowering |
 | `baseline.InternalError` | a compiler invariant failed — always a bug in baseline | any stage |
 
-The first three are **input errors**: each carries `line`, `column`, and `source` (the offending text) where a position applies. No input error is ever raised after lowering or evaluation starts: the feature check (§5) runs first. There are two exceptions, both source text that a running program supplies:
+The first three are **input errors**: each carries `line`, `column`, and `source` (the offending text) where a position applies, and `path`, the file it came from, where baseline knows it: the `path` option of `baseline()` or `baseline.eval`, or the module `baseline.importModule` was loading (the innermost, for an import within an import). `xscript.js` uses them to show the lines around the error, with a `^` under the column. No input error is ever raised after lowering or evaluation starts: the feature check (§5) runs first. There are two exceptions, both source text that a running program supplies:
 - a module that a running program imports, which is parsed and checked when the import runs, so its input error arrives then, at the import;
 - the text given to `Function`, which is parsed and checked when `Function` is called, so its input error is thrown by that call, as the spec's SyntaxError is.
 

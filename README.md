@@ -370,6 +370,7 @@ A file can set flags itself with directives at its top: `"use module";`, `"ban p
 | `BigInt arithmetic is not supported`, or `Cannot mix BigInt and other types` | Work with Numbers (exact up to 2^53), or keep BigInts for storing and comparing (`BigInt()`, `toString`, `===`). |
 | Strange characters like `←[33m` | The console is printing colors it can't show. Set `NO_COLOR=1` before running, or turn on `VirtualTerminalLevel` (search for it) to see the colors. |
 | A compiled file behaves differently after an update | Compile it again with the new `baseline.js`. |
+| Numbered lines of your code, and a `^` under one spot | A syntax error: `^` marks where baseline stopped understanding the code, and the message says why, with the file, line and column (`at tour.js:11:21`). The mistake is at that spot or just before it. |
 | `Uncaught TypeError: …`, and the run stops | An error nothing caught. `run.js` (and `xscript`) prints it and exits with code 1, so a batch file can check `%errorlevel%`; an error in a timer or a promise callback is printed too, and the rest still runs before the exit. Under `//B`, as with cscript, nothing is shown and the exit code is 0. Catch it with `try` / `catch`, or `.catch(…)` on a promise. |
 | `Uncaught (in promise) Error: …` | A promise was rejected, often by an `async` function that threw, and nothing handled it. The rest still runs, and the exit code is 1. Add `.catch(…)` where the promise is made, or `await` it inside `try` / `catch`; a `.catch` added later, from a timer, comes too late. |
 

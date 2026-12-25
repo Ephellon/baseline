@@ -177,6 +177,22 @@
     }
 
     /**
+     * Names the file an input error came from, as `path`, when the caller knows it
+     * and nothing nearer named it first: an import nested in another names its own
+     * file, not the importer's. Other errors pass through unchanged.
+     *
+     * @param {*} error
+     * @param {?string} path
+     * @returns {*} the same error
+     */
+    function errorIn(error /*:any*/, path /*:?string*/) /*:any*/ {
+        if(path != null && error != null && typeof error === 'object' && error.line != null && error.path == null)
+            error.path = path;
+
+        return error;
+    }
+
+    /**
      * A broken invariant: always a bug in baseline (CONTRACT.md §3).
      *
      * @param {string} message
@@ -21695,6 +21711,9 @@
                 evaluator(source, record);
             else
                 runtime.globalEval(NativeString(baseline(source, { use: ['module'], ban: ['headers'] })));
+        } catch(error) {
+            // A syntax error in this file names it, so a host can show its lines.
+            throw errorIn(error, path);
         } finally {
             moduleStack.pop();
         }
@@ -35053,16 +35072,17 @@
      * UnsupportedError, and a bad option a TypeError (CONTRACT.md §3).
      *
      * @param {string} source   - the program text
-     * @param {?object} options - `{ use, ban, path }`, all optional: flag names to turn on or off,
-     *     as `"use …"` and `"ban …"` at the top of a file do, and where the file was read from
+     * @param {?object} options - `{ use, ban, path, output, outputFormat }`, all optional:
+     *     flag names to turn on or off, as `"use …"` and `"ban …"` at the top of a file do;
+     *     where the file was read from, and where its compiled copy will go; its layout
      * @returns {String} the compiled program, a String object that also carries `.output`
      *     (the same text), `.precompiled`, `.flags`, `.features`, `.abstractSyntaxTree`
      *     and `.transformingTook` (milliseconds)
-     * @throws {SyntaxError} when the program is not valid
+     * @throws {SyntaxError} when the program is not valid; with `path`, the error names it
      */
     var baseline = function(source /*:string*/, options /*:?object*/) /*:String*/ {
         var started = new NativeDate
-            , flags, program, analysis, lowered, output, header, useFlags;
+            , flags;
 
         if(typeof source !== 'string' && !(source instanceof NativeString))
             throw new TypeError("baseline() expects the program text as a string");
@@ -35072,6 +35092,25 @@
 
         if(isPrecompiled(source))
             return result(source, { input: source, precompiled: true, startedTransform: started, stoppedTransform: new NativeDate, transformingTook: 0 });
+
+        try {
+            return compileSource(source, flags, started);
+        } catch(error) {
+            throw errorIn(error, flags.path);
+        }
+    };
+
+    /**
+     * The compiling half of baseline(), once the options are read: parse, analyze,
+     * lower and print, then add the footer, the module wrapper and the header.
+     *
+     * @param {string} source
+     * @param {object} flags   - from readOptions
+     * @param {Date} started   - when baseline() was called, for the header
+     * @returns {String}
+     */
+    function compileSource(source /*:string*/, flags /*:object*/, started /*:Date*/) /*:String*/ {
+        var program, analysis, lowered, output, header, useFlags;
 
         program  = parse(source, { module: !!flags.use.module, use: flags.use, ban: flags.ban });
         useFlags = mergeFlags(flags, program.flags);
@@ -35114,7 +35153,7 @@
             , stoppedTransform: new NativeDate
             , transformingTook: new NativeDate - started
         });
-    };
+    }
 
     /**
      * The compiling half of baseline(): the feature check, then the lowering
@@ -35349,19 +35388,26 @@
 
         source   = NativeString(source);
         flags    = readOptions(options);
-        program  = parse(source, { module: !!flags.use.module, use: flags.use, ban: flags.ban });
-        useFlags = mergeFlags(flags, program.flags);
 
-        if(useFlags.ban['eval'])
-            throw new TypeError("This program bans eval (\"ban eval\"); compile it with baseline() instead");
+        // An input error names the file the source came from (errorIn).
+        try {
+            program  = parse(source, { module: !!flags.use.module, use: flags.use, ban: flags.ban });
+            useFlags = mergeFlags(flags, program.flags);
 
-        analyze(program, source);
-        checkFlags(useFlags, program);
+            if(useFlags.ban['eval'])
+                throw new TypeError("This program bans eval (\"ban eval\"); compile it with baseline() instead");
+
+            analyze(program, source);
+            checkFlags(useFlags, program);
+
+            if(!useFlags.use.es3)
+                checkSupported(program.body, source, false, false);
+        } catch(error) {
+            throw errorIn(error, flags.path);
+        }
 
         if(useFlags.use.es3)
             return runtime.globalEval(source);
-
-        checkSupported(program.body, source, false, false);
 
         // A module read from a file joins the registry, so a cycle back to it
         // finds this evaluation.

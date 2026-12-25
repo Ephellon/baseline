@@ -43,6 +43,13 @@ fs.writeFileSync(path.join(folder, 'child.js'), "const run = new ActiveXObject('
 
 const lines = (...text) => text.join('\n') + '\n';
 
+// The error pointer: a syntax error on a tab-indented line, and one in an imported
+// module, which shows that module's lines.
+fs.writeFileSync(path.join(folder, 'pointer.js'), lines('// line 1', 'const a = 1;', 'const b = 2;', 'function f() {', '\tlet x = ;', '}', 'const c = 3;', 'const d = 4;', 'const e = 5;'));
+fs.mkdirSync(path.join(folder, 'broken'));
+fs.writeFileSync(path.join(folder, 'broken', 'bad.js'), lines('export const y = 1;', 'export const z = ;'));
+fs.writeFileSync(path.join(folder, 'imports-bad.js'), lines('import { y } from "./broken/bad.js";', 'WScript.Echo(y);'));
+
 // script: modules: a component package beside a module that imports it by a relative
 // path, run interpreted and compiled into dist (where the path is rebased), and a
 // named import, which is refused.
@@ -159,7 +166,24 @@ function run(command, args, env = {}) {
 
     const result = spawnSync('cmd', ['/c', command, ...args], { cwd: folder, encoding: 'utf8', env: environment, timeout: 60000 });
 
-    return { lines: (result.stdout + result.stderr).trim().split(/\r?\n/), status: result.status };
+    return { lines: (result.stdout + result.stderr).trim().split(/\r?\n/), status: result.status, text: result.stdout + result.stderr };
+}
+
+/*
+ * checkLines
+ * Runs xscript with the arguments and compares everything it wrote, line for
+ * line and space for space, with the expected lines.
+ */
+function checkLines(label, args, expected, status) {
+    const result = run(XSCRIPT, args);
+    const got    = result.text.replace(/\r/g, '').replace(/\n+$/, '');
+
+    if(got !== expected.join('\n') || result.status !== status) {
+        failures++;
+        console.log(`FAIL  ${label} (exit ${result.status}):\n${got}\n----- expected (exit ${status}):\n${expected.join('\n')}`);
+    } else {
+        console.log(`ok    ${label}`);
+    }
 }
 
 /*
@@ -235,7 +259,27 @@ check('keeps XSCRIPT_OPTIONS from the programs a script starts', ['//T:30', 'chi
 
 check('imports a component from a script: module beside the file', ['component.js'], 'hi, Sam, second');
 check('imports it from the compiled copy in dist too', ['//C', '//R', 'component.js'], 'hi, Sam, second');
-check('refuses a named import from a script: module', ['named.js'], "Uncaught SyntaxError: A script: module has only a default export, the component itself: import NAME from 'script:pack.wsc' (line 1, column 10)", 1);
+check('refuses a named import from a script: module', ['named.js'], '  |' + ' '.repeat(9) + "^ Uncaught SyntaxError: A script: module has only a default export, the component itself: import NAME from 'script:pack.wsc' (at named.js:1:10)", 1, { has: true });
+const POINTER = [
+    ' 2|const a = 1;',
+    ' 3|const b = 2;',
+    ' 4|function f() {',
+    ' 5|\tlet x = ;',
+    "  |\t        ^ Uncaught SyntaxError: Unexpected ';' (at pointer.js:5:10)",
+    ' 6|}',
+    ' 7|const c = 3;',
+    ' 8|const d = 4;'
+];
+
+checkLines('points at a syntax error, with the lines around it', ['pointer.js'], POINTER, 1);
+checkLines('points at it when compiling too', ['//C', 'pointer.js'], POINTER, 1);
+checkLines("shows an imported module's own lines", ['imports-bad.js'], [
+    ' 1|export const y = 1;',
+    ' 2|export const z = ;',
+    "  |                 ^ Uncaught SyntaxError: Unexpected ';' (at broken/bad.js:2:18)",
+    ' 3|'
+], 1);
+checkLines('shows nothing under //B, exit 0', ['//B', 'pointer.js'], [''], 0);
 check('compiles and runs a minified copy with //C //R //O:minify', ['//C', '//R', '//O:minify', 'app\\main.js', 'Min'], 'hello, Min');
 {
     const minified = fs.readFileSync(path.join(app, 'dist', 'main.js'), 'utf8').trim();
@@ -264,7 +308,7 @@ check('refuses a VBScript script', ['//Job:vbs', 'refused.wsf'], "Uncaught Error
 check('refuses a <reference>', ['//Job:ref', 'refused.wsf'], 'Uncaught Error: <reference> is not supported: write the constants it would define as values', 1);
 check('refuses an <object> with events', ['//Job:events', 'refused.wsf'], 'Uncaught Error: <object id="dict"> asks for events, which are not supported', 1);
 check('makes an <object> from its classid', ['//Job:classid', 'refused.wsf'], 'by classid: 1');
-check("gives an error the line it has in the file", ['//Job:error', 'refused.wsf'], "Uncaught SyntaxError: Unexpected ';' (line 10, column 20)", 1);
+check("gives an error the line it has in the file", ['//Job:error', 'refused.wsf'], '   |' + ' '.repeat(19) + "^ Uncaught SyntaxError: Unexpected ';' (at refused.wsf:10:20)", 1, { has: true });
 check('refuses //C for a .wsf file', ['//C', 'basic.wsf'], 'Uncaught Error: //C compiles .js files; a .wsf file runs as it is: xscript basic.wsf', 1);
 check('runs a .wsf file through run.js too', ['//nologo', path.join(ROOT, 'run.js'), 'basic.wsf', 'Kim'], 'Hello & welcome, KIM! (1, 1 < 2)', 0, { command: 'cscript' });
 
