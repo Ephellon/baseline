@@ -11,6 +11,10 @@ This folder holds baseline's own ideas only. TC39 proposals that baseline suppor
 | [`native` functions](native.md) | syntax: `native function f() {}` | planning |
 | [`implements`](implements.md) | syntax: a checked promise to use a value | planning |
 | [JSONL](jsonl.md) | library: JSON Lines helpers | planning |
+| [`final`](final.md) | syntax: `this.x = final x` | draft |
+| [`~:`](raw-property.md) | syntax: `{ temp ~: 'C:\temp\' }` | draft |
+| [`abstract`](abstract.md) | syntax: `abstract class Animal {}` | deferred |
+| [`protected`](protected.md) | syntax: `protected function log() {}` | deferred |
 | [`synchronized`](synchronized.md) | notes only | not planned |
 | [`transient`](transient.md) | notes only | not planned |
 | [`volatile`](volatile.md) | notes only | not planned |
@@ -20,7 +24,11 @@ A proposal moves through these statuses:
 - **draft:** written, with its open questions listed;
 - **planning** (phase 0): its open questions are decided, and the decisions are recorded in the file, but nothing is built. A proposal built in steps names its phases;
 - **building:** a phase is being built;
-- **built:** it is part of baseline, and its file says where it is documented now.
+- **built:** it is part of baseline, and its file says where it is documented now;
+- **deferred:** written down and set aside; its open questions wait until it is picked up;
+- **not planned:** notes, kept so the idea is not lost.
+
+Where several words describe one declaration, `protected` comes first, then `native` or `abstract`, then the declaration's own words (`async`, `static`, `get`, `set`): `protected native async function* log() {}`.
 
 ## What a proposal contains
 

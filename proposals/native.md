@@ -12,7 +12,7 @@ A function's source shows wherever it is converted to a string: `String(f)`, `""
 
 ## Syntax
 
-`native` goes before everything else that describes the function:
+`native` goes before everything else that describes the function, except [`protected`](protected.md) (deferred), which comes first: `protected native function f() {}`.
 
 ```
 native function name ( params ) { body }
@@ -114,11 +114,11 @@ baseline would do the first, in its runtime: compiled code registers the functio
 
 Each is an early `SyntaxError`:
 
-- **`native` comes first.** `async native function f() {}` and `static native m() {}` are refused.
+- **`native` comes first**, after `protected` only. `async native function f() {}` and `static native m() {}` are refused.
 - **Named functions only.** Not on arrow functions, and not on a function expression with no name: there is no name to report.
 - **Not on classes.** `native class C {}` is refused; a class's methods can each be marked.
 
-`protected` is not part of this proposal: it stays what it is, a reserved word in strict code and an identifier elsewhere.
+`protected` is not part of this proposal; [its own proposal](protected.md), deferred, gives it another meaning.
 
 ## Known issues
 
