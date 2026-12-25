@@ -125,5 +125,40 @@ if(ours.hypot.length !== 2)
     report(`hypot.length is ${ours.hypot.length}`);
 
 console.log(`hypot  worst ${worst} ulps over ${rounds} random pairs`);
+
+// round is exact: a half rounds up, and neither 0.49999999999999994 nor an odd
+// integer above 2^52 moves.
+for(const x of [...EDGES, 0.49999999999999994, -0.49999999999999994, 4503599627370497, -4503599627370497, 4503599627370495.5, -4503599627370495.5, 2 ** 53 - 1, -0.4, 1.5, -1.5, 2.5, -2.5])
+    if(!Object.is(ours.round(x), Math.round(x)))
+        report(`round(${x}): expected ${Math.round(x)}, got ${ours.round(x)}`);
+
+for(let index = 0; index < rounds; index++) {
+    const half = (Math.floor(random() * 2 ** 53) - 2 ** 52) / 2, x = any();
+
+    for(const value of [half, x, half + 2 ** 52])
+        if(!Object.is(ours.round(value), Math.round(value)))
+            report(`round(${value}): expected ${Math.round(value)}, got ${ours.round(value)}`);
+}
+
+// max and min convert every argument first; NaN wins, and +0 is above -0.
+for(const args of [[], ['5'], ['7', '10'], [[2], '3'], [-0, 0], [0, -0], [-0], [NaN, 1], [1, NaN], [null], [undefined], [true], [Infinity, -Infinity], [3, 1, 2]])
+    for(const name of ['max', 'min'])
+        if(!Object.is(ours[name](...args), Math[name](...args)))
+            report(`${name}(${args.map((a) => JSON.stringify(a)).join(', ')}): expected ${Math[name](...args)}, got ${ours[name](...args)}`);
+
+let calls = 0;
+const counted = { valueOf: () => ++calls };
+
+ours.max(counted, NaN, counted);
+ours.min(counted, NaN, counted);
+
+if(calls !== 4)
+    report(`max and min converted ${calls} of 4 arguments`);
+
+for(const name of ['max', 'min'])
+    if(ours[name].length !== 2)
+        report(`${name}.length is ${ours[name].length}`);
+
+console.log('round, max and min checked exactly');
 console.log(failures ? `${failures} failures` : 'every check passes');
 process.exitCode = failures ? 1 : 0;

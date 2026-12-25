@@ -3197,25 +3197,35 @@
         this.expect('(');
         node.test = this.parseExpression(false);
         this.expect(')');
-        node.consequent = this.parseSubstatement(true);
-        node.alternate  = this.eatName('else') ? this.parseSubstatement(true) : null;
+        node.consequent = this.parseSubstatement(true, true);
+        node.alternate  = this.eatName('else') ? this.parseSubstatement(true, true) : null;
 
         return this.finish(node, 'IfStatement');
     };
 
     /*
      * Parser.prototype.parseSubstatement
-     * The body of an if, a loop or a label. Annex B (§B.3.3) allows a plain
-     * function declaration as the body of a sloppy-mode `if` or label.
+     * The body of an if, a loop or a label. Annex B allows a plain function
+     * declaration as the body of a sloppy-mode label (§B.3.1), and of an `if`
+     * (§B.3.3), where it is the sole statement of a block: `braced` returns
+     * that block.
      */
-    Parser.prototype.parseSubstatement = function(annexFunction /*:boolean*/) /*:object*/ {
+    Parser.prototype.parseSubstatement = function(annexFunction /*:boolean*/, braced /*:?boolean*/) /*:object*/ {
         var token = this.token(true);
 
         if(annexFunction && token.type === 'name' && token.value === 'function' && !token.escaped && !this.fn.strict) {
-            var declaration = this.parseFunction(true, false, false);
+            var declaration = this.parseFunction(true, false, false)
+                , block;
 
             if(declaration.generator || declaration.async)
                 this.fail("A generator or async function declaration is not allowed here", declaration);
+
+            if(braced) {
+                block = this.beginAt(declaration);
+                block.body = [declaration];
+
+                return this.finish(block, 'BlockStatement');
+            }
 
             return declaration;
         }
@@ -6864,13 +6874,6 @@
             case 'IfStatement': {
                 this.hoistStatement(node.consequent, blockScope, fnScope, false);
                 this.hoistStatement(node.alternate, blockScope, fnScope, false);
-
-                // Annex B §B.3.3: `if (x) function f() {}` acts as if braced.
-                if(node.consequent.type === 'FunctionDeclaration')
-                    this.pending.push({ node: node.consequent, scope: null });
-
-                if(node.alternate != null && node.alternate.type === 'FunctionDeclaration')
-                    this.pending.push({ node: node.alternate, scope: null });
             } break;
 
             case 'LabeledStatement': {
@@ -19225,7 +19228,9 @@
      * runtime.withPrototype
      * `{ __proto__: p, … }` (§13.2.5.5): ES3 cannot change an existing
      * object's prototype, so a new object inheriting from `proto` takes over the
-     * properties defined so far.
+     * properties defined so far. Object.getPrototypeOf answers from the inherited
+     * constructor (CONTRACT.md D14), which names `proto` only when `proto` is its
+     * constructor's prototype; otherwise, null included, the prototype is recorded.
      */
     runtime.withPrototype = function(object /*:object*/, proto /*:any*/) /*:object*/ {
         var Maker, result;
@@ -19240,6 +19245,9 @@
         for(var key in object)
             if(own(object, key))
                 result[key] = object[key];
+
+        if(proto === null || typeof proto.constructor !== 'function' || proto.constructor.prototype !== proto)
+            recordPrototype(result, proto);
 
         return result;
     };
@@ -19426,7 +19434,9 @@
      * runtime.noSuper / classSetup
      * The prototype and static links of a new class (§15.7.14 steps 7-9): with a
      * superclass, C.prototype inherits from its prototype and C copies its static
-     * properties (ES3 cannot link constructors; CONTRACT.md D17).
+     * properties (ES3 cannot link constructors; CONTRACT.md D17), and C and
+     * C.prototype record the superclass and its prototype for Object.getPrototypeOf
+     * (D14), which the constructor each inherits cannot name.
      */
     runtime.noSuper = function() /*:object*/ {
         return NO_SUPER;
@@ -19466,6 +19476,9 @@
                     if(own(Super, HIDDEN + key))
                         hide(Class, key);
                 } // :statics
+
+                recordPrototype(Class, Super);
+                recordPrototype(proto, Super.prototype);
             }
 
             Class.prototype = proto;
@@ -20618,12 +20631,15 @@
      * runtime.template
      * A template object (§13.2.8.4 GetTemplateObject): the cooked strings, with
      * the raw strings as `.raw`. Created once per call site by compiled code.
+     * Both arrays are frozen (steps 13-15), which is recorded, not enforced
+     * (CONTRACT.md D27).
      */
     runtime.template = function(cooked /*:Array*/, raw /*:Array*/) /*:Array*/ {
         cooked.raw = raw;
         hide(cooked, 'raw');
+        setIntegrity(raw, 3);
 
-        return cooked;
+        return setIntegrity(cooked, 3);
     };
 
     // -- Iteration (§7.4) --
@@ -25468,6 +25484,35 @@
 
     install(NumberFunction, 'parseInt', global.parseInt);
 
+    // Repair: given one argument, JScript's Math.max and Math.min return it
+    // unconverted (math-max-one-argument), and they stop converting at the
+    // first NaN (math-max-nan). Every argument is converted first (§21.3.2.24-25);
+    // two Numbers, the runtime's own calls, go straight to the native function.
+    var nativeMax = Math.max
+        , nativeMin = Math.min;
+
+    function toNumbers(values /*:Arguments*/) /*:Array*/ {
+        var numbers = [];
+
+        for(var index = 0; index < values.length; ++index)
+            numbers.push(toNumber(values[index]));
+
+        return numbers;
+    }
+
+    install(Math, 'max', function(value1, value2) {
+        if(arguments.length === 2 && typeof value1 === 'number' && typeof value2 === 'number')
+            return nativeMax(value1, value2);
+
+        return nativeMax.apply(Math, toNumbers(arguments));
+    });
+    install(Math, 'min', function(value1, value2) {
+        if(arguments.length === 2 && typeof value1 === 'number' && typeof value2 === 'number')
+            return nativeMin(value1, value2);
+
+        return nativeMin.apply(Math, toNumbers(arguments));
+    });
+
     install(Math, 'trunc', function(x) {
         x = +x;
 
@@ -25477,6 +25522,17 @@
         return x < 0 ? Math.ceil(x) : Math.floor(x);
     });
     install(Math, 'sign', function(x) { x = +x; return x > 0 ? 1 : x < 0 ? -1 : x; });
+
+    // Repair: JScript rounds as floor(x + 0.5), and the addition rounds first:
+    // 0.49999999999999994 gives 1 (math-round-below-half), and an odd integer
+    // above 2^52 moves to an even one (math-round-odd-integer). The fraction
+    // x - floor(x) is exact, and -0.5 <= x < 0 gives -0 (§21.3.2.28).
+    install(Math, 'round', function(x) {
+        var floor   = Math.floor(x = typeof x === 'number' ? x : toNumber(x))
+            , rounded = x - floor < 0.5 ? floor : floor + 1;
+
+        return rounded === 0 && x < 0 ? -0 : rounded;
+    });
     // The Math functions below may approximate (§21.3.2), but each keeps the
     // exact cases its section lists (the sign of zero, the infinities), the
     // logarithms are exact on exact powers, and near zero log1p, expm1, sinh

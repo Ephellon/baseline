@@ -142,6 +142,28 @@ probe('function-caller-readonly', "true", function() {
 probe('parseInt-leading-zero', "8", function() {
     return parseInt("08");
 });
+// Given one argument, Math.max and Math.min return it as it came: a string stays
+// a string, so Math.max("5") + 1 is "51".
+probe('math-max-one-argument', "number", function() {
+    return typeof Math.max("5");
+});
+// The spec converts every argument before comparing any; JScript stops at the
+// first NaN.
+probe('math-max-nan', "2", function() {
+    var calls = 0
+        , counted = { valueOf: function() { return ++calls; } };
+
+    Math.max(counted, NaN, counted);
+
+    return calls;
+});
+// Math.round adds 0.5 and floors, and the addition rounds first.
+probe('math-round-below-half', "0", function() {
+    return Math.round(0.49999999999999994);
+});
+probe('math-round-odd-integer', "4503599627370497", function() {
+    return Math.round(4503599627370497);
+});
 probe('toFixed-half', "1", function() {
     return (0.5).toFixed(0);
 });

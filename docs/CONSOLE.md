@@ -69,7 +69,7 @@ Output goes to standard output, and `error`, `assert`, `warn`, `countReset` and 
 
 ## Tests
 
-`node tests\console\run.js [--record] [NAME …]` runs each fixture in `tests/console/fixtures/` under Node and compiled under cscript, and compares the output with `expected/NAME.txt`. Where JScript differs for reasons the console cannot change, the cscript run has its own `expected/NAME.wsh.txt`: compiled source text (D7), prototypes (D14), Symbol and BigInt wrapper objects, and error stacks. Promise states differ the other way: cscript shows them, Node shows `<unknown>`. `com.esx.js` runs under cscript only, with this machine's paths and sizes masked. A failed run's output is saved in an `actual` folder beside `expected`, which git ignores.
+`node tests\console\run.js [--record] [NAME …]` runs each fixture in `tests/console/fixtures/` under Node and compiled under cscript, and compares the output with `expected/NAME.txt`. Where JScript differs for reasons the console cannot change, the cscript run has its own `expected/NAME.wsh.txt`: compiled source text (D7), Symbol and BigInt wrapper objects, and error stacks. Promise states differ the other way: cscript shows them, Node shows `<unknown>`. `com.esx.js` runs under cscript only, with this machine's paths and sizes masked. A failed run's output is saved in an `actual` folder beside `expected`, which git ignores.
 
 ## Choices made where the standard leaves room
 

@@ -33,7 +33,8 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
   - `corpus` — the language, one feature (or one of baseline's additions) per file;
   - `builtins` — the runtime's spec'd globals (Iterator, the Set methods, disposable stacks, weak references, `Function`, `RegExp`, `JSON`, `Reflect`, `normalize`, `BigInt()` conversion and `asIntN` / `asUintN`, radix `toString`, `toFixed` / `toExponential` / `toPrecision`, one fixture each for the Array, String, Number and Math, Object and Reflect, keyed-collection, and Promise and timer members, String objects (`string-objects`), the deprecated features that stay (`deprecated`), Symbol.toPrimitive at every conversion (`to-primitive`), Proxy (`proxy`), a Symbol's `toString` (`symbol-to-string`), Error's options and cause (`error-cause`), Date's parsing and strings (`date-strings`), the everyday operations a hobbyist's script uses (`everyday-values`, `everyday-code`), and the binary data: `array-buffer`, `typed-arrays`, `data-view`, `atomics`, `base64-hex`); `COVERAGE.md` shows which fixtures run each built-in;
   - `regressions` — every defect found, one file each;
-  - `errors` — inputs baseline must reject.
+  - `errors` — inputs baseline must reject;
+  - `stress` — programs that look like real work (an invoice report, a tokenizer, an inventory of classes, a job scheduler, a ledger, a configuration reader, a sales pipeline), each written with code that is valid but unlikely: `switch (true)`, `continue` out of `do … while (false)`, a regular expression right after `if (…)`, HTML-like comments, `if (x) function f() {}`, a static private field read through a mixin's class, `Math.round(0.49999999999999994)`. A defect one finds gets its own fixture in `regressions` too. `tools/stress-bench.js` times them.
 - Report results with `log(a, b, …)`. Each argument is printed by `harness/describe.js` as one line of ASCII.
 - **Log values, not objects with accessors or Symbol keys.** `describe` runs as native JScript, so it would see the property layer's markers (`CONTRACT.md` D1). Log `String(big)` for BigInts and `typeof s` for Symbols.
 - Use only the language and the globals `log`, `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval` and `queueMicrotask` — nothing from Node or WSH.
@@ -52,7 +53,7 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 ## Probes
 
 `probes/` measures JScript itself rather than baseline:
-- `jscript-quirks.js` — where JScript differs from the spec (51 checks, among them `host-call-assignment` and `typeof-unknown`, `eval-scope`: eval runs in its caller's scope even when called indirectly; `eval-function-expression`: eval completes `(function() {})` with undefined; Node confirms the expected column);
+- `jscript-quirks.js` — where JScript differs from the spec (55 checks, among them `host-call-assignment` and `typeof-unknown`, `eval-scope`: eval runs in its caller's scope even when called indirectly; `eval-function-expression`: eval completes `(function() {})` with undefined; Node confirms the expected column);
 - `accessor-cost.js`, `com-guard.js` — how COM objects react to the property layer's check, and what the check costs.
 
 `tools/unicode-tables.js` regenerates the Unicode tables inside `baseline.js` (identifier characters, the property-escape tables with their names, and the normalization tables) from Node's Unicode data; run it when the Unicode version changes.
@@ -65,7 +66,9 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 
 `tools/binary-check.js` compares the runtime's binary data with Node's: every binary16 bit pattern, random binary32 and binary64 patterns and values, 64-bit BigInt patterns and the integer types at their edges, in both byte orders and with both store layouts (`baseline.packedBytes`): `node tests/tools/binary-check.js` (about a minute and a half).
 
-`tools/math-check.js` compares the Math functions the runtime installs with Node's: the exact cases bit for bit, exact powers and cubes, and random inputs of every magnitude within 3 ulps: `node tests/tools/math-check.js`.
+`tools/math-check.js` compares the Math functions the runtime installs with Node's: the exact cases bit for bit, exact powers and cubes, and random inputs of every magnitude within 3 ulps, with `round`, `max` and `min`, which the runtime repairs, held to Node's exactly: `node tests/tools/math-check.js`.
+
+`tools/stress-bench.js` times the `stress` fixtures under cscript: compiling each one, running what was compiled, and running it under `baseline.eval`, as the best of several rounds, and how long `baseline.js` takes to load: `cscript //nologo tests\tools\stress-bench.js` (about a minute; `--repeat=N`, `--filter=TEXT`, `--group=NAME` for another group, `--baseline=PATH` to time another build). Each round runs in a process of its own, since `baseline.eval` keeps one global environment, where a second run of a top-level `const` would be a redeclaration. It counts each run's `log()` calls rather than checking them: `run.js` does that.
 
 Run each with `cscript //nologo tests\probes\NAME.js`. `CONTRACT.md` and `GRAMMAR.md` cite them by check name.
 

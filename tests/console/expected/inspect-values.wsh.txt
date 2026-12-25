@@ -8,7 +8,7 @@
 "{ shown: 1, [Symbol(hidden)]: 2 }"
 "Point { x: 1, y: 2 }"
 "{ list: Array(1) [Point { x: 5, y: 6 }], point: Point { x: 3, y: 4 } }"
-"{}"
+"[Object: null prototype] {}"
 "<ref *1> { child: { parent: [Circular *1] }, name: \"root\", self: [Circular *1] }"
 "{ first: { s: 1 }, second: { s: 1 } }"
 "{ a: { b: { c: [Object] } } }"
