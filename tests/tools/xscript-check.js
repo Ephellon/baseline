@@ -1,0 +1,49 @@
+// xscript-check.js
+// Runs xscript.bat as a person would, from another folder, and checks what it
+// prints and its exit code: a script with arguments, cscript's own //T switch,
+// compiling a folder with //C, running the compiled copy, and the usage text.
+//
+// Usage: node tests/tools/xscript-check.js
+
+'use strict';
+
+const fs   = require('fs');
+const os   = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const XSCRIPT = path.join(__dirname, '..', '..', 'xscript.bat');
+const folder  = fs.mkdtempSync(path.join(os.tmpdir(), 'xscript-check-'));
+const app     = path.join(folder, 'app');
+let failures  = 0;
+
+fs.mkdirSync(app);
+fs.writeFileSync(path.join(app, 'main.js'), "const name = WScript.Arguments.length > 1 ? WScript.Arguments.Item(1) : 'world';\nWScript.Echo(`hello, ${name}`);\n");
+
+/*
+ * check
+ * Runs xscript with the arguments in the scratch folder and compares its output's
+ * last line and its exit code with the expected ones.
+ */
+function check(label, args, expected, status = 0) {
+    const run  = spawnSync('cmd', ['/c', XSCRIPT, ...args], { cwd: folder, encoding: 'utf8' });
+    const last = run.stdout.trim().split(/\r?\n/).pop();
+
+    if(last !== expected || run.status !== status) {
+        failures++;
+        console.log(`FAIL  ${label}: expected "${expected}" (exit ${status}), got "${last}" (exit ${run.status})`);
+    } else {
+        console.log(`ok    ${label}`);
+    }
+}
+
+check('runs a script with arguments', ['app\\main.js', 'Sam'], 'hello, Sam');
+check("passes cscript's //T on", ['//T:30', 'app\\main.js'], 'hello, world');
+check('compiles a folder with //C', ['//C', 'app'], 'compiled ' + path.join(app, 'main.js'));
+check('runs the compiled copy', ['app\\dist\\main.js', 'Ada'], 'hello, Ada');
+check('prints its usage', [], "cscript's own switches, such as //T:30 or //X, work too.", 1);
+check('needs a target after //C', ['//C'], "cscript's own switches, such as //T:30 or //X, work too.", 1);
+
+fs.rmSync(folder, { recursive: true, force: true });
+console.log(failures ? `${failures} failed` : 'all passed');
+process.exitCode = failures ? 1 : 0;

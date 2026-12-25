@@ -70,6 +70,8 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 
 `tools/stress-bench.js` times the `stress` fixtures under cscript: compiling each one, running what was compiled, and running it under `baseline.eval`, as the best of several rounds, and how long `baseline.js` takes to load: `cscript //nologo tests\tools\stress-bench.js` (about a minute; `--repeat=N`, `--filter=TEXT`, `--group=NAME` for another group, `--baseline=PATH` to time another build). Each round runs in a process of its own, since `baseline.eval` keeps one global environment, where a second run of a top-level `const` would be a redeclaration. It counts each run's `log()` calls rather than checking them: `run.js` does that.
 
+`tools/xscript-check.js` runs `xscript.bat` from another folder, as a person would, and checks its output and exit code: a script with arguments, cscript's `//T` passed on, `//C` compiling a folder, the compiled copy run, and the usage text: `node tests/tools/xscript-check.js`.
+
 Run each with `cscript //nologo tests\probes\NAME.js`. `CONTRACT.md` and `GRAMMAR.md` cite them by check name.
 
 ## The console and the documents

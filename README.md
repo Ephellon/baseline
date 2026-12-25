@@ -59,6 +59,15 @@ That's all. Nothing is installed, and nothing else on the PC changes. The `examp
 
 > **`//nologo`** hides cscript's banner. Use `cscript`, not `wscript`: `wscript` shows every line of output in its own pop-up window.
 
+**A shortcut:** download `xscript.bat` into the same folder, and it does the typing for you:
+
+```bat
+C:\baseline\xscript hello.js Sam
+C:\baseline\xscript //C C:\Scripts\myapp
+```
+
+The first runs a script, as `cscript //nologo run.js` does; the second compiles one (see [Making scripts start faster](#making-scripts-start-faster)), as `compile.js` does. Add `C:\baseline` to your PATH and `xscript hello.js` works from any folder. cscript's own switches work too, such as `//T:30` to stop a script after 30 seconds; put `//C` first. xscript finds `run.js`, `compile.js` and `baseline.js` in its own folder, so a change to them there takes effect at once.
+
 ## Writing scripts
 
 Your script is ordinary modern JavaScript. `run.js` runs it as a **module**: it is in strict mode, it can `import` other files, and it can use `await` at the top level.
@@ -208,7 +217,7 @@ cscript //nologo C:\baseline\compile.js C:\Scripts\myapp
 cscript //nologo C:\baseline\run.js C:\Scripts\myapp\dist\main.js
 ```
 
-`compile.js` compiles every `.js` file in the folder (or the one file you name) into a `dist` folder beside it, keeping the names, so imports between them still work. `run.js` notices a compiled file and runs it at JScript's own speed.
+`compile.js` compiles every `.js` file in the folder (or the one file you name) into a `dist` folder beside it, keeping the names, so imports between them still work. `run.js` notices a compiled file and runs it at JScript's own speed. With `xscript.bat`, the same two steps are `xscript //C C:\Scripts\myapp` and `xscript C:\Scripts\myapp\dist\main.js`.
 
 Compile again after you change a file **and after you update `baseline.js`**. Do the same for the console: `cscript //nologo compile.js console`.
 
