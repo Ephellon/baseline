@@ -26890,58 +26890,125 @@
         if(char === '"')
             return this.string();
 
-        match = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/.exec(text.slice(this.pos));
+        match = this.number();
 
-        if(match != null && match[0].length) {
-            this.pos += match[0].length;
+        if(match !== null)
+            return match;
 
-            return +match[0];
-        }
+        for(var index = 0; index < JSON_WORDS.length; ++index) {
+            if(text.slice(this.pos, this.pos + JSON_WORDS[index].length) === JSON_WORDS[index]) {
+                this.pos += JSON_WORDS[index].length;
 
-        for(var index = 0, words = ['true', 'false', 'null'], values = [true, false, null]; index < words.length; ++index) {
-            if(text.slice(this.pos, this.pos + words[index].length) === words[index]) {
-                this.pos += words[index].length;
-
-                return values[index];
+                return JSON_WORD_VALUES[index];
             }
         }
 
         this.fail(this.pos >= text.length ? "unexpected end of input" : "unexpected '" + char + "'");
     };
 
+    /**
+     * A number (ECMA-404's grammar), read by character codes: a sign, then 0 or
+     * digits that do not start with 0, then a fraction and an exponent, each only
+     * when complete. Null when no number starts here, leaving the position.
+     *
+     * @returns {?number}
+     */
+    JSONParser.prototype.number = function() /*:?number*/ {
+        var text  = this.text
+            , start = this.pos
+            , pos   = start
+            , mark;
+
+        if(text.charCodeAt(pos) === 45 /* '-' */)
+            ++pos;
+
+        if(text.charCodeAt(pos) === 48 /* '0' */)
+            ++pos;
+        else if(isDigit(text.charCodeAt(pos)))
+            pos = digitsEnd(text, pos);
+        else
+            return null;
+
+        if(text.charCodeAt(pos) === 46 /* '.' */ && isDigit(text.charCodeAt(pos + 1)))
+            pos = digitsEnd(text, pos + 1);
+
+        if(text.charCodeAt(pos) === 69 /* 'E' */ || text.charCodeAt(pos) === 101 /* 'e' */) {
+            mark = text.charCodeAt(pos + 1) === 43 /* '+' */ || text.charCodeAt(pos + 1) === 45 /* '-' */ ? pos + 2 : pos + 1;
+
+            if(isDigit(text.charCodeAt(mark)))
+                pos = digitsEnd(text, mark);
+        }
+
+        this.pos = pos;
+
+        return +text.slice(start, pos);
+    };
+
+    /**
+     * Whether a character code is a decimal digit, and where a run of digits ends.
+     *
+     * @param {number} code
+     * @returns {boolean}
+     */
+    function isDigit(code /*:number*/) /*:boolean*/ {
+        return code >= 48 /* '0' */ && code <= 57 /* '9' */;
+    }
+
+    function digitsEnd(text /*:string*/, pos /*:number*/) /*:number*/ {
+        while(isDigit(text.charCodeAt(pos)))
+            ++pos;
+
+        return pos;
+    }
+
+    // JSON_ESCAPES are the one-character escapes of a JSON string; JSON_SPECIAL finds
+    // the next character a string's plain run stops at: a quote, a backslash, or a
+    // control character. JSON_WORDS are the literal names, with their values.
+    var JSON_ESCAPES       = { '"': '"', '\\': '\\', '/': '/', 'b': '\b', 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t' }
+        , JSON_SPECIAL     = new NativeRegExp('["\\\\\\x00-\\x1F]', 'g')
+        , JSON_HEX4        = new NativeRegExp('^[0-9a-fA-F]{4}$')
+        , JSON_WORDS       = ['true', 'false', 'null']
+        , JSON_WORD_VALUES = [true, false, null];
+
+    /**
+     * A string, after its opening quote: each run of plain characters is found by
+     * JScript's own matcher and taken whole, rather than a character at a time.
+     * nativeExec leaves the legacy statics alone, as baseline's own work must.
+     *
+     * @returns {string}
+     */
     JSONParser.prototype.string = function() /*:string*/ {
-        var text   = this.text
-            , out    = ''
-            , simple = { '"': '"', '\\': '\\', '/': '/', 'b': '\b', 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t' }
-            , char, code;
+        var text = this.text
+            , out  = ''
+            , char, found, hex;
 
         ++this.pos;
 
         while(true) {
-            if(this.pos >= text.length)
-                this.fail("unterminated string");
+            JSON_SPECIAL.lastIndex = this.pos;
+            found = nativeExec.call(JSON_SPECIAL, text);
 
-            char = text.charAt(this.pos++);
-            code = char.charCodeAt(0);
+            if(found == null) {
+                this.pos = text.length;
+                this.fail("unterminated string");
+            }
+
+            out += text.slice(this.pos, found.index);
+            this.pos = found.index + 1;
+            char = found[0];
 
             if(char === '"')
                 return out;
 
-            if(code < 0x20 /* <SP> */)
+            if(char !== '\\')
                 this.fail("control character in string");
-
-            if(char !== '\\') {
-                out += char;
-
-                continue;
-            }
 
             char = text.charAt(this.pos++);
 
-            if(own(simple, char)) {
-                out += simple[char];
-            } else if(char === 'u' && /^[0-9a-fA-F]{4}/.test(text.slice(this.pos))) {
-                out += fromCharCode(parseInt(text.slice(this.pos, this.pos + 4), 16));
+            if(own(JSON_ESCAPES, char)) {
+                out += JSON_ESCAPES[char];
+            } else if(char === 'u' && nativeExec.call(JSON_HEX4, hex = text.substr(this.pos, 4)) !== null) {
+                out += fromCharCode(nativeParseInt(hex, 16));
                 this.pos += 4;
             } else {
                 this.fail("invalid escape");
