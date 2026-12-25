@@ -302,4 +302,6 @@ node tests\tools\docs-check.js
 
 [tests/README.md](tests/README.md) explains the test suite and how to write a test, and [docs/STYLEGUIDE.md](docs/STYLEGUIDE.md) how `baseline.js` itself is written: hand-written ES3, so that it runs on JScript as it is.
 
+Ideas for new syntax start as proposals: one Markdown file each in [proposals/](proposals/README.md), with examples, the plain JavaScript it would stand for, its restrictions and its known problems. None of them is built yet.
+
 baseline is under the [MIT License](LICENSE).

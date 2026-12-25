@@ -16,7 +16,7 @@ const fs   = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const DOCS = ['README.md', 'docs/CONTRACT.md', 'docs/GRAMMAR.md', 'docs/PROOF.md', 'docs/STYLEGUIDE.md', 'docs/CONSOLE.md', 'docs/COVERAGE.md', 'tests/README.md'];
+const DOCS = ['README.md', 'docs/CONTRACT.md', 'docs/GRAMMAR.md', 'docs/PROOF.md', 'docs/STYLEGUIDE.md', 'docs/CONSOLE.md', 'docs/COVERAGE.md', 'tests/README.md', ...walk('proposals').filter((file) => file.endsWith('.md'))];
 
 const problems = [];
 
@@ -126,7 +126,7 @@ function expand(citation) {
     return names;
 }
 
-const files    = new Set([...walk('docs'), ...walk('tests'), 'README.md', 'baseline.js'].filter((file) => !file.startsWith('tests/actual')));
+const files    = new Set([...walk('docs'), ...walk('tests'), ...walk('proposals'), 'README.md', 'baseline.js'].filter((file) => !file.startsWith('tests/actual')));
 const fixtures = new Set([...files].filter((file) => /^tests\/fixtures\/.*\.esx\.js$/.test(file)).map((file) => path.basename(file, '.esx.js')));
 const scripts  = new Set([...files].filter((file) => /^tests\/(probes|tools|harness)\/[^/]+\.js$/.test(file)).map((file) => path.basename(file)));
 
