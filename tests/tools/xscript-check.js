@@ -41,11 +41,27 @@ fs.writeFileSync(path.join(folder, 'awaits.js'), "await null;\nthrow new Error('
 fs.writeFileSync(path.join(folder, 'host.js'), "const out = new ActiveXObject('Scripting.FileSystemObject').CreateTextFile(WScript.Arguments.Item(1), true);\nout.WriteLine(WScript.FullName.replace(/^.*\\\\/, '').toLowerCase());\nout.Close();\n");
 fs.writeFileSync(path.join(folder, 'child.js'), "const run = new ActiveXObject('WScript.Shell').Exec('cmd /c echo [%XSCRIPT_OPTIONS%]');\nWScript.Echo(run.StdOut.ReadLine());\n");
 
+const lines = (...text) => text.join('\n') + '\n';
+
+// script: modules: a component package beside a module that imports it by a relative
+// path, run interpreted and compiled into dist (where the path is rebased), and a
+// named import, which is refused.
+fs.writeFileSync(path.join(folder, 'pack.wsc'), lines(
+    '<?xml version="1.0"?>',
+    '<package>',
+    '<component id="First"><public><method name="hello"/></public><script language="JScript"><![CDATA[ function hello(name) { return "hi, " + name; } ]]></script></component>',
+    '<component id="Second"><public><property name="kind" get="getKind"/></public><script language="JScript"><![CDATA[ function getKind() { return "second"; } ]]></script></component>',
+    '</package>'));
+fs.writeFileSync(path.join(folder, 'component.js'), lines(
+    'import First from "script:pack.wsc#First";',
+    'import * as second from "script:./pack.wsc#Second";',
+    'WScript.Echo(`${First.hello("Sam")}, ${second.default.kind}`);'));
+fs.writeFileSync(path.join(folder, 'named.js'), lines('import { hello } from "script:pack.wsc";'));
+
 // Windows Script Files: a job with an object, a resource, a src script and two written
 // in the file sharing their globals; a legacy job before a marked one; marked and
 // unmarked scripts in one job; a file without an XML declaration, whose script holds
 // < and & outside CDATA; and what xscript refuses.
-const lines = (...text) => text.join('\n') + '\n';
 
 fs.mkdirSync(path.join(folder, 'lib'));
 fs.writeFileSync(path.join(folder, 'lib', 'shout.js'), lines('function shout(text) {', '    return `${text.toUpperCase()}!`;', '}'));
@@ -188,6 +204,9 @@ check("shows no timer's error under //B, exit 0", ['//B', 'timer.js'], '');
 check('shows no lost rejection under //B, exit 0', ['//B', 'lost.js'], '');
 check('keeps XSCRIPT_OPTIONS from the programs a script starts', ['//T:30', 'child.js'], '[%XSCRIPT_OPTIONS%]');
 
+check('imports a component from a script: module beside the file', ['component.js'], 'hi, Sam, second');
+check('imports it from the compiled copy in dist too', ['//C', '//R', 'component.js'], 'hi, Sam, second');
+check('refuses a named import from a script: module', ['named.js'], "Uncaught SyntaxError: A script: module has only a default export, the component itself: import NAME from 'script:pack.wsc' (line 1, column 10)", 1);
 check('runs a .wsf job: an object, a resource, src= and shared globals', ['basic.wsf', 'Sam'], 'Hello & welcome, SAM! (1, 1 < 2)');
 check('runs the first job with marked scripts by default', ['pair.wsf'], 'modern job: 2,4');
 check('runs the job //Job names', ['//Job:legacy', 'pair.wsf'], 'legacy job');

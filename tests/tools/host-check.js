@@ -33,6 +33,23 @@ function readText(path /*:string*/) /*:string*/ {
 
 eval(readText(checkFolder + '\\..\\..\\baseline.js'));
 
+// A Windows Script Component package for the script: checks: two components, and
+// a method that counts its calls, to tell one instance from two.
+var hostWsc = new ActiveXObject("WScript.Shell").ExpandEnvironmentStrings("%TEMP%") + "\\baseline-host-check.wsc";
+
+(function(file) {
+    file.Write([
+        '<?xml version="1.0"?>',
+        '<package>',
+        '<component id="First"><public><method name="hello"/><method name="count"/></public>',
+        '<script language="JScript"><![CDATA[ var calls = 0; function hello(name) { return "hi, " + name; } function count() { return ++calls; } ]]></script></component>',
+        '<component id="Second"><public><property name="kind" get="getKind"/></public>',
+        '<script language="JScript"><![CDATA[ function getKind() { return "second"; } ]]></script></component>',
+        '</package>'
+    ].join('\r\n'));
+    file.Close();
+})(new ActiveXObject("Scripting.FileSystemObject").CreateTextFile(hostWsc, true));
+
 /*
  * nativeRead / nativeCall
  * Native code for the String checks: an index read, and a call JScript makes
@@ -108,6 +125,15 @@ var checks = [
     // for await, the combinators, baseline.wait); two that nothing handles; and
     // one whose handler comes from a later timer. The last three print a line
     // each on the standard error stream.
+    // script: modules (runtime.importModule): a Windows Script Component as the
+    // default export, picked by #id, one instance per component, only `default`
+    // exported; named imports refused by the parser; and a relative path rebased
+    // onto the compiled copy's folder (the `output` option).
+    , ['a script: module is a component', "const ns = baseline.wait(import('script:' + hostWsc + '#First')); [ns.default.hello('Sam'), Object.keys(ns).join(), String(ns), baseline.wait(import('script:' + hostWsc + '#Second')).default.kind].join('|')", 'hi, Sam|default|[object Module]|second']
+    , ['one instance per component, however its path is written', "const one = baseline.wait(import('script:' + hostWsc + '#First')).default, other = baseline.wait(import('script:' + hostWsc.toUpperCase() + '#First')).default; [one.count(), other.count(), one === other].join()", '1,2,true', null, '3,4,true']
+    , ['a script: module refuses named imports', "let threw = 'none'; try { baseline(\"import { hello } from 'script:x.wsc';\", { use: ['module'] }); } catch(error) { threw = error.name + ': ' + error.message; } threw", "SyntaxError: A script: module has only a default export, the component itself: import NAME from 'script:x.wsc' (line 1, column 10)"]
+    , ['a missing component', "let threw = 'none'; try { baseline.wait(import('script:' + hostWsc + '.missing')); } catch(error) { threw = error.name + ': ' + error.message.slice(0, 25); } threw", 'Error: Cannot load the component']
+    , ['script: paths rebased onto the compiled copy', "const compiled = (from, output) => /importModule\\(\"([^\"]+)\"\\)/.exec(String(baseline(\"import P from '\" + from + \"';\", { use: ['module'], ban: ['headers'], path: 'C:\\\\app\\\\main.js', output })))[1]; [compiled('script:lib/x.wsc#A', 'C:\\\\app\\\\dist\\\\main.js'), compiled('script:x.wsc', 'C:\\\\app\\\\main.js'), compiled('script:lib/x.wsc', 'D:\\\\out\\\\main.js'), compiled('script:C:/y.wsc', 'C:\\\\app\\\\dist\\\\main.js'), compiled('./m.js', 'C:\\\\app\\\\dist\\\\main.js')].join(' ')", 'script:../lib/x.wsc#A script:x.wsc script:C:/app/lib/x.wsc script:C:/y.wsc ./m.js']
     , ['rejections nothing handled are counted', "const count = () => baseline.uncaughtErrors(); let start = count(); Promise.reject(1).catch(() => {}); (async () => { try { await Promise.reject(2); } catch(e) {} })(); Promise.all([Promise.reject(3)]).catch(() => {}); Promise.allSettled([Promise.reject(4)]); (async () => { try { for await (const x of [Promise.reject(5)]); } catch(e) {} })(); try { baseline.wait(Promise.reject(6)); } catch(e) {} baseline.drain(); const handled = count() - start; start = count(); Promise.reject(new Error('expected by host-check')); Promise.reject(new Error('expected by host-check, after finally')).finally(() => {}); baseline.drain(); const lost = count() - start; start = count(); const later = Promise.reject(new Error('expected by host-check, handled too late')); setTimeout(() => later.catch(() => {}), 0); baseline.drain(); [handled, lost, count() - start].join()", '0,2,1']
 ];
 

@@ -194,6 +194,22 @@ WScript.Echo(square(12));
 
 A path in `import` is relative to the file that imports it.
 
+### Windows Script Components
+
+A component written as a `.wsc` file imports with `script:`, as `GetObject("script:…")` would load it:
+
+```js
+import Proxy from "script:NaCl/Proxy.wsc";
+import Second from "script:NaCl/pack.wsc#Second";   // one component of a package
+
+Proxy.start();
+```
+
+- The path is relative to the file that imports it, as for other imports; `#id` picks one component of a package (without it, the first). The component need not be registered.
+- The import is the component object itself: `import Proxy from …`. Named imports (`import { start } from …`) are refused, since a COM object can't list its methods.
+- The component is loaded once: every file that imports it gets the same object. Call `GetObject` yourself for a fresh one.
+- Compiling keeps the path pointing at the same file: a copy compiled into `dist` imports `script:../NaCl/Proxy.wsc`.
+
 ### Waiting: promises, `async`, timers
 
 `setTimeout`, `setInterval`, promises and `async` functions all work. Their callbacks run once your script's top-level code has finished, and `run.js` waits for all of them before it exits. `await` works at the top level:
@@ -300,7 +316,7 @@ baseline.drain();
 | `baseline.uncaughtErrors()` | How many errors from promise callbacks and timers, and promises rejected with nothing to handle them, `baseline.drain()` has printed and carried on past. Check it after draining, as `run.js` does for its exit code. |
 | `baseline.version` | The version string. |
 
-**Options** (all optional): `{ use: [...], ban: [...], path: "C:\\…\\file.js" }`. `path` says where the code came from, so its relative `import`s can be found. The most useful flags:
+**Options** (all optional): `{ use: [...], ban: [...], path: "C:\\…\\file.js", output: "C:\\…\\dist\\file.js" }`. `path` says where the code came from, so its relative `import`s can be found; `output` says where you will write the compiled copy, so that its relative `script:` imports still find their components. The most useful flags:
 
 | Flag | Does |
 |---|---|

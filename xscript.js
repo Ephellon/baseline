@@ -236,14 +236,16 @@ function printUsage() /*:void*/ {
 /**
  * Compiles one file, as a module, into a folder.
  * The compiled copy keeps the file's name, and is written as UTF-8.
+ * Its relative `script:` imports are rebased onto that folder,
+ * so they still name the components beside the source.
  *
  * @param {string} path   - the file to compile
  * @param {string} folder - where the compiled copy goes
  * @returns {string} the compiled copy's path
  */
 function compileFile(path /*:string*/, folder /*:string*/) /*:string*/ {
-    var output = baseline(baseline.loader(path), { use: ['module'], path: path }).output
-        , copy   = folder + "\\" + fileSystem.GetFileName(path)
+    var copy   = folder + "\\" + fileSystem.GetFileName(path)
+        , output = baseline(baseline.loader(path), { use: ['module'], path: path, output: copy }).output
         , stream = new ActiveXObject("ADODB.Stream");
 
     stream.Type    = 2;

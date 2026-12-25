@@ -6682,8 +6682,33 @@
 
         this.parseModuleSource(node);
         this.semicolon();
+        this.checkComponentNames(node, 'imported');
 
         return this.finish(node, 'ImportDeclaration');
+    };
+
+    /**
+     * A `script:` module is a Windows Script Component, and its only export is
+     * `default`, the component itself (runtime.importModule). Linking would fail on
+     * any other name (ResolveExport finds none); since the specifier is a literal,
+     * that SyntaxError is given here, where its line is known. `export * from` such a
+     * module would export nothing, so it is refused too.
+     *
+     * @param {object} node - an import or export declaration with a source
+     * @param {string} side - the specifiers' key that names the module's export
+     */
+    Parser.prototype.checkComponentNames = function(node /*:object*/, side /*:string*/) /*:void*/ {
+        var specifiers = node.specifiers || [];
+
+        if(node.source == null || !/^script:/i.test(node.source.value))
+            return;
+
+        if(node.type === 'ExportAllDeclaration' && node.exported == null)
+            this.fail("export * from a script: module exports nothing; export its component as export { default as NAME } from '" + node.source.value + "'", node.source);
+
+        for(var index = 0; index < specifiers.length; ++index)
+            if(specifiers[index][side] != null && this.propertyKeyName(specifiers[index][side]) !== 'default')
+                this.fail("A script: module has only a default export, the component itself: import NAME from '" + node.source.value + "'", specifiers[index][side]);
     };
 
     /**
@@ -6746,6 +6771,8 @@
             this.expectName('from');
             this.parseModuleSource(node);
             this.semicolon();
+            node.type = 'ExportAllDeclaration';
+            this.checkComponentNames(node, 'local');
 
             return this.finish(node, 'ExportAllDeclaration');
         }
@@ -6771,6 +6798,7 @@
             if(this.isName('from')) {
                 this.advance();
                 this.parseModuleSource(node);
+                this.checkComponentNames(node, 'local');
             } else {
                 // Without `from`, each local name must be a plain identifier reference.
                 for(var index = 0; index < node.specifiers.length; ++index) {
@@ -10914,6 +10942,9 @@
             } break;
 
             case 'ImportExpression': {
+                if(node.source.type === 'StringLiteral')
+                    return this.call('importDynamic', [this.moduleSpecifier(node.source.value)])
+
                 return this.call('importDynamic', [this.expression(node.source, true)])
             } break;
 
@@ -12663,6 +12694,68 @@
     // ---- 6m. Modules (§16.2) and using (Explicit Resource Management) ----
 
     /**
+     * A module specifier as compiled code passes it to the runtime. A relative
+     * `script:` path names a file beside the source (runtime.importModule), but the
+     * compiled copy may be written elsewhere, as xscript writes it into dist. When
+     * the caller gives both `path` and `output`, the path is rebased onto the copy's
+     * folder (`script:lib/x.wsc` becomes `script:../lib/x.wsc`), so that it still
+     * names the same file, wherever the two folders are moved together. Paths on
+     * different drives stay absolute.
+     *
+     * @param {string} specifier
+     * @returns {object} the specifier, as a string literal
+     */
+    Lowerer.prototype.moduleSpecifier = function(specifier /*:string*/) /*:object*/ {
+        var found = /^(script:)([^#]*)(#.*)?$/i.exec(specifier)
+            , from, to, common, steps;
+
+        if(found == null || this.flags.path == null || this.flags.output == null || /^([A-Za-z]:|[\\\/]{2})/.test(found[2]))
+            return esString(specifier);
+
+        from = pathSteps(this.flags.output);
+        to   = pathSteps(this.flags.path);
+        from.pop();
+        to.pop();
+        to   = pathSteps(to.concat(pathSteps(found[2])).join('\\'));
+
+        if(/:$/.test(from[0] || '') && /:$/.test(to[0] || '') && from[0].toLowerCase() !== to[0].toLowerCase())
+            return esString(found[1] + to.join('/') + (found[3] || ''));
+
+        for(common = 0; common < from.length && common < to.length - 1 && from[common].toLowerCase() === to[common].toLowerCase(); ++common)
+            /* INTENTIONALLY LEFT BLANK */;
+
+        steps = [];
+
+        for(var index = common; index < from.length; ++index)
+            steps.push('..');
+
+        return esString(found[1] + steps.concat(to.slice(common)).join('/') + (found[3] || ''));
+    };
+
+    /**
+     * A path's steps, with `.` dropped and `..` taking a step back.
+     *
+     * @param {string} path
+     * @returns {Array} its folder and file names, a drive first if it has one
+     */
+    function pathSteps(path /*:string*/) /*:Array*/ {
+        var pieces = path.split(/[\\\/]+/)
+            , steps  = [];
+
+        for(var index = 0; index < pieces.length; ++index) {
+            if(pieces[index] === '' || pieces[index] === '.')
+                continue;
+
+            if(pieces[index] === '..' && steps.length && steps[steps.length - 1] !== '..' && !/:$/.test(steps[steps.length - 1]))
+                steps.pop();
+            else
+                steps.push(pieces[index]);
+        }
+
+        return steps;
+    }
+
+    /**
      * R-MOD-1: imports become namespace objects from the loader (read live through
      * their export accessors, R-NAME-1); exports become accessors on this module's
      * namespace, defined when the module starts so cycles see them (§16.2.1.6).
@@ -12678,7 +12771,7 @@
             case 'ImportDeclaration': {
                 ns = this.fresh('module');
                 this.hoistVar(ns);
-                this.fn.prologue.push(esStatement(esAssign(esId(ns), this.call('importModule', [esString(node.source.value)])), node));
+                this.fn.prologue.push(esStatement(esAssign(esId(ns), this.call('importModule', [this.moduleSpecifier(node.source.value)])), node));
 
                 for(index = 0; index < node.specifiers.length; ++index) {
                     specifier = node.specifiers[index];
@@ -12694,7 +12787,7 @@
                 if(node.source != null) {
                     ns = this.fresh('module');
                     this.hoistVar(ns);
-                    this.fn.prologue.push(esStatement(esAssign(esId(ns), this.call('importModule', [esString(node.source.value)])), node));
+                    this.fn.prologue.push(esStatement(esAssign(esId(ns), this.call('importModule', [this.moduleSpecifier(node.source.value)])), node));
 
                     for(index = 0; index < node.specifiers.length; ++index) {
                         specifier = node.specifiers[index];
@@ -12736,7 +12829,7 @@
             } break;
 
             case 'ExportAllDeclaration': {
-                ns = this.call('importModule', [esString(node.source.value)]);
+                ns = this.call('importModule', [this.moduleSpecifier(node.source.value)]);
 
                 if(node.exported != null)
                     this.fn.prologue.push(esStatement(this.call('exportValue', [esId(exportsName), esString(this.propertyName(node.exported)), ns]), node));
@@ -21476,8 +21569,12 @@
      * @returns {object} the module's namespace: its exports
      */
     runtime.importModule = function(specifier /*:string*/, evaluator /*:?function*/, base /*:?string*/) /*:object*/ {
-        var path = resolveSpecifier(specifier, base)
-            , record, source;
+        var path, record, source;
+
+        if(/^script:/i.test(specifier))
+            return importComponent(specifier, base);
+
+        path = resolveSpecifier(specifier, base);
 
         if(own(modules, '$' + path))
             return modules['$' + path].exports;
@@ -21505,6 +21602,60 @@
 
         return record.exports;
     };
+
+    /**
+     * A `script:` module: a Windows Script Component (.wsc), loaded as
+     * `GetObject("script:" + path)` does, with the component as its default export.
+     * The path is relative to the importing file, or else to the current folder,
+     * and a `#id` after it picks one component of a package.
+     *
+     * For experienced developers:
+     * this is host-defined module loading (CONTRACT.md §8), not new syntax.
+     * GetObject refuses a relative path, so the runtime makes it absolute first.
+     * Each GetObject makes a new instance; the module is loaded once, so every
+     * importer shares one. Only `default` is exported, and the parser refuses
+     * other names (Parser#checkComponentNames).
+     *
+     * @param {string} specifier - `script:` with a path, and an optional `#id`
+     * @param {?string} base     - the importing file's path
+     * @returns {object} the namespace, whose `default` is the component
+     */
+    function importComponent(specifier /*:string*/, base /*:?string*/) /*:object*/ {
+        var rest = specifier.slice(7)
+            , hash = rest.indexOf('#')
+            , file = (hash < 0 ? rest : rest.slice(0, hash)).replace(/\//g, '\\')
+            , id   = hash < 0 ? '' : rest.slice(hash)
+            , key, record, component;
+
+        if(base == null)
+            base = moduleStack.length ? moduleStack[moduleStack.length - 1].path : '';
+
+        if(!/^([A-Za-z]:|\\\\)/.test(file) && /[\\\/]/.test(base))
+            file = base.replace(/[^\\\/]*$/, '') + file;
+
+        if(typeof GetObject === 'undefined')
+            throw new TypeError("A script: module needs Windows Script Host's GetObject: " + specifier);
+
+        file = new ActiveXObject("Scripting.FileSystemObject").GetAbsolutePathName(file);
+        key  = '$script:' + file.toLowerCase() + id;
+
+        if(own(modules, key))
+            return modules[key].exports;
+
+        try {
+            component = GetObject('script:' + file + id);
+        } catch(error) {
+            throw new Error("Cannot load the component " + file + id + ": " + (error.message || error.description));
+        }
+
+        record = { path: 'script:' + file + id, exports: runtime.withPrototype({}, null) };
+        record.exports[SymbolToStringTag.key] = 'Module';
+        hide(record.exports, SymbolToStringTag.key);
+        record.exports['default'] = component;
+        modules[key] = record;
+
+        return record.exports;
+    }
 
     runtime.importDynamic = function(specifier /*:any*/) /*:object*/ {
         return PromiseFunction['try'](function() {
@@ -34623,15 +34774,17 @@
     // ================================================================
 
     /**
-     * Validates the caller's options: { use: [names], ban: [names], path }
+     * Validates the caller's options: { use: [names], ban: [names], path, output }
      * (CONTRACT.md §4). `path` is where the source was read from: baseline.eval
      * resolves a module's relative imports, and import.meta.url, from it.
+     * `output` is where the compiled copy will be written; with `path`, it lets
+     * a relative `script:` import keep naming the same file (Lowerer#moduleSpecifier).
      *
      * @param {*} options
      * @returns {object}
      */
     function readOptions(options /*:any*/) /*:object*/ {
-        var out = { use: {}, ban: {}, path: null };
+        var out = { use: {}, ban: {}, path: null, output: null };
 
         if(options == null)
             return out;
@@ -34643,11 +34796,11 @@
             if(!own(options, key))
                 continue;
 
-            if(key === 'path') {
-                if(typeof options.path !== 'string')
-                    throw new TypeError("The 'path' option must be a string");
+            if(key === 'path' || key === 'output') {
+                if(typeof options[key] !== 'string')
+                    throw new TypeError("The '" + key + "' option must be a string");
 
-                out.path = options.path;
+                out[key] = options[key];
 
                 continue;
             }
@@ -34813,6 +34966,8 @@
 
         program  = parse(source, { module: !!flags.use.module, use: flags.use, ban: flags.ban });
         useFlags = mergeFlags(flags, program.flags);
+        useFlags.path   = flags.path;
+        useFlags.output = flags.output;
         analysis = analyze(program, source);
         checkFlags(useFlags, program);
 
