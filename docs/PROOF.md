@@ -161,9 +161,11 @@ Each lemma states what a runtime helper computes, in spec terms. Both engines ca
 
 **R3 — Calls.**
 - `Interpreter.prototype.call(f, this, args)` is Call (§7.3.13).
-  - An interpreted function is invoked directly. So is one reached through `Function.prototype.call` or `apply` (whose arguments come from CreateListFromArrayLike), so `this` arrives unconverted.
+  - An interpreted function is invoked directly. So is one reached through `Function.prototype.call` or `apply`, JScript's or the runtime's (whose arguments come from CreateListFromArrayLike), so `this` arrives unconverted.
+  - A host object called as a function, as a COM object's default method is, is called natively (`hostCall`), as JScript and compiled code call it.
   - Any other function is applied natively.
 - `hostInvoke(o, k, args)` is `o[k](...args)`. A COM method can only be called that way (`com-guard.js`).
+- The runtime's `Function.prototype.apply` is §20.2.3.1: CreateListFromArrayLike, then JScript's own `apply` with an Array.
 - `nativeConstruct(F, args)` is `new F(...args)`. A caller made once per argument count keeps `new` native, which a native constructor such as `Date` needs.
 
 **R4 — Function objects.**
@@ -214,7 +216,7 @@ Each lemma states what a runtime helper computes, in spec terms. Both engines ca
 - `initFields` is InitializeInstanceElements (§7.3.33): private-method brands first, then fields in order.
 - `defineField` is DefineField (§7.3.32). A private field defined twice is a TypeError.
 - `privGet`, `privSet` and `privHas` are PrivateGet, PrivateSet and PrivateElementFind (§7.3.30–31, §7.3.26, §13.10.1). The brand is an own hidden key, so `own` is PrivateElementFind.
-- `superConstruct` constructs through the parent: a native parent initializes the instance; Error parents set `message` and `cause` directly; `Array` is refused (`CONTRACT.md` §5).
+- `superConstruct` constructs through the parent: a native parent initializes the instance; Error parents set `message` and `cause` directly; `Object`'s instance is `this` (§20.1.1.1 step 1); `Array` is refused (D35). While the parent runs, `runtime.newTarget` gives it the new.target the call passes on (SuperCall step 6), which a further `super()` passes on again.
 - `derivedReturn` is [[Construct]] steps 10–12 for a derived class.
 
 **R10 — Disposal.** One `DisposeCapability` serves compiled `using` (`disposalStack`), the interpreter (`addDisposable`, `disposeStep`) and `DisposableStack` / `AsyncDisposableStack`:
@@ -254,7 +256,7 @@ Each lemma states what a runtime helper computes, in spec terms. Both engines ca
 - **Bytes.** NumericToRawBytes and RawBytesToNumeric (§25.1.3.17, .14) are computed exactly: integers modulo 2^*bits*, ToUint8Clamp's ties to even, IEEE 754 binary16 / 32 / 64 through exact scaling by powers of two, BigInts modulo 2^64. The methods follow §23.2.3, §25.1–25.4 and the base64 proposal, step by step, re-checking bounds where user code may have run.
 - **Evidence.** `binary-check.js` compares the conversions with Node's in both byte orders and both store layouts: every binary16 pattern, 100 000 random binary32 and binary64 patterns and values, 64-bit BigInt patterns, and the integer types at their edges (1 862 824 checks). The fixtures `array-buffer`, `typed-arrays`, `data-view`, `atomics` and `base64-hex` cover the methods in both engines.
 
-**R20 — Errors.** `errorFunction` makes Error and the six NativeErrors (§20.5.1.1, §20.5.6.1.1). Each makes JScript's own error object, removes the empty message JScript gives it, and runs `initError`: the message when it is not undefined (step 3), and the cause when the options have one (InstallErrorCause, §20.5.8.1), both non-enumerable. Its `prototype` is JScript's, so an error the engine throws and one a program makes share the prototype, and `instanceof` agrees for both; `constructor` is the new function, and the recorded prototypes give §20.5.6.2–3's chain to `Object.getPrototypeOf`. A subclass's `super(message, options)` runs `initError` on the instance (`runtime.superConstruct`). Evidence: `error-cause`.
+**R20 — Errors.** `errorFunction` makes Error and the six NativeErrors (§20.5.1.1, §20.5.6.1.1). Each makes JScript's own error object, removes the empty message JScript gives it, and runs `initError`: the message when it is not undefined (step 3), and the cause when the options have one (InstallErrorCause, §20.5.8.1), both non-enumerable. JScript's own `number` and `description` are hidden too, so no spec'd enumeration sees them (D2). Its `prototype` is JScript's, so an error the engine throws and one a program makes share the prototype, and `instanceof` agrees for both; `constructor` is the new function, and the recorded prototypes give §20.5.6.2–3's chain to `Object.getPrototypeOf`. A subclass's `super(message, options)` runs `initError` on the instance (`runtime.superConstruct`). Evidence: `error-cause`.
 
 ---
 
