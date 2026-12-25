@@ -1,7 +1,7 @@
 // host-check.js
 // Checks what only a WSH host can show: assignment through a COM object's
-// parameterized property (R-ASSIGN-2), typeof of COM members (D28), optional
-// calls of COM methods (R-OPT-1), String
+// parameterized property (R-ASSIGN-2), typeof of COM members (D28), a COM
+// object called as a function, optional calls of COM methods (R-OPT-1), String
 // objects as native code and JScript's own boxing see them (D29), and how a
 // compiled program leaves the event loop to the code that runs it (R7, R11).
 // Each snippet runs compiled and under baseline.eval and must give the stated
@@ -71,6 +71,8 @@ var checks = [
     , ['typeof a COM method', "typeof dictionary.Item + ',' + typeof dictionary.Add", 'unknown,unknown']
     , ['typeof a COM property and object', "typeof dictionary.Count + ',' + typeof dictionary", 'number,object']
     , ['typeof through a variable', "const method = 'Exists'; typeof dictionary[method]", 'unknown']
+    , ['assigning to a call of a COM object', "const d = new ActiveXObject('Scripting.Dictionary'); let error = 'none'; try { d('n') = 4; } catch(e) { error = e.name; } [error, d.Count].join()", 'ReferenceError,1']
+    , ['a COM object called as a function', "const environment = new ActiveXObject('WScript.Shell').Environment('Process'); [typeof environment('PATH'), environment('NO_SUCH_VARIABLE_HERE') === '']", 'string,true']
     , ['optional call of a COM method', "[dictionary.Exists?.('a'), dictionary?.Exists?.('z'), dictionary?.Item('a'), dictionary?.['Exists']?.('a')].join()", 'true,false,1,true']
     , ['an optional chain through COM members', "const fso = new ActiveXObject('Scripting.FileSystemObject'), nothing = null; [fso?.GetExtensionName?.('a.txt'), fso.GetBaseName?.('b.txt'), nothing?.method?.(), (fso?.GetFileName)('c\\\\d.txt')].join()", 'txt,b,,d.txt']
     , ['legacy RegExp statics after exec', "/(\\d+)-(\\w)/.exec('id 42-x'); RegExp.$1 + '|' + RegExp.$2 + '|' + RegExp.lastMatch", '42|x|42-x']

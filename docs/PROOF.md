@@ -1055,6 +1055,9 @@ After publishing (2026-12-24), these were found and fixed (`bigint-add`, which f
 - An error a program made had JScript's own `number` and `description` as enumerable properties, so `JSON.stringify(new Error('m'))` was `{"number":0,"description":"m"}`, where the spec gives `{}`. The runtime hides both on the errors it makes (R20; `everyday-code`); D2 states the errors JScript throws by itself.
 - In compiled code, `new.target` in a superclass's constructor reached through `super()` was undefined, since `runtime.newTarget` took a call for `new` only when the instance's constructor was the function running; an abstract base class's `if(new.target === Base)` could not tell. `super()` now passes its own new.target on, through any number of classes (R9; `new-target-super`, which fails compiled on the build before).
 - JScript's `Date.UTC()` with no arguments gave a time in 1900, and one past the time range gave a number; the runtime's gives NaN for both, as TimeClip does (`date-strings`).
+- `baseline.eval` refused to call a COM object as a function (`shell.Environment('Process')('PATH')`, a COM object's default method), which compiled code calls natively, as JScript does. The interpreter calls a host object natively too now (`host-check.js`).
+- Assigning to a call of a COM object (`dictionary('n') = 4`) threw a TypeError in compiled code without making the call, where the interpreter makes it and throws the ReferenceError (Annex B's web-compatible assignment to a call). JScript calls a COM object's default property only where the call's value is used, and the compiled form discarded it; it is now passed to `invalidTarget`, in every such form (`host-check.js`).
+- `baseline.js` declared `getMethod` twice in one scope, so the second silently replaced the first everywhere. The first is gone, and `internal-check` now fails any function declared twice in one scope.
 
 ---
 

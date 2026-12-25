@@ -4,7 +4,8 @@
 // and fails if compiling throws anything but an input error (§3) or produces
 // output that is not a valid Script, or that holds a lone surrogate (compile.js
 // writes UTF-8). Each fixture's output with its header must also be recognized as
-// precompiled, and stop being so when one character changes.
+// precompiled, and stop being so when one character changes. And no function in
+// baseline.js may be declared twice in one scope, where the second replaces the first.
 //
 // Usage: node tests/tools/internal-check.js
 
@@ -144,6 +145,58 @@ for(const file of fixtures(path.join(__dirname, '..', 'fixtures'))) {
     check(path.basename(file), source, module);
     checkHeader(path.basename(file), source, module);
 }
+
+/*
+ * checkDeclarations
+ * baseline.js is one scope of thousands of functions, and a second function
+ * declaration of a name silently replaces the first everywhere in its scope.
+ * Reports any name declared twice in one function body or the program.
+ */
+function checkDeclarations(file) {
+    const source = fs.readFileSync(file, 'utf8');
+
+    function line(node) {
+        return source.slice(0, node.start).split('\n').length;
+    }
+
+    function body(statements) {
+        const seen = new Map();
+
+        for(const statement of statements) {
+            if(statement.type !== 'FunctionDeclaration')
+                continue;
+
+            if(seen.has(statement.id.name)) {
+                ++problems;
+                console.log(`DUPLICATE ${path.basename(file)}: function ${statement.id.name} at lines ${seen.get(statement.id.name)} and ${line(statement)}`);
+            } else {
+                seen.set(statement.id.name, line(statement));
+            }
+        }
+    }
+
+    function walk(node) {
+        if(node == null || typeof node !== 'object')
+            return;
+
+        if(Array.isArray(node))
+            return node.forEach(walk);
+
+        if(/Function/.test(node.type) && node.body != null && Array.isArray(node.body.body))
+            body(node.body.body);
+
+        for(const key of Object.keys(node))
+            if(key !== 'binding' && key !== 'scope' && key !== 'scopeAt' && node[key] != null && typeof node[key] === 'object')
+                walk(node[key]);
+    }
+
+    const tree = baseline.internals.parse(source, {});
+
+    body(tree.program ? tree.program.body : tree.body);
+    walk(tree);
+}
+
+checkDeclarations(path.join(__dirname, '..', '..', 'baseline.js'));
 
 console.log(`${checked} compiled, ${problems} problems`);
 process.exitCode = problems ? 1 : 0;

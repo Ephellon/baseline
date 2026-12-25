@@ -9679,11 +9679,11 @@
 
             case 'CallExpression': {
                 // Node's behavior for `f() = …` (GRAMMAR.md §8): call, then throw.
-                return esSequence([this.expression(pattern, true), this.call('invalidTarget', [])]);
+                return this.call('invalidTarget', [this.expression(pattern, true)]);
             } break;
         } // :switch pattern.type
 
-        return esSequence([this.expression(pattern, true), this.call('invalidTarget', [])]);
+        return this.call('invalidTarget', [this.expression(pattern, true)]);
     };
 
     /*
@@ -10978,7 +10978,7 @@
         }
 
         if(argument.type === 'CallExpression')
-            return esSequence([this.expression(argument, true), this.call('invalidTarget', [])]);
+            return this.call('invalidTarget', [this.expression(argument, true)]);
 
         parts  = argument.object.type === 'Super' || argument.property.type === 'PrivateName' ? null : this.memberParts(argument);
         target = this.temp();
@@ -11125,14 +11125,14 @@
                 return this.storeName(left, this.namedValue(node.right, left), false);
 
             if(left.type === 'CallExpression' && !isCallTarget(left))
-                return esSequence([this.expression(left, true), this.call('invalidTarget', [])]);
+                return this.call('invalidTarget', [this.expression(left, true)]);
 
             if(left.type !== 'CallExpression')
                 return this.memberWrite(left, this.expression(node.right, true), used);
         }
 
         if(left.type === 'CallExpression' && (!isCallTarget(left) || operator === '.='))
-            return esSequence([this.expression(left, true), this.call('invalidTarget', [])]);
+            return this.call('invalidTarget', [this.expression(left, true)]);
 
         // R-ASSIGN-2: `object.m(args) = value` assigns through a host object's
         // parameterized property; any other base calls, then throws
@@ -14118,8 +14118,15 @@
     Interpreter.prototype.call = function(fn /*:any*/, self /*:any*/, args /*:Array*/, callee /*:?object*/) /*:any*/ {
         var code;
 
-        if(typeof fn !== 'function')
+        if(typeof fn !== 'function') {
+            // A host object called as a function, as a COM object's default
+            // method is (`shell.Environment('Process')('PATH')`): JScript calls
+            // it natively, and so does compiled code.
+            if(fn != null && typeof fn === 'object' && !(fn instanceof Object))
+                return hostCall(fn, args);
+
             throw new TypeError(this.describe(callee) + " is not a function");
+        }
 
         if(own(fn, CODE)) {
             code = fn[CODE];
@@ -17580,22 +17587,6 @@
     }
 
     /*
-     * getMethod
-     * GetMethod (§7.3.10): undefined and null are "no method".
-     */
-    function getMethod(object /*:any*/, key /*:string*/) /*:?function*/ {
-        var method = layerGet(object, key);
-
-        if(method == null)
-            return null;
-
-        if(typeof method !== 'function')
-            throw new TypeError("'" + key + "' is not a function");
-
-        return method;
-    }
-
-    /*
      * Interpreter.prototype.delegateStep
      * yield* (§15.5.5 steps 4-8): each request the generator receives goes to
      * the inner iterator, and each of its results is passed on as it is (an
@@ -18473,7 +18464,10 @@
         throw new TypeError("Assignment to constant variable '" + name + "'");
     };
 
-    runtime.invalidTarget = function() /*:void*/ {
+    // The target's value is passed only so that it is used: JScript calls a COM
+    // object's default property (`dictionary('n')`) only where the call's value
+    // is used, and elsewhere fails before making it.
+    runtime.invalidTarget = function(target /*:any*/) /*:void*/ {
         throw new ReferenceError("Invalid left-hand side in assignment");
     };
 
@@ -19328,6 +19322,23 @@
             list.push('a[' + index + ']');
 
         return list.join(', ');
+    }
+
+    var hostSelfCallers = [];
+
+    /*
+     * hostCall
+     * A call of a host object itself, which JScript makes natively (a COM
+     * object's default method): one native caller per argument count, as
+     * hostInvoke has for a host object's named methods.
+     */
+    function hostCall(target /*:object*/, args /*:Array*/) /*:any*/ {
+        var count = args.length;
+
+        if(hostSelfCallers[count] == null)
+            hostSelfCallers[count] = new NativeFunction('f', 'a', 'return f(' + argumentNames(count) + ');');
+
+        return hostSelfCallers[count](target, args);
     }
 
     /*
