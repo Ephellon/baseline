@@ -3,7 +3,7 @@
 // bit pattern; random binary32 and binary64 bit patterns and values, both ways;
 // the integer types at their conversion edges; random 64-bit patterns as
 // BigInt64 and BigUint64; all in both byte orders, and with the bytes packed
-// four to a slot and one to a slot (runtime.packedBytes). baseline.js runs in a
+// four to a slot and one to a slot (baseline.packedBytes). baseline.js runs in a
 // vm context, where its DataView and typed arrays replace the engine's; Node's
 // are the reference.
 //

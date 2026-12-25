@@ -32393,7 +32393,7 @@
     // are own properties, each holding the one ElementMarker for its index, so
     // the property layer's check on every read and write (CONTRACT.md §8) sends
     // them to the bytes, in compiled code and baseline.eval alike (CONTRACT.md
-    // D30). runtime.packedBytes, on by default, keeps four bytes in each slot of
+    // D30). baseline.packedBytes, on by default, keeps four bytes in each slot of
     // a record; turned off, later buffers give each byte a slot of its own,
     // which is faster and four times larger.
 
@@ -32464,7 +32464,7 @@
      * @param {boolean} shared
      */
     function BufferRecord(byteLength /*:number*/, maxByteLength /*:?number*/, shared /*:boolean*/) {
-        this.packed        = runtime.packedBytes !== false;
+        this.packed        = baseline.packedBytes !== false;
         this.data          = [];
         this.byteLength    = 0;
         this.maxByteLength = maxByteLength;
