@@ -29,8 +29,8 @@ eval(fileSystem.OpenTextFile(here + "\\baseline.js").ReadAll());
  * Compiles one file, as a module, into a folder.
  * The compiled copy keeps the file's name, and is written as UTF-8.
  *
- * @param {string} path    the file to compile
- * @param {string} folder  where the compiled copy goes
+ * @param {string} path   - the file to compile
+ * @param {string} folder - where the compiled copy goes
  */
 function compileFile(path /*:string*/, folder /*:string*/) /*:void*/ {
     var output = baseline(baseline.loader(path), { use: ['module'], path: path }).output

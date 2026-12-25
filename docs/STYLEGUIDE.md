@@ -284,6 +284,22 @@ Unless a rule says otherwise, it governs the **source** of `baseline.js`. The ru
 ### Inline Comments
 - Comments explain **why**, not just what. Reserve them for non-obvious logic — spec corner cases, JScript workarounds, sentinel values, evaluation-order constraints.
 
+### Documentation Comments
+- A function, constructor or constant that needs a description gets a JSDoc block (<https://jsdoc.app/>) right above it: `/**`, the description, then the tags. Use JSDoc's own tags only: `@param`, `@returns`, `@throws`, `@example`, and `@file` for a file's header.
+- The description does not repeat the name: JSDoc takes it from the declaration. A block that covers several functions names them on its first line (`expm1 / log1p`).
+- Types in the tags are those of the `/*:type*/` annotations, which stay in the signature; `any` is written `*`. A `void` function has no `@returns`.
+- A parameter's description follows ` - `, and the dashes of one block line up:
+  ```javascript
+  /**
+   * Compiles one file, as a module, into a folder.
+   *
+   * @param {string} path   - the file to compile
+   * @param {string} folder - where the compiled copy goes
+   */
+  ```
+  A description that wraps continues on the next line, indented four spaces past the `*`.
+- What people call (`baseline()`, `baseline.eval`, the `baseline.*` functions, `run.js`, `compile.js`) is described in plain words first, then, after a line "For experienced developers:", with the caveats, deviations, unknowns and reasons. Lines break at natural pauses, never inside parentheses. Internal functions start with the detail.
+
 ### Character Codes
 - A number that stands for a character carries a comment naming it, right after the number, with spaces inside (unlike a `/*:type*/` annotation): `code === 47 /* '/' */`. The numbers stay as they are, decimal or hex; a table of constants (`CHAR_CODES.SLASH`) would cost a property read at every comparison, and a comment costs nothing.
   - A printable ASCII character is written as itself, in single quotes: `'a'`, `'/'`, `'\'`, and the apostrophe as `"'"`.
@@ -413,20 +429,19 @@ var FLAG_WORDS = {
 // FOREIGN_DIRECTIVES are other tools' directives. They look like flags but pass through untouched.
 var FOREIGN_DIRECTIVES = { 'use asm': true, 'use client': true, 'use server': true };
 
-/*
- * readFlags
+/**
  * Reads the directive strings at the top of a file and returns the flags they set.
  * A directive is a flag when its text is "use NAME" or "ban NAME". Any other
  * directive is ordinary code and sets nothing. As with "use strict", a directive
  * written with escapes or line continuations never matches.
  *
- * Input:  directives — the prologue's string tokens, in source order; .text is the
- *                      raw source between the quotes
- * Output: { use: { NAME: true }, ban: { NAME: true } }
- * Throws: SyntaxError for an unknown name, a name with the wrong word,
- *         or a name that is both used and banned.
- *
- * Example: "use strict"; "ban eval";  →  { use: { strict: true }, ban: { eval: true } }
+ * @param {Array} directives - the prologue's string tokens, in source order; `.text` is
+ *     the raw source between the quotes
+ * @returns {object} `{ use: { NAME: true }, ban: { NAME: true } }`
+ * @throws {SyntaxError} for an unknown name, a name with the wrong word,
+ *     or a name that is both used and banned
+ * @example
+ * // "use strict"; "ban eval";  →  { use: { strict: true }, ban: { eval: true } }
  */
 function readFlags(directives /*:Array*/) /*:object*/ {
     var flags   = { use: {}, ban: {} }
