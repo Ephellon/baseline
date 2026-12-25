@@ -11,8 +11,8 @@ This folder holds baseline's own ideas only. TC39 proposals that baseline suppor
 | [`native` functions](native.md) | syntax: `native function f() {}` | planning |
 | [`implements`](implements.md) | syntax: a checked promise to use a value | planning |
 | [JSONL](jsonl.md) | library: JSON Lines helpers | planning |
-| [`final`](final.md) | syntax: `this.x = final x` | draft |
-| [`~:`](raw-property.md) | syntax: `{ temp ~: 'C:\temp\' }` | draft |
+| [`final`](final.md) | syntax: `this.x = final x`, and the `"ban stowaways"` flag | planning |
+| [`~:` and raw initializers](raw-property.md) | syntax: `{ temp ~: 'C:\temp\' }`, `const temp ~= 'C:\temp\'` | planning |
 | [`abstract`](abstract.md) | syntax: `abstract class Animal {}` | deferred |
 | [`protected`](protected.md) | syntax: `protected function log() {}` | deferred |
 | [`synchronized`](synchronized.md) | notes only | not planned |
