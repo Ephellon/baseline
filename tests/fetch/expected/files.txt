@@ -1,0 +1,18 @@
+200 OK file:///<root>/tests/fetch/fixtures/assets/hello.txt text/plain 12 "hello, file\n"
+200 OK file:///<root>/tests/fetch/fixtures/assets/data.json application/json 39 "{ \"name\": \"fetch\", \"list\": [1, 2, 3] }\n"
+TypeError Failed to parse URL from assets/hello.txt; a file beside the program is written "./assets/hello.txt" 
+200 OK file:///<root>/tests/fetch/fixtures/assets/two%20words.txt text/plain 10 "two words\n"
+200 OK file:///<root>/tests/fetch/fixtures/assets/two%20words.txt?version=2 text/plain 10 "two words\n"
+200 OK file:///<root>/tests/fetch/fixtures/assets/bom.txt text/plain 13 "caf\u00e9 \u2603\n"
+200 OK file:///<root>/tests/fetch/fixtures/assets/empty.txt text/plain 0 ""
+200 OK file:///<root>/tests/fetch/fixtures/assets/hello.txt text/plain 12 "hello, file\n"
+200 OK file:///<root>/tests/fetch/fixtures/assets/hello.txt text/plain 12 "hello, file\n"
+200 OK file:///<root>/tests/fetch/fixtures/assets/hello.txt text/plain 12 "hello, file\n"
+200 OK file:///<root>/tests/fetch/fixtures/assets/hello.txt text/plain 12 no body
+TypeError fetch failed no file <root>\tests\fetch\fixtures\assets\missing.txt
+TypeError fetch failed <root>\tests\fetch\fixtures\assets is a folder
+TypeError fetch failed a file: URL can be fetched with GET or HEAD only, not POST
+TypeError fetch failed the ftp: scheme is not fetched here
+json fetch 1+2+3
+request file:///<root>/tests/fetch/fixtures/assets/hello.txt GET
+text true

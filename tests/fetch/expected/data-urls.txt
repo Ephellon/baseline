@@ -1,0 +1,10 @@
+"data:,hello" 200 text/plain;charset=US-ASCII "hello"
+"data:text/plain;base64,aGVsbG8=" 200 text/plain "hello"
+"data:text/HTML;charset=utf-8,%3Cb%3Ebold%3C/b%3E" 200 text/html;charset=utf-8 "<b>bold</b>"
+"data:;charset=utf-8,caf%C3%A9" 200 text/plain;charset=utf-8 "caf\u00e9"
+"data:application/json;base64, eyJhIjox fQ==" 200 application/json "{\"a\":1}"
+"data:text/plain,a#fragment" 200 text/plain "a"
+"data:,a%FFb%C0%80c%ED%A0%80d%E2%98" 200 text/plain;charset=US-ASCII "a\ufffdb\ufffd\ufffdc\ufffd\ufffd\ufffdd\ufffd"
+"data:text/plain;base64,a" TypeError fetch failed
+"data:no comma" TypeError fetch failed
+bytes 0,1,254,255

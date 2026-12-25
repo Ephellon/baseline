@@ -40,7 +40,7 @@ cscript //nologo run.js tidy.js C:\Notes
 
 ## Getting started
 
-1. **Download** `baseline.js`, `xscript.js` and `run.js`, and the `console` folder if you want `console.log`. Put them together in one folder, for example `C:\baseline`.
+1. **Download** `baseline.js`, `xscript.js` and `run.js`, and the `console` folder if you want `console.log`, and the `fetch` folder if you want `fetch`. Put them together in one folder, for example `C:\baseline`.
 2. **Write a script.** Save this as `hello.js` (any folder works):
 
    ```js
@@ -196,6 +196,19 @@ WScript.Echo(square(12));
 
 A path in `import` is relative to the file that imports it.
 
+### Fetching files and web pages
+
+With the `fetch` folder next to `run.js`, `fetch` works as in a browser, for files as well as web addresses:
+
+```js
+const settings = await (await fetch("./settings.json")).json();
+const page = await fetch("https://example.com/");
+
+WScript.Echo(page.status + " " + (await page.text()).length);
+```
+
+A file beside your script is written `./name`, as in `import`; `../`, a full path (`C:\…`) and `file:` URLs work too, and `data:` URLs. Timers and other fetches keep running while an answer comes. See [docs/FETCH.md](docs/FETCH.md).
+
 ### Windows Script Components
 
 A component written as a `.wsc` file imports with `script:`, as `GetObject("script:…")` would load it:
@@ -272,7 +285,8 @@ A file that starts with `"ban proposals";` refuses the extras.
 |---|---|
 | BigInt arithmetic | `10n + 5n`, `10n * 5n` and `10n < 5n` throw a `TypeError`. BigInt values (`-10n` too), `BigInt()`, `===`, `!==`, `toString`, joining to a string (`'total ' + 10n`) and the BigInt methods work. `0n` counts as true in an `if`, so test `n === 0n` instead. |
 | `console` | missing unless the `console` folder is next to `run.js` |
-| `Intl`, `fetch`, `structuredClone`, the DOM | missing (they aren't part of the language; Windows objects cover most of what they do) |
+| `fetch` | missing unless the `fetch` folder is next to `run.js`; there it reads files, web pages and `data:` URLs, without `Blob` or `FormData` |
+| `Intl`, `structuredClone`, the DOM | missing (they aren't part of the language; Windows objects cover most of what they do) |
 | Getters, setters and Symbol keys | work in your code, but plain JScript code and Windows objects can't see them: pass plain data to `ActiveXObject` methods |
 | `Object.freeze`, read-only properties | reported (`Object.isFrozen` says true) but not enforced: writes still go through |
 | `Object.getPrototypeOf` | answers from the object's constructor, so `Object.create(null)` objects report `Object.prototype` |
@@ -302,7 +316,7 @@ cscript //nologo C:\baseline\run.js C:\Scripts\myapp\dist\main.js
 | `beautify` | code to read: one statement to a line, indented, with a blank line where yours had one, and your comments. Line numbers follow this layout, not your source. |
 | `typify` | your layout: each statement on its own source line, statements you wrote on one line still on one line, your blank lines kept; where compiled code needs more lines than yours, the rest moves down together. |
 
-Compile again after you change a file **and after you update `baseline.js`**. Do the same for the console: `cscript //nologo compile.js console`.
+Compile again after you change a file **and after you update `baseline.js`**. Do the same for the console and fetch: `cscript //nologo compile.js console` and `cscript //nologo compile.js fetch`.
 
 ## Using baseline from your own script
 
@@ -384,6 +398,7 @@ The details, for the curious. These documents call modern JavaScript (ES2025) **
 - [docs/GRAMMAR.md](docs/GRAMMAR.md): the language it accepts and the extras.
 - [docs/PROOF.md](docs/PROOF.md): how each feature is translated, and why the translation is right.
 - [docs/CONSOLE.md](docs/CONSOLE.md): the console and its inspector.
+- [docs/FETCH.md](docs/FETCH.md): fetch, and how closely it follows the standard.
 - [docs/COVERAGE.md](docs/COVERAGE.md): which tests exercise each built-in.
 
 ## Helping out
@@ -393,6 +408,7 @@ Bug reports, fixes and new features are welcome. The tests need [Node.js](https:
 ```bat
 node tests\run.js
 node tests\console\run.js
+node tests\fetch\run.js
 node tests\tools\docs-check.js
 ```
 

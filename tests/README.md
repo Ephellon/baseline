@@ -89,4 +89,6 @@ Run each with `cscript //nologo tests\probes\NAME.js`. `CONTRACT.md` and `GRAMMA
 
 The console (`console/`) has fixtures of its own in `tests/console/fixtures/`: `node tests\console\run.js` runs each one under Node and compiled under cscript, and compares the output with `tests/console/expected/` ([docs/CONSOLE.md](../docs/CONSOLE.md#tests)).
 
+So does fetch (`fetch/`), in `tests/fetch/fixtures/`: `node tests\fetch\run.js` runs each one under Node, whose own `fetch` is the reference, and under `xscript.bat`, with a small HTTP server on `127.0.0.1:47913` answering both, and compares the output with `tests/fetch/expected/`; `--compiled` runs them on the compiled `fetch\dist` ([docs/FETCH.md](../docs/FETCH.md#tests)). The fixtures print with `console.log`, which xscript loads for them, and escape every character outside ASCII themselves.
+
 `tools/docs-check.js` checks that the documents say only what the repository holds: every relative link and anchor resolves, every repository path in backquotes exists, every `FILE.md §N` names a heading of that file, every deviation (`D12`) and rule (`R-GEN-3`) cited in the documents, `baseline.js` or the tests is defined, every name in PROOF's evidence table is a fixture or a script, and PROOF §5.11 lists exactly the deviations CONTRACT marks for `baseline.eval`: `node tests/tools/docs-check.js`.

@@ -1,0 +1,20 @@
+pairs a=1 | b=2, 3
+get 2, 3 1 null
+has true false
+set a=1 | b=only
+cookies x=1 & y=2 x=1, y=2
+keys a,b,set-cookie,set-cookie
+values 1,only,x=1,y=2
+deleted a,b
+record content-type=text/plain | x-number=5
+copy 2
+forEach a=1 c=3
+tag [object Headers]
+iterator function true
+bad name TypeError
+bad value TypeError
+bad pair TypeError
+not object TypeError
+wide char TypeError
+trimmed padded|
+empty value true

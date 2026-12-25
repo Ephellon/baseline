@@ -801,24 +801,37 @@ function stableGuid(text /*:string*/) /*:string*/ {
 }
 
 /**
- * Windows Script Host has no console.
- * Code that uses one without importing it gets the one in the console folder:
+ * Windows Script Host has no console, and no fetch.
+ * Code that uses one without importing it gets the one in its folder beside this file:
  * the copy compiling made, which starts faster, or else the source, interpreted.
  * The test is for the bare word, since compiled code reads `console` into a temporary
  * before it reads `log` from it.
  *
  * @param {string} source - the code about to run
  */
-function loadConsoleFor(source /*:string*/) /*:void*/ {
-    var consoles = here + "\\console";
+function loadHelpersFor(source /*:string*/) /*:void*/ {
+    loadFolderFor(source, 'console', /\bconsole\b/);
+    loadFolderFor(source, 'fetch', /\b(fetch|Headers|Request|Response|ReadableStream)\b/);
+}
 
-    if(!/\bconsole\b/.test(source) || /console\.esx\.js/.test(source) || !fileSystem.FileExists(consoles + "\\console.esx.js"))
+/**
+ * Loads NAME\NAME.esx.js, beside this file, when the code uses one of its names and
+ * does not import it itself.
+ *
+ * @param {string} source - the code about to run
+ * @param {string} name   - the folder, and its module's name
+ * @param {RegExp} uses   - finds a name the module installs
+ */
+function loadFolderFor(source /*:string*/, name /*:string*/, uses /*:RegExp*/) /*:void*/ {
+    var folder = here + "\\" + name;
+
+    if(!uses.test(source) || source.indexOf(name + ".esx.js") >= 0 || !fileSystem.FileExists(folder + "\\" + name + ".esx.js"))
         return;
 
-    if(fileSystem.FileExists(consoles + "\\dist\\console.esx.js"))
-        baseline.importModule(consoles + "\\dist\\console.esx.js");
+    if(fileSystem.FileExists(folder + "\\dist\\" + name + ".esx.js"))
+        baseline.importModule(folder + "\\dist\\" + name + ".esx.js");
     else
-        baseline.eval("import './console.esx.js';", { use: ['module'], path: consoles + "\\run.js" });
+        baseline.eval("import './" + name + ".esx.js';", { use: ['module'], path: folder + "\\run.js" });
 }
 
 /**
@@ -1047,7 +1060,7 @@ function runWsf(path /*:string*/) /*:void*/ {
     };
 
     for(var index = 0; index < sources.length; ++index)
-        loadConsoleFor(sources[index].text);
+        loadHelpersFor(sources[index].text);
 
     for(var index = 0; index < sources.length; ++index)
         baseline.eval(sources[index].text, withFormat({ path: sources[index].path }));
@@ -1077,7 +1090,7 @@ function runFile(path /*:string*/) /*:void*/ {
     if(/\.wsf$/i.test(path))
         return runWsf(path);
 
-    loadConsoleFor(source);
+    loadHelpersFor(source);
 
     // A compiled file starts with baseline's header;
     // importModule checks its hash and runs it natively.

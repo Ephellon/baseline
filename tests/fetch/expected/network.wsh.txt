@@ -1,0 +1,17 @@
+text 200 OK true http://127.0.0.1:47913/text basic false
+headers text/plain; charset=utf-8 yes a=1 & b=2
+body hello from the server
+echo POST /echo?x=1 application/json sent */* 12 {"caf":"\u00e9"}
+plain PUT text/plain;charset=UTF-8 plain text
+binary 4 null
+404 404 false Not Found not found
+204 204 null true
+follow 200 true http://127.0.0.1:47913/text hello from the server
+manual opaqueredirect 0 null
+error mode TypeError fetch failed
+head 200 null yes
+bytes 256 0 127 255
+utf8 caf\u00e9 \u2603 \ud83d\ude00
+slow slow true
+together 200,200
+refused TypeError fetch failed

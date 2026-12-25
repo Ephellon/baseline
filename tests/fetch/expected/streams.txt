@@ -1,0 +1,12 @@
+locked true
+reads a, pulled 1, pulled 2, done pulls 3
+released false
+second reader ok
+locked twice TypeError
+cancel enough true
+errored RangeError broken
+tee 1+2 1+2
+body chunk true 13 true
+early 10
+early used true false
+tag [object ReadableStream]

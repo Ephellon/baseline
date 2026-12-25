@@ -1,0 +1,39 @@
+url http://example.test/a/c?q=1#frag
+defaults GET cors same-origin default follow about:client   false
+body null false
+method POST patch Custom
+host http://example.test/ https://example.test/x http://example.test:8080/
+get body TypeError
+head body TypeError
+connect TypeError
+bad method TypeError
+credentials TypeError
+bad mode TypeError
+bad enum TypeError
+cached TypeError
+no-cors put TypeError
+bad url TypeError
+posted text/plain;charset=UTF-8 1
+copied PUT http://example.test/ 1 true
+reuse TypeError
+response 201 Made true default  false
+response headers text/plain;charset=UTF-8 1
+status low RangeError
+status high RangeError
+null body TypeError
+bad text TypeError
+empty 204 204
+error error 0 false true null
+error headers TypeError
+redirect 301 http://example.test/next null
+redirect status RangeError
+json 202 application/json
+json undefined TypeError
+bytes type null
+read hello | {"a":[1,2]} | 104,105,226,152,131 | hi\u2603 | 97,98 | true | 1
+used true true true
+read twice TypeError
+clone used TypeError
+clone twice twice
+bad json SyntaxError
+tags [object Request] [object Response]

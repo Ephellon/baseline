@@ -8,3 +8,5 @@
 dist/
 tests/console/actual/
 tests/actual/
+/fetch/dist.aside/
+tests/fetch/actual/
