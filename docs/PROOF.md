@@ -6,7 +6,7 @@ This is the argument that `baseline.js` meets `CONTRACT.md` §2. It is a structu
 - **Why they agree:** the invariant that makes them match.
 - **Evidence:** the fixtures that exercise it.
 
-Where the code knowingly differs from the spec, the case names the deviation (`CONTRACT.md` §6, D1–D39) instead of claiming agreement.
+Where the code knowingly differs from the spec, the case names the deviation (`CONTRACT.md` §6, D1–D40) instead of claiming agreement.
 
 Two words have fixed meanings here:
 - An argument marked **proved** follows from the code and the cited lemmas alone.
@@ -488,7 +488,7 @@ Methods' home objects record the parent that `super` reads from (`superParent`).
 
 The ΔE deviations:
 - D1–D3, D5, D7, D8, D11, D12, D14, D15, D17, D26, D27, D29, D30, D33–D35: shared runtime representations;
-- D36, D37 and D39: JScript's own Date, case-conversion and Array methods;
+- D36, D37, D39 and D40: JScript's own Date, case-conversion, Array and number methods and conversions;
 - D13 and D20: native callers;
 - D28 and D32: host values and JScript's own function objects;
 - D21: the `"use es3"` path.
@@ -695,9 +695,9 @@ In every other case the check is emitted, so the output throws exactly where E2 
 - **Lowered to:** `(t = head, body)`, with `%` lowered to `t`.
 - **Matches** the pipe step and `topicOf`.
 
-**R-OPT-1 — optional chains** (`optionalChain`).
-- **Lowered to:** the chain is evaluated left to right into temps. Each optional link's check guards that link and everything after it, testing the previous link's value. Calls get the receiver read last. A parenthesized chain being called is called after the whole chain.
-- **Matches** the `OptionalMemberExpression` / `OptionalCallExpression` steps and `chainBroken`.
+**R-OPT-1 — optional chains** (`optionalChain`, `calleeRead`, `calleeCall`).
+- **Lowered to:** the chain is evaluated left to right into temps. Each optional link's check guards that link and everything after it, testing the previous link's value. Calls get the receiver read last. A parenthesized chain being called is called after the whole chain. A method the chain calls is read as R-PROP-3 reads one: on a host object or a primitive it is not read, the value is the host marker, and the call is made natively (`receiver.m(args)`), since JScript refuses to read a COM method except to call it.
+- **Matches** the `OptionalMemberExpression` / `OptionalCallExpression` steps and `chainBroken`. The host marker is not null, so a host method's `?.()` always calls it, as the interpreter does; a primitive's method is found by JScript's own lookup, as in R-PROP-3.
 
 **R-TPL-1 / R-TPL-2 — templates** (`templateLiteral`, `taggedTemplate`).
 - **Lowered to:** `"a" + bl$.toString(x) + "b"`. A tagged template's site object is created once per site and cached in a program var.
@@ -901,7 +901,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
 
 - **Fixtures** (`node tests/run.js`):
   - `corpus/`: one per feature, plus combinations, control flow, advanced generators, async iteration, advanced classes, modules across files, function names, the eval-only features, `"use globals"`, throw expressions and decorators;
-  - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels, `JSON`, `Reflect` and the smaller members, `normalize`, `BigInt.asIntN` / `asUintN`, `Number.prototype.toString(radix)`, `toFixed` / `toExponential` / `toPrecision`, the members no other fixture reached: Array, String, Number and Math, Object and Reflect, the keyed collections, Promise and the timers; String objects; the deprecated features that stay (CONTRACT.md §8.1); Symbol.toPrimitive; Proxy; Date's parsing and strings; and the binary data: `ArrayBuffer`, the typed arrays, `DataView`, `Atomics`, base64 and hex;
+  - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels, `JSON`, `Reflect` and the smaller members, `normalize`, `BigInt.asIntN` / `asUintN`, `Number.prototype.toString(radix)`, `toFixed` / `toExponential` / `toPrecision`, the members no other fixture reached: Array, String, Number and Math, Object and Reflect, the keyed collections, Promise and the timers; String objects; the deprecated features that stay (CONTRACT.md §8.1); Symbol.toPrimitive; Proxy; Date's parsing and strings; about two hundred everyday operations, compared with Node; and the binary data: `ArrayBuffer`, the typed arrays, `DataView`, `Atomics`, base64 and hex;
   - `regressions/`, one per defect found;
   - `errors/`.
 - **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **221/221 PASS**.
@@ -934,7 +934,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-PROP-1/2/3 | getter-literal, string-index, 23-reserved-word-properties, every fixture |
 | R-PROP-5 | string-objects, and `host-check.js` (a native call's sloppy `this`, `"ban assists"`) |
 | R-OBJ-1, R-SPREAD-1, R-ARRAY-1 | 09-object-literals, 21-array-spread, 22-object-spread, object-shorthand-spread |
-| R-OPT-1 | 10-optional-chaining, optional-chain-short-circuit |
+| R-OPT-1 | 10-optional-chaining, optional-chain-short-circuit, and `host-check.js` (COM methods) |
 | R-LOGIC-1, R-ASSIGN-1 | 16-logical-assignment, 18-nullish, nullish-precedence, nullish-unary |
 | R-PRIM-1 | to-primitive, and `host-check.js` (`"ban assists"`) |
 | R-PRIM-2 | bigint-add, to-primitive |
@@ -1050,6 +1050,9 @@ After publishing (2026-12-24), these were found and fixed (`bigint-add`, which f
 - `Date.parse` and `new Date(string)` were JScript's, which reads none of the Date Time String Format: `Date.parse('2020-02-29')` was NaN. The runtime reads that format first now. An invalid Date's `toString` and the other string methods gave `"NaN"`; they give `"Invalid Date"` (`date-strings`, which fails in both modes on the build before). What stays JScript's is stated as D36 and D37.
 - A lone surrogate in a string literal was printed as it is, so `compile.js`, which writes UTF-8, turned it into U+FFFD. The printer escapes it now, and `internal-check` checks that every output is well-formed (`lone-surrogate-literal`).
 - Comparing everyday operations with Node found three differences no deviation stated, now D14's null-prototype objects, D38 (an undeclared name in compiled code throws JScript's TypeError) and D39 (JScript's `join` on a string).
+- An optional call of a COM method (`fso.FileExists?.(path)`, `dictionary?.Item('a')`) threw in compiled code, which read the method as a value, where the interpreter called it. The chain now calls a host object's method natively, as a plain call does (R-OPT-1; `host-check.js`, two entries).
+- `f.apply(self, arrayLike)` threw in compiled code, since JScript's `apply` takes only an Array or an arguments object, where the interpreter made a list from the array-like. The runtime's `Function.prototype.apply` does that in both engines now (`everyday-code`). Probing JScript's own built-ins also found `join(undefined)` (now in D39) and the string-to-number and `Math.round` differences of D40.
+- An error a program made had JScript's own `number` and `description` as enumerable properties, so `JSON.stringify(new Error('m'))` was `{"number":0,"description":"m"}`, where the spec gives `{}`. The runtime hides both on the errors it makes (R20; `everyday-code`); D2 states the errors JScript throws by itself.
 
 ---
 

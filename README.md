@@ -186,7 +186,7 @@ A file that starts with `"ban proposals";` refuses the extras.
 
 | Thing | What happens |
 |---|---|
-| BigInt arithmetic | `10n + 5n`, `10n * 5n` and `10n < 5n` throw a `TypeError`. BigInt values (`-10n` too), `BigInt()`, `===`, `!==`, `toString`, joining to a string (`'total ' + 10n`) and the BigInt methods work. |
+| BigInt arithmetic | `10n + 5n`, `10n * 5n` and `10n < 5n` throw a `TypeError`. BigInt values (`-10n` too), `BigInt()`, `===`, `!==`, `toString`, joining to a string (`'total ' + 10n`) and the BigInt methods work. `0n` counts as true in an `if`, so test `n === 0n` instead. |
 | `console` | missing unless the `console` folder is next to `run.js` |
 | `Intl`, `fetch`, `structuredClone`, the DOM | missing (they aren't part of the language; Windows objects cover most of what they do) |
 | Getters, setters and Symbol keys | work in your code, but plain JScript code and Windows objects can't see them: pass plain data to `ActiveXObject` methods |

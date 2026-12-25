@@ -11342,7 +11342,19 @@
         receiver = this.temp();
         ++temps;
         checks = [];
-        result = [esAssign(esId(value), this.chainBase(link, receiver))];
+
+        // `hostAccess` is set when the link just read is a method the next link
+        // calls: how to call it natively on a host object (calleeRead).
+        var hostAccess = null;
+
+        if(links[0].type === 'OptionalCallExpression' && !this.hasSpread(links[0].arguments) && link.type === 'MemberExpression' && link.object.type !== 'Super' && link.property.type !== 'PrivateName') {
+            var baseParts = this.memberParts(link);
+
+            result     = [esAssign(esId(receiver), baseParts.object)];
+            hostAccess = this.calleeRead(result, value, receiver, baseParts.key, baseParts.computed);
+        } else {
+            result = [esAssign(esId(value), this.chainBase(link, receiver))];
+        }
 
         links: for(index = 0; index < links.length; ++index) {
             current = links[index];
@@ -11350,7 +11362,11 @@
             if(current.optional)
                 checks.push(result.length);
 
-            var last = index === links.length - 1;
+            var last = index === links.length - 1
+                , calledBy = last ? (callArgs != null && !this.hasSpread(callArgs)) : (links[index + 1].type === 'OptionalCallExpression' && !this.hasSpread(links[index + 1].arguments))
+                , access = hostAccess;
+
+            hostAccess = null;
 
             if(current.type === 'OptionalMemberExpression') {
                 var key = current.property.type === 'PrivateName' ? null : (current.computed ? this.expression(current.property, true) : current.property.name);
@@ -11365,8 +11381,12 @@
 
                 if(current.property.type === 'PrivateName')
                     result.push(esAssign(esId(value), this.call('privGet', [esId(receiver), this.privateKey(current.property)])));
+                else if(calledBy)
+                    hostAccess = this.calleeRead(result, value, receiver, key, current.computed);
                 else
                     result.push(esAssign(esId(value), this.memberRead(esId(receiver), key, current.computed)));
+            } else if(access != null) {
+                result.push(esAssign(esId(value), this.calleeCall(result, value, receiver, access, current.arguments)));
             } else {
                 // A call: `this` is the object the callee was read from, if any.
                 var callee = links[index - 1] != null && links[index - 1].type === 'OptionalMemberExpression' ? esId(receiver) : (index === 0 && link.type === 'MemberExpression' ? esId(receiver) : esUndefined());
@@ -11390,12 +11410,58 @@
                 output = esConditional(esBinary('==', esId(value), esNull()), forDelete ? esBoolean(true) : esUndefined(), output);
         }
 
-        if(callArgs != null)
+        if(callArgs != null && hostAccess != null) {
+            var steps = [esAssign(esId(value), output)];
+
+            steps.push(this.calleeCall(steps, value, receiver, hostAccess, callArgs));
+            output = esSequence(steps);
+        } else if(callArgs != null) {
             output = esSequence([esAssign(esId(value), output), esCall(esMember(esId(this.prefix + 'C'), 'call'), [esId(value), esId(receiver)].concat(this.argumentList(callArgs)))]);
+        }
 
         this.release(temps);
 
         return output;
+    };
+
+    /*
+     * Lowerer.prototype.calleeRead / calleeCall
+     * R-OPT-1 for a method that an optional chain calls, its object in
+     * `receiver`. JScript refuses to read a COM method except to call it, so on
+     * a host object the method is not read: `value` becomes the host marker, and
+     * the call is made natively, as methodCall makes it (R-PROP-3). calleeRead
+     * pushes the read (and a computed key into a temp) and returns how to name
+     * the method; calleeCall pushes the arguments' temps and returns the call.
+     */
+    Lowerer.prototype.calleeRead = function(steps /*:Array*/, value /*:string*/, receiver /*:string*/, key /*:any*/, computed /*:boolean*/) /*:any*/ {
+        var access = key
+            , keyTemp;
+
+        if(computed) {
+            keyTemp = this.temp();
+            steps.push(esAssign(esId(keyTemp), key));
+            access = esId(keyTemp);
+        }
+
+        steps.push(esAssign(esId(value), esConditional(
+            esBinary('instanceof', esId(receiver), esId('Object'))
+            , this.memberRead(esId(receiver), access, computed)
+            , esId(this.prefix + 'H')
+        )));
+
+        return access;
+    };
+
+    Lowerer.prototype.calleeCall = function(steps /*:Array*/, value /*:string*/, receiver /*:string*/, access /*:any*/, args /*:Array*/) /*:object*/ {
+        var lowered = this.argumentsOnce(args);
+
+        steps.push.apply(steps, lowered.setup);
+
+        return esConditional(
+            esBinary('===', esId(value), esId(this.prefix + 'H'))
+            , esCall(esMember(esId(receiver), access), lowered.values)
+            , esCall(esMember(esId(this.prefix + 'C'), 'call'), [esId(value), esId(receiver)].concat(lowered.values))
+        );
     };
 
     /*
@@ -14061,7 +14127,7 @@
             return code.interpreter.invoke(code, fn, self, args, void null);
         }
 
-        if((fn === functionCall || fn === functionApply) && typeof self === 'function' && own(self, CODE)) {
+        if((fn === functionCall || fn === functionApply || fn === applyFunction) && typeof self === 'function' && own(self, CODE)) {
             code = self[CODE];
 
             return code.interpreter.invoke(code, self, args[0], fn === functionCall ? args.slice(1) : listFromArrayLike(args[1]), void null);
@@ -14076,7 +14142,7 @@
         if(fn === FunctionFunction)
             return this.dynamicFunction(args);
 
-        if((fn === functionCall || fn === functionApply) && self === FunctionFunction)
+        if((fn === functionCall || fn === functionApply || fn === applyFunction) && self === FunctionFunction)
             return this.dynamicFunction(fn === functionCall ? args.slice(1) : listFromArrayLike(args[1]));
 
         return functionApply.call(fn, self, args);
@@ -19663,12 +19729,17 @@
         var Constructor = function(message /*:any*/) /*:object*/ {
             var self = new Native();
 
-            // JScript gives every error an own, empty message.
+            // JScript gives every error an own, empty message, and its own number
+            // and description, which hosts read but no spec'd code should see
+            // (Object.keys, JSON, for-in).
             delete self.message;
             initError(self, message, arguments[1]);
 
             if(message !== void null)
                 self.description = self.message;
+
+            hide(self, 'number');
+            hide(self, 'description');
 
             return self;
         };
@@ -25674,6 +25745,16 @@
 
         return boundMakers[count];
     }
+
+    // Function.prototype.apply (§20.2.3.1): the arguments come from any
+    // array-like (CreateListFromArrayLike), where JScript's own takes only an
+    // Array or an arguments object; an Array is passed on as it is. The
+    // interpreter recognizes it, as it does JScript's (Interpreter.prototype.call).
+    var applyFunction = function(self /*:any*/, args /*:any*/) /*:any*/ {
+        return functionApply.call(this, self, args == null || args instanceof Array ? args : listFromArrayLike(args));
+    };
+
+    install(Function.prototype, 'apply', applyFunction);
 
     // Function.prototype.bind (§20.2.3.2): a bound function constructs like the
     // target when called with `new`, and is named "bound " + the target's name,

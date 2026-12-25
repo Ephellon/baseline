@@ -1,6 +1,7 @@
 // host-check.js
 // Checks what only a WSH host can show: assignment through a COM object's
-// parameterized property (R-ASSIGN-2), typeof of COM members (D28), String
+// parameterized property (R-ASSIGN-2), typeof of COM members (D28), optional
+// calls of COM methods (R-OPT-1), String
 // objects as native code and JScript's own boxing see them (D29), and how a
 // compiled program leaves the event loop to the code that runs it (R7, R11).
 // Each snippet runs compiled and under baseline.eval and must give the stated
@@ -70,6 +71,8 @@ var checks = [
     , ['typeof a COM method', "typeof dictionary.Item + ',' + typeof dictionary.Add", 'unknown,unknown']
     , ['typeof a COM property and object', "typeof dictionary.Count + ',' + typeof dictionary", 'number,object']
     , ['typeof through a variable', "const method = 'Exists'; typeof dictionary[method]", 'unknown']
+    , ['optional call of a COM method', "[dictionary.Exists?.('a'), dictionary?.Exists?.('z'), dictionary?.Item('a'), dictionary?.['Exists']?.('a')].join()", 'true,false,1,true']
+    , ['an optional chain through COM members', "const fso = new ActiveXObject('Scripting.FileSystemObject'), nothing = null; [fso?.GetExtensionName?.('a.txt'), fso.GetBaseName?.('b.txt'), nothing?.method?.(), (fso?.GetFileName)('c\\\\d.txt')].join()", 'txt,b,,d.txt']
     , ['legacy RegExp statics after exec', "/(\\d+)-(\\w)/.exec('id 42-x'); RegExp.$1 + '|' + RegExp.$2 + '|' + RegExp.lastMatch", '42|x|42-x']
     , ['legacy RegExp statics after replace', "'a1b22'.replace(/\\d+$/, '#'); RegExp.lastMatch + '|' + RegExp.leftContext", '22|a1b']
     , ['native code reads a new String', "const s = new String('ab'); nativeRead(s, 0) + nativeRead(s, 1) + ':' + nativeRead(Object('ab'), 0)", 'ab:undefined']
