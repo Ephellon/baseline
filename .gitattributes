@@ -3,3 +3,6 @@
 
 # Batch files need CRLF line endings, or cmd can misread their labels
 *.bat text eol=crlf
+
+# The fetch fixtures read these byte for byte.
+tests/fetch/fixtures/assets/** -text
