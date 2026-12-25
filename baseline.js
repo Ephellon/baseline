@@ -20,20 +20,23 @@
     // JScript's own, which the runtime replaces in place (section 9). baseline's
     // own matches call these: a call through the replacements costs a copy of
     // the legacy statics, and would show baseline's match in RegExp.$1.
-    var hasOwnProperty = Object.prototype.hasOwnProperty
-        , objectToString = Object.prototype.toString
-        , fromCharCode   = String.fromCharCode
-        , NativeFunction = Function
-        , NativeRegExp   = RegExp
-        , NativeString   = String
-        , NativeNumber   = Number
-        , NativeDate     = Date
-        , nativeTest     = RegExp.prototype.test
-        , nativeExec     = RegExp.prototype.exec
-        , nativeReplace  = String.prototype.replace
-        , nativeMatch    = String.prototype.match
-        , nativeSearch   = String.prototype.search
-        , MAX_SAFE       = 9007199254740991;
+    // nativeEnumerable is JScript's propertyIsEnumerable, which reports the
+    // properties JScript itself made non-enumerable (isNativeArguments).
+    var hasOwnProperty     = Object.prototype.hasOwnProperty
+        , nativeEnumerable = Object.prototype.propertyIsEnumerable
+        , objectToString   = Object.prototype.toString
+        , fromCharCode     = String.fromCharCode
+        , NativeFunction   = Function
+        , NativeRegExp     = RegExp
+        , NativeString     = String
+        , NativeNumber     = Number
+        , NativeDate       = Date
+        , nativeTest       = RegExp.prototype.test
+        , nativeExec       = RegExp.prototype.exec
+        , nativeReplace    = String.prototype.replace
+        , nativeMatch      = String.prototype.match
+        , nativeSearch     = String.prototype.search
+        , MAX_SAFE         = 9007199254740991;
 
     /**
      * True when `object` has its own property `key`, asking Object.prototype
@@ -22535,6 +22538,12 @@
 
         method = value == null ? null : layerGet(value, SymbolIterator.key);
 
+        // A compiled sloppy function's arguments object is JScript's own, which
+        // lacks the Symbol.iterator the spec gives it (§10.4.4.7 step 20,
+        // CONTRACT.md D41).
+        if(method === void null && isNativeArguments(value))
+            method = arrayValues;
+
         if(typeof method !== 'function')
             throw new TypeError((value === null ? "null" : typeof value) + " is not iterable");
 
@@ -22566,6 +22575,17 @@
     runtime.iterator = function(value /*:any*/) /*:IteratorRecord*/ {
         return getIterator(value, true);
     };
+
+    /**
+     * Whether a value is an arguments object JScript made: its own `callee` and
+     * `length` are not enumerable, which no property ES3 code adds can be.
+     *
+     * @param {*} value
+     * @returns {boolean}
+     */
+    function isNativeArguments(value /*:any*/) /*:boolean*/ {
+        return value instanceof Object && own(value, 'callee') && !nativeEnumerable.call(value, 'callee') && own(value, 'length') && !nativeEnumerable.call(value, 'length');
+    }
 
     /**
      * Appends every value an iterable produces.

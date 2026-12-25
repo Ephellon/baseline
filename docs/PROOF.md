@@ -6,7 +6,7 @@ This is the argument that `baseline.js` meets `CONTRACT.md` §2. It is a structu
 - **Why they agree:** the invariant that makes them match.
 - **Evidence:** the fixtures that exercise it.
 
-Where the code knowingly differs from the spec, the case names the deviation (`CONTRACT.md` §6, D1–D40) instead of claiming agreement.
+Where the code knowingly differs from the spec, the case names the deviation (`CONTRACT.md` §6, D1–D41) instead of claiming agreement.
 
 Two words have fixed meanings here:
 - An argument marked **proved** follows from the code and the cited lemmas alone.
@@ -1072,6 +1072,7 @@ The stress fixtures (2026-12-24), programs written with valid but unlikely code,
 The speed work (2026-12-25) found these, fixed, each failing on the build before:
 - `baseline.packedBytes = false` changed nothing, since a new buffer read the runtime's own copy of the switch; `binary-check.js` had checked the packed layout twice.
 - `Object.getPrototypeOf` on a built-in iterator (an array's, a string's, a Map's or Set's, `matchAll`'s, a helper's, `Iterator.from`'s wrapper) gave a plain object instead of its kind's prototype, which has no `constructor` of its own to name it (D14). Those prototypes also had an own property named `undefined`, holding the link to Iterator.prototype that `Object.getPrototypeOf` should have reported: the key the runtime records a prototype under was set after they were made, while the file loads (`iterator-prototypes`).
+- In compiled code, a sloppy function's `arguments` was not iterable (`[...arguments]` threw "object is not iterable"), since it is JScript's own object, which has no Symbol.iterator. GetIterator now takes such an object as the spec's, with `Array.prototype.values` (D41; `arguments-iterable`).
 
 Running the proposals' vanilla equivalents (2026-12-24) found one more: `Object.defineProperty` threw for every descriptor on the WSH global object, where D3 refuses only accessors, so the common `Object.defineProperty(globalThis, name, { value, … })` failed; and it let a Symbol or a BigInt through as a target. A data descriptor on a host object is now an assignment, and any non-object is refused (`define-global-data`, which fails in both modes on the build before).
 
