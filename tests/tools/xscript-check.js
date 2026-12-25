@@ -46,8 +46,14 @@ fs.writeFileSync(path.join(folder, 'child.js'), "const run = new ActiveXObject('
  * Runs a command in the scratch folder, with the scratch APPDATA, and returns
  * its lines, standard output then standard error, and its exit code.
  */
-function run(command, args) {
-    const result = spawnSync('cmd', ['/c', command, ...args], { cwd: folder, encoding: 'utf8', env: Object.assign({}, process.env, { APPDATA: appData }), timeout: 60000 });
+function run(command, args, env = {}) {
+    const environment = Object.assign({}, process.env, { APPDATA: appData }, env);
+
+    for(const name of Object.keys(env))
+        if(env[name] == null)
+            delete environment[name];
+
+    const result = spawnSync('cmd', ['/c', command, ...args], { cwd: folder, encoding: 'utf8', env: environment, timeout: 60000 });
 
     return { lines: (result.stdout + result.stderr).trim().split(/\r?\n/), status: result.status };
 }
@@ -55,10 +61,11 @@ function run(command, args) {
 /*
  * check
  * Runs xscript with the arguments and compares the last line it wrote, and its
- * exit code, with the expected ones. With `has`, the line may be anywhere.
+ * exit code, with the expected ones. With `has`, the line may be anywhere; `env`
+ * sets environment variables for the run (null removes one).
  */
-function check(label, args, expected, status = 0, { command = XSCRIPT, has = false } = {}) {
-    const result = run(command, args);
+function check(label, args, expected, status = 0, { command = XSCRIPT, has = false, env = {} } = {}) {
+    const result = run(command, args, env);
     const got    = has ? (result.lines.includes(expected) ? expected : result.lines.join(' | ')) : result.lines[result.lines.length - 1];
 
     if(got !== expected || result.status !== status) {
@@ -86,6 +93,15 @@ function checkFile(label, file, expected) {
 
 const USAGE_END = '//E is refused: it would choose the engine for xscript itself.';
 
+// The logograph as a window with colors shows it: each character but the spaces in
+// the next color of the bright rainbow (red, yellow, green, cyan, blue, magenta).
+const PAINTED = (() => {
+    const rainbow = [91, 93, 92, 96, 94, 95];
+    let next = 0;
+
+    return [...'{ [base line] }'].map((character) => character === ' ' ? ' ' : `\x1b[${rainbow[next++ % rainbow.length]}m${character}`).join('') + '\x1b[0m';
+})();
+
 check('runs a script with arguments', ['app\\main.js', 'Sam'], 'hello, Sam');
 check("passes cscript's //T on", ['//T:30', 'app\\main.js'], 'hello, world');
 check('takes switches after the file, as cscript does', ['app\\main.js', '//T:30', 'Lee'], 'hello, Lee');
@@ -99,6 +115,8 @@ check('needs a target after //C', ['//C'], USAGE_END, 1);
 check('refuses //E', ['//E:VBScript', 'app\\main.js'], 'xscript: //E:VBScript is refused: it would choose the engine for xscript.js itself, and baseline runs on JScript.', 1);
 check('refuses an unknown switch, as cscript does', ['//Q', 'app\\main.js'], 'Input Error: Unknown option "//Q" specified.', 1);
 check('shows the logos with //Logo', ['//Logo', 'app\\main.js'], 'Created by Ephellon Grey. All rights reserved.', 0, { has: true });
+check('shows the logograph plainly under NO_COLOR', ['//Logo', 'app\\main.js'], '{ [base line] }', 0, { has: true, env: { NO_COLOR: '1' } });
+check('paints the logograph a character at a time under FORCE_COLOR', ['//Logo', 'app\\main.js'], PAINTED, 0, { has: true, env: { NO_COLOR: null, FORCE_COLOR: '1' } });
 check('reports a thrown error, exit 1', ['throws.js'], 'Uncaught TypeError: on purpose', 1);
 check("reports a timer's error, exit 1", ['timer.js'], 'Uncaught RangeError: later', 1);
 check('reports a failed async main(), exit 1', ['main.js'], 'Uncaught (in promise) Error: main failed', 1);

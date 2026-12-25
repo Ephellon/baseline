@@ -70,9 +70,9 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 
 `tools/stress-bench.js` times the `stress` fixtures under cscript: compiling each one, running what was compiled, and running it under `baseline.eval`, as the best of several rounds, and how long `baseline.js` takes to load: `cscript //nologo tests\tools\stress-bench.js` (about a minute; `--repeat=N`, `--filter=TEXT`, `--group=NAME` for another group, `--baseline=PATH` to time another build). Each round runs in a process of its own, since `baseline.eval` keeps one global environment, where a second run of a top-level `const` would be a redeclaration. It counts each run's `log()` calls rather than checking them: `run.js` does that.
 
-`tools/xscript-check.js` runs `xscript.bat` from another folder, as a person would, and checks its output and exit code (34 cases):
+`tools/xscript-check.js` runs `xscript.bat` from another folder, as a person would, and checks its output and exit code (36 cases):
 - a script with arguments, `//C` compiling a folder, the compiled copy run, and `//C //R` compiling one file and running the copy (refused for a folder);
-- the switches: cscript's `//T`, before or after the file; `//B` (no error shown, exit code 0); `//H:WScript` and `//H:CScript` (the host that ran, written to a file, so that wscript shows no message box); `//Logo`; `//S` saving switches in a scratch `APPDATA`, a later run taking them first, the command line changing them, and `//S` alone clearing them; `//?`; the refused `//E`; an unknown switch;
+- the switches: cscript's `//T`, before or after the file; `//B` (no error shown, exit code 0); `//H:WScript` and `//H:CScript` (the host that ran, written to a file, so that wscript shows no message box); `//Logo`, with the logograph plain under `NO_COLOR` and painted a character at a time under `FORCE_COLOR`; `//S` saving switches in a scratch `APPDATA`, a later run taking them first, the command line changing them, and `//S` alone clearing them; `//?`; the refused `//E`; an unknown switch;
 - the exit code 1 for a thrown error, a timer's error, a failed `async main()`, a rejection nothing handled or handled too late, and a top-level `await` that threw (exit code 0 for a handled one);
 - that a program the script starts does not see `XSCRIPT_OPTIONS`, and that `run.js` and `compile.js`, which call `xscript.js`, still work.
 

@@ -1,5 +1,7 @@
 # baseline
 
+![{ [base line] }](docs/logo.svg)
+
 **Write modern JavaScript, run it on any Windows PC — no installs.**
 
 Every copy of Windows comes with *Windows Script Host*: run a `.js` file with `cscript` and it can rename files, read the registry, drive Excel, talk to WMI, and more. The catch is its JavaScript engine, JScript, which stopped at the 1999 version of the language. No `let` or `const`, no arrow functions, no classes, no template strings, no promises, no `async`/`await`, no `Map`, not even `JSON`.
@@ -79,7 +81,7 @@ xscript takes switches the way cscript does, anywhere on the line (`xscript //?`
 | `//B` | batch mode: errors and prompts show nothing, and the exit code is 0, as with cscript |
 | `//I` | interactive mode, the default |
 | `//H:WScript` | run with `wscript.exe` this time (output then shows in pop-up windows); `//H:CScript` is the default. Unlike cscript's `//H`, it changes no setting |
-| `//Logo` | show cscript's banner and baseline's; `//NoLogo`, the default, hides them |
+| `//Logo` | show cscript's banner and baseline's (`{ [base line] }`, in rainbow colors when the window shows colors); `//NoLogo`, the default, hides them |
 | `//S` | save the other switches you give with it, for every later run (in `%APPDATA%\xscript\options.txt`); `xscript //S` alone clears them |
 | `//U` | use Unicode for redirected input and output |
 | `//D`, `//X` | cscript's debugger switches: allow `debugger` statements, or start the script in the debugger |

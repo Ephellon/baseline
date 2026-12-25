@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="88" viewBox="0 0 420 88" role="img" aria-label="{ [base line] }">
+  <title>{ [base line] }</title>
+  <!-- baseline's logograph: the console's bright rainbow (red, yellow, green, cyan, blue, magenta, as Windows' default console shows them) blended across the text. `xscript //Logo` prints it with one color per character. -->
+  <defs>
+    <linearGradient id="rainbow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#E74856"/>
+      <stop offset="0.2" stop-color="#F9F1A5"/>
+      <stop offset="0.4" stop-color="#16C60C"/>
+      <stop offset="0.6" stop-color="#61D6D6"/>
+      <stop offset="0.8" stop-color="#3B78FF"/>
+      <stop offset="1" stop-color="#B4009E"/>
+    </linearGradient>
+  </defs>
+  <rect width="420" height="88" rx="12" fill="#0C0C0C"/>
+  <text x="210" y="57" text-anchor="middle" xml:space="preserve" fill="url(#rainbow)" font-family="Consolas, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', monospace" font-size="40" font-weight="bold">{ [base line] }</text>
+</svg>

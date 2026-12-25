@@ -123,6 +123,67 @@ function reportUncaught(error /*:any*/) /*:void*/ {
 }
 
 /**
+ * Whether the window shows colors, by the console folder's test (colorsWanted in
+ * console/console.esx.js): NO_COLOR set turns them off and FORCE_COLOR set turns them on;
+ * otherwise they are on in Windows Terminal (WT_SESSION), ConEmu (ConEmuANSI=ON),
+ * a terminal that names itself (TERM), or a console with the registry's
+ * VirtualTerminalLevel set. Never under wscript, whose message boxes show no colors.
+ *
+ * @returns {boolean}
+ */
+function colorsWanted() /*:boolean*/ {
+    var shell = new ActiveXObject("WScript.Shell");
+
+    function variable(name /*:string*/) /*:?string*/ {
+        var value = shell.ExpandEnvironmentStrings('%' + name + '%');
+
+        return value === '%' + name + '%' ? null : value;
+    }
+
+    try {
+        if(WScript.StdOut == null)
+            return false;
+    } catch(noStream) {
+        return false;
+    }
+
+    if(variable('NO_COLOR') != null)
+        return false;
+
+    if(variable('FORCE_COLOR') != null || variable('WT_SESSION') != null || variable('ConEmuANSI') === 'ON' || variable('TERM') != null)
+        return true;
+
+    try {
+        return shell.RegRead('HKCU\\Console\\VirtualTerminalLevel') == 1;
+    } catch(unset) {
+        return false;
+    }
+}
+
+/**
+ * baseline's logograph, `{ [base line] }`: when the window shows colors, each character
+ * but the spaces takes the next color of the console's bright rainbow
+ * (red, yellow, green, cyan, blue, magenta), as docs/logo.svg blends them.
+ *
+ * @param {boolean} colored
+ * @returns {string}
+ */
+function logograph(colored /*:boolean*/) /*:string*/ {
+    var text    = '{ [base line] }'
+        , rainbow = [91, 93, 92, 96, 94, 95]
+        , painted = ''
+        , next    = 0;
+
+    if(!colored)
+        return text;
+
+    for(var index = 0; index < text.length; ++index)
+        painted += text.charAt(index) === ' ' ? ' ' : '\x1b[' + rainbow[next++ % rainbow.length] + 'm' + text.charAt(index);
+
+    return painted + '\x1b[0m';
+}
+
+/**
  * The version baseline's logo shows: major and minor, the patch when it is not 0,
  * and the assistant baseline was made with.
  *
@@ -246,7 +307,7 @@ function runFile(path /*:string*/) /*:void*/ {
 }
 
 if(xscriptOptions.logo)
-    say("Baseline Version " + logoVersion() + "\nCreated by Ephellon Grey. All rights reserved.\n");
+    say(logograph(colorsWanted()) + "\nBaseline Version " + logoVersion() + "\nCreated by Ephellon Grey. All rights reserved.\n");
 
 if(xscriptOptions.help || WScript.Arguments.length < 1) {
     printUsage();
