@@ -907,7 +907,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
   - `regressions/`, one per defect found;
   - `errors/`;
   - `stress/`: seven programs that look like real work, written with valid but unlikely code, which `stress-bench.js` also times.
-- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **253/253 PASS**.
+- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **255/255 PASS**.
 - **Parser checks:** `parse-check` 380/0 (33 skipped), `pattern-check` 270/0 over `baseline.js` and every fixture, `lex-check` 203,566 tokens over `baseline.js` and the corpus, 0 problems.
 - **Printer:** `roundtrip-check` re-prints ES3 sources.
 - **Internal errors:** `internal-check` 536/0, each fixture's output also recognized as precompiled and not once one character changes.
@@ -1068,6 +1068,8 @@ The stress fixtures (2026-12-24), programs written with valid but unlikely code,
 - A tagged template's strings were not reported frozen (§13.2.8.4; `template-object-frozen`).
 - JScript's `Math.max` and `Math.min` return a single argument unconverted, so `Math.max('5') + 1` was `'51'`, and stop converting at a NaN; its `Math.round` floors x + 0.5, which rounds in the addition, so `Math.round(0.49999999999999994)` was 1 and an odd integer above 2^52 moved to an even one. The runtime repairs all three (`math-max-one-argument`, `math-round-exact`, `math-check.js`; probes `math-max-one-argument`, `math-max-nan`, `math-round-below-half`, `math-round-odd-integer`).
 - Two more are stated rather than fixed: a BigInt's explicit `valueOf()` throws, and `Object(1n)` is the BigInt itself (D5).
+
+Running the proposals' vanilla equivalents (2026-12-24) found one more: `Object.defineProperty` threw for every descriptor on the WSH global object, where D3 refuses only accessors, so the common `Object.defineProperty(globalThis, name, { value, … })` failed; and it let a Symbol or a BigInt through as a target. A data descriptor on a host object is now an assignment, and any non-object is refused (`define-global-data`, which fails in both modes on the build before).
 
 ---
 

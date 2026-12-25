@@ -22378,10 +22378,30 @@
     install(Object, 'defineProperty', function(object /*:any*/, key /*:any*/, descriptor /*:any*/) /*:object*/ {
         var name, get, set;
 
-        if(!(object instanceof Object) && typeof object !== 'function')
-            throw new TypeError("Object.defineProperty called on a non-object or a host object (D3, https://github.com/Ephellon/baseline/blob/master/docs/CONTRACT.md#6-deviations)");
+        if(!isObject(object))
+            throw new TypeError("Object.defineProperty called on non-object");
 
         name = runtime.toKey(key);
+
+        // A host object (a COM object, or the WSH global object) is left to
+        // JScript: a data property is an assignment, and an accessor cannot be
+        // made (CONTRACT.md D3). Nothing hidden is read from it, since a COM
+        // object can throw on a name it does not have.
+        if(!(object instanceof Object) && typeof object !== 'function') {
+            if(!(descriptor instanceof Object))
+                throw new TypeError("Property description must be an object");
+
+            if(layerGet(descriptor, 'get') !== void null || layerGet(descriptor, 'set') !== void null)
+                throw new TypeError("Object.defineProperty cannot make an accessor on a host object (D3, https://github.com/Ephellon/baseline/blob/master/docs/CONTRACT.md#6-deviations)");
+
+            if('value' in descriptor)
+                object[name] = layerGet(descriptor, 'value');
+
+            if(!layerGet(descriptor, 'enumerable'))
+                hide(object, name);
+
+            return object;
+        }
 
         if(proxyOf(object) != null) {
             if(!proxyDefine(proxyOf(object), name, toPropertyDescriptor(descriptor)))
