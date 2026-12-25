@@ -7041,6 +7041,12 @@
         , 'ImportAttribute': []
     };
 
+    // The global names through which a program can reach the legacy RegExp
+    // statics (Analyzer.prototype.reference), and the statics whose names are
+    // identifiers; `$&` and the rest are read only with brackets.
+    var STATICS_READERS      = { RegExp: true, eval: true, Function: true }
+        , LEGACY_STATIC_NAME = /^(\$[1-9_]|input|lastMatch|lastParen|leftContext|rightContext|index|lastIndex)$/;
+
     /**
      * Builds the scope tree for a Program and resolves every reference.
      *
@@ -7050,8 +7056,10 @@
      *   function nodes .scope  — the function's Scope, with .usesThis,
      *                            .usesArguments, .usesNewTarget, .hasDirectEval
      *   block-like nodes .scope
-     * Output (returned): { program, names } — `names`, every identifier name in
-     *   the file, for the name service.
+     * Output (returned): { program, names, legacyStatics } — `names`, every
+     *   identifier name in the file, for the name service; `legacyStatics`,
+     *   whether the program can read JScript's legacy RegExp statics
+     *   (Analyzer.prototype.reference).
      *
      * @param {object} program
      * @param {string} source
@@ -7065,6 +7073,11 @@
 
         // The names referenced inside each parameter list being walked.
         this.paramReferences = [];
+
+        // Whether the program can read the legacy statics, and the one global
+        // name being walked in a place that cannot (Analyzer.prototype.reference).
+        this.legacyStatics = false;
+        this.plainName     = null;
     }
 
     /**
@@ -7222,7 +7235,7 @@
         this.leave();
         this.resolvePending();
 
-        return { program: program, names: this.names, scope: scope };
+        return { program: program, names: this.names, scope: scope, legacyStatics: this.legacyStatics };
     };
 
     /**
@@ -7529,6 +7542,13 @@
 
             case 'MemberExpression':
             case 'OptionalMemberExpression': {
+                if(!node.computed && node.object.type === 'Identifier')
+                    if(node.object.name === 'RegExp' ? !nativeTest.call(LEGACY_STATIC_NAME, node.property.name) : node.property.name === 'prototype')
+                        this.plainName = node.object;
+
+                if(!node.computed && node.property.name === 'RegExp')
+                    this.legacyStatics = true;
+
                 this.walk(node.object);
 
                 if(node.computed)
@@ -7540,6 +7560,15 @@
                     this.walk(node.key);
 
                 this.walk(node.value);
+            } break;
+
+            case 'BinaryExpression': {
+                this.walk(node.left);
+
+                if(node.operator === 'instanceof')
+                    this.plainName = node.right;
+
+                this.walk(node.right);
             } break;
 
             case 'ClassProperty':
@@ -7581,10 +7610,14 @@
                 this.markWrite(node.argument);
             } break;
 
-            case 'CallExpression': {
+            case 'CallExpression':
+            case 'NewExpression': {
                 // A direct eval (§13.3.6.1) needs the caller's scope at run time.
-                if(node.callee.type === 'Identifier' && node.callee.name === 'eval' && this.lookup(this.scope, 'eval') == null)
+                if(node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'eval' && this.lookup(this.scope, 'eval') == null)
                     this.markThis('hasDirectEval');
+
+                if(node.callee.type === 'Identifier' && node.callee.name === 'RegExp')
+                    this.plainName = node.callee;
 
                 this.walk(node.callee);
                 this.walkList(node.arguments);
@@ -7661,6 +7694,14 @@
     /**
      * Resolves one identifier reference and records how it is used.
      *
+     * A program can read JScript's legacy RegExp statics (syncLegacyStatics)
+     * when it names the global RegExp, or a `.RegExp` property, anywhere but as
+     * `RegExp(…)`, `new RegExp(…)`, `instanceof RegExp` or `RegExp.name` for a
+     * name that is not a static; or names eval, or Function anywhere but as
+     * `Function.prototype` or `instanceof Function`, since code built at run
+     * time can read them after the program's own matches. `plainName` is the
+     * reference being walked in one of those places.
+     *
      * @param {object} node
      * @param {boolean} write
      */
@@ -7677,6 +7718,9 @@
 
         if(node.name === 'arguments' && binding == null)
             this.markThis('usesArguments');
+
+        if(binding == null && node !== this.plainName && own(STATICS_READERS, node.name))
+            this.legacyStatics = true;
 
         if(binding == null)
             return;
@@ -8166,6 +8210,11 @@
         if(program.sourceType === 'module')
             checkExports(program, source);
 
+        // From here on, the runtime copies the legacy statics after each match
+        // (syncLegacyStatics); compiled code turns it on again where it runs.
+        if(result.legacyStatics)
+            baseline.legacyStatics = true;
+
         return result;
     }
 
@@ -8360,6 +8409,7 @@
         this.source  = source;
         this.names   = analysis.names;
         this.flags   = flags;
+        this.legacyStatics = analysis.legacyStatics;
         this.prefix  = this.choosePrefix();
         this.fn      = null;
         this.counter = 0;
@@ -8603,6 +8653,11 @@
         // vars of the code around it (CreateGlobalVarBinding, §9.1.1.4.16).
         if(globals.names.length)
             fn.prologue.unshift(esStatement(this.call('declareGlobals', [{ type: 'ArrayExpression', elements: globals.names }])));
+
+        // A program that can read the legacy statics turns their copy on in
+        // the runtime it runs in, before its first match (syncLegacyStatics).
+        if(this.legacyStatics)
+            fn.prologue.unshift(esStatement(esAssign(esMember(esId(this.prefix), 'legacyStatics'), esBoolean(true))));
 
         if(fn.thisName != null)
             prelude.push(esDeclarator(fn.thisName, { type: 'ThisExpression' }));
@@ -32296,9 +32351,15 @@
 
     // JScript's legacy RegExp statics (RegExp.$1 … $9, lastMatch, input and
     // the rest) belong to its own RegExp, which the global no longer is; they
-    // are copied onto it after each match JScript's engine makes, so WSH
-    // scripts that read them keep working (not in ES2025; Annex B has none).
+    // are copied onto it after each match JScript's engine makes for a program,
+    // so WSH scripts that read them keep working (not in ES2025; Annex B has
+    // none). The copy is most of a match's cost, so it starts only once a
+    // program that can read them has been analyzed (Analyzer.prototype.reference)
+    // or has started compiled; a host whose own JScript reads them sets
+    // baseline.legacyStatics.
     var LEGACY_STATICS = ['$1', '$2', '$3', '$4', '$5', '$6', '$7', '$8', '$9', 'input', '$_', 'lastMatch', '$&', 'lastParen', '$+', 'leftContext', '$`', 'rightContext', "$'", 'index', 'lastIndex'];
+
+    runtime.legacyStatics = false;
 
     function synced(value /*:any*/) /*:any*/ {
         syncLegacyStatics();
@@ -32308,10 +32369,15 @@
 
     // baseline's own front end and printer match many patterns where no user
     // code can read the statics, so they skip the copy (internalWork > 0).
+    // baseline itself is unset while the file loads.
     function syncLegacyStatics() /*:void*/ {
-        if(LEGACY_STATICS == null || internalWork > 0)
+        if(internalWork > 0 || baseline == null || baseline.legacyStatics !== true)
             return;
 
+        copyLegacyStatics();
+    }
+
+    function copyLegacyStatics() /*:void*/ {
         for(var index = 0; index < LEGACY_STATICS.length; ++index)
             RegExpFunction[LEGACY_STATICS[index]] = NativeRegExp[LEGACY_STATICS[index]];
     }
@@ -32319,7 +32385,7 @@
     for(var legacyIndex = 0; legacyIndex < LEGACY_STATICS.length; ++legacyIndex)
         hide(RegExpFunction, LEGACY_STATICS[legacyIndex]);
 
-    syncLegacyStatics();
+    copyLegacyStatics();
 
     // -- Binary data (§25.1 ArrayBuffer, §25.2 SharedArrayBuffer, §25.3 DataView,
     //    §25.4 Atomics, §23.2 TypedArray objects) --

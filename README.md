@@ -356,6 +356,7 @@ baseline.drain();
 | `baseline.globalEval(code)` | Runs plain ES3 code at global scope. |
 | `baseline.promiseState(promise)` | `{ state: 'pending' }`, or `{ state: 'fulfilled' / 'rejected', value }`. |
 | `baseline.uncaughtErrors()` | How many errors from promise callbacks and timers, and promises rejected with nothing to handle them, `baseline.drain()` has printed and carried on past. Check it after draining, as `run.js` does for its exit code. |
+| `baseline.legacyStatics` | Set it to `true` when your own JScript reads `RegExp.$1`, `RegExp.lastMatch` or the other legacy statics after a match. Code that baseline compiles or runs turns it on by itself when it can read them. |
 | `baseline.version` | The version string. |
 
 **Options** (all optional): `{ use: [...], ban: [...], path: "C:\\…\\file.js", output: "C:\\…\\dist\\file.js" }`. `path` says where the code came from, so its relative `import`s can be found; `output` says where you will write the compiled copy, so that its relative `script:` imports still find their components; `outputFormat` is `"minify"`, `"beautify"` or `"typify"` (see [Making scripts start faster](#making-scripts-start-faster)). The most useful flags:

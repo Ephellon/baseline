@@ -4,7 +4,9 @@
 // object called as a function, optional calls of COM methods (R-OPT-1), String
 // objects as native code and JScript's own boxing see them (D29), how a
 // compiled program leaves the event loop to the code that runs it (R7, R11),
-// and the rejection tracker's count, which no program can read.
+// the rejection tracker's count, which no program can read, and which programs
+// turn on the copy of the legacy RegExp statics, which a program that cannot
+// read them cannot see either.
 // Each snippet runs compiled and under baseline.eval and must give the stated
 // result; Node cannot be the reference, since it has no COM objects, does not
 // box a strict function's `this`, and runs no compiled footers.
@@ -72,6 +74,56 @@ function nativeEval(code /*:string*/) /*:any*/ {
     return eval(code);
 }
 
+/*
+ * staticsMismatches
+ * The sources of STATICS_SOURCES whose compiling does not turn the legacy
+ * RegExp statics' copy on or leave it off as stated; the switch is put back.
+ */
+var STATICS_SOURCES = [
+    ['var r = new RegExp("a"); r.test("a");', false]
+    , ['RegExp("a").test("a")', false]
+    , ['x instanceof RegExp', false]
+    , ['RegExp.prototype.exec.call(/a/, "a")', false]
+    , ['RegExp.escape("a.b")', false]
+    , ['x instanceof Function && Function.prototype.call', false]
+    , ['function f(RegExp) { return RegExp.$1; }', false]
+    , ['let RegExp = 1; RegExp.lastMatch', false]
+    , ['obj.eval(1); baseline.eval("1")', false]
+    , ['"a".replace(/(a)/, "$1")', false]
+    , ['RegExp.$1', true]
+    , ['RegExp.lastMatch', true]
+    , ['RegExp.index + RegExp.lastIndex + RegExp.input', true]
+    , ['RegExp["$&"]', true]
+    , ['RegExp[Symbol.species]', true]
+    , ['RegExp?.$1', true]
+    , ['var R = RegExp; R.$1', true]
+    , ['f(RegExp)', true]
+    , ['globalThis.RegExp.$1', true]
+    , ['const { $1 } = RegExp', true]
+    , ['typeof RegExp', true]
+    , ['(0, eval)("1")', true]
+    , ['new Function("return 1")', true]
+    , ['Function.call(null, "x")', true]
+    , ['class C { m() { return () => RegExp.rightContext; } }', true]
+];
+
+function staticsMismatches() /*:string*/ {
+    var was = baseline.legacyStatics
+        , out = [];
+
+    for(var index = 0; index < STATICS_SOURCES.length; ++index) {
+        baseline.legacyStatics = false;
+        baseline(STATICS_SOURCES[index][0]);
+
+        if(baseline.legacyStatics !== STATICS_SOURCES[index][1])
+            out.push(STATICS_SOURCES[index][0]);
+    }
+
+    baseline.legacyStatics = was;
+
+    return out.join(' / ');
+}
+
 // Each snippet reads `dictionary`, a fresh Scripting.Dictionary holding a = 1,
 // and leaves its answer as the program's last expression statement's value.
 // A fourth entry gives the options both modes get; a fifth, the result
@@ -95,6 +147,8 @@ var checks = [
     , ['an optional chain through COM members', "const fso = new ActiveXObject('Scripting.FileSystemObject'), nothing = null; [fso?.GetExtensionName?.('a.txt'), fso.GetBaseName?.('b.txt'), nothing?.method?.(), (fso?.GetFileName)('c\\\\d.txt')].join()", 'txt,b,,d.txt']
     , ['legacy RegExp statics after exec', "/(\\d+)-(\\w)/.exec('id 42-x'); RegExp.$1 + '|' + RegExp.$2 + '|' + RegExp.lastMatch", '42|x|42-x']
     , ['legacy RegExp statics after replace', "'a1b22'.replace(/\\d+$/, '#'); RegExp.lastMatch + '|' + RegExp.leftContext", '22|a1b']
+    , ['the statics wait for a program that can read them', "baseline.legacyStatics = false; const was = nativeEval('RegExp.$1'); /(\\d+)/.exec('n 7319'); const off = nativeEval('RegExp.$1') === was; baseline.legacyStatics = true; /(\\d+)/.exec('n 8'); const on = nativeEval('RegExp.$1'); baseline.legacyStatics = false; off + ':' + on", 'true:8']
+    , ['programs that can read the statics', "staticsMismatches()", '']
     , ['native code reads a new String', "const s = new String('ab'); nativeRead(s, 0) + nativeRead(s, 1) + ':' + nativeRead(Object('ab'), 0)", 'ab:undefined']
     , ['a native call\'s strict this', "nativeCall(function() { 'use strict'; return typeof this + ':' + this[1]; }, 'ab')", 'string:b']
     , ['a native call\'s sloppy this', "nativeCall(function() { return typeof this + ':' + this[1] + ':' + (1 in this); }, 'ab')", 'object:b:false']
