@@ -10,6 +10,9 @@
 //   PRELOADS  ';'-separated scripts loaded before baseline, or '-' for none
 //   FIXTURE   path of the .esx.js file
 //
+// BL_OUTPUT_FORMAT, when set (run.js --format), is passed to baseline() as the
+// outputFormat option.
+//
 // Prints one line per log() call, then '@@done'. Instead of '@@done' it prints:
 //   @@compile-error NAME: MESSAGE   baseline threw while compiling
 //   @@uncaught NAME                 the program threw and nothing caught it
@@ -26,7 +29,8 @@ var hostArguments = WScript.Arguments
     , hostFixture  = hostArguments.Item(3)
     , hostFolder   = WScript.ScriptFullName.replace(/[\\\/][^\\\/]*$/, '')
     , hostCode     = ''
-    , hostResult   = void null;
+    , hostResult   = void null
+    , hostFormat   = new ActiveXObject("WScript.Shell").Environment("Process")("BL_OUTPUT_FORMAT");
 
 /*
  * readText
@@ -120,7 +124,7 @@ if(hostMode === 'eval') {
     }
 } else {
     try {
-        hostResult = baseline(hostCode);
+        hostResult = hostFormat ? baseline(hostCode, { outputFormat: hostFormat }) : baseline(hostCode);
         hostCode   = hostString(hostResult.output != null ? hostResult.output : hostResult);
     } catch(hostError) {
         WScript.Echo('@@compile-error ' + errorName(hostError) + ': ' + ascii(hostError.message || hostError.description || hostError));

@@ -63,11 +63,11 @@ eval(fileSystem.OpenTextFile(here + "\\baseline.js").ReadAll());
  * The switches this run was given: by run.js or compile.js (`XSCRIPT_ENTRY`),
  * or by xscript.bat (`XSCRIPT_OPTIONS`).
  *
- * @returns {object} `{ compile, component, run, logo, help }`, each a boolean, and
- *     `job`, the job //Job names, or null
+ * @returns {object} `{ compile, component, run, logo, help }`, each a boolean;
+ *     `job`, the job //Job names, and `format`, the output format //O names, or null
  */
 function readOptions() /*:object*/ {
-    var options = { compile: false, component: false, run: true, logo: false, help: false, job: null }
+    var options = { compile: false, component: false, run: true, logo: false, help: false, job: null, format: null }
         , environment, given;
 
     if(typeof XSCRIPT_ENTRY == 'string') {
@@ -97,6 +97,9 @@ function readOptions() /*:object*/ {
             default:
                 if(/^\/\/JOB:/i.test(given[index]))
                     options.job = given[index].slice(6);
+
+                if(/^\/\/O:/i.test(given[index]))
+                    options.format = given[index].slice(4).toLowerCase();
         }
 
     // //C alone compiles; //R comes back with it only when it was given too.
@@ -241,6 +244,7 @@ function printUsage() /*:void*/ {
         "    //Job:id      run this job of a .wsf file; by default, the first job with",
         "                  accent=\"esx\" scripts, or else the first job",
         "    //Logo        show the logos; //NoLogo, the default, hides them",
+        "    //O:format    lay compiled code out as minify, beautify or typify",
         "    //R           run the file, the default; with //C, run the compiled copy",
         "    //S           save the other switches given for later runs (in %APPDATA%\\xscript)",
         "    //T:nn        stop the run after nn seconds",
@@ -250,6 +254,20 @@ function printUsage() /*:void*/ {
         "",
         "//E is refused: it would choose the engine for xscript itself."
     ].join("\n"));
+}
+
+/**
+ * Options for baseline() or baseline.eval, with the output format //O names, if any.
+ * baseline.eval takes it for the compiled copy //D will run; it has no other effect there.
+ *
+ * @param {object} options
+ * @returns {object} the same options
+ */
+function withFormat(options /*:object*/) /*:object*/ {
+    if(xscriptOptions.format != null)
+        options.outputFormat = xscriptOptions.format;
+
+    return options;
 }
 
 /**
@@ -264,7 +282,7 @@ function printUsage() /*:void*/ {
  */
 function compileFile(path /*:string*/, folder /*:string*/) /*:string*/ {
     var copy   = folder + "\\" + fileSystem.GetFileName(path)
-        , output = baseline(baseline.loader(path), { use: ['module'], path: path, output: copy }).output
+        , output = baseline(baseline.loader(path), withFormat({ use: ['module'], path: path, output: copy })).output
         , stream = new ActiveXObject("ADODB.Stream");
 
     stream.Type    = 2;
@@ -569,7 +587,7 @@ function collectModules(path /*:string*/, modules /*:object*/) /*:void*/ {
     if(Object.prototype.hasOwnProperty.call(modules, key))
         return;
 
-    modules[key] = String(baseline(baseline.loader(path), { use: ['module'], path: path }));
+    modules[key] = String(baseline(baseline.loader(path), withFormat({ use: ['module'], path: path })));
     program      = parseModule(path);
 
     for(var index = 0; index < program.body.length; ++index) {
@@ -971,7 +989,7 @@ function runWsf(path /*:string*/) /*:void*/ {
         loadConsoleFor(sources[index].text);
 
     for(var index = 0; index < sources.length; ++index)
-        baseline.eval(sources[index].text, { path: sources[index].path });
+        baseline.eval(sources[index].text, withFormat({ path: sources[index].path }));
 
     baseline.drain();
 }
@@ -1005,7 +1023,7 @@ function runFile(path /*:string*/) /*:void*/ {
     if(/^\/\* @baseline [0-9a-f]{16} /.test(source))
         baseline.importModule(path);
     else
-        baseline.eval(source, { use: ['module'], path: path });
+        baseline.eval(source, withFormat({ use: ['module'], path: path }));
 
     baseline.drain();
 }

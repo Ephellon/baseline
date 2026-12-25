@@ -83,6 +83,7 @@ xscript takes switches the way cscript does, anywhere on the line (`xscript //?`
 | `//I` | interactive mode, the default |
 | `//Job:id` | run this job of a `.wsf` file (see below) |
 | `//H:WScript` | run with `wscript.exe` this time (output then shows in pop-up windows); `//H:CScript` is the default. Unlike cscript's `//H`, it changes no setting |
+| `//O:format` | lay compiled code out as `minify`, `beautify` or `typify` (see [Making scripts start faster](#making-scripts-start-faster)) |
 | `//Logo` | show cscript's banner and baseline's (`{ [base line] }`, in rainbow colors when the window shows colors); `//NoLogo`, the default, hides them |
 | `//S` | save the other switches you give with it, for every later run (in `%APPDATA%\xscript\options.txt`); `xscript //S` alone clears them |
 | `//U` | use Unicode for redirected input and output |
@@ -293,6 +294,14 @@ cscript //nologo C:\baseline\run.js C:\Scripts\myapp\dist\main.js
 
 `compile.js` compiles every `.js` file in the folder (or the one file you name) into a `dist` folder beside it, keeping the names, so imports between them still work. `run.js` notices a compiled file and runs it at JScript's own speed. With `xscript.bat`, the same two steps are `xscript //C C:\Scripts\myapp` and `xscript C:\Scripts\myapp\dist\main.js`, and `xscript //C //R C:\Scripts\myapp\main.js` does both for one file.
 
+**How the compiled code looks:** by default, each statement stays on its source line where it can, so an error's line number points near your code, and your comments are kept. `//O:` (or the `outputFormat` option) chooses another layout:
+
+| `//O:` | Gives |
+|---|---|
+| `minify` | the smallest file: no comments, no line breaks, only the spaces it needs, shorter names for baseline's own variables, and `!0` / `!1` for `true` / `false`. Line numbers no longer point at your code. |
+| `beautify` | code to read: one statement to a line, indented, with a blank line where yours had one, and your comments. Line numbers follow this layout, not your source. |
+| `typify` | your layout: each statement on its own source line, statements you wrote on one line still on one line, your blank lines kept; where compiled code needs more lines than yours, the rest moves down together. |
+
 Compile again after you change a file **and after you update `baseline.js`**. Do the same for the console: `cscript //nologo compile.js console`.
 
 ## Using baseline from your own script
@@ -332,7 +341,7 @@ baseline.drain();
 | `baseline.uncaughtErrors()` | How many errors from promise callbacks and timers, and promises rejected with nothing to handle them, `baseline.drain()` has printed and carried on past. Check it after draining, as `run.js` does for its exit code. |
 | `baseline.version` | The version string. |
 
-**Options** (all optional): `{ use: [...], ban: [...], path: "C:\\…\\file.js", output: "C:\\…\\dist\\file.js" }`. `path` says where the code came from, so its relative `import`s can be found; `output` says where you will write the compiled copy, so that its relative `script:` imports still find their components. The most useful flags:
+**Options** (all optional): `{ use: [...], ban: [...], path: "C:\\…\\file.js", output: "C:\\…\\dist\\file.js" }`. `path` says where the code came from, so its relative `import`s can be found; `output` says where you will write the compiled copy, so that its relative `script:` imports still find their components; `outputFormat` is `"minify"`, `"beautify"` or `"typify"` (see [Making scripts start faster](#making-scripts-start-faster)). The most useful flags:
 
 | Flag | Does |
 |---|---|

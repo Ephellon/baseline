@@ -8,7 +8,7 @@ node tests/run.js --filter=regressions/ --jobs=6         # some fixtures, six at
 node tests/run.js --baseline=OTHER.js --modes=compiled --preload=A.js;B.js
 ```
 
-`--baseline` tests another build, and `--preload` loads scripts before it (an older build may need polyfills); `--modes` is `compiled`, `eval` or both.
+`--baseline` tests another build, and `--preload` loads scripts before it (an older build may need polyfills); `--modes` is `compiled`, `eval` or both. `--format=minify` (or `beautify`, `typify`) compiles each Script fixture with that `outputFormat`, through `harness/wsh-host.js`, which reads it from `BL_OUTPUT_FORMAT`: `node tests/run.js --modes=compiled --format=minify`. A `// @module` fixture compiles as `baseline.importModule` does, in the default layout.
 
 Each fixture runs three ways:
 1. **Reference:** the fixture, or its `.ref.js` translation when it uses the additions, under Node (`harness/node-host.js`).
@@ -70,10 +70,11 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 
 `tools/stress-bench.js` times the `stress` fixtures under cscript: compiling each one, running what was compiled, and running it under `baseline.eval`, as the best of several rounds, and how long `baseline.js` takes to load: `cscript //nologo tests\tools\stress-bench.js` (about a minute; `--repeat=N`, `--filter=TEXT`, `--group=NAME` for another group, `--baseline=PATH` to time another build). Each round runs in a process of its own, since `baseline.eval` keeps one global environment, where a second run of a top-level `const` would be a redeclaration. It counts each run's `log()` calls rather than checking them: `run.js` does that.
 
-`tools/xscript-check.js` runs `xscript.bat` from another folder, as a person would, and checks its output and exit code (60 cases):
+`tools/xscript-check.js` runs `xscript.bat` from another folder, as a person would, and checks its output and exit code (64 cases):
 - a script with arguments, `//C` compiling a folder, the compiled copy run, and `//C //R` compiling one file and running the copy (refused for a folder);
 - the switches: cscript's `//T`, before or after the file; `//B` (no error shown, exit code 0); `//H:WScript` and `//H:CScript` (the host that ran, written to a file, so that wscript shows no message box); `//Logo`, with the logograph plain under `NO_COLOR` and painted a character at a time under `FORCE_COLOR`; `//S` saving switches in a scratch `APPDATA`, a later run taking them first, the command line changing them, and `//S` alone clearing them; `//?`; the refused `//E`; an unknown switch;
 - the exit code 1 for a thrown error, a timer's error, a failed `async main()`, a rejection nothing handled or handled too late, and a top-level `await` that threw (exit code 0 for a handled one);
+- `//O`: a minified copy compiled and run, written on one line with its header, `//O` taken for a run in any case, and an unknown format refused;
 - a `script:` import of a component beside the importing file, interpreted and compiled into `dist`, and a named import refused;
 - `//C:wsc`: a module with a namespace and exports of its own compiled into two components, each kind of member (a function, an `async` one, one waiting on a timer, a value, a class, a name imported from a third file) used from plain JScript and from ESX, `BASELINE_JS` followed (and a component failing when it names no file), and a `default` export and a folder refused;
 - `.wsf` files: a job with an `<object>` (by `progid` and by `classid`), a `<resource>`, a `src=` script and scripts written in the file sharing their globals; the default job (the first with `accent="esx"` scripts); `//Job` in any case, and a job the file lacks; only the marked scripts of a job that has some; a file without an XML declaration whose script holds `<` and `&`; a syntax error's line in the file; the refused VBScript, `<reference>`, `<object events="true">` and `//C`; and `run.js` running one;

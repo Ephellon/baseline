@@ -8345,11 +8345,12 @@
     /**
      * The name service's prefix: the shortest "bl" + "$"… that no identifier in
      * the file starts with, so no generated name can collide with a user name.
+     * Minified output starts from "$" instead.
      *
      * @returns {string}
      */
     Lowerer.prototype.choosePrefix = function() /*:string*/ {
-        var prefix = 'bl$';
+        var prefix = this.flags.outputFormat === 'minify' ? '$' : 'bl$';
 
         search: while(true) {
             for(var name in this.names)
@@ -8364,13 +8365,15 @@
     };
 
     /**
-     * A generated name with a role, unique in the file.
+     * A generated name with a role, unique in the file. Minified output leaves
+     * the role out (`$_12`): the counter alone keeps the name unique, and `_`
+     * keeps it apart from the temporaries (`$t0`) and the prelude's names (`$A`).
      *
      * @param {string} role
      * @returns {string}
      */
     Lowerer.prototype.fresh = function(role /*:string*/) /*:string*/ {
-        return this.prefix + role + (++this.counter);
+        return this.prefix + (this.flags.outputFormat === 'minify' ? '_' : role) + (++this.counter);
     };
 
     /**
@@ -13192,14 +13195,28 @@
     }
 
     /**
-     * Turns an ES3 tree into source text.
+     * Turns an ES3 tree into source text, laid out as the `outputFormat` option asks:
+     * - by default, each statement goes on its source line once the output reaches
+     *   it, so an error's line number stays useful, and comments are kept;
+     * - "minify": no comments, no line breaks, only the spaces two tokens need
+     *   (and `!0` / `!1` for `true` / `false`);
+     * - "beautify": every statement on a line of its own, indented, with one blank
+     *   line where the source had any, and comments kept;
+     * - "typify": the source's layout. A running offset keeps each statement on
+     *   its source line, statements that shared a line still share one, and when
+     *   compiled code needs more lines than the source had, the lines after it
+     *   move down together, keeping their spacing.
      *
      * @param {string} source  - the original program text, for comments and line numbers
      * @param {Array} comments - the program's comments as the lexer collected them, or none
+     * @param {?string} format - the `outputFormat` option, or null
      */
-    function Printer(source /*:string*/, comments /*:Array*/) {
+    function Printer(source /*:string*/, comments /*:Array*/, format /*:?string*/) {
         this.source   = source;
-        this.comments = comments || [];
+        this.comments = format === 'minify' ? [] : (comments || []);
+        this.format   = format || null;
+        this.offset   = 0;
+        this.sourceLine = null;
         this.next     = 0;
         this.out      = [];
         this.line     = 1;
@@ -13252,18 +13269,26 @@
     Printer.prototype.write = function(text /*:string*/) /*:void*/ {
         var first;
 
+        // Minified, a token's own spaces go (`' = '` becomes `=`); the check below
+        // puts one back where two tokens would merge. Literals never start or end
+        // with a space.
+        if(this.format === 'minify')
+            text = text.replace(/^ +| +$/g, '');
+
         if(!text.length)
             return;
 
         if(this.lineEmpty) {
-            this.out.push(repeat('    ', this.indent));
+            if(this.format !== 'minify')
+                this.out.push(repeat('    ', this.indent));
+
             this.lineEmpty = false;
-            this.lastChar  = ' ';
+            this.lastChar  = this.format === 'minify' ? this.lastChar : ' ';
         }
 
         first = text.charAt(0);
 
-        if((/[\w$]/.test(this.lastChar) && /[\w$]/.test(first)) || ((this.lastChar === '+' || this.lastChar === '-') && this.lastChar === first) || (this.lastChar === '/' && first === '/'))
+        if((/[\w$]/.test(this.lastChar) && /[\w$]/.test(first)) || ((this.lastChar === '+' || this.lastChar === '-') && this.lastChar === first) || (this.lastChar === '/' && first === '/') || (this.lastChar === '<' && first === '!'))
             this.out.push(' ');
 
         this.out.push(text);
@@ -13278,6 +13303,9 @@
      * Ends the current line.
      */
     Printer.prototype.newline = function() /*:void*/ {
+        if(this.format === 'minify')
+            return;
+
         this.out.push('\n');
         ++this.line;
         this.lineEmpty = true;
@@ -13293,6 +13321,15 @@
      * @param {boolean} sameLine
      */
     Printer.prototype.moveTo = function(line /*:?number*/, sameLine /*:boolean*/) /*:void*/ {
+        if(this.format === 'minify')
+            return;
+
+        if(this.format === 'beautify')
+            return this.moveToBeautified(line);
+
+        if(this.format === 'typify' && line != null && !sameLine)
+            return this.moveToTypified(line);
+
         if(line == null || sameLine) {
             if(!this.lineEmpty && line == null)
                 this.write(' ');
@@ -13305,6 +13342,51 @@
 
         while(this.line < line)
             this.newline();
+    };
+
+    /**
+     * "beautify": a statement starts a line of its own, after one blank line when
+     * the source had blank lines before it.
+     *
+     * @param {?number} line - its source line, if it has one
+     */
+    Printer.prototype.moveToBeautified = function(line /*:?number*/) /*:void*/ {
+        if(!this.lineEmpty)
+            this.newline();
+
+        if(line != null && this.sourceLine != null && line > this.sourceLine + 1)
+            this.newline();
+
+        if(line != null)
+            this.sourceLine = line;
+    };
+
+    /**
+     * "typify": the output keeps the source's lines, shifted by a running offset.
+     * A statement goes to its source line plus the offset; when the output is
+     * already there, it shares the line, as it did in the source; when compiled
+     * code has run past it, the offset grows, so the lines after it keep the
+     * source's spacing.
+     *
+     * @param {number} line - its source line
+     */
+    Printer.prototype.moveToTypified = function(line /*:number*/) /*:void*/ {
+        var target = line + this.offset;
+
+        if(this.line === target && !this.lineEmpty) {
+            this.write(' ');
+
+            return;
+        }
+
+        if(!this.lineEmpty || this.line < target)
+            this.newline();
+
+        while(this.line < target)
+            this.newline();
+
+        if(this.line > target)
+            this.offset = this.line - line;
     };
 
     /**
@@ -13327,7 +13409,11 @@
             if(comment.kind === 'hashbang')
                 continue comments;
 
-            this.moveTo(this.lineOf(comment.start), false);
+            // Beautified, a comment that ends a statement's line stays beside it.
+            if(this.format === 'beautify' && !this.lineEmpty && this.lineOf(comment.start) === this.sourceLine)
+                this.write(' ');
+            else
+                this.moveTo(this.lineOf(comment.start), false);
             text = comment.text;
 
             if(/^@\s*source(Mapping)?URL=/.test(text))
@@ -13396,7 +13482,9 @@
 
         ++this.indent;
 
-        if(node.start != null && !node.synthetic && this.lineOf(node.start) <= this.line) {
+        // Typified, a body the source wrote on its header's line stays there
+        // (moveToTypified); otherwise it starts the next line.
+        if(this.format !== 'typify' && node.start != null && !node.synthetic && this.lineOf(node.start) <= this.line) {
             this.newline();
             node = this.withSameLine(node);
         }
@@ -13438,8 +13526,13 @@
 
         --this.indent;
 
-        if(node.body.length || (node.end != null && !node.synthetic && this.lineOf(node.end - 1) > this.line))
+        // Beautified, the closing brace only starts a line: blank lines are for statements.
+        if(this.format === 'beautify') {
+            if(node.body.length && !this.lineEmpty)
+                this.newline();
+        } else if(node.body.length || (node.end != null && !node.synthetic && this.lineOf(node.end - 1) > this.line)) {
             this.moveTo(node.end != null && !node.synthetic ? this.lineOf(node.end - 1) : null, false);
+        }
 
         if(!node.body.length && this.lastChar === '{')
             this.out.push('');
@@ -13867,6 +13960,12 @@
             case 'UpdateExpression': {
                 return node.prefix ? PRECEDENCE.UpdatePrefix : PRECEDENCE.UpdatePostfix
             } break;
+
+            // Minified, `true` prints as `!0`, a unary expression (`(!0).toString()`).
+            case 'BooleanLiteral': {
+                if(this.format === 'minify')
+                    return PRECEDENCE.UnaryExpression;
+            } break;
         } // :switch node.type
 
         return PRECEDENCE.primary;
@@ -13918,7 +14017,7 @@
             } break;
 
             case 'BooleanLiteral': {
-                this.write(node.value ? 'true' : 'false')
+                this.write(this.format === 'minify' ? (node.value ? '!0' : '!1') : node.value ? 'true' : 'false')
             } break;
 
             case 'NumericLiteral': {
@@ -14146,8 +14245,8 @@
      * @param {string} source
      * @returns {string}
      */
-    function printProgram(program /*:object*/, source /*:string*/) /*:string*/ {
-        return internally(function(tree, text) { return new Printer(text, tree.comments).print(tree); }, program, source);
+    function printProgram(program /*:object*/, source /*:string*/, format /*:?string*/) /*:string*/ {
+        return internally(function(tree, text) { return new Printer(text, tree.comments, format).print(tree); }, program, source);
     }
 
     /**
@@ -34774,17 +34873,18 @@
     // ================================================================
 
     /**
-     * Validates the caller's options: { use: [names], ban: [names], path, output }
-     * (CONTRACT.md §4). `path` is where the source was read from: baseline.eval
-     * resolves a module's relative imports, and import.meta.url, from it.
+     * Validates the caller's options: { use: [names], ban: [names], path, output,
+     * outputFormat } (CONTRACT.md §4). `path` is where the source was read from:
+     * baseline.eval resolves a module's relative imports, and import.meta.url, from it.
      * `output` is where the compiled copy will be written; with `path`, it lets
      * a relative `script:` import keep naming the same file (Lowerer#moduleSpecifier).
+     * `outputFormat` lays the output out (Printer): "minify", "beautify" or "typify".
      *
      * @param {*} options
      * @returns {object}
      */
     function readOptions(options /*:any*/) /*:object*/ {
-        var out = { use: {}, ban: {}, path: null, output: null };
+        var out = { use: {}, ban: {}, path: null, output: null, outputFormat: null };
 
         if(options == null)
             return out;
@@ -34801,6 +34901,15 @@
                     throw new TypeError("The '" + key + "' option must be a string");
 
                 out[key] = options[key];
+
+                continue;
+            }
+
+            if(key === 'outputFormat') {
+                if(options.outputFormat !== 'minify' && options.outputFormat !== 'beautify' && options.outputFormat !== 'typify')
+                    throw new TypeError("The 'outputFormat' option must be \"minify\", \"beautify\" or \"typify\"");
+
+                out.outputFormat = options.outputFormat;
 
                 continue;
             }
@@ -34966,8 +35075,9 @@
 
         program  = parse(source, { module: !!flags.use.module, use: flags.use, ban: flags.ban });
         useFlags = mergeFlags(flags, program.flags);
-        useFlags.path   = flags.path;
-        useFlags.output = flags.output;
+        useFlags.path         = flags.path;
+        useFlags.output       = flags.output;
+        useFlags.outputFormat = flags.outputFormat;
         analysis = analyze(program, source);
         checkFlags(useFlags, program);
 
@@ -34975,15 +35085,17 @@
             output = source;
         } else {
             lowered = lowerProgram(program, analysis, source, useFlags);
-            output  = printProgram(lowered, source);
+            output  = printProgram(lowered, source, flags.outputFormat);
 
+            // Minified output has no comments, so nothing needs the line break
+            // that otherwise ends a last line comment.
             if(!useFlags.ban.headers)
-                output = output + '\n;' + lowered.prefix + '.endProgram();';
+                output = output + (flags.outputFormat === 'minify' ? ';' : '\n;') + lowered.prefix + '.endProgram();';
 
             // A module's declarations are its own (§16.2.1.6.4), not globals: its
             // code runs inside a function, opened on line 1 so lines still match.
             if(program.sourceType === 'module')
-                output = '(function() { ' + output + '\n})();';
+                output = flags.outputFormat === 'minify' ? '(function(){' + output + '})();' : '(function() { ' + output + '\n})();';
         }
 
         if(!useFlags.ban.headers) {

@@ -12,6 +12,8 @@
 //   --report=FILE      also write the results as a Markdown table
 //   --coverage=DIR     for an instrumented build (tests/tools/coverage.js): each
 //                      JScript run lists the built-ins it calls in a file in DIR
+//   --format=NAME      compile with the outputFormat option: minify, beautify or
+//                      typify (Script fixtures; a module compiles as importModule does)
 //
 // Fixture conventions (see tests/README.md):
 //   NAME.esx.js        the program; it reports what it sees with log(...)
@@ -55,6 +57,7 @@ function readOptions(argv) {
         , timeout: '30'
         , report: ''
         , coverage: ''
+        , format: ''
     };
 
     for(const argument of argv) {
@@ -227,9 +230,13 @@ async function main() {
                 const expected = (fixture.compileOnly || fixture.expectError)
                     ? []
                     : await run(process.execPath, (fixture.module ? ['--experimental-vm-modules', '--no-warnings'] : []).concat([NODE_HOST, fixture.reference]), options.timeout);
-                const env      = options.coverage
-                    ? { ...process.env, BL_COVERAGE_FILE: path.join(options.coverage, `${fixture.name.replace(/\//g, '~')}.${mode}.txt`) }
-                    : process.env;
+                const env      = { ...process.env };
+
+                if(options.coverage)
+                    env.BL_COVERAGE_FILE = path.join(options.coverage, `${fixture.name.replace(/\//g, '~')}.${mode}.txt`);
+
+                if(options.format)
+                    env.BL_OUTPUT_FORMAT = options.format;
                 const actual   = await run('cscript', ['//nologo', `//T:${options.timeout}`, WSH_HOST, wshMode, options.baseline, options.preload, fixture.file], options.timeout, env);
                 const verdict  = (expected.length && expected[expected.length - 1] !== '@@done' && !expected[expected.length - 1].startsWith('@@uncaught'))
                     ? { status: 'REF-ERROR', detail: expected.join(' | ') }

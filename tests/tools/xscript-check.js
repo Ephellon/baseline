@@ -236,6 +236,16 @@ check('keeps XSCRIPT_OPTIONS from the programs a script starts', ['//T:30', 'chi
 check('imports a component from a script: module beside the file', ['component.js'], 'hi, Sam, second');
 check('imports it from the compiled copy in dist too', ['//C', '//R', 'component.js'], 'hi, Sam, second');
 check('refuses a named import from a script: module', ['named.js'], "Uncaught SyntaxError: A script: module has only a default export, the component itself: import NAME from 'script:pack.wsc' (line 1, column 10)", 1);
+check('compiles and runs a minified copy with //C //R //O:minify', ['//C', '//R', '//O:minify', 'app\\main.js', 'Min'], 'hello, Min');
+{
+    const minified = fs.readFileSync(path.join(app, 'dist', 'main.js'), 'utf8').trim();
+    const oneLine  = !/\n/.test(minified.trim()) && /^\/\* @baseline [0-9a-f]{16} /.test(minified);
+
+    failures += oneLine ? 0 : 1;
+    console.log(oneLine ? 'ok    writes the minified copy on one line, its header kept' : `FAIL  writes the minified copy on one line, its header kept: got ${minified.split('\n').length} lines`);
+}
+check('takes //O for a run too, in any case', ['//O:Typify', 'app\\main.js', 'Typ'], 'hello, Typ');
+check('refuses an output format it does not know', ['//C', '//O:fancy', 'app'], `Uncaught TypeError: The 'outputFormat' option must be "minify", "beautify" or "typify"`, 1);
 check('compiles a module into a component with //C:wsc', ['//C:wsc', 'offer.js'], `compiled ${path.join(folder, 'offer.js')} into ${path.join(folder, 'dist', 'offer.wsc')}`);
 check('offers each kind of member to plain JScript', ['//nologo', 'plain-user.js'], 'hi, Sam | 42 | timer ran | 1.0 | 6 | shared 1 | pong | 42', 0, { command: 'cscript' });
 check('offers them to ESX through script: imports', ['esx-user.js'], 'hi, Ada | 2 | pong');
