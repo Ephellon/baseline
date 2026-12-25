@@ -33,9 +33,9 @@ native static name ( params ) { body }     // class bodies
 
 ## Meaning
 
-The function is made as without `native`, and marked. For a marked function, `Function.prototype.toString` gives a text in the NativeFunction form (ES2025 §20.2.3.5), made when compiling from the function's own header:
+The function is made as without `native`, and marked. For a marked function, `Function.prototype.toString` gives a text modelled on the NativeFunction form (ES2025 §20.2.3.5), made when compiling from the function's own header:
 
-- `function`, then `get` or `set` for an accessor;
+- `function`, with the other words its header has: `async` before it for an async function, `*` after it for a generator (`async function*` for both), and `get` or `set` after it for an accessor. `static` is not part of a method's own text, so it is left out;
 - the function's name, as its `name` property gives it;
 - its parameter list as written, without comments, printed with standard spacing: one space around `=` and after each comma, none inside the parentheses;
 - `{ [native code] }`.
@@ -64,9 +64,13 @@ String(Object.getOwnPropertyDescriptor(console, 'location').get);
 
 class Store {
     native static open(path) { … }
+    native async save(record) { … }
+    native *entries() { … }
 }
 
-String(Store.open);           // "function open(path) { [native code] }"
+String(Store.open);                     // "function open(path) { [native code] }"
+String(Store.prototype.save);           // "async function save(record) { [native code] }"
+String(Store.prototype.entries);        // "function* entries() { [native code] }"
 String(writeFile.bind(null)); // a bound function's own text: not marked
 ```
 
@@ -121,6 +125,7 @@ Each is an early `SyntaxError`:
 - **Obscurity, not protection.** The source is still in the file, and in the compiled output. Anyone who reads the script reads the function. `native` only changes what the function reports.
 - **The header shows.** Parameter names and default values appear in the text, so a default that holds something the author would rather not print (a path, a key) is printed.
 - **It breaks the spec on purpose.** §20.2.3.5 gives the source text for a function written in ECMAScript. A marked function is one, so the form would be a deviation baseline adds deliberately, and `docs/CONTRACT.md` would list it.
+- **Not quite a NativeFunction.** The NativeFunction grammar has no place for `async` or `*`, so the text of a marked async function or generator (`async function save(record) { [native code] }`) is not one, and code that parses it with that grammar refuses it. Code that only looks for `[native code]` still finds it.
 - **Code that reads source breaks.** Libraries that parse a function's text, to serialize it or to read more than its parameters, get nothing useful from a marked function.
 - **Debugging.** A stack trace or a console line that shows `[native code]` hides where the function came from.
 - **Why not `protected`.** In TypeScript, Java and C#, `protected` limits who may call a member. Readers would expect that, and this proposal gives nothing like it. `native` in Java means "implemented outside the language", closer to "reads as built in".
@@ -132,7 +137,8 @@ Decided 2026-12-24; implementation is deferred.
 - **`native` or `protected`:** `native`.
 - **Parameters in the text:** yes. The text is the function's cleaned header: no comments, standard spacing (`native function clamp(min=0,max=Infinity) { … }` reports `function clamp(min = 0, max = Infinity) { [native code] }`).
 - **Inheritance:** no. A function a marked function makes, returns or binds is not marked.
+- **`async` and `*` in the header:** kept, with the header's other words (`get`, `set`): `native async function load(path)` reports `async function load(path) { [native code] }`.
 
 ## Open questions
 
-- **`async` and `*` in the header.** The NativeFunction form has no place for them, so the rules above print `function load(path) { [native code] }` for `native async function load(path)`. Should the text keep `async function` and `function*`, as the header is written, though code that parses the text as a NativeFunction would then refuse it?
+None.

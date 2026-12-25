@@ -141,7 +141,7 @@ A loop's lowering gains a test at its start, which picks `for…of`'s iteration 
 
 ## Restrictions
 
-- **`for…of` only, in phase 2.** `for (const x in enum c)` is a `SyntaxError` (see the open questions), and so is `for await (const x of enum c)`.
+- **`for…of` only.** `for (const x in enum c)` is a `SyntaxError`, in every phase: an `Enumerator` gives items, and no keys are iterated. So is `for await (const x of enum c)`.
 - **A declaration's binding.** Phase 2 takes `const` or `let`. `for (var x of enum c)` and `for (x of enum c)` are refused, since they bind nothing of their own.
 - **The operand must be a collection** in phases 1 and 2: something JScript's `Enumerator` accepts, a COM collection or an array (measured: `new Enumerator([1, 2])` gives 1, then 2). A string is refused at run time. Phase 3 accepts any iterable too.
 - **Windows Script Host only.** `Enumerator` is JScript's, so code that uses the form runs nowhere else, as code that uses `ActiveXObject` does. Its fixtures cannot have Node as their reference; they belong in `tests/tools/host-check.js`.
@@ -160,7 +160,8 @@ Decided 2026-12-24; implementation is deferred.
 - **Form A or Form B:** Form B, built in phase 2. Form A, `for (enum file of files)` with `enum` in place of `const`, is dropped: it could never grow into an expression.
 - **Iterables too:** yes, in phase 3, with `enum` usable anywhere an iterable is expected (`[...enum folder.Files]`).
 - **A runtime helper:** yes, as phase 1, the first step toward the syntax.
+- **`for…in`:** it means nothing, and is refused. No keys are iterated.
 
 ## Open questions
 
-- **`for…in`.** Should `for (const k in enum c)` mean anything? An `Enumerator` gives items, not keys, so the natural reading ("the keys of this collection") has no source. An earlier draft let it walk an enum declared in place.
+None.

@@ -63,9 +63,9 @@ Kind : one of
 ## Meaning
 
 - **The scope.** For a declaration, it is the initializer; for a function, the parameters and body.
-- **Only what is listed.** A scope with an `implements` clause uses only the globals the clause lists. A global, here, is a name that resolves to the global scope: a declaration at the top level of a Script, or a property of the global object, built-ins (`Math`, `Date`, `JSON`) and a host's objects (`WScript`, `console`) alike. Reading, writing or calling any other global in the scope is an early `SyntaxError`. `undefined`, `NaN` and `Infinity` are always allowed, since they are constants. Names the scope declares, and the bindings of the functions around it, are its own.
+- **Only what is listed.** A scope with an `implements` clause uses only the globals the clause lists. A global, here, is a name declared at no level below the top: a declaration at the top level of a Script or of a Module (a Module's own, though the spec does not make it global), or a property of the global object, built-ins (`Math`, `Date`, `JSON`) and a host's objects (`WScript`, `console`) alike. Reading, writing or calling any other global in the scope is an early `SyntaxError`. `undefined`, `NaN` and `Infinity` are always allowed, since they are constants. Names the scope declares, and the bindings of the functions around it, are its own.
 - **The promise.** Each target is used in its scope, by its name or its alias, at least once: called, read from (`Math.PI`), passed as an argument, assigned, yielded or returned. A target the scope never uses is an early `SyntaxError`.
-- **`this`.** `implements this` lists every global at once. The scope may use any of them, and the promise is that it uses at least one. `this` takes no alias and no filter. Beside it, another target keeps its own filter: in `implements this, Math(pow)`, every global is allowed, and `Math` only through `pow`.
+- **`this`.** `implements this` lists every global at once, a Module's top-level names included. The scope may use any of them, and the promise is that it uses at least one. The word names the global scope, not the value of `this`, so it means the same in a Module, where `this` at the top level is undefined. Only the bare word is allowed: `this` takes no alias and no filter. Beside it, another target keeps its own filter: in `implements this, Math(pow)`, every global is allowed, and `Math` only through `pow`.
 - **The alias.** `as M` binds `M` to the target, as a `const`, in the scope only. It never leaks: after `const PI implements Math as M = M.PI;`, `M` is free to declare.
 - **The filter.** `Math(pow)` means that only `Math.pow` is used. Reading, calling or optionally calling any other member of `Math`, or of its alias, in the scope is an early `SyntaxError`. `Name(a, b, c)` allows `Name.a`, `Name.b()` and `Name.c?.()`.
 - **No copies of a filtered target.** A filtered target, or its alias, is used only through the members its filter names. Assigning it anywhere, passing it as an argument, returning, yielding or spreading it, and reading a computed member of it (`Math[name]`) are early `SyntaxError`s, so nothing can reach another member by another name. `Name()` therefore allows only uses that copy nothing: `typeof Name`, a comparison, a test such as `if(Name)`.
@@ -198,8 +198,9 @@ Decided 2026-12-24; implementation is deferred.
 - **Copies of a filtered target:** refused.
 - **The kinds' form:** `* implements …;`.
 - **What the compiler may drop:** what the program says it never uses. `* implements` lists the kinds it must use, `* implements!` the kinds it must not; a kind in neither may be used, and keeps everything the runtime has for it, with no guarantee.
+- **Modules:** a Module's top-level name counts as a global, and `implements this` covers it.
+- **`this` with a filter or an alias:** refused. Only `implements this` itself is allowed.
 
 ## Open questions
 
-- **Modules.** At a Module's top level, `this` is undefined and declarations are the module's own, not globals. Does a Module's top-level declaration count as a global for the exclusive list, and does `implements this` cover it?
-- **A filter on `this`.** Should `implements this(x)` mean "of the globals, only `x`"? It is refused for now.
+None.
