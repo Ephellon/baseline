@@ -8,6 +8,8 @@
 //   (saved switches, in a scratch APPDATA), //?, the refused //E, an unknown one;
 // - the exit code 1 and report for an error nothing caught, or a rejection
 //   nothing handled;
+// - //highlight, with colors and without, and from a copy of xscript without
+//   the highlight folder;
 // - that a program the script starts does not inherit XSCRIPT_OPTIONS, and that
 //   run.js and compile.js, which call xscript.js, still work.
 //
@@ -49,6 +51,13 @@ fs.writeFileSync(path.join(folder, 'pointer.js'), lines('// line 1', 'const a = 
 fs.mkdirSync(path.join(folder, 'broken'));
 fs.writeFileSync(path.join(folder, 'broken', 'bad.js'), lines('export const y = 1;', 'export const z = ;'));
 fs.writeFileSync(path.join(folder, 'imports-bad.js'), lines('import { y } from "./broken/bad.js";', 'WScript.Echo(y);'));
+
+// //highlight: a small file, and a copy of xscript without the highlight folder.
+fs.writeFileSync(path.join(folder, 'shine.js'), lines('// greet', 'const name = "Ada";', 'console.log(`hi ${name}`);'));
+fs.mkdirSync(path.join(folder, 'bare'));
+
+for(const file of ['xscript.bat', 'xscript.js', 'baseline.js'])
+    fs.copyFileSync(path.join(ROOT, file), path.join(folder, 'bare', file));
 
 // script: modules: a component package beside a module that imports it by a relative
 // path, run interpreted and compiled into dist (where the path is rebased), and a
@@ -172,10 +181,11 @@ function run(command, args, env = {}) {
 /*
  * checkLines
  * Runs xscript with the arguments and compares everything it wrote, line for
- * line and space for space, with the expected lines.
+ * line and space for space, with the expected lines. `command` and `env` are as
+ * check's.
  */
-function checkLines(label, args, expected, status) {
-    const result = run(XSCRIPT, args);
+function checkLines(label, args, expected, status, { command = XSCRIPT, env = {} } = {}) {
+    const result = run(command, args, env);
     const got    = result.text.replace(/\r/g, '').replace(/\n+$/, '');
 
     if(got !== expected.join('\n') || result.status !== status) {
@@ -280,6 +290,25 @@ checkLines("shows an imported module's own lines", ['imports-bad.js'], [
     ' 3|'
 ], 1);
 checkLines('shows nothing under //B, exit 0', ['//B', 'pointer.js'], [''], 0);
+
+const SHINE = [' 1|// greet', ' 2|const name = "Ada";', ' 3|console.log(`hi ${name}`);'];
+const ESC   = String.fromCharCode(27) + '[';
+const paint = (code, text) => ESC + code + 'm' + text + ESC + '0m';
+
+checkLines('highlights a file, its lines numbered', ['//highlight', 'shine.js'], SHINE, 0, { env: { NO_COLOR: '1', FORCE_COLOR: null } });
+checkLines('paints each kind of word in its color', ['//highlight', 'shine.js'], [
+    paint(90, ' 1|') + paint(90, '// greet')
+    , paint(90, ' 2|') + paint(35, 'const') + ' ' + paint(31, 'name') + ' ' + paint(36, '=') + ' ' + paint(32, '"Ada"') + ';'
+    , paint(90, ' 3|') + paint(31, 'console') + '.' + paint(94, 'log') + '(' + paint(32, '`hi ') + paint(36, '${') + paint(31, 'name') + paint(36, '}') + paint(32, '`') + ');'
+], 0, { env: { FORCE_COLOR: '1', NO_COLOR: null } });
+checkLines('ignores every other switch with //highlight', ['//C', '//R', '//O:minify', '//highlight', 'shine.js'], SHINE, 0, { env: { NO_COLOR: '1', FORCE_COLOR: null } });
+{
+    const compiled = fs.existsSync(path.join(folder, 'dist', 'shine.js'));
+
+    failures += compiled ? 1 : 0;
+    console.log(compiled ? 'FAIL  compiles nothing with //highlight: dist/shine.js was written' : 'ok    compiles nothing with //highlight');
+}
+checkLines('prints the file as it is without the highlight folder', ['//highlight', 'shine.js'], ['// greet', 'const name = "Ada";', 'console.log(`hi ${name}`);'], 0, { command: path.join(folder, 'bare', 'xscript.bat'), env: { FORCE_COLOR: '1', NO_COLOR: null } });
 check('compiles and runs a minified copy with //C //R //O:minify', ['//C', '//R', '//O:minify', 'app\\main.js', 'Min'], 'hello, Min');
 {
     const minified = fs.readFileSync(path.join(app, 'dist', 'main.js'), 'utf8').trim();

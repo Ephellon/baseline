@@ -7,6 +7,7 @@
  *     xscript //C //R app\main.js     compiles one file, then runs the compiled copy
  *     xscript //Job:main tools.wsf    runs a job of a Windows Script File (see runWsf)
  *     xscript //C:wsc NaCl\tools.js   compiles a module into a Windows Script Component (see compileComponent)
+ *     xscript //highlight hello.js    prints it with its syntax in color (see highlightFile)
  *
  * `xscript //?` lists the switches. run.js and compile.js call this file too,
  * for the commands they have always taken: `cscript //nologo run.js hello.js`
@@ -67,7 +68,7 @@ eval(fileSystem.OpenTextFile(here + "\\baseline.js").ReadAll());
  *     `job`, the job //Job names, and `format`, the output format //O names, or null
  */
 function readOptions() /*:object*/ {
-    var options = { compile: false, component: false, run: true, logo: false, help: false, job: null, format: null }
+    var options = { compile: false, component: false, run: true, logo: false, help: false, job: null, format: null, highlight: false }
         , environment, given;
 
     if(typeof XSCRIPT_ENTRY == 'string') {
@@ -94,6 +95,7 @@ function readOptions() /*:object*/ {
             case '//LOGO': options.logo = true; break;
             case '//NOLOGO': options.logo = false; break;
             case '//?': options.help = true; break;
+            case '//HIGHLIGHT': options.highlight = true; break;
             default:
                 if(/^\/\/JOB:/i.test(given[index]))
                     options.job = given[index].slice(6);
@@ -294,6 +296,8 @@ function printUsage() /*:void*/ {
         "    xscript //C FOLDER             compiles every .js file in it, into FOLDER\\dist",
         "    xscript //C FILE               compiles one file, into its folder's dist",
         "    xscript //C //R FILE           compiles one file, then runs the compiled copy",
+        "    xscript //highlight FILE       prints it with its syntax in color, and line numbers;",
+        "                                   every other switch is ignored",
         "",
         "Switches, anywhere on the line:",
         "    //B           batch mode: errors and prompts print nothing, and the exit code is 0",
@@ -1100,6 +1104,48 @@ function runFile(path /*:string*/) /*:void*/ {
         baseline.eval(source, withFormat({ use: ['module'], path: path }));
 
     baseline.drain();
+}
+
+/**
+ * Prints a file with its syntax in color, its lines numbered, by the highlighter in the
+ * highlight folder beside this file: the copy compiling made, which starts faster, while
+ * it is newer than the source, or else the source, so that a color changed there shows
+ * at once. Colors show where the window shows them (colorsWanted).
+ * Without the folder, the file prints as it is, without line numbers.
+ *
+ * @param {string} path - the file to print
+ */
+function highlightFile(path /*:string*/) /*:void*/ {
+    var source    = baseline.loader(path)
+        , module    = here + "\\highlight\\highlight.esx.js"
+        , copy      = here + "\\highlight\\dist\\highlight.esx.js"
+        , lines;
+
+    // A COM date subtracts to milliseconds; compared directly, two give -1 or 0.
+    if(fileSystem.FileExists(module) && fileSystem.FileExists(copy) && fileSystem.GetFile(copy).DateLastModified - fileSystem.GetFile(module).DateLastModified >= 0)
+        module = copy;
+
+    if(!fileSystem.FileExists(module)) {
+        say(source.replace(/(\r\n|[\r\n])$/, ''));
+
+        return;
+    }
+
+    lines = baseline.get(baseline.importModule(module), 'highlight')(source, { colors: colorsWanted() });
+
+    for(var index = 0; index < lines.length; ++index)
+        say(lines[index]);
+}
+
+// //highlight prints the file and ends the run, whatever other switches came with it.
+if(xscriptOptions.highlight && WScript.Arguments.length > 0) {
+    try {
+        highlightFile(fileSystem.GetAbsolutePathName(WScript.Arguments.Item(0)));
+    } catch(highlightError) {
+        reportUncaught(highlightError);
+    }
+
+    WScript.Quit(runFailed ? 1 : 0);
 }
 
 if(xscriptOptions.logo)

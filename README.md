@@ -88,8 +88,11 @@ xscript takes switches the way cscript does, anywhere on the line (`xscript //?`
 | `//S` | save the other switches you give with it, for every later run (in `%APPDATA%\xscript\options.txt`); `xscript //S` alone clears them |
 | `//U` | use Unicode for redirected input and output |
 | `//D`, `//X` | cscript's debugger switches: allow `debugger` statements, or start the script in the debugger |
+| `//highlight` | print the file with its syntax in color and its lines numbered, instead of running it; every other switch is ignored (see below) |
 
 `//E` is refused: it would choose the script engine for xscript itself. Quote an argument that holds `&`, `|`, `<`, `>` or `^`.
+
+**Seeing your code in color:** `xscript //highlight hello.js` prints `hello.js` with keywords purple, strings green, numbers orange, your names red, classes yellow, functions blue, operators aqua and comments grey, its lines numbered, when the `highlight` folder is next to `xscript.js` (without it, the file prints as it is). The colors are at the top of `highlight\highlight.esx.js`, in plain words, to change as you like: change one, save, and run `xscript //highlight highlight\highlight.esx.js` to see it at once. `xscript //C highlight` makes it start faster.
 
 **Windows Script Files:** xscript runs a `.wsf` file too, with modern JavaScript in its scripts:
 
