@@ -1,0 +1,79 @@
+A level-one heading with code and a link
+(https://example.com/)
+
+Setext heading, level two
+
+A paragraph with bold, italic, both, struck and a code span,
+a relative link (docs/CONTRACT.md), a reference link
+(https://example.com/reference), an autolink
+https://example.com/a/long/address/that/must/wrap/somewhere,
+snake_case_words, *escaped stars*, <entities> & ©, and a tag
+whose text stays.
+This line follows a hard break.
+
+• a bullet item whose text is long enough to wrap onto a
+  second line, hanging
+• ☐ a task to do
+• ☑ a task done
+  • a nested item
+
+1. first
+2. second, with a styled link that wraps across the end of a
+   line (https://example.com/wrapped)
+
+│ A quote, with bold inside it, long enough that it wraps
+│ inside the bar.
+│
+│ A second paragraph in the quote.
+
+────────────────────────────────────────────────────────────
+
+┌──────┬───────────────────────────────────────────┬───────┐
+│ Left │                  Center                   │ Right │
+├──────┼───────────────────────────────────────────┼───────┤
+│ a    │  a code span long enough to wrap in its   │     1 │
+│      │               narrow column               │       │
+│ bb   │                     b                     │    22 │
+└──────┴───────────────────────────────────────────┴───────┘
+
+[image: an image (picture.png)]
+--- in color ---
+\e[1;97mA level-one heading with \e[36mcode\e[0m\e[1;97m and a \e[4;36mlink\e[0m\e[1;97m\e[0m
+\e[1;97m\e[2m(https://example.com/)\e[0m\e[1;97m\e[0m
+
+\e[1;36mSetext heading, level two\e[0m
+
+A paragraph with \e[1mbold\e[0m, \e[3mitalic\e[0m, \e[1;3mboth\e[0m, \e[9mstruck\e[0m and \e[36ma code span\e[0m,
+a \e[4;36mrelative link\e[0m \e[2m(docs/CONTRACT.md)\e[0m, a \e[4;36mreference link\e[0m
+\e[2m(https://example.com/reference)\e[0m, an autolink
+\e[4;36mhttps://example.com/a/long/address/that/must/wrap/somewhere\e[0m,
+snake_case_words, *escaped stars*, <entities> & ©, and a tag
+whose text stays.
+This line follows a hard break.
+
+• a bullet item whose text is long enough to wrap onto a
+  second line, hanging
+• ☐ a task to do
+• ☑ a task done
+  • a nested item
+
+1. first
+2. second, with a \e[4;36mstyled link that wraps across the end of a\e[0m
+   \e[4;36mline\e[0m \e[2m(https://example.com/wrapped)\e[0m
+
+\e[2m│\e[0m A quote, with \e[1mbold\e[0m inside it, long enough that it wraps
+\e[2m│\e[0m inside the bar.
+\e[2m│\e[0m
+\e[2m│\e[0m A second paragraph in the quote.
+
+\e[2m────────────────────────────────────────────────────────────\e[0m
+
+\e[2m┌──────┬───────────────────────────────────────────┬───────┐\e[0m
+\e[2m│\e[0m \e[1mLeft\e[0m \e[2m│\e[0m \e[1m                 Center                  \e[0m \e[2m│\e[0m \e[1mRight\e[0m \e[2m│\e[0m
+\e[2m├──────┼───────────────────────────────────────────┼───────┤\e[0m
+\e[2m│\e[0m a    \e[2m│\e[0m  \e[36ma code span long enough to wrap in its\e[0m   \e[2m│\e[0m     1 \e[2m│\e[0m
+\e[2m│\e[0m      \e[2m│\e[0m               \e[36mnarrow column\e[0m               \e[2m│\e[0m       \e[2m│\e[0m
+\e[2m│\e[0m bb   \e[2m│\e[0m                     b                     \e[2m│\e[0m    22 \e[2m│\e[0m
+\e[2m└──────┴───────────────────────────────────────────┴───────┘\e[0m
+
+\e[2m[image: an image (picture.png)]\e[0m

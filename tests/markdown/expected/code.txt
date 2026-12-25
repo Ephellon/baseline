@@ -1,0 +1,117 @@
+Code
+
+JavaScript goes through the highlight folder's highlighter:
+
+ js
+┌──────────────────────────────────────────────────────────┐
+ // a comment
+ const total = items.reduce((sum, item) => sum + item.price, 0n);
+ class Counter { #count = 0; increment() { return ++this.#count; } }
+└──────────────────────────────────────────────────────────┘
+
+ python
+┌────────────────────────────────────────────────┐
+ def greet(name: str) -> str:
+     """A docstring."""
+     return f"Hello, {name}!"  # a comment
+└────────────────────────────────────────────────┘
+
+ sql
+┌──────────────────────────────────────────────────────────┐
+ select id, name from users where active = TRUE -- a comment
+└──────────────────────────────────────────────────────────┘
+
+ bat
+┌────────────────────────────────────────────────┐
+ @echo off
+ REM a comment
+ :: another comment
+ if exist "%TEMP%\x.txt" del "%TEMP%\x.txt"
+└────────────────────────────────────────────────┘
+
+ powershell
+┌────────────────────────────────────────────────┐
+ Get-ChildItem -Path $HOME | Write-Output
+ $items = @(1, 2) # a comment
+└────────────────────────────────────────────────┘
+
+ unknown
+┌────────────────────────────────────────────────┐
+ painted grey, as a language it does not know
+└────────────────────────────────────────────────┘
+
+┌────────────────┐
+ indented code
+└────────────────┘
+
+A code line longer than the page keeps the rules inside the
+page:
+
+┌──────────────────────────────────────────────────────────┐
+ a line of code far longer than sixty columns, which the rules above and below must not follow
+└──────────────────────────────────────────────────────────┘
+
+│ A fence in a quote:
+│
+│ ┌────────────────────────────────────────────────────────┐
+│  its rules fit the quote, which is two columns narrower than the page itself
+│ └────────────────────────────────────────────────────────┘
+--- in color ---
+\e[1;97mCode\e[0m
+
+JavaScript goes through the highlight folder's highlighter:
+
+\e[2m js\e[0m
+\e[2m┌──────────────────────────────────────────────────────────┐\e[0m
+ \e[90m// a comment\e[0m
+ \e[35mconst\e[0m \e[31mtotal\e[0m \e[36m=\e[0m \e[31mitems\e[0m.\e[94mreduce\e[0m((\e[31msum\e[0m, \e[31mitem\e[0m) \e[36m=>\e[0m \e[31msum\e[0m \e[36m+\e[0m \e[31mitem\e[0m.price, \e[33m0n\e[0m);
+ \e[35mclass\e[0m \e[93mCounter\e[0m { \e[31m#count\e[0m \e[36m=\e[0m \e[33m0\e[0m; \e[94mincrement\e[0m() { \e[35mreturn\e[0m \e[36m++\e[0m\e[31mthis\e[0m.\e[31m#count\e[0m; } }
+\e[2m└──────────────────────────────────────────────────────────┘\e[0m
+
+\e[2m python\e[0m
+\e[2m┌────────────────────────────────────────────────┐\e[0m
+ \e[35mdef\e[0m \e[94mgreet\e[0m(name\e[36m:\e[0m \e[93mstr\e[0m) \e[36m-\e[0m\e[36m>\e[0m \e[93mstr\e[0m\e[36m:\e[0m
+     \e[32m"""A docstring."""\e[0m
+     \e[35mreturn\e[0m \e[32mf"Hello, {name}!"\e[0m  \e[90m# a comment\e[0m
+\e[2m└────────────────────────────────────────────────┘\e[0m
+
+\e[2m sql\e[0m
+\e[2m┌──────────────────────────────────────────────────────────┐\e[0m
+ \e[35mselect\e[0m id, name \e[35mfrom\e[0m users \e[35mwhere\e[0m active \e[36m=\e[0m \e[33mTRUE\e[0m \e[90m-- a comment\e[0m
+\e[2m└──────────────────────────────────────────────────────────┘\e[0m
+
+\e[2m bat\e[0m
+\e[2m┌────────────────────────────────────────────────┐\e[0m
+ \e[36m@\e[0m\e[35mecho\e[0m off
+ \e[90mREM a comment\e[0m
+ \e[90m:: another comment\e[0m
+ \e[35mif\e[0m \e[35mexist\e[0m \e[32m"%TEMP%\x.txt"\e[0m \e[35mdel\e[0m \e[32m"%TEMP%\x.txt"\e[0m
+\e[2m└────────────────────────────────────────────────┘\e[0m
+
+\e[2m powershell\e[0m
+\e[2m┌────────────────────────────────────────────────┐\e[0m
+ \e[35mGet-ChildItem\e[0m -Path \e[33m$HOME\e[0m \e[36m|\e[0m \e[35mWrite-Output\e[0m
+ $items \e[36m=\e[0m @\e[36m(\e[0m\e[33m1\e[0m, \e[33m2\e[0m\e[36m)\e[0m \e[90m# a comment\e[0m
+\e[2m└────────────────────────────────────────────────┘\e[0m
+
+\e[2m unknown\e[0m
+\e[2m┌────────────────────────────────────────────────┐\e[0m
+ \e[90mpainted grey, as a language it does not know\e[0m
+\e[2m└────────────────────────────────────────────────┘\e[0m
+
+\e[2m┌────────────────┐\e[0m
+ \e[90mindented code\e[0m
+\e[2m└────────────────┘\e[0m
+
+A code line longer than the page keeps the rules inside the
+page:
+
+\e[2m┌──────────────────────────────────────────────────────────┐\e[0m
+ \e[90ma line of code far longer than sixty columns, which the rules above and below must not follow\e[0m
+\e[2m└──────────────────────────────────────────────────────────┘\e[0m
+
+\e[2m│\e[0m A fence in a quote:
+\e[2m│\e[0m
+\e[2m│\e[0m \e[2m┌────────────────────────────────────────────────────────┐\e[0m
+\e[2m│\e[0m  \e[90mits rules fit the quote, which is two columns narrower than the page itself\e[0m
+\e[2m│\e[0m \e[2m└────────────────────────────────────────────────────────┘\e[0m

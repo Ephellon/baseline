@@ -40,7 +40,7 @@ cscript //nologo run.js tidy.js C:\Notes
 
 ## Getting started
 
-1. **Download** `baseline.js`, `xscript.js` and `run.js`, and the `console` folder if you want `console.log`, and the `fetch` folder if you want `fetch`. Put them together in one folder, for example `C:\baseline`.
+1. **Download** `baseline.js`, `xscript.js` and `run.js`, and the `console` folder if you want `console.log`, the `fetch` folder if you want `fetch`, and the `markdown` folder (with `console` and `highlight`) if you want to show Markdown files. Put them together in one folder, for example `C:\baseline`.
 2. **Write a script.** Save this as `hello.js` (any folder works):
 
    ```js
@@ -57,7 +57,7 @@ cscript //nologo run.js tidy.js C:\Notes
 
    It prints `Hello, world!`, then `Hello, Sam!`.
 
-That's all. Nothing is installed, and nothing else on the PC changes. The `examples` folder has more to try: `cscript //nologo run.js examples\tour.js`.
+That's all. Nothing is installed, and nothing else on the PC changes. The `examples` folder has more to try: `cscript //nologo run.js examples\tour.js`, a Markdown viewer (`markdown.js`), and two small games, `Magic-8-Ball.js` and `SCP.js`.
 
 > **`//nologo`** hides cscript's banner. Use `cscript`, not `wscript`: `wscript` shows every line of output in its own pop-up window.
 
@@ -123,6 +123,7 @@ Your script is ordinary modern JavaScript. `run.js` runs it as a **module**: it 
 
 - `WScript.Echo(text)` prints a line. It is always there.
 - `console.log(...)`, `console.table(...)` and the rest work when the `console` folder sits next to `run.js`; `run.js` loads it for any script that uses `console`. See [docs/CONSOLE.md](docs/CONSOLE.md).
+- `markdown.print(text)` shows Markdown text in the console, its headings, lists, tables and code in color and its lines fitted to the window, once your script imports `markdown/markdown.esx.js` from the `markdown` folder (which needs the `console` and `highlight` folders beside it). To see a file that way: `cscript //nologo run.js examples\markdown.js README.md`.
 
 ### Arguments
 
@@ -413,6 +414,7 @@ Bug reports, fixes and new features are welcome. The tests need [Node.js](https:
 node tests\run.js
 node tests\console\run.js
 node tests\fetch\run.js
+node tests\markdown\run.js
 node tests\tools\docs-check.js
 ```
 
