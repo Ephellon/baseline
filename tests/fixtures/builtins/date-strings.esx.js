@@ -27,3 +27,6 @@ const invalid = new Date('not a date');
 log(String(invalid), invalid.toString(), invalid.toDateString(), invalid.toTimeString());
 log(invalid.toLocaleString(), invalid.toLocaleDateString(), invalid.toLocaleTimeString(), `${invalid}`, invalid + '');
 log(new Date(NaN).toString(), typeof new Date(0).toString(), new Date(0).toString() === String(new Date(0)));
+
+// Date.UTC: no year is NaN, and a time past the range is NaN (TimeClip).
+log(Date.UTC(), Date.UTC(2020), Date.UTC(2020, 1), Date.UTC(99, 0), Date.UTC(1e6, 0), Date.UTC(275761, 0), Date.UTC(2020, 0, 1, 25), Date.UTC.length);

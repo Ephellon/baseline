@@ -19388,13 +19388,21 @@
         return out;
     };
 
+    // The super() call in progress, if any: the instance, the superclass called,
+    // and the new.target it passes on (runtime.superConstruct).
+    var superCall = null;
+
     /*
      * runtime.newTarget
      * new.target, approximated: the function when `this` is an instance created
-     * by calling it with `new`, otherwise undefined.
+     * by calling it with `new`, otherwise undefined. A superclass's constructor
+     * reached through super() gets the new.target the call passes on.
      */
     runtime.newTarget = function(self /*:any*/, args /*:object*/) /*:any*/ {
         var callee = args.callee;
+
+        if(superCall !== null && superCall.self === self && superCall.Super === callee)
+            return superCall.target;
 
         return self instanceof Object && self instanceof callee && self.constructor === callee ? callee : void null;
     };
@@ -19592,7 +19600,17 @@
         if(Super === Error || Super === TypeError || Super === RangeError || Super === SyntaxError || Super === ReferenceError || Super === EvalError || Super === URIError)
             return initError(self, args[0], args[1]);
 
-        result = functionApply.call(Super, self, args);
+        // SuperCall passes its own new.target on (§13.3.7.1 step 6): the class
+        // being made, which a super() further up passes on again.
+        var outer = superCall;
+
+        superCall = { self: self, Super: Super, target: outer !== null && outer.self === self ? outer.target : self.constructor };
+
+        try {
+            result = functionApply.call(Super, self, args);
+        } finally {
+            superCall = outer;
+        }
 
         return (result instanceof Object) ? result : self;
     };
@@ -25715,7 +25733,23 @@
     runtime.named(DateFunction, 'Date', null);
     DateFunction.prototype = NativeDate.prototype;
     install(NativeDate.prototype, 'constructor', DateFunction);
-    install(DateFunction, 'UTC', NativeDate.UTC);
+    // Date.UTC (§21.4.3.4): with no arguments the year is NaN, and the result
+    // is clipped to the time value range (TimeClip, §21.4.1.31), which
+    // JScript's own does not do.
+    install(DateFunction, 'UTC', function(year /*:any*/, month /*:any*/, date /*:any*/, hours /*:any*/, minutes /*:any*/, seconds /*:any*/, ms /*:any*/) /*:number*/ {
+        var args = []
+            , time;
+
+        if(!arguments.length)
+            return NaN;
+
+        for(var index = 0; index < arguments.length && index < 7; ++index)
+            args.push(toNumber(arguments[index]));
+
+        time = functionApply.call(NativeDate.UTC, NativeDate, args);
+
+        return Math.abs(time) <= 8.64e15 ? time + 0 : NaN;
+    });
 
     install(DateFunction, 'parse', function(text /*:any*/) /*:number*/ {
         return parseDate(runtime.toString(text));
