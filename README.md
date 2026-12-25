@@ -76,6 +76,7 @@ xscript takes switches the way cscript does, anywhere on the line (`xscript //?`
 | Switch | Does |
 |---|---|
 | `//C` | compile instead of running |
+| `//C:wsc` | compile a module into a Windows Script Component, in `dist` (see [Windows Script Components](#windows-script-components)) |
 | `//R` | run the file, the default; with `//C`, run the compiled copy |
 | `//T:nn` | stop the script after *nn* seconds |
 | `//B` | batch mode: errors and prompts show nothing, and the exit code is 0, as with cscript |
@@ -209,6 +210,21 @@ Proxy.start();
 - The import is the component object itself: `import Proxy from …`. Named imports (`import { start } from …`) are refused, since a COM object can't list its methods.
 - The component is loaded once: every file that imports it gets the same object. Call `GetObject` yourself for a fresh one.
 - Compiling keeps the path pointing at the same file: a copy compiled into `dist` imports `script:../NaCl/Proxy.wsc`.
+
+**Making a component:** `xscript //C:wsc NaCl\tools.js` compiles a module into `NaCl\dist\tools.wsc`, which any script can load, whether modern or plain JScript:
+
+```js
+// NaCl\tools.js
+export * as Sandom from "./sandom.js";   // a component with the id Sandom, offering sandom.js's exports
+export * as Proxy from "./proxy.js";
+export function ping() { return "pong"; } // the module's own exports: a component named tools
+```
+
+- An exported function becomes a method. One that returns a promise, such as an `async` function, waits for it, so the caller gets the value.
+- An exported class becomes a method that makes an instance: `component.Counter(5)`. Any other value is a property to read.
+- A `default` export is refused (`component.default` is a syntax error in JScript), and so is a name that is not a plain identifier.
+- The component loads `baseline.js` itself, about 0.3 seconds for each one you create: the file the `BASELINE_JS` environment variable names, or else the `baseline.js` that compiled it, by its full path. A component can't hold baseline (Windows stops loading a `.wsc` at about 512 KB), and can't tell where it is. So compile it again after moving or updating baseline, or set `BASELINE_JS` on another PC.
+- Nothing is registered: `script:` and `GetObject("script:…")` load it as it is. Its `<registration>` gives a ProgID and a fixed ClassID, should you register it with `regsvr32` yourself.
 
 ### Waiting: promises, `async`, timers
 

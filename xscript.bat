@@ -73,6 +73,7 @@ rem Sorts one switch.
 :option
 set "OPT=%~1"
 if /i "%OPT%"=="//C" goto own
+if /i "%OPT%"=="//C:wsc" goto own
 if /i "%OPT%"=="//R" goto own
 if /i "%OPT%"=="//?" goto own
 if /i "%OPT:~0,6%"=="//Job:" goto own

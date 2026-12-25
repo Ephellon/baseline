@@ -6,6 +6,7 @@
  *     xscript //C app                 compiles every .js file in app, into app\dist
  *     xscript //C //R app\main.js     compiles one file, then runs the compiled copy
  *     xscript //Job:main tools.wsf    runs a job of a Windows Script File (see runWsf)
+ *     xscript //C:wsc NaCl\tools.js   compiles a module into a Windows Script Component (see compileComponent)
  *
  * `xscript //?` lists the switches. run.js and compile.js call this file too,
  * for the commands they have always taken: `cscript //nologo run.js hello.js`
@@ -37,6 +38,22 @@
 var fileSystem = new ActiveXObject("Scripting.FileSystemObject")
     , here       = fileSystem.GetParentFolderName(WScript.ScriptFullName);
 
+// The globals the runtime may install, and their values before it loads, so that
+// installedGlobals can tell which ones it set: a component must declare those
+// (componentXml).
+var COMPONENT_GLOBALS = [
+        'AggregateError', 'ArrayBuffer', 'AsyncDisposableStack', 'Atomics', 'BigInt', 'BigInt64Array', 'BigUint64Array', 'DataView',
+        'Date', 'DisposableStack', 'Error', 'EvalError', 'FinalizationRegistry', 'Float16Array', 'Float32Array', 'Float64Array',
+        'Function', 'Int16Array', 'Int32Array', 'Int8Array', 'Iterator', 'JSON', 'Map', 'Number', 'Promise', 'Proxy', 'RangeError',
+        'ReferenceError', 'Reflect', 'RegExp', 'Set', 'SharedArrayBuffer', 'String', 'SuppressedError', 'Symbol', 'SyntaxError',
+        'TypeError', 'URIError', 'Uint16Array', 'Uint32Array', 'Uint8Array', 'Uint8ClampedArray', 'WeakMap', 'WeakRef', 'WeakSet',
+        'baseline', 'clearInterval', 'clearTimeout', 'globalThis', 'parseFloat', 'parseInt', 'queueMicrotask', 'setInterval', 'setTimeout'
+    ]
+    , globalsBefore = {};
+
+for(var index = 0; index < COMPONENT_GLOBALS.length; ++index)
+    globalsBefore['$' + COMPONENT_GLOBALS[index]] = this[COMPONENT_GLOBALS[index]];
+
 // This must stay at the top level of the script, not inside a function:
 // only there does eval make baseline a global,
 // since JScript runs eval in its caller's scope.
@@ -46,11 +63,11 @@ eval(fileSystem.OpenTextFile(here + "\\baseline.js").ReadAll());
  * The switches this run was given: by run.js or compile.js (`XSCRIPT_ENTRY`),
  * or by xscript.bat (`XSCRIPT_OPTIONS`).
  *
- * @returns {object} `{ compile, run, logo, help }`, each a boolean, and `job`,
- *     the job //Job names, or null
+ * @returns {object} `{ compile, component, run, logo, help }`, each a boolean, and
+ *     `job`, the job //Job names, or null
  */
 function readOptions() /*:object*/ {
-    var options = { compile: false, run: true, logo: false, help: false, job: null }
+    var options = { compile: false, component: false, run: true, logo: false, help: false, job: null }
         , environment, given;
 
     if(typeof XSCRIPT_ENTRY == 'string') {
@@ -72,6 +89,7 @@ function readOptions() /*:object*/ {
     for(var index = 0; index < given.length; ++index)
         switch(given[index].toUpperCase()) {
             case '//C': options.compile = true; break;
+            case '//C:WSC': options.compile = true; options.component = true; break;
             case '//R': options.run = true; break;
             case '//LOGO': options.logo = true; break;
             case '//NOLOGO': options.logo = false; break;
@@ -216,6 +234,7 @@ function printUsage() /*:void*/ {
         "Switches, anywhere on the line:",
         "    //B           batch mode: errors and prompts print nothing, and the exit code is 0",
         "    //C           compile instead of running",
+        "    //C:wsc       compile a module into a Windows Script Component, in dist",
         "    //D           turn on the script debugger for `debugger` statements",
         "    //H:WScript   run with wscript.exe (or //H:CScript, the default) for this run only",
         "    //I           interactive mode, the default",
@@ -282,6 +301,424 @@ function compileTarget(target /*:string*/) /*:?string*/ {
             compileFile(files.item().Path, dist);
 
     return null;
+}
+
+/**
+ * Compiles a module into a Windows Script Component, dist\NAME.wsc beside it,
+ * which `GetObject("script:...")` loads, or `import X from "script:..."`.
+ * Each `export * as Name from "./file.js"` in the module becomes a component
+ * with that id, offering the exports of that file; the module's other exports
+ * become a component named after the module's file. In each:
+ * - an exported function is a method, which waits for a promise it returns,
+ *   so that the caller gets the value it settles to;
+ * - an exported class is a method that makes a new instance;
+ * - any other value is a property to read.
+ *
+ * For experienced developers:
+ * a .wsc file stops loading at about 512 KB, and baseline.js is three times that,
+ * so a component loads it from disk: the file `%BASELINE_JS%` names, or else
+ * the baseline.js that compiled it, by its full path, since a component cannot
+ * tell where it is. The modules it needs are compiled into it, and served to
+ * baseline.importModule by a replaced baseline.loader. Each instance loads the
+ * runtime, about 0.3 s. A `default` export is refused, since `component.default`
+ * is a syntax error in JScript, and so is a name that is not an identifier.
+ *
+ * @param {string} entry - the module to compile
+ * @returns {string} the component file's path
+ */
+function compileComponent(entry /*:string*/) /*:string*/ {
+    var folder     = fileSystem.GetParentFolderName(entry)
+        , name       = fileSystem.GetBaseName(entry)
+        , dist       = folder + "\\dist"
+        , wsc        = dist + "\\" + name + ".wsc"
+        , program    = parseModule(entry)
+        , exported   = moduleExports(entry, {})
+        , components = []
+        , direct     = {}
+        , hasDirect  = false
+        , modules    = {}
+        , parts, text, statement, members;
+
+    for(var index = 0; index < program.body.length; ++index) {
+        statement = program.body[index];
+
+        if(statement.type === 'ExportAllDeclaration' && statement.exported != null) {
+            members = moduleExports(resolveModule(statement.source.value, entry), {});
+            components.push({ id: exportName(statement.exported), file: resolveModule(statement.source.value, entry), members: members });
+            delete exported['$' + exportName(statement.exported)];
+        }
+    }
+
+    for(var key in exported)
+        if(Object.prototype.hasOwnProperty.call(exported, key)) {
+            direct[key] = exported[key];
+            hasDirect   = true;
+        }
+
+    if(hasDirect)
+        components.push({ id: name, file: entry, members: direct });
+
+    if(!components.length)
+        throw new Error("//C:wsc found nothing to offer in " + entry + ": export functions, classes or values, or export * as Name from \"./file.js\"");
+
+    parts = [
+        '<?xml version="1.0"?>',
+        '<!-- Compiled by xscript //C:wsc from ' + entry.replace(/--/g, '- -') + '. Compile it again after changing it or updating baseline.js. -->',
+        '<package>'
+    ];
+
+    for(var index = 0; index < components.length; ++index) {
+        collectModules(components[index].file, modules);
+        parts.push(componentXml(components[index], name, modules));
+    }
+
+    parts.push('</package>', '');
+    text = parts.join('\r\n');
+
+    if(text.length > 500 * 1024)
+        throw new Error(wsc + " would be " + Math.ceil(text.length / 1024) + " KB, and a .wsc file stops loading at about 512 KB: offer fewer files in one component");
+
+    if(!fileSystem.FolderExists(dist))
+        fileSystem.CreateFolder(dist);
+
+    var file = fileSystem.CreateTextFile(wsc, true, false);
+
+    file.Write(text);
+    file.Close();
+
+    WScript.Echo("compiled " + entry + " into " + wsc);
+
+    return wsc;
+}
+
+/**
+ * A module file's syntax tree, from baseline's parser.
+ *
+ * @param {string} path
+ * @returns {object}
+ */
+function parseModule(path /*:string*/) /*:object*/ {
+    return baseline.internals.parse(String(baseline.loader(path)), { module: true });
+}
+
+/**
+ * A relative module specifier, as a full path from the importing file;
+ * null for one that is not relative, such as a `script:` one.
+ *
+ * @param {string} specifier
+ * @param {string} from - the importing file
+ * @returns {?string}
+ */
+function resolveModule(specifier /*:string*/, from /*:string*/) /*:?string*/ {
+    if(!/^\.\.?[\\\/]/.test(specifier))
+        return null;
+
+    return fileSystem.GetAbsolutePathName(fileSystem.BuildPath(fileSystem.GetParentFolderName(from), specifier));
+}
+
+/**
+ * An export or import name: an identifier's name, or a string's value.
+ *
+ * @param {object} node
+ * @returns {string}
+ */
+function exportName(node /*:object*/) /*:string*/ {
+    return node.type === 'Identifier' ? node.name : String(node.value);
+}
+
+/**
+ * What a module exports, read from its syntax tree without running it:
+ * each name, keyed with `$`, as 'function', 'class' or 'value'. Re-exports and
+ * exported imports are followed into the files they name.
+ *
+ * @param {?string} path   - the module, or null for one that cannot be read (a value)
+ * @param {object} visited - the modules on the way here, so that a cycle stops
+ * @returns {object}
+ */
+function moduleExports(path /*:?string*/, visited /*:object*/) /*:object*/ {
+    var exported = {}
+        , locals   = {}
+        , imports  = {}
+        , program, statement, declaration, specifier, from, key;
+
+    if(path == null || Object.prototype.hasOwnProperty.call(visited, path.toLowerCase()))
+        return exported;
+
+    visited[path.toLowerCase()] = true;
+    program = parseModule(path);
+
+    function kindOf(node /*:?object*/) /*:string*/ {
+        if(node == null)
+            return 'value';
+
+        switch(node.type) {
+            case 'FunctionDeclaration': case 'FunctionExpression': case 'ArrowFunctionExpression':
+                return 'function';
+            case 'ClassDeclaration': case 'ClassExpression':
+                return 'class';
+        }
+
+        return 'value';
+    }
+
+    // An imported name's kind, from the module it comes from.
+    function importedKind(local /*:string*/) /*:string*/ {
+        var link = imports['$' + local], kinds;
+
+        if(link.imported === '*')
+            return 'value';
+
+        kinds = moduleExports(resolveModule(link.source, path), visited);
+
+        return kinds['$' + link.imported] || 'value';
+    }
+
+    function localKind(local /*:string*/) /*:string*/ {
+        if(Object.prototype.hasOwnProperty.call(locals, '$' + local))
+            return locals['$' + local];
+
+        if(Object.prototype.hasOwnProperty.call(imports, '$' + local))
+            return importedKind(local);
+
+        return 'value';
+    }
+
+    for(var index = 0; index < program.body.length; ++index) {
+        statement   = program.body[index];
+        declaration = statement.type === 'ExportNamedDeclaration' || statement.type === 'ExportDefaultDeclaration' ? statement.declaration : statement;
+
+        if(declaration == null)
+            continue;
+
+        if((declaration.type === 'FunctionDeclaration' || declaration.type === 'ClassDeclaration') && declaration.id != null)
+            locals['$' + declaration.id.name] = kindOf(declaration);
+
+        if(declaration.type === 'VariableDeclaration')
+            for(var each = 0; each < declaration.declarations.length; ++each)
+                if(declaration.declarations[each].id.type === 'Identifier')
+                    locals['$' + declaration.declarations[each].id.name] = kindOf(declaration.declarations[each].init);
+
+        if(statement.type === 'ImportDeclaration')
+            for(var each = 0; each < statement.specifiers.length; ++each) {
+                specifier = statement.specifiers[each];
+                imports['$' + specifier.local.name] = {
+                    source: statement.source.value,
+                    imported: specifier.type === 'ImportDefaultSpecifier' ? 'default' : specifier.type === 'ImportNamespaceSpecifier' ? '*' : exportName(specifier.imported)
+                };
+            }
+    }
+
+    for(var index = 0; index < program.body.length; ++index) {
+        statement = program.body[index];
+
+        switch(statement.type) {
+            case 'ExportDefaultDeclaration':
+                exported.$default = kindOf(statement.declaration);
+                break;
+
+            case 'ExportAllDeclaration':
+                if(statement.exported != null) {
+                    exported['$' + exportName(statement.exported)] = 'value';
+                } else {
+                    from = moduleExports(resolveModule(statement.source.value, path), visited);
+
+                    for(key in from)
+                        if(Object.prototype.hasOwnProperty.call(from, key) && key !== '$default' && !Object.prototype.hasOwnProperty.call(exported, key))
+                            exported[key] = from[key];
+                }
+                break;
+
+            case 'ExportNamedDeclaration':
+                if(statement.declaration != null) {
+                    declaration = statement.declaration;
+
+                    if(declaration.type === 'VariableDeclaration') {
+                        for(var each = 0; each < declaration.declarations.length; ++each)
+                            if(declaration.declarations[each].id.type === 'Identifier')
+                                exported['$' + declaration.declarations[each].id.name] = locals['$' + declaration.declarations[each].id.name];
+                            else
+                                throw new Error("//C:wsc cannot tell the names a destructuring export makes, in " + path);
+                    } else {
+                        exported['$' + declaration.id.name] = kindOf(declaration);
+                    }
+                } else {
+                    from = statement.source != null ? moduleExports(resolveModule(statement.source.value, path), visited) : null;
+
+                    for(var each = 0; each < statement.specifiers.length; ++each) {
+                        specifier = statement.specifiers[each];
+                        exported['$' + exportName(specifier.exported)] = from != null ? from['$' + exportName(specifier.local)] || 'value' : localKind(exportName(specifier.local));
+                    }
+                }
+                break;
+        }
+    }
+
+    return exported;
+}
+
+/**
+ * Compiles a module and the files it imports, which a component then carries:
+ * each one's ES3 text, keyed by its full path in lower case.
+ *
+ * @param {string} path
+ * @param {object} modules - the modules so far, which this adds to
+ */
+function collectModules(path /*:string*/, modules /*:object*/) /*:void*/ {
+    var key = path.toLowerCase(), program, statement, dependency;
+
+    if(Object.prototype.hasOwnProperty.call(modules, key))
+        return;
+
+    modules[key] = String(baseline(baseline.loader(path), { use: ['module'], path: path }));
+    program      = parseModule(path);
+
+    for(var index = 0; index < program.body.length; ++index) {
+        statement = program.body[index];
+
+        if(statement.source != null && (dependency = resolveModule(statement.source.value, path)) != null)
+            collectModules(dependency, modules);
+    }
+}
+
+/**
+ * One component's XML: its registration, its public methods and properties, and
+ * the script that loads the runtime and the compiled modules, then answers for them.
+ *
+ * @param {object} component - `{ id, file, members }`
+ * @param {string} name      - the compiled module's name, for the progid
+ * @param {object} modules   - every compiled module, keyed by path in lower case
+ * @returns {string}
+ */
+function componentXml(component /*:object*/, name /*:string*/, modules /*:object*/) /*:string*/ {
+    var identifier = /^[A-Za-z_][A-Za-z0-9_]*$/
+        , xml        = []
+        , script     = []
+        , member, kind, inner;
+
+    if(!identifier.test(component.id))
+        throw new Error("//C:wsc needs a component name that is an identifier, not \"" + component.id + "\"");
+
+    xml.push('<component id="' + component.id + '">');
+    xml.push('<registration progid="' + name.replace(/[^A-Za-z0-9_]/g, '_') + '.' + component.id + '" classid="' + stableGuid(component.file.toLowerCase() + '#' + component.id) + '" version="1.00"/>');
+    xml.push('<public>');
+
+    // A component's host crashes the process when code calls a global function
+    // directly (`setTimeout(...)`) that was added after the script was parsed, as
+    // the runtime adds its globals; declared here, they are known from the start.
+    script.push(
+        'var ' + installedGlobals().join(', ') + ';',
+        'var bl$files = new ActiveXObject("Scripting.FileSystemObject")',
+        '    , bl$runtime = new ActiveXObject("WScript.Shell").ExpandEnvironmentStrings("%BASELINE_JS%");',
+        'if(bl$runtime === "%BASELINE_JS%")',
+        '    bl$runtime = ' + jsLiteral(here + "\\baseline.js") + ';',
+        'eval(bl$files.OpenTextFile(bl$runtime).ReadAll());',
+        'var bl$modules = {};'
+    );
+
+    for(var key in modules)
+        if(Object.prototype.hasOwnProperty.call(modules, key))
+            script.push('bl$modules[' + jsLiteral(key) + '] = ' + jsLiteral(modules[key]) + ';');
+
+    script.push(
+        'var bl$read = baseline.loader;',
+        'baseline.loader = function(path) {',
+        '    var key = bl$files.GetAbsolutePathName(path).toLowerCase();',
+        '    return bl$modules.hasOwnProperty(key) ? bl$modules[key] : bl$read(path);',
+        '};',
+        'var bl$exports = baseline.importModule(' + jsLiteral(component.file) + ');',
+        'function bl$arguments(args) { for(var list = [], index = 0; index < args.length; ++index) list.push(args[index]); return list; }'
+    );
+
+    for(var key in component.members) {
+        if(!Object.prototype.hasOwnProperty.call(component.members, key))
+            continue;
+
+        member = key.slice(1);
+        kind   = component.members[key];
+        inner  = 'bl$' + member;
+
+        if(member === 'default')
+            throw new Error("//C:wsc cannot offer a default export (" + component.file + "): component.default is a syntax error in JScript, so give it a name");
+
+        if(!identifier.test(member))
+            throw new Error("//C:wsc needs export names that are identifiers, not \"" + member + "\" (" + component.file + ")");
+
+        if(kind === 'value') {
+            xml.push('  <property name="' + member + '" get="' + inner + '"/>');
+            script.push('function ' + inner + '() { return baseline.get(bl$exports, ' + jsLiteral(member) + '); }');
+        } else if(kind === 'class') {
+            xml.push('  <method name="' + member + '" internalName="' + inner + '"/>');
+            script.push('function ' + inner + '() { return Reflect.construct(baseline.get(bl$exports, ' + jsLiteral(member) + '), bl$arguments(arguments)); }');
+        } else {
+            xml.push('  <method name="' + member + '" internalName="' + inner + '"/>');
+            script.push('function ' + inner + '() { return baseline.wait(baseline.get(bl$exports, ' + jsLiteral(member) + ').apply(null, bl$arguments(arguments))); }');
+        }
+    }
+
+    xml.push('</public>');
+    xml.push('<script language="JScript"><![CDATA[');
+    xml.push(script.join('\r\n').split(']]>').join(']]]]><![CDATA[>'));
+    xml.push(']]></script>');
+    xml.push('</component>');
+
+    return xml.join('\r\n');
+}
+
+/**
+ * The globals the runtime set when it loaded: those of COMPONENT_GLOBALS whose
+ * value changed.
+ *
+ * @returns {Array}
+ */
+function installedGlobals() /*:Array*/ {
+    var names = [];
+
+    for(var index = 0; index < COMPONENT_GLOBALS.length; ++index)
+        if(xscriptGlobal[COMPONENT_GLOBALS[index]] !== globalsBefore['$' + COMPONENT_GLOBALS[index]])
+            names.push(COMPONENT_GLOBALS[index]);
+
+    return names;
+}
+
+/**
+ * A JScript string literal for a text, in ASCII: anything else, and quotes,
+ * backslashes and control characters, become escapes.
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+function jsLiteral(text /*:string*/) /*:string*/ {
+    return '"' + String(text).replace(/[\\"]|[^ -~]/g, function(character) {
+        if(character === '\\' || character === '"')
+            return '\\' + character;
+
+        return '\\u' + ('000' + character.charCodeAt(0).toString(16)).slice(-4);
+    }) + '"';
+}
+
+/**
+ * A GUID made from a text, the same each time, for a component's classid:
+ * four 32-bit hashes of the text with different multipliers.
+ *
+ * @param {string} text
+ * @returns {string} `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`
+ */
+function stableGuid(text /*:string*/) /*:string*/ {
+    var multipliers = [31, 37, 131, 257]
+        , hex         = '';
+
+    for(var word = 0; word < multipliers.length; ++word) {
+        var hash = word + 1;
+
+        for(var index = 0; index < text.length; ++index)
+            hash = (hash * multipliers[word] + text.charCodeAt(index)) % 4294967296;
+
+        hex += ('0000000' + hash.toString(16)).slice(-8);
+    }
+
+    hex = hex.toUpperCase();
+
+    return '{' + hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-' + hex.slice(12, 16) + '-' + hex.slice(16, 20) + '-' + hex.slice(20, 32) + '}';
 }
 
 /**
@@ -592,7 +1029,15 @@ try {
         if(/\.wsf$/i.test(target))
             throw new Error("//C compiles .js files; a .wsf file runs as it is: xscript " + fileSystem.GetFileName(target));
 
-        compiled = compileTarget(target);
+        if(xscriptOptions.component && fileSystem.FolderExists(target))
+            throw new Error("//C:wsc compiles one module into a component; " + target + " is a folder");
+
+        if(xscriptOptions.component) {
+            compileComponent(target);
+            xscriptOptions.run = false;
+        } else {
+            compiled = compileTarget(target);
+        }
     }
 
     if(xscriptOptions.run)

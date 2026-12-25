@@ -21645,7 +21645,7 @@
         try {
             component = GetObject('script:' + file + id);
         } catch(error) {
-            throw new Error("Cannot load the component " + file + id + ": " + (error.message || error.description));
+            throw new Error("Cannot load the component " + file + id + ": " + (error.message || error.description || "GetObject gave no reason; check that the file exists and that its scripts run"));
         }
 
         record = { path: 'script:' + file + id, exports: runtime.withPrototype({}, null) };

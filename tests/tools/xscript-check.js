@@ -58,6 +58,35 @@ fs.writeFileSync(path.join(folder, 'component.js'), lines(
     'WScript.Echo(`${First.hello("Sam")}, ${second.default.kind}`);'));
 fs.writeFileSync(path.join(folder, 'named.js'), lines('import { hello } from "script:pack.wsc";'));
 
+// //C:wsc: a module offering a namespace as one component and its own exports as
+// another, each kind of member (a function, an async one, one that waits on a timer,
+// a value, a class, a name imported from a third file), used from plain JScript and
+// from ESX; and what it refuses.
+fs.mkdirSync(path.join(folder, 'parts'));
+fs.writeFileSync(path.join(folder, 'parts', 'util.js'), lines('export const shared = (x) => `shared ${x}`;'));
+fs.writeFileSync(path.join(folder, 'parts', 'greeter.js'), lines(
+    'import { shared } from "./util.js";',
+    'export function hello(name) { return `hi, ${name}`; }',
+    'export async function later(x) { await null; return x * 2; }',
+    "export const tick = () => new Promise((resolve) => setTimeout(() => resolve('timer ran'), 20));",
+    "export const version = '1.0';",
+    'export class Counter { constructor(start) { this.n = start; } next() { return ++this.n; } }',
+    'export { shared };'));
+fs.writeFileSync(path.join(folder, 'offer.js'), lines(
+    'export * as Greeter from "./parts/greeter.js";',
+    'export function ping() { return "pong"; }',
+    'export const answer = 42;'));
+fs.writeFileSync(path.join(folder, 'plain-user.js'), lines(
+    'var dir = WScript.ScriptFullName.replace(/[^\\\\]*$/, "");',
+    'var greeter = GetObject("script:" + dir + "dist\\\\offer.wsc#Greeter"), offer = GetObject("script:" + dir + "dist\\\\offer.wsc#offer");',
+    'var counter = greeter.Counter(5);',
+    'WScript.Echo([greeter.hello("Sam"), greeter.later(21), greeter.tick(), greeter.version, counter.next(), greeter.shared(1), offer.ping(), offer.answer].join(" | "));'));
+fs.writeFileSync(path.join(folder, 'esx-user.js'), lines(
+    'import Greeter from "script:dist/offer.wsc#Greeter";',
+    'import Offer from "script:dist/offer.wsc#offer";',
+    'WScript.Echo(`${Greeter.hello("Ada")} | ${Greeter.later(1)} | ${Offer.ping()}`);'));
+fs.writeFileSync(path.join(folder, 'defaults.js'), lines('export default function () {}'));
+
 // Windows Script Files: a job with an object, a resource, a src script and two written
 // in the file sharing their globals; a legacy job before a marked one; marked and
 // unmarked scripts in one job; a file without an XML declaration, whose script holds
@@ -207,6 +236,13 @@ check('keeps XSCRIPT_OPTIONS from the programs a script starts', ['//T:30', 'chi
 check('imports a component from a script: module beside the file', ['component.js'], 'hi, Sam, second');
 check('imports it from the compiled copy in dist too', ['//C', '//R', 'component.js'], 'hi, Sam, second');
 check('refuses a named import from a script: module', ['named.js'], "Uncaught SyntaxError: A script: module has only a default export, the component itself: import NAME from 'script:pack.wsc' (line 1, column 10)", 1);
+check('compiles a module into a component with //C:wsc', ['//C:wsc', 'offer.js'], `compiled ${path.join(folder, 'offer.js')} into ${path.join(folder, 'dist', 'offer.wsc')}`);
+check('offers each kind of member to plain JScript', ['//nologo', 'plain-user.js'], 'hi, Sam | 42 | timer ran | 1.0 | 6 | shared 1 | pong | 42', 0, { command: 'cscript' });
+check('offers them to ESX through script: imports', ['esx-user.js'], 'hi, Ada | 2 | pong');
+check('loads the runtime BASELINE_JS names', ['//nologo', 'plain-user.js'], 'hi, Sam | 42 | timer ran | 1.0 | 6 | shared 1 | pong | 42', 0, { command: 'cscript', env: { BASELINE_JS: path.join(ROOT, 'baseline.js') } });
+check('fails without the runtime BASELINE_JS names', ['esx-user.js'], 'Uncaught Error: Cannot load the component ' + path.join(folder, 'dist', 'offer.wsc') + '#Greeter: GetObject gave no reason; check that the file exists and that its scripts run', 1, { env: { BASELINE_JS: path.join(folder, 'no-baseline.js') } });
+check('refuses a default export with //C:wsc', ['//C:wsc', 'defaults.js'], `Uncaught Error: //C:wsc cannot offer a default export (${path.join(folder, 'defaults.js')}): component.default is a syntax error in JScript, so give it a name`, 1);
+check('refuses a folder with //C:wsc', ['//C:wsc', 'parts'], `Uncaught Error: //C:wsc compiles one module into a component; ${path.join(folder, 'parts')} is a folder`, 1);
 check('runs a .wsf job: an object, a resource, src= and shared globals', ['basic.wsf', 'Sam'], 'Hello & welcome, SAM! (1, 1 < 2)');
 check('runs the first job with marked scripts by default', ['pair.wsf'], 'modern job: 2,4');
 check('runs the job //Job names', ['//Job:legacy', 'pair.wsf'], 'legacy job');
