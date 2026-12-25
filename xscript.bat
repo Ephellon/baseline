@@ -1,33 +1,122 @@
 @echo off
 rem xscript runs a modern JavaScript file on Windows Script Host, as cscript runs an older one:
 rem
-rem     xscript hello.js [arguments]   runs it, through run.js
-rem     xscript //C app                compiles every .js file in app, into app\dist, through compile.js
-rem     xscript //C app\main.js        compiles one file
+rem     xscript hello.js [arguments]   runs it, through xscript.js
+rem     xscript //C app                compiles every .js file in app, into app\dist
+rem     xscript //C //R app\main.js    compiles one file, then runs the compiled copy
+rem     xscript //?                    lists the switches
 rem
-rem Keep it next to run.js, compile.js and baseline.js. It finds them through its own folder,
+rem Keep it next to xscript.js and baseline.js. It finds them through its own folder,
 rem so a change to baseline.js there takes effect at once, and putting that folder on PATH
-rem lets you type xscript anywhere. cscript's own switches, such as //T:30 for a time limit
-rem or //X to start the debugger, work here as they do with cscript; //C comes first.
+rem lets you type xscript anywhere.
+rem
+rem cscript takes every switch that starts with //, wherever it is on the line, and refuses
+rem one it does not know. So this file sorts them. xscript's own (//C, //R, //S, //H, //Logo,
+rem //NoLogo, //?) stay here; cscript's (//B, //I, //D, //X, //T:nn, //U) go to cscript;
+rem xscript.js learns all of them from XSCRIPT_OPTIONS. //E is refused: it would choose the
+rem engine for xscript.js itself. //S saves the switches given with it in
+rem %APPDATA%\xscript\options.txt, and later runs take those first.
+rem Quote an argument that holds & | < > or ^.
 setlocal
+set "HERE=%~dp0"
+set "HOST=cscript"
+set "LOGO=//NoLogo"
+set "SWITCHES="
+set "XSCRIPT_OPTIONS="
+set "SAVE="
+set "SAVING="
+set "LOADING="
+set "FAILED="
+set "ARGS="
+set "SAVED=%APPDATA%\xscript\options.txt"
 
-if "%~1"=="" goto usage
-if /i "%~1"=="//C" goto compile
+rem Saved switches come first, so the command line can change them.
+set "LOADING=1"
+if exist "%SAVED%" for /f "usebackq delims=" %%O in ("%SAVED%") do call :options %%O
+set "LOADING="
 
-cscript //nologo "%~dp0run.js" %*
+:next
+if "%~1"=="" goto done
+set "ARG=%~1"
+if "%ARG:~0,2%"=="//" goto switch
+set ARGS=%ARGS% %1
+shift
+goto next
+
+:switch
+call :option %1
+if defined FAILED exit /b 1
+shift
+goto next
+
+:done
+if not defined SAVING goto run
+if not exist "%APPDATA%\xscript" mkdir "%APPDATA%\xscript"
+> "%SAVED%" echo(%SAVE%
+if not defined ARGS (
+    echo Command line options are saved.
+    exit /b 0
+)
+
+:run
+%HOST% %LOGO% %SWITCHES% "%HERE%xscript.js" %ARGS%
 exit /b %errorlevel%
 
-:compile
-if "%~2"=="" goto usage
-cscript //nologo "%~dp0compile.js" %2 %3 %4 %5 %6 %7 %8 %9
-exit /b %errorlevel%
+rem Each saved switch, in turn.
+:options
+if "%~1"=="" goto :eof
+call :option %1
+shift
+goto options
 
-:usage
-echo Runs a modern JavaScript file on Windows Script Host.
-echo.
-echo     xscript FILE [arguments]     runs it
-echo     xscript //C FOLDER           compiles every .js file in it, into FOLDER\dist
-echo     xscript //C FILE             compiles one file, into its folder's dist
-echo.
-echo cscript's own switches, such as //T:30 or //X, work too.
-exit /b 1
+rem Sorts one switch.
+:option
+set "OPT=%~1"
+if /i "%OPT%"=="//C" goto own
+if /i "%OPT%"=="//R" goto own
+if /i "%OPT%"=="//?" goto own
+if /i "%OPT%"=="//Logo" goto logo
+if /i "%OPT%"=="//NoLogo" goto logo
+if /i "%OPT%"=="//S" goto save
+if /i "%OPT%"=="//B" goto host-switch
+if /i "%OPT%"=="//I" goto host-switch
+if /i "%OPT%"=="//D" goto host-switch
+if /i "%OPT%"=="//X" goto host-switch
+if /i "%OPT%"=="//U" goto host-switch
+if /i "%OPT:~0,4%"=="//T:" goto host-switch
+if /i "%OPT%"=="//H:WScript" goto host
+if /i "%OPT%"=="//H:CScript" goto host
+if /i "%OPT:~0,4%"=="//E:" goto engine
+echo Input Error: Unknown option "%OPT%" specified. 1>&2
+set "FAILED=1"
+goto :eof
+
+:own
+set "XSCRIPT_OPTIONS=%XSCRIPT_OPTIONS% %OPT%"
+goto :eof
+
+:logo
+set "LOGO=%OPT%"
+goto saveable
+
+:host
+set "HOST=%OPT:~4%"
+goto saveable
+
+:host-switch
+set "SWITCHES=%SWITCHES% %OPT%"
+goto saveable
+
+:saveable
+set "XSCRIPT_OPTIONS=%XSCRIPT_OPTIONS% %OPT%"
+if not defined LOADING set "SAVE=%SAVE% %OPT%"
+goto :eof
+
+:save
+set "SAVING=1"
+goto :eof
+
+:engine
+echo xscript: %OPT% is refused: it would choose the engine for xscript.js itself, and baseline runs on JScript. 1>&2
+set "FAILED=1"
+goto :eof

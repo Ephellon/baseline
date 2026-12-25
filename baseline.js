@@ -28260,16 +28260,26 @@
     /**
      * An uncaught error from a job or a timer, or the reason of a rejection
      * nothing handled, written to the standard error stream and counted
-     * (runtime.uncaughtErrors).
+     * (runtime.uncaughtErrors). Under cscript's //B, which keeps script errors
+     * from showing, it is only counted; under wscript, which has no standard
+     * error stream, it is shown as WScript.Echo shows text.
      *
      * @param {*} error
      * @param {boolean} inPromise - a rejection's reason, printed as browsers print one
      */
     function reportError(error /*:any*/, inPromise /*:boolean*/) /*:void*/ {
+        var text = "Uncaught " + (inPromise ? "(in promise) " : "") + (error != null && error.name != null ? error.name + ": " + error.message : NativeString(error));
+
         ++uncaughtCount;
 
-        if(typeof WScript !== 'undefined' && WScript.StdErr != null)
-            WScript.StdErr.WriteLine("Uncaught " + (inPromise ? "(in promise) " : "") + (error != null && error.name != null ? error.name + ": " + error.message : NativeString(error)));
+        if(typeof WScript === 'undefined' || WScript.Interactive === false)
+            return;
+
+        try {
+            WScript.StdErr.WriteLine(text);
+        } catch(noStream) {
+            WScript.Echo(text);
+        }
     }
 
     /**
@@ -28297,7 +28307,7 @@
      *
      * For experienced developers:
      * reporting the exception, as HTML calls it, prints `Uncaught NAME: MESSAGE` to the
-     * standard error stream, and counts. A rejection is reported once the promise jobs
+     * standard error stream, and counts; under cscript's //B it only counts. A rejection is reported once the promise jobs
      * after a script or a timer have run, if the promise still has no handler then,
      * as `Uncaught (in promise) NAME: MESSAGE`. An error thrown by the program's own
      * top level is the caller's to catch.

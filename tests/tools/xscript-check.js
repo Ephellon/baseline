@@ -1,9 +1,15 @@
 // xscript-check.js
 // Runs xscript.bat as a person would, from another folder, and checks what it
-// prints and its exit code: a script with arguments, cscript's own //T switch,
-// compiling a folder with //C, running the compiled copy, the usage text, and
-// run.js's report and exit code 1 for an error nothing caught, or a rejection
-// nothing handled.
+// prints and its exit code:
+// - running a script with arguments, compiling a folder with //C, running the
+//   compiled copy, and //C //R, which compiles one file and runs the copy;
+// - the switches: cscript's own //T, //B (no error shown, exit code 0, as
+//   cscript), //H:WScript (this run under wscript.exe), //Logo and //NoLogo, //S
+//   (saved switches, in a scratch APPDATA), //?, the refused //E, an unknown one;
+// - the exit code 1 and report for an error nothing caught, or a rejection
+//   nothing handled;
+// - that a program the script starts does not inherit XSCRIPT_OPTIONS, and that
+//   run.js and compile.js, which call xscript.js, still work.
 //
 // Usage: node tests/tools/xscript-check.js
 
@@ -14,12 +20,15 @@ const os   = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const XSCRIPT = path.join(__dirname, '..', '..', 'xscript.bat');
+const ROOT    = path.join(__dirname, '..', '..');
+const XSCRIPT = path.join(ROOT, 'xscript.bat');
 const folder  = fs.mkdtempSync(path.join(os.tmpdir(), 'xscript-check-'));
 const app     = path.join(folder, 'app');
+const appData = path.join(folder, 'appdata');
 let failures  = 0;
 
 fs.mkdirSync(app);
+fs.mkdirSync(appData);
 fs.writeFileSync(path.join(app, 'main.js'), "const name = WScript.Arguments.length > 1 ? WScript.Arguments.Item(1) : 'world';\nWScript.Echo(`hello, ${name}`);\n");
 fs.writeFileSync(path.join(folder, 'throws.js'), "throw new TypeError('on purpose');\n");
 fs.writeFileSync(path.join(folder, 'timer.js'), "setTimeout(() => { throw new RangeError('later'); }, 0);\n");
@@ -28,31 +37,68 @@ fs.writeFileSync(path.join(folder, 'lost.js'), "const lost = Promise.reject(new 
 fs.writeFileSync(path.join(folder, 'handled.js'), "Promise.reject(new Error('x')).catch(() => WScript.Echo('handled'));\n");
 fs.writeFileSync(path.join(folder, 'late.js'), "const p = Promise.reject(new Error('late'));\nsetTimeout(() => p.catch(() => WScript.Echo('too late')), 0);\n");
 fs.writeFileSync(path.join(folder, 'awaits.js'), "await null;\nthrow new Error('after await');\n");
+// Writes, rather than prints, so that wscript shows no message box.
+fs.writeFileSync(path.join(folder, 'host.js'), "const out = new ActiveXObject('Scripting.FileSystemObject').CreateTextFile(WScript.Arguments.Item(1), true);\nout.WriteLine(WScript.FullName.replace(/^.*\\\\/, '').toLowerCase());\nout.Close();\n");
+fs.writeFileSync(path.join(folder, 'child.js'), "const run = new ActiveXObject('WScript.Shell').Exec('cmd /c echo [%XSCRIPT_OPTIONS%]');\nWScript.Echo(run.StdOut.ReadLine());\n");
+
+/*
+ * run
+ * Runs a command in the scratch folder, with the scratch APPDATA, and returns
+ * its lines, standard output then standard error, and its exit code.
+ */
+function run(command, args) {
+    const result = spawnSync('cmd', ['/c', command, ...args], { cwd: folder, encoding: 'utf8', env: Object.assign({}, process.env, { APPDATA: appData }), timeout: 60000 });
+
+    return { lines: (result.stdout + result.stderr).trim().split(/\r?\n/), status: result.status };
+}
 
 /*
  * check
- * Runs xscript with the arguments in the scratch folder and compares the last
- * line it wrote, to standard output or to standard error, and its exit code
- * with the expected ones.
+ * Runs xscript with the arguments and compares the last line it wrote, and its
+ * exit code, with the expected ones. With `has`, the line may be anywhere.
  */
-function check(label, args, expected, status = 0) {
-    const run  = spawnSync('cmd', ['/c', XSCRIPT, ...args], { cwd: folder, encoding: 'utf8' });
-    const last = (run.stdout + run.stderr).trim().split(/\r?\n/).pop();
+function check(label, args, expected, status = 0, { command = XSCRIPT, has = false } = {}) {
+    const result = run(command, args);
+    const got    = has ? (result.lines.includes(expected) ? expected : result.lines.join(' | ')) : result.lines[result.lines.length - 1];
 
-    if(last !== expected || run.status !== status) {
+    if(got !== expected || result.status !== status) {
         failures++;
-        console.log(`FAIL  ${label}: expected "${expected}" (exit ${status}), got "${last}" (exit ${run.status})`);
+        console.log(`FAIL  ${label}: expected "${expected}" (exit ${status}), got "${got}" (exit ${result.status})`);
     } else {
         console.log(`ok    ${label}`);
     }
 }
 
+/*
+ * checkFile
+ * Checks the first line of a file a run wrote.
+ */
+function checkFile(label, file, expected) {
+    const text = fs.existsSync(path.join(folder, file)) ? fs.readFileSync(path.join(folder, file), 'latin1').split(/\r?\n/)[0] : '(no file)';
+
+    if(text !== expected) {
+        failures++;
+        console.log(`FAIL  ${label}: expected "${expected}", got "${text}"`);
+    } else {
+        console.log(`ok    ${label}`);
+    }
+}
+
+const USAGE_END = '//E is refused: it would choose the engine for xscript itself.';
+
 check('runs a script with arguments', ['app\\main.js', 'Sam'], 'hello, Sam');
 check("passes cscript's //T on", ['//T:30', 'app\\main.js'], 'hello, world');
+check('takes switches after the file, as cscript does', ['app\\main.js', '//T:30', 'Lee'], 'hello, Lee');
 check('compiles a folder with //C', ['//C', 'app'], 'compiled ' + path.join(app, 'main.js'));
 check('runs the compiled copy', ['app\\dist\\main.js', 'Ada'], 'hello, Ada');
-check('prints its usage', [], "cscript's own switches, such as //T:30 or //X, work too.", 1);
-check('needs a target after //C', ['//C'], "cscript's own switches, such as //T:30 or //X, work too.", 1);
+check('compiles one file, then runs the copy, with //C //R', ['//C', '//R', 'app\\main.js', 'Kim'], 'hello, Kim');
+check('refuses //C //R for a folder', ['//C', '//R', 'app'], `Uncaught Error: //C //R compiles one file, then runs it; ${app} is a folder`, 1);
+check('prints its usage', [], USAGE_END, 1);
+check('prints its usage for //?, exit 0', ['//?'], USAGE_END);
+check('needs a target after //C', ['//C'], USAGE_END, 1);
+check('refuses //E', ['//E:VBScript', 'app\\main.js'], 'xscript: //E:VBScript is refused: it would choose the engine for xscript.js itself, and baseline runs on JScript.', 1);
+check('refuses an unknown switch, as cscript does', ['//Q', 'app\\main.js'], 'Input Error: Unknown option "//Q" specified.', 1);
+check('shows the logos with //Logo', ['//Logo', 'app\\main.js'], 'Created by Ephellon Grey. All rights reserved.', 0, { has: true });
 check('reports a thrown error, exit 1', ['throws.js'], 'Uncaught TypeError: on purpose', 1);
 check("reports a timer's error, exit 1", ['timer.js'], 'Uncaught RangeError: later', 1);
 check('reports a failed async main(), exit 1', ['main.js'], 'Uncaught (in promise) Error: main failed', 1);
@@ -60,6 +106,25 @@ check('reports a rejection nothing handled, exit 1', ['lost.js'], 'Uncaught (in 
 check('keeps quiet about a handled rejection', ['handled.js'], 'handled');
 check('reports a rejection handled only by a later timer, exit 1', ['late.js'], 'Uncaught (in promise) Error: late', 1);
 check('reports a top-level await that threw, exit 1', ['awaits.js'], 'Uncaught (in promise) Error: after await', 1);
+check('shows no thrown error under //B, exit 0', ['//B', 'throws.js'], '');
+check("shows no timer's error under //B, exit 0", ['//B', 'timer.js'], '');
+check('shows no lost rejection under //B, exit 0', ['//B', 'lost.js'], '');
+check('keeps XSCRIPT_OPTIONS from the programs a script starts', ['//T:30', 'child.js'], '[%XSCRIPT_OPTIONS%]');
+
+run(XSCRIPT, ['//H:WScript', 'host.js', 'wscript-ran.txt']);
+checkFile('runs under wscript.exe for //H:WScript', 'wscript-ran.txt', 'wscript.exe');
+run(XSCRIPT, ['//H:CScript', 'host.js', 'cscript-ran.txt']);
+checkFile('runs under cscript.exe for //H:CScript', 'cscript-ran.txt', 'cscript.exe');
+
+check('saves switches with //S', ['//S', '//Logo'], 'Command line options are saved.');
+checkFile('saves them in APPDATA', path.join('appdata', 'xscript', 'options.txt'), ' //Logo');
+check('takes the saved switches first', ['app\\main.js'], 'Created by Ephellon Grey. All rights reserved.', 0, { has: true });
+check('lets the command line change them', ['//NoLogo', 'app\\main.js'], 'hello, world');
+check('saves no switches with //S alone', ['//S'], 'Command line options are saved.');
+check('then takes none', ['app\\main.js'], 'hello, world');
+
+check('still runs a file through run.js', ['//nologo', path.join(ROOT, 'run.js'), 'app\\main.js', 'Bo'], 'hello, Bo', 0, { command: 'cscript' });
+check('still compiles through compile.js', ['//nologo', path.join(ROOT, 'compile.js'), 'app'], 'compiled ' + path.join(app, 'main.js'), 0, { command: 'cscript' });
 
 fs.rmSync(folder, { recursive: true, force: true });
 console.log(failures ? `${failures} failed` : 'all passed');

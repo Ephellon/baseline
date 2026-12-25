@@ -38,7 +38,7 @@ cscript //nologo run.js tidy.js C:\Notes
 
 ## Getting started
 
-1. **Download** `baseline.js` and `run.js`, and the `console` folder if you want `console.log`. Put them together in one folder, for example `C:\baseline`.
+1. **Download** `baseline.js`, `xscript.js` and `run.js`, and the `console` folder if you want `console.log`. Put them together in one folder, for example `C:\baseline`.
 2. **Write a script.** Save this as `hello.js` (any folder works):
 
    ```js
@@ -64,9 +64,27 @@ That's all. Nothing is installed, and nothing else on the PC changes. The `examp
 ```bat
 C:\baseline\xscript hello.js Sam
 C:\baseline\xscript //C C:\Scripts\myapp
+C:\baseline\xscript //C //R C:\Scripts\myapp\main.js
 ```
 
-The first runs a script, as `cscript //nologo run.js` does; the second compiles one (see [Making scripts start faster](#making-scripts-start-faster)), as `compile.js` does. Add `C:\baseline` to your PATH and `xscript hello.js` works from any folder. cscript's own switches work too, such as `//T:30` to stop a script after 30 seconds; put `//C` first. xscript finds `run.js`, `compile.js` and `baseline.js` in its own folder, so a change to them there takes effect at once.
+The first runs a script, as `cscript //nologo run.js` does; the second compiles one (see [Making scripts start faster](#making-scripts-start-faster)), as `compile.js` does; the third compiles one file, then runs the compiled copy. Add `C:\baseline` to your PATH and `xscript hello.js` works from any folder. xscript finds `xscript.js` and `baseline.js` in its own folder, so a change to them there takes effect at once.
+
+xscript takes switches the way cscript does, anywhere on the line (`xscript //?` lists them):
+
+| Switch | Does |
+|---|---|
+| `//C` | compile instead of running |
+| `//R` | run the file, the default; with `//C`, run the compiled copy |
+| `//T:nn` | stop the script after *nn* seconds |
+| `//B` | batch mode: errors and prompts show nothing, and the exit code is 0, as with cscript |
+| `//I` | interactive mode, the default |
+| `//H:WScript` | run with `wscript.exe` this time (output then shows in pop-up windows); `//H:CScript` is the default. Unlike cscript's `//H`, it changes no setting |
+| `//Logo` | show cscript's banner and baseline's; `//NoLogo`, the default, hides them |
+| `//S` | save the other switches you give with it, for every later run (in `%APPDATA%\xscript\options.txt`); `xscript //S` alone clears them |
+| `//U` | use Unicode for redirected input and output |
+| `//D`, `//X` | cscript's debugger switches: allow `debugger` statements, or start the script in the debugger |
+
+`//E` is refused: it would choose the script engine for xscript itself. Quote an argument that holds `&`, `|`, `<`, `>` or `^`.
 
 ## Writing scripts
 
@@ -217,13 +235,13 @@ cscript //nologo C:\baseline\compile.js C:\Scripts\myapp
 cscript //nologo C:\baseline\run.js C:\Scripts\myapp\dist\main.js
 ```
 
-`compile.js` compiles every `.js` file in the folder (or the one file you name) into a `dist` folder beside it, keeping the names, so imports between them still work. `run.js` notices a compiled file and runs it at JScript's own speed. With `xscript.bat`, the same two steps are `xscript //C C:\Scripts\myapp` and `xscript C:\Scripts\myapp\dist\main.js`.
+`compile.js` compiles every `.js` file in the folder (or the one file you name) into a `dist` folder beside it, keeping the names, so imports between them still work. `run.js` notices a compiled file and runs it at JScript's own speed. With `xscript.bat`, the same two steps are `xscript //C C:\Scripts\myapp` and `xscript C:\Scripts\myapp\dist\main.js`, and `xscript //C //R C:\Scripts\myapp\main.js` does both for one file.
 
 Compile again after you change a file **and after you update `baseline.js`**. Do the same for the console: `cscript //nologo compile.js console`.
 
 ## Using baseline from your own script
 
-`run.js` is short; you can do what it does in a script of your own. Load `baseline.js` with `eval` at the **top level** of a plain `.js` file. Inside a function it would not become a global.
+`run.js` and `compile.js` only hand their work to `xscript.js`, which is short; you can do what it does in a script of your own. Load `baseline.js` with `eval` at the **top level** of a plain `.js` file. Inside a function it would not become a global.
 
 ```js
 // host.js, a plain JScript file: cscript //nologo host.js
@@ -287,7 +305,7 @@ A file can set flags itself with directives at its top: `"use module";`, `"ban p
 | `BigInt arithmetic is not supported`, or `Cannot mix BigInt and other types` | Work with Numbers (exact up to 2^53), or keep BigInts for storing and comparing (`BigInt()`, `toString`, `===`). |
 | Strange characters like `←[33m` | The console is printing colors it can't show. Set `NO_COLOR=1` before running, or turn on `VirtualTerminalLevel` (search for it) to see the colors. |
 | A compiled file behaves differently after an update | Compile it again with the new `baseline.js`. |
-| `Uncaught TypeError: …`, and the run stops | An error nothing caught. `run.js` (and `xscript`) prints it and exits with code 1, so a batch file can check `%errorlevel%`; an error in a timer or a promise callback is printed too, and the rest still runs before the exit. Catch it with `try` / `catch`, or `.catch(…)` on a promise. |
+| `Uncaught TypeError: …`, and the run stops | An error nothing caught. `run.js` (and `xscript`) prints it and exits with code 1, so a batch file can check `%errorlevel%`; an error in a timer or a promise callback is printed too, and the rest still runs before the exit. Under `//B`, as with cscript, nothing is shown and the exit code is 0. Catch it with `try` / `catch`, or `.catch(…)` on a promise. |
 | `Uncaught (in promise) Error: …` | A promise was rejected, often by an `async` function that threw, and nothing handled it. The rest still runs, and the exit code is 1. Add `.catch(…)` where the promise is made, or `await` it inside `try` / `catch`; a `.catch` added later, from a timer, comes too late. |
 
 ## How it works

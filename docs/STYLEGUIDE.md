@@ -298,7 +298,7 @@ Unless a rule says otherwise, it governs the **source** of `baseline.js`. The ru
    */
   ```
   A description that wraps continues on the next line, indented four spaces past the `*`.
-- What people call (`baseline()`, `baseline.eval`, the `baseline.*` functions, `run.js`, `compile.js`) is described in plain words first, then, after a line "For experienced developers:", with the caveats, deviations, unknowns and reasons. Lines break at natural pauses, never inside parentheses. Internal functions start with the detail.
+- What people call (`baseline()`, `baseline.eval`, the `baseline.*` functions, `xscript.js`, `run.js`, `compile.js`) is described in plain words first, then, after a line "For experienced developers:", with the caveats, deviations, unknowns and reasons. Lines break at natural pauses, never inside parentheses. Internal functions start with the detail.
 
 ### Character Codes
 - A number that stands for a character carries a comment naming it, right after the number, with spaces inside (unlike a `/*:type*/` annotation): `code === 47 /* '/' */`. The numbers stay as they are, decimal or hex; a table of constants (`CHAR_CODES.SLASH`) would cost a property read at every comparison, and a comment costs nothing.

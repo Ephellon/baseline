@@ -1,0 +1,275 @@
+/**
+ * @file xscript.js runs or compiles a modern JavaScript file on Windows Script Host.
+ * Call it through xscript.bat, which takes cscript's switches as well as its own:
+ *
+ *     xscript hello.js [arguments]    runs it
+ *     xscript //C app                 compiles every .js file in app, into app\dist
+ *     xscript //C //R app\main.js     compiles one file, then runs the compiled copy
+ *
+ * `xscript //?` lists the switches. run.js and compile.js call this file too,
+ * for the commands they have always taken: `cscript //nologo run.js hello.js`
+ * and `cscript //nologo compile.js app`.
+ * Keep it next to baseline.js.
+ *
+ * A file runs as a module, so it can import other files and use `await` at its top level.
+ * A file that compiling made runs at JScript's own speed; any other file is interpreted.
+ * An error nothing catches is printed, and the run ends with exit code 1,
+ * so a batch file or a scheduled task can tell that it failed.
+ * Under //B, as under cscript, errors print nothing and the exit code is 0.
+ *
+ * For experienced developers:
+ * cscript takes every switch that starts with //, wherever it is on the line,
+ * and keeps the ones it uses from the script. So xscript.bat sorts them:
+ * it keeps its own, hands cscript the rest,
+ * and tells this file all of them in the XSCRIPT_OPTIONS environment variable,
+ * which this file then removes, so that programs a script starts do not inherit it.
+ * run.js and compile.js set XSCRIPT_ENTRY instead, before they evaluate this file.
+ * A compiled file is recognized by the hash in its header,
+ * and runs natively through `baseline.importModule`;
+ * any other file runs through `baseline.eval` with its own path,
+ * which its relative imports and `import.meta.url` resolve against.
+ * The errors counted are the file's own, and those the runtime reports
+ * (`baseline.uncaughtErrors`): errors from promise callbacks and timers,
+ * and rejections nothing handled.
+ */
+
+var fileSystem = new ActiveXObject("Scripting.FileSystemObject")
+    , here       = fileSystem.GetParentFolderName(WScript.ScriptFullName);
+
+// This must stay at the top level of the script, not inside a function:
+// only there does eval make baseline a global,
+// since JScript runs eval in its caller's scope.
+eval(fileSystem.OpenTextFile(here + "\\baseline.js").ReadAll());
+
+/**
+ * The switches this run was given: by run.js or compile.js (`XSCRIPT_ENTRY`),
+ * or by xscript.bat (`XSCRIPT_OPTIONS`).
+ *
+ * @returns {object} `{ compile, run, logo, help }`, each a boolean
+ */
+function readOptions() /*:object*/ {
+    var options = { compile: false, run: true, logo: false, help: false }
+        , environment, given;
+
+    if(typeof XSCRIPT_ENTRY == 'string') {
+        options.compile = (XSCRIPT_ENTRY === 'compile');
+        options.run     = !options.compile;
+
+        return options;
+    }
+
+    environment = new ActiveXObject("WScript.Shell").Environment("Process");
+    given       = String(environment("XSCRIPT_OPTIONS")).split(/\s+/);
+
+    try {
+        environment.Remove("XSCRIPT_OPTIONS");
+    } catch(notSet) {
+        // It was not set: xscript.js was run without xscript.bat.
+    }
+
+    for(var index = 0; index < given.length; ++index)
+        switch(given[index].toUpperCase()) {
+            case '//C': options.compile = true; break;
+            case '//R': options.run = true; break;
+            case '//LOGO': options.logo = true; break;
+            case '//NOLOGO': options.logo = false; break;
+            case '//?': options.help = true; break;
+        }
+
+    // //C alone compiles; //R comes back with it only when it was given too.
+    if(options.compile)
+        options.run = /(^|\s)\/\/R(\s|$)/i.test(given.join(' '));
+
+    return options;
+}
+
+var xscriptOptions = readOptions()
+    , interactive  = WScript.Interactive
+    , runFailed    = false;
+
+/**
+ * Writes a line to the standard output stream,
+ * or as a message box under wscript, which has none.
+ *
+ * @param {string} text
+ */
+function say(text /*:string*/) /*:void*/ {
+    try {
+        WScript.StdOut.WriteLine(text);
+    } catch(noStream) {
+        WScript.Echo(text);
+    }
+}
+
+/**
+ * Prints an error nothing caught, as the runtime prints one from a timer,
+ * and marks the run as failed. Under //B it prints nothing, as cscript does.
+ *
+ * @param {*} error - what was thrown, or a rejected promise's reason
+ */
+function reportUncaught(error /*:any*/) /*:void*/ {
+    var text = "Uncaught " + (error != null && error.name != null ? error.name + ": " + error.message : String(error));
+
+    runFailed = true;
+
+    if(!interactive)
+        return;
+
+    try {
+        WScript.StdErr.WriteLine(text);
+    } catch(noStream) {
+        WScript.Echo(text);
+    }
+}
+
+/**
+ * The version baseline's logo shows: major and minor, the patch when it is not 0,
+ * and the assistant baseline was made with.
+ *
+ * @returns {string} such as `1.0-claude`
+ */
+function logoVersion() /*:string*/ {
+    var parts = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(String(baseline.version)) || [null, '0'];
+
+    return parts[1] + '.' + (parts[2] || '0') + (parts[3] && parts[3] !== '0' ? '.' + parts[3] : '') + '-claude';
+}
+
+/**
+ * Prints how to call xscript.
+ */
+function printUsage() /*:void*/ {
+    say([
+        "Runs or compiles a modern JavaScript file on Windows Script Host.",
+        "",
+        "    xscript FILE [arguments]       runs it",
+        "    xscript //C FOLDER             compiles every .js file in it, into FOLDER\\dist",
+        "    xscript //C FILE               compiles one file, into its folder's dist",
+        "    xscript //C //R FILE           compiles one file, then runs the compiled copy",
+        "",
+        "Switches, anywhere on the line:",
+        "    //B           batch mode: errors and prompts print nothing, and the exit code is 0",
+        "    //C           compile instead of running",
+        "    //D           turn on the script debugger for `debugger` statements",
+        "    //H:WScript   run with wscript.exe (or //H:CScript, the default) for this run only",
+        "    //I           interactive mode, the default",
+        "    //Logo        show the logos; //NoLogo, the default, hides them",
+        "    //R           run the file, the default; with //C, run the compiled copy",
+        "    //S           save the other switches given for later runs (in %APPDATA%\\xscript)",
+        "    //T:nn        stop the run after nn seconds",
+        "    //U           use Unicode for redirected input and output",
+        "    //X           start the script in the debugger",
+        "    //?           show this",
+        "",
+        "//E is refused: it would choose the engine for xscript itself."
+    ].join("\n"));
+}
+
+/**
+ * Compiles one file, as a module, into a folder.
+ * The compiled copy keeps the file's name, and is written as UTF-8.
+ *
+ * @param {string} path   - the file to compile
+ * @param {string} folder - where the compiled copy goes
+ * @returns {string} the compiled copy's path
+ */
+function compileFile(path /*:string*/, folder /*:string*/) /*:string*/ {
+    var output = baseline(baseline.loader(path), { use: ['module'], path: path }).output
+        , copy   = folder + "\\" + fileSystem.GetFileName(path)
+        , stream = new ActiveXObject("ADODB.Stream");
+
+    stream.Type    = 2;
+    stream.Charset = "utf-8";
+    stream.Open();
+    stream.WriteText(output);
+    stream.SaveToFile(copy, 2);
+    stream.Close();
+
+    WScript.Echo("compiled " + path);
+
+    return copy;
+}
+
+/**
+ * Compiles a file into its folder's dist, or every .js file in a folder into its own dist.
+ *
+ * @param {string} target - a file or a folder
+ * @returns {?string} the compiled copy's path, for a file; null for a folder
+ */
+function compileTarget(target /*:string*/) /*:?string*/ {
+    var isFolder = fileSystem.FolderExists(target)
+        , source   = isFolder ? target : fileSystem.GetParentFolderName(target)
+        , dist     = source + "\\dist";
+
+    if(!fileSystem.FolderExists(dist))
+        fileSystem.CreateFolder(dist);
+
+    if(!isFolder)
+        return compileFile(target, dist);
+
+    compiling: for(var files = new Enumerator(fileSystem.GetFolder(source).Files); !files.atEnd(); files.moveNext())
+        if(/\.js$/i.test(files.item().Name))
+            compileFile(files.item().Path, dist);
+
+    return null;
+}
+
+/**
+ * Runs a file as a module, then the timers and promise callbacks it left waiting.
+ *
+ * @param {string} path - the file to run
+ */
+function runFile(path /*:string*/) /*:void*/ {
+    var source   = baseline.loader(path)
+        , consoles = here + "\\console";
+
+    // Windows Script Host has no console.
+    // A file that uses one without importing it gets the one in the console folder:
+    // the copy compiling made, which starts faster,
+    // or else the source, interpreted.
+    // The test is for the bare word, since compiled code reads `console` into a temporary
+    // before it reads `log` from it.
+    if(/\bconsole\b/.test(source) && !/console\.esx\.js/.test(source) && fileSystem.FileExists(consoles + "\\console.esx.js")) {
+        if(fileSystem.FileExists(consoles + "\\dist\\console.esx.js"))
+            baseline.importModule(consoles + "\\dist\\console.esx.js");
+        else
+            baseline.eval("import './console.esx.js';", { use: ['module'], path: consoles + "\\run.js" });
+    }
+
+    // A compiled file starts with baseline's header;
+    // importModule checks its hash and runs it natively.
+    if(/^\/\* @baseline [0-9a-f]{16} /.test(source))
+        baseline.importModule(path);
+    else
+        baseline.eval(source, { use: ['module'], path: path });
+
+    baseline.drain();
+}
+
+if(xscriptOptions.logo)
+    say("Baseline Version " + logoVersion() + "\nCreated by Ephellon Grey. All rights reserved.\n");
+
+if(xscriptOptions.help || WScript.Arguments.length < 1) {
+    printUsage();
+    WScript.Quit(xscriptOptions.help ? 0 : 1);
+}
+
+var target   = fileSystem.GetAbsolutePathName(WScript.Arguments.Item(0))
+    , compiled = null;
+
+try {
+    if(xscriptOptions.compile) {
+        if(xscriptOptions.run && fileSystem.FolderExists(target))
+            throw new Error("//C //R compiles one file, then runs it; " + target + " is a folder");
+
+        compiled = compileTarget(target);
+    }
+
+    if(xscriptOptions.run)
+        runFile(compiled || target);
+} catch(runError) {
+    reportUncaught(runError);
+}
+
+// cscript itself exits with 0 even after an error; under //B, so does xscript.
+if(interactive && (runFailed || baseline.uncaughtErrors() > 0))
+    WScript.Quit(1);
