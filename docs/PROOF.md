@@ -6,7 +6,7 @@ This is the argument that `baseline.js` meets `CONTRACT.md` §2. It is a structu
 - **Why they agree:** the invariant that makes them match.
 - **Evidence:** the fixtures that exercise it.
 
-Where the code knowingly differs from the spec, the case names the deviation (`CONTRACT.md` §6, D1–D35) instead of claiming agreement.
+Where the code knowingly differs from the spec, the case names the deviation (`CONTRACT.md` §6, D1–D39) instead of claiming agreement.
 
 Two words have fixed meanings here:
 - An argument marked **proved** follows from the code and the cited lemmas alone.
@@ -488,6 +488,7 @@ Methods' home objects record the parent that `super` reads from (`superParent`).
 
 The ΔE deviations:
 - D1–D3, D5, D7, D8, D11, D12, D14, D15, D17, D26, D27, D29, D30, D33–D35: shared runtime representations;
+- D36, D37 and D39: JScript's own Date, case-conversion and Array methods;
 - D13 and D20: native callers;
 - D28 and D32: host values and JScript's own function objects;
 - D21: the `"use es3"` path.
@@ -900,14 +901,14 @@ Before this document was written, it found one reachable `InternalError`: top-le
 
 - **Fixtures** (`node tests/run.js`):
   - `corpus/`: one per feature, plus combinations, control flow, advanced generators, async iteration, advanced classes, modules across files, function names, the eval-only features, `"use globals"`, throw expressions and decorators;
-  - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels, `JSON`, `Reflect` and the smaller members, `normalize`, `BigInt.asIntN` / `asUintN`, `Number.prototype.toString(radix)`, `toFixed` / `toExponential` / `toPrecision`, the members no other fixture reached: Array, String, Number and Math, Object and Reflect, the keyed collections, Promise and the timers; String objects; the deprecated features that stay (CONTRACT.md §8.1); Symbol.toPrimitive; Proxy; and the binary data: `ArrayBuffer`, the typed arrays, `DataView`, `Atomics`, base64 and hex;
+  - `builtins/`: the Iterator helpers, the Set methods, disposable stacks, weak references, `Function`, the regex engine, integrity levels, `JSON`, `Reflect` and the smaller members, `normalize`, `BigInt.asIntN` / `asUintN`, `Number.prototype.toString(radix)`, `toFixed` / `toExponential` / `toPrecision`, the members no other fixture reached: Array, String, Number and Math, Object and Reflect, the keyed collections, Promise and the timers; String objects; the deprecated features that stay (CONTRACT.md §8.1); Symbol.toPrimitive; Proxy; Date's parsing and strings; and the binary data: `ArrayBuffer`, the typed arrays, `DataView`, `Atomics`, base64 and hex;
   - `regressions/`, one per defect found;
   - `errors/`.
-- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **217/217 PASS**.
+- **How each runs.** Every program runs three ways: Node as the reference (or a hand-written `.ref.js`), compiled under `cscript`, and `baseline.eval` under `cscript`, unless a directive limits it (`@eval-only`, `@compiled-only`, `@wrapped`). Its output must match the reference exactly. The current result is **221/221 PASS**.
 - **Parser checks:** `parse-check` 380/0 (33 skipped), `pattern-check` 270/0 over `baseline.js` and every fixture, `lex-check` 203,566 tokens over `baseline.js` and the corpus, 0 problems.
 - **Printer:** `roundtrip-check` re-prints ES3 sources.
-- **Internal errors:** `internal-check` 531/0, each fixture's output also recognized as precompiled and not once one character changes.
-- **Built-in coverage:** `coverage.js` writes `COVERAGE.md`. Each of the 456 functions and accessors the runtime installs is called by a passing fixture in both modes, counting only the program's own calls (none made while the compiler runs or the harness logs). Each of the 67 data properties holds the value Node's has.
+- **Internal errors:** `internal-check` 533/0, each fixture's output also recognized as precompiled and not once one character changes.
+- **Built-in coverage:** `coverage.js` writes `COVERAGE.md`. Each of the 463 functions and accessors the runtime installs is called by a passing fixture in both modes, counting only the program's own calls (none made while the compiler runs or the harness logs). Each of the 67 data properties holds the value Node's has.
 - **Normalization:** `normalize-check.js`, every code point in all four forms and 200 000 random sequences against Node, 0 failures.
 - **Binary data:** `binary-check.js`, the runtime's conversions against Node's in both byte orders and both store layouts (R18), 0 failures in 1 862 824 checks.
 - **Math:** `math-check.js`, the installed Math functions against Node's: the exact cases bit for bit, exact powers and cubes, and 200 000 random inputs each, all within 3 ulps.
@@ -1046,6 +1047,9 @@ After publishing (2026-12-24), these were found and fixed (`bigint-add`, which f
 - `++` and `--` on a private field or a super property holding a string joined "1" to it (`"5"` became `"51"`), because the compound form they borrow converted with `+`'s hint. They convert to a number first now (R-UPDATE-1).
 - In compiled code, an arrow at a program's top level read and wrote its own arguments object as `arguments`, where the spec has the global one or a ReferenceError. It now uses the global object (R-ARROW-4; `arguments-top-level` and `arguments-top-level-module`, which fail compiled on the build before). D31 keeps only a sloppy Script's own `var arguments`.
 - `class X extends Object` threw a TypeError in both engines: the check for a valid prototype used `instanceof Object`, which Object.prototype is not, and `super()` called JScript's Object, which returned a plain object. Any object now passes, and Object's instance is `this` (R9; `class-extends-object`). Subclassing Array, Date, String, Number and Boolean, which fails for reasons ES3 cannot change, is now stated as D35.
+- `Date.parse` and `new Date(string)` were JScript's, which reads none of the Date Time String Format: `Date.parse('2020-02-29')` was NaN. The runtime reads that format first now. An invalid Date's `toString` and the other string methods gave `"NaN"`; they give `"Invalid Date"` (`date-strings`, which fails in both modes on the build before). What stays JScript's is stated as D36 and D37.
+- A lone surrogate in a string literal was printed as it is, so `compile.js`, which writes UTF-8, turned it into U+FFFD. The printer escapes it now, and `internal-check` checks that every output is well-formed (`lone-surrogate-literal`).
+- Comparing everyday operations with Node found three differences no deviation stated, now D14's null-prototype objects, D38 (an undeclared name in compiled code throws JScript's TypeError) and D39 (JScript's `join` on a string).
 
 ---
 

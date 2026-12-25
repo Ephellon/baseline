@@ -358,4 +358,4 @@ The printer emits only the ES3 grammar (ECMA-262, 3rd edition, Annex A), and wit
 | String indexing `s[i]` | `undefined` (`string-index`) | `s.charAt(i)` where the string-ness is known |
 | `/[/]/`-style unescaped `/` in a class | accepted by this engine, but not by the ES3 grammar | `/[\/]/` |
 
-ES3 already allows raw U+2028 and U+2029 inside string literals in this engine (`u2028-in-string`). The printer escapes them anyway, so the output stays valid under ES3 as written.
+ES3 already allows raw U+2028 and U+2029 inside string literals in this engine (`u2028-in-string`). The printer escapes them anyway, so the output stays valid under ES3 as written. It also escapes a lone surrogate, which a file written as UTF-8 cannot hold; a surrogate pair stays as it is.

@@ -12174,7 +12174,8 @@
      * quoteString
      * A string literal for `value` in the given quote character. Escapes what ES3
      * and JScript need: the quote, backslash, line terminators, control characters
-     * (\v as \x0B, which JScript misreads), and U+2028 / U+2029.
+     * (\v as \x0B, which JScript misreads), U+2028 / U+2029, and a lone surrogate,
+     * which a file written as UTF-8 cannot hold (compile.js would make it U+FFFD).
      */
     function quoteString(value /*:string*/, quote /*:string*/) /*:string*/ {
         var out   = quote
@@ -12184,8 +12185,22 @@
         chars: for(var index = 0; index < value.length; ++index) {
             code = value.charCodeAt(index);
 
-            if(code >= 0x20 && code !== 0x5C && code !== quote.charCodeAt(0) && code !== 0x2028 && code !== 0x2029 && code !== 0x7F)
+            if(code >= 0x20 && code !== 0x5C && code !== quote.charCodeAt(0) && code !== 0x2028 && code !== 0x2029 && code !== 0x7F && (code < 0xD800 || code > 0xDFFF))
                 continue chars;
+
+            // A surrogate pair stays as it is; a lone surrogate is escaped.
+            if(code >= 0xD800 && code <= 0xDFFF) {
+                if(code <= 0xDBFF && (value.charCodeAt(index + 1) & 0xFC00) === 0xDC00) {
+                    ++index;
+
+                    continue chars;
+                }
+
+                out  += value.slice(start, index) + '\\u' + code.toString(16).toUpperCase();
+                start = index + 1;
+
+                continue chars;
+            }
 
             switch(code) {
                 case 0x5C: {
@@ -25250,6 +25265,20 @@
     install(Date.prototype, 'toUTCString', utcString);
     install(Date.prototype, 'toGMTString', utcString);
 
+    // Repair: an invalid Date's strings are "Invalid Date" (§21.4.4.41.4
+    // ToDateString step 1, and the other string methods), where JScript writes
+    // "NaN". A valid Date's keep JScript's form (D36).
+    (function(names /*:Array*/) /*:void*/ {
+        for(var index = 0; index < names.length; ++index)
+            (function(name /*:string*/, native /*:function*/) /*:void*/ {
+                install(Date.prototype, name, function() /*:string*/ {
+                    var date = thisDate(this, name);
+
+                    return isFinite(date.getTime()) ? native.apply(date, arguments) : 'Invalid Date';
+                });
+            })(names[index], Date.prototype[names[index]]);
+    })(['toString', 'toDateString', 'toTimeString', 'toLocaleString', 'toLocaleDateString', 'toLocaleTimeString']);
+
     // Repair: Annex B's getYear and setYear (§B.2.3.1-2). JScript's getYear
     // gives the full year after 1999.
     install(Date.prototype, 'getYear', function() /*:number*/ {
@@ -25519,6 +25548,59 @@
 
     // Date (§21.4.2)
 
+    // The Date Time String Format (§21.4.1.32): a year, then an optional month
+    // and day, then an optional time with an optional offset. As in V8, the time
+    // may follow a "t" or a space, and the fraction may have any number of digits.
+    var ISO_DATE = /^([+-]\d{6}|\d{4})(?:-(\d{2})(?:-(\d{2}))?)?(?:[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:\d{2})?)?$/;
+
+    /*
+     * parseDate
+     * A string's time value, as Date.parse gives it (§21.4.3.2): the Date Time
+     * String Format first, which JScript's own parser predates, then JScript's,
+     * whose other formats the spec leaves to the implementation. A date-only
+     * form is UTC, and so is a time with an offset; a time without one is local.
+     * A day past the end of its month rolls over, as V8 does.
+     */
+    function parseDate(text /*:string*/) /*:number*/ {
+        var match = ISO_DATE.exec(text)
+            , date, year, month, day, hour, minute, second, ms, offset, time;
+
+        if(match === null)
+            return NativeDate.parse(text);
+
+        // JScript gives a group that took no part "" (D12), and every group that
+        // did is non-empty, so each test is for truth.
+        year   = +match[1];
+        month  = match[2] ? +match[2] : 1;
+        day    = match[3] ? +match[3] : 1;
+        hour   = match[4] ? +match[4] : 0;
+        minute = match[5] ? +match[5] : 0;
+        second = match[6] ? +match[6] : 0;
+        ms     = match[7] ? +(match[7] + '00').slice(0, 3) : 0;
+        offset = !match[8] || match[8] === 'Z' ? 0 : (match[8].charAt(0) === '-' ? -1 : 1) * (+match[8].slice(1, 3) * 60 + +match[8].slice(4, 6));
+
+        // -000000 is not a year (§21.4.1.32.1); hour 24 only ends a day.
+        if(match[1] === '-000000' || month < 1 || month > 12 || day < 1 || day > 31 || hour > 24 || minute > 59 || second > 59 || (hour === 24 && (minute || second || ms)))
+            return NaN;
+
+        if(match[8] && match[8] !== 'Z' && (+match[8].slice(1, 3) > 23 || +match[8].slice(4, 6) > 59))
+            return NaN;
+
+        date = new NativeDate(0);
+
+        if(!match[4] || match[8]) {
+            date.setUTCFullYear(year, month - 1, day);
+            date.setUTCHours(hour, minute, second, ms);
+            time = date.getTime() - offset * 60000;
+        } else {
+            date.setFullYear(year, month - 1, day);
+            date.setHours(hour, minute, second, ms);
+            time = date.getTime();
+        }
+
+        return Math.abs(time) <= 8.64e15 ? time : NaN;
+    }
+
     /*
      * DateFunction
      * The global Date (§21.4.2.1). Called, it gives the current time as JScript
@@ -25546,6 +25628,10 @@
             if(value instanceof SymbolValue)
                 throw new TypeError("Cannot convert a Symbol value to a number");
 
+            // A String is parsed as Date.parse parses it (step 4.c.ii).
+            if(typeof value === 'string')
+                return new NativeDate(parseDate(value));
+
             return new NativeDate(value);
         }
 
@@ -25559,7 +25645,10 @@
     DateFunction.prototype = NativeDate.prototype;
     install(NativeDate.prototype, 'constructor', DateFunction);
     install(DateFunction, 'UTC', NativeDate.UTC);
-    install(DateFunction, 'parse', NativeDate.parse);
+
+    install(DateFunction, 'parse', function(text /*:any*/) /*:number*/ {
+        return parseDate(runtime.toString(text));
+    });
     install(global, 'Date', DateFunction);
 
     install(DateFunction, 'now', function() { return +new NativeDate; });

@@ -192,6 +192,8 @@ A file that starts with `"ban proposals";` refuses the extras.
 | Getters, setters and Symbol keys | work in your code, but plain JScript code and Windows objects can't see them: pass plain data to `ActiveXObject` methods |
 | `Object.freeze`, read-only properties | reported (`Object.isFrozen` says true) but not enforced: writes still go through |
 | `Object.getPrototypeOf` | answers from the object's constructor, so `Object.create(null)` objects report `Object.prototype` |
+| Printing a date | `String(date)` is JScript's form, `Sat Feb 29 12:30:00 MST 2020`; use `date.toISOString()` for the standard one. Reading dates works in the standard form (`new Date('2020-02-29T12:30:00Z')`) and in JScript's. |
+| Upper and lower case | `'ß'.toUpperCase()` stays `'ß'` (the standard says `'SS'`); letters outside the common range don't change case. |
 | `class List extends Array` | throws a `TypeError`. Subclasses of `Date`, `String`, `Number` and `Boolean` throw when their inherited methods run. Extending `Map`, `Set`, `Error`, `Promise`, `RegExp`, typed arrays and your own classes works. |
 | `eval(…)` that sees your local variables | works when interpreted (`run.js` on a source file); `compile.js` refuses it, and suggests `(0, eval)(…)`, `new Function` or `baseline.eval` |
 | `with` | not allowed in modules, as in standard JavaScript; `baseline.eval` runs it in a non-module script |
@@ -269,7 +271,8 @@ A file can set flags itself with directives at its top: `"use module";`, `"ban p
 | `'console' is undefined` | Put the `console` folder next to `run.js`, or use `WScript.Echo`. |
 | Your timers or `then` callbacks never run | In your own host, call `baseline.drain()` at the end. |
 | A pop-up window for every line | You ran `wscript`; use `cscript`. |
-| `Invalid procedure call or argument` when output goes to a file | Add `//U` (`cscript //nologo //U run.js …`) so non-English text can be written. |
+| `Invalid procedure call or argument` when output goes to a file | Add `//U` (`cscript //nologo //U run.js …`) so non-English text can be written. Without it, `console.log` writes such characters as `\u{…}` escapes instead of stopping. |
+| `'total' is undefined` (a `TypeError`) | A variable that was never declared, often a typo. Check the spelling, or declare it with `let` or `const`. Interpreted code calls it a `ReferenceError`. |
 | `?` instead of accented or box-drawing characters | The console's code page; output is right when written to a file with `//U`. |
 | `BigInt arithmetic is not supported`, or `Cannot mix BigInt and other types` | Work with Numbers (exact up to 2^53), or keep BigInts for storing and comparing (`BigInt()`, `toString`, `===`). |
 | Strange characters like `←[33m` | The console is printing colors it can't show. Set `NO_COLOR=1` before running, or turn on `VirtualTerminalLevel` (search for it) to see the colors. |

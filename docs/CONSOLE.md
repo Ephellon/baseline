@@ -10,7 +10,7 @@ Windows Script Host has no `console`. The `console/` folder is one: the WHATWG C
 - **From a plain JScript host:** `baseline.importModule("C:\\…\\console\\console.esx.js")` after loading `baseline.js`.
 - **COM objects in detail:** also import `console/inspect-com.esx.js`. Without it a COM object prints as `#Object`. With it, a file prints as `#File "C:\…" (12 KiB, A)`, a Dictionary as a Map, and an error from Windows with its HRESULT.
 
-Output goes to standard output, and `error`, `assert`, `warn`, `countReset` and `reportWarning` to standard error. Colors are SGR escape sequences, which a plain Windows console would show as text, so they are on only where they display: in Windows Terminal, ConEmu, or a terminal that sets `TERM`, or when the registry's `HKCU\Console\VirtualTerminalLevel` is 1. Set `NO_COLOR` to turn them off, or `FORCE_COLOR` to turn them on. A script cannot tell when its output goes to a file, so set `NO_COLOR` for that.
+Output goes to standard output, and `error`, `assert`, `warn`, `countReset` and `reportWarning` to standard error. Output redirected to a file takes only the characters of its code page, so a line with others (an emoji, Chinese) is written with each character outside ASCII as an escape, `\u{1F600}`, rather than stopping the script. Colors are SGR escape sequences, which a plain Windows console would show as text, so they are on only where they display: in Windows Terminal, ConEmu, or a terminal that sets `TERM`, or when the registry's `HKCU\Console\VirtualTerminalLevel` is 1. Set `NO_COLOR` to turn them off, or `FORCE_COLOR` to turn them on. A script cannot tell when its output goes to a file, so set `NO_COLOR` for that.
 
 ## Files
 

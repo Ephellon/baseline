@@ -622,6 +622,15 @@ function colorsWanted() /*:boolean*/ {
 }
 
 /*
+ * asciiText
+ * Text with each character outside ASCII as a \u{…} escape (an emoji is
+ * "\u{1F600}"), which any stream takes.
+ */
+function asciiText(text /*:string*/) /*:string*/ {
+    return text.replace(/[^\x00-\x7E]/gu, (character) => '\\u{' + character.codePointAt(0).toString(16).toUpperCase() + '}');
+}
+
+/*
  * hostSink
  * The sink for Windows Script Host: the levels in ERROR_LEVELS go to standard error,
  * the rest to standard output, styled when the window shows colors (colorsWanted).
@@ -644,7 +653,16 @@ export function hostSink() /*:object*/ {
     return {
         colors: colorsWanted()
         , write(level, text) {
-            (ERROR_LEVELS.includes(level) ? streams.err : streams.out).WriteLine(text);
+            const stream = ERROR_LEVELS.includes(level) ? streams.err : streams.out;
+
+            // Output redirected to a file takes only its code page's characters:
+            // any other makes WriteLine throw "Invalid procedure call or argument".
+            // Such a line is written again with escapes, rather than lost.
+            try {
+                stream.WriteLine(text);
+            } catch(error) {
+                stream.WriteLine(asciiText(text));
+            }
         }
         , clear() {
             streams.out.Write(ESC + '[2J' + ESC + '[3J' + ESC + '[H');

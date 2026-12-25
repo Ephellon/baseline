@@ -2,8 +2,9 @@
 // Tries to reach baseline.InternalError, which CONTRACT.md §2 says is
 // unreachable: compiles every snippet of parse-check.js, and every fixture,
 // and fails if compiling throws anything but an input error (§3) or produces
-// output that is not a valid Script. Each fixture's output with its header must
-// also be recognized as precompiled, and stop being so when one character changes.
+// output that is not a valid Script, or that holds a lone surrogate (compile.js
+// writes UTF-8). Each fixture's output with its header must also be recognized as
+// precompiled, and stop being so when one character changes.
 //
 // Usage: node tests/tools/internal-check.js
 
@@ -76,6 +77,12 @@ function check(label, source, module) {
     } catch(error) {
         ++problems;
         console.log(`INVALID   ${label}: ${error.message}`);
+    }
+
+    // compile.js writes the output as UTF-8, which cannot hold a lone surrogate.
+    if(!output.isWellFormed()) {
+        ++problems;
+        console.log(`UTF-16    ${label}: the output holds a lone surrogate, which a UTF-8 file cannot`);
     }
 }
 
