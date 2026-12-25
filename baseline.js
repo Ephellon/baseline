@@ -20749,6 +20749,20 @@
     };
 
     /**
+     * recordPrototype
+     * Notes the [[Prototype]] the runtime gave an object whose constructor cannot
+     * say it: a built-in prototype object, or a constructor that inherits from
+     * another (the typed arrays and %TypedArray%). The key is set before the
+     * built-in iterators' prototypes are made, while the file loads.
+     */
+    var PROTOTYPE_KEY = '\x01bl\x01proto';
+
+    function recordPrototype(object /*:object*/, proto /*:object*/) /*:void*/ {
+        object[PROTOTYPE_KEY] = proto;
+        hide(object, PROTOTYPE_KEY);
+    }
+
+    /**
      * `{ __proto__: p, … }` (§13.2.5.5): ES3 cannot change an existing
      * object's prototype, so a new object inheriting from `proto` takes over the
      * properties defined so far. Object.getPrototypeOf answers from the inherited
@@ -22712,11 +22726,28 @@
      * helpers work on array, string, Map, Set and generator iterators alike.
      */
     var IteratorPrototype = {}
-        , ITERATOR_STATE    = '\x01bl\x01iter';
+        , ITERATOR_STATE    = '\x01bl\x01iter'
+        , KIND_PROTOTYPE    = '\x01bl\x01kind';
 
     install(IteratorPrototype, SymbolIterator.key, function() {
         return this;
     });
+
+    /**
+     * A prototype of built-in iterators that names itself, so that
+     * Object.getPrototypeOf can answer for the iterators the runtime makes from
+     * it with `new`: the prototype has no `constructor` of its own to name it
+     * (CONTRACT.md D14).
+     *
+     * @param {object} proto
+     * @returns {object}
+     */
+    function kindPrototype(proto /*:object*/) /*:object*/ {
+        proto[KIND_PROTOTYPE] = proto;
+        hide(proto, KIND_PROTOTYPE);
+
+        return proto;
+    }
 
     /**
      * The constructor of one kind of built-in iterator (%ArrayIteratorPrototype%
@@ -22732,7 +22763,7 @@
             hide(this, ITERATOR_STATE);
         };
 
-        Kind.prototype = runtime.withPrototype({}, IteratorPrototype);
+        Kind.prototype = kindPrototype(runtime.withPrototype({}, IteratorPrototype));
 
         install(Kind.prototype, 'next', function() /*:object*/ {
             if(!(this instanceof Kind) || !own(this, ITERATOR_STATE))
@@ -22937,7 +22968,7 @@
         hide(this, ITERATOR_STATE);
     }
 
-    IteratorHelper.prototype = runtime.withPrototype({}, IteratorPrototype);
+    IteratorHelper.prototype = kindPrototype(runtime.withPrototype({}, IteratorPrototype));
 
     function helperState(object /*:any*/, what /*:string*/) /*:object*/ {
         if(!(object instanceof IteratorHelper) || !own(object, ITERATOR_STATE))
@@ -23270,7 +23301,7 @@
         hide(this, ITERATOR_STATE);
     }
 
-    WrapForValidIterator.prototype = runtime.withPrototype({}, IteratorPrototype);
+    WrapForValidIterator.prototype = kindPrototype(runtime.withPrototype({}, IteratorPrototype));
 
     function wrappedRecord(object /*:any*/) /*:IteratorRecord*/ {
         if(!(object instanceof WrapForValidIterator) || !own(object, ITERATOR_STATE))
@@ -24347,19 +24378,6 @@
         return object;
     });
 
-    /**
-     * recordPrototype
-     * Notes the [[Prototype]] the runtime gave an object whose constructor cannot
-     * say it: a built-in prototype object, or a constructor that inherits from
-     * another (the typed arrays and %TypedArray%).
-     */
-    var PROTOTYPE_KEY = '\x01bl\x01proto';
-
-    function recordPrototype(object /*:object*/, proto /*:object*/) /*:void*/ {
-        object[PROTOTYPE_KEY] = proto;
-        hide(object, PROTOTYPE_KEY);
-    }
-
     // The NativeError constructors inherit Error, and their prototypes
     // Error.prototype (§20.5.6.2-3); so does SuppressedError.
     (function() {
@@ -24382,6 +24400,10 @@
 
         if(own(target, PROTOTYPE_KEY))
             return target[PROTOTYPE_KEY];
+
+        // A built-in iterator (kindPrototype).
+        if(target instanceof Object && target[KIND_PROTOTYPE] !== void null && !own(target, KIND_PROTOTYPE))
+            return target[KIND_PROTOTYPE];
 
         // ES3 has no [[Prototype]] access; the constructor's prototype is the best
         // available answer (CONTRACT.md D14).

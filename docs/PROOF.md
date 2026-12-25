@@ -1069,6 +1069,10 @@ The stress fixtures (2026-12-24), programs written with valid but unlikely code,
 - JScript's `Math.max` and `Math.min` return a single argument unconverted, so `Math.max('5') + 1` was `'51'`, and stop converting at a NaN; its `Math.round` floors x + 0.5, which rounds in the addition, so `Math.round(0.49999999999999994)` was 1 and an odd integer above 2^52 moved to an even one. The runtime repairs all three (`math-max-one-argument`, `math-round-exact`, `math-check.js`; probes `math-max-one-argument`, `math-max-nan`, `math-round-below-half`, `math-round-odd-integer`).
 - Two more are stated rather than fixed: a BigInt's explicit `valueOf()` throws, and `Object(1n)` is the BigInt itself (D5).
 
+The speed work (2026-12-25) found these, fixed, each failing on the build before:
+- `baseline.packedBytes = false` changed nothing, since a new buffer read the runtime's own copy of the switch; `binary-check.js` had checked the packed layout twice.
+- `Object.getPrototypeOf` on a built-in iterator (an array's, a string's, a Map's or Set's, `matchAll`'s, a helper's, `Iterator.from`'s wrapper) gave a plain object instead of its kind's prototype, which has no `constructor` of its own to name it (D14). Those prototypes also had an own property named `undefined`, holding the link to Iterator.prototype that `Object.getPrototypeOf` should have reported: the key the runtime records a prototype under was set after they were made, while the file loads (`iterator-prototypes`).
+
 Running the proposals' vanilla equivalents (2026-12-24) found one more: `Object.defineProperty` threw for every descriptor on the WSH global object, where D3 refuses only accessors, so the common `Object.defineProperty(globalThis, name, { value, … })` failed; and it let a Symbol or a BigInt through as a target. A data descriptor on a host object is now an assignment, and any non-object is refused (`define-global-data`, which fails in both modes on the build before).
 
 ---
