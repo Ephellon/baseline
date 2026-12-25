@@ -57,7 +57,7 @@ cscript //nologo run.js tidy.js C:\Notes
 
    It prints `Hello, world!`, then `Hello, Sam!`.
 
-That's all. Nothing is installed, and nothing else on the PC changes. The `examples` folder has more to try: `cscript //nologo run.js examples\tour.js`, a Markdown viewer (`markdown.js`), and two small games, `Magic-8-Ball.js` and `SCP.js`.
+That's all. Nothing is installed, and nothing else on the PC changes. The `examples` folder has more to try: `cscript //nologo run.js examples\tour.js`, a Markdown viewer (`markdown.js`), and two small games, `Magic-8-Ball.js` and `SCP.js` (with a map of its building, `SCP-map.svg`).
 
 > **`//nologo`** hides cscript's banner. Use `cscript`, not `wscript`: `wscript` shows every line of output in its own pop-up window.
 
