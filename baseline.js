@@ -28251,15 +28251,38 @@
         }
     }
 
+    var uncaughtCount = 0;
+
     /**
-     * An uncaught error from a job or a timer.
+     * An uncaught error from a job or a timer, written to the standard error
+     * stream and counted (runtime.uncaughtErrors).
      *
      * @param {*} error
      */
     function reportError(error /*:any*/) /*:void*/ {
+        ++uncaughtCount;
+
         if(typeof WScript !== 'undefined' && WScript.StdErr != null)
             WScript.StdErr.WriteLine("Uncaught " + (error != null && error.name != null ? error.name + ": " + error.message : NativeString(error)));
     }
+
+    /**
+     * Tells how many errors nothing caught have been reported so far:
+     * errors thrown by a promise callback or a timer, which `baseline.drain()`
+     * reports and then carries on past. A script that runs modern code checks it
+     * after draining, to tell whether the run went wrong.
+     *
+     * For experienced developers:
+     * reporting the exception, as HTML calls it, prints `Uncaught NAME: MESSAGE` to the
+     * standard error stream, and counts. An error thrown by the program's own top
+     * level is the caller's to catch, and an unhandled rejection is not counted:
+     * the runtime does not track whether a rejected promise has handlers.
+     *
+     * @returns {number} the count, from 0
+     */
+    runtime.uncaughtErrors = function() /*:number*/ {
+        return uncaughtCount;
+    };
 
     /**
      * Runs every waiting promise callback and timer, until none are left.

@@ -1,7 +1,8 @@
 // xscript-check.js
 // Runs xscript.bat as a person would, from another folder, and checks what it
 // prints and its exit code: a script with arguments, cscript's own //T switch,
-// compiling a folder with //C, running the compiled copy, and the usage text.
+// compiling a folder with //C, running the compiled copy, the usage text, and
+// run.js's report and exit code 1 for an error nothing caught.
 //
 // Usage: node tests/tools/xscript-check.js
 
@@ -19,15 +20,19 @@ let failures  = 0;
 
 fs.mkdirSync(app);
 fs.writeFileSync(path.join(app, 'main.js'), "const name = WScript.Arguments.length > 1 ? WScript.Arguments.Item(1) : 'world';\nWScript.Echo(`hello, ${name}`);\n");
+fs.writeFileSync(path.join(folder, 'throws.js'), "throw new TypeError('on purpose');\n");
+fs.writeFileSync(path.join(folder, 'timer.js'), "setTimeout(() => { throw new RangeError('later'); }, 0);\n");
+fs.writeFileSync(path.join(folder, 'main.js'), "async function main() { await null; throw new Error('main failed'); }\nmain();\n");
 
 /*
  * check
- * Runs xscript with the arguments in the scratch folder and compares its output's
- * last line and its exit code with the expected ones.
+ * Runs xscript with the arguments in the scratch folder and compares the last
+ * line it wrote, to standard output or to standard error, and its exit code
+ * with the expected ones.
  */
 function check(label, args, expected, status = 0) {
     const run  = spawnSync('cmd', ['/c', XSCRIPT, ...args], { cwd: folder, encoding: 'utf8' });
-    const last = run.stdout.trim().split(/\r?\n/).pop();
+    const last = (run.stdout + run.stderr).trim().split(/\r?\n/).pop();
 
     if(last !== expected || run.status !== status) {
         failures++;
@@ -43,6 +48,9 @@ check('compiles a folder with //C', ['//C', 'app'], 'compiled ' + path.join(app,
 check('runs the compiled copy', ['app\\dist\\main.js', 'Ada'], 'hello, Ada');
 check('prints its usage', [], "cscript's own switches, such as //T:30 or //X, work too.", 1);
 check('needs a target after //C', ['//C'], "cscript's own switches, such as //T:30 or //X, work too.", 1);
+check('reports a thrown error, exit 1', ['throws.js'], 'Uncaught TypeError: on purpose', 1);
+check("reports a timer's error, exit 1", ['timer.js'], 'Uncaught RangeError: later', 1);
+check('reports a failed async main(), exit 1', ['main.js'], 'Uncaught Error: main failed', 1);
 
 fs.rmSync(folder, { recursive: true, force: true });
 console.log(failures ? `${failures} failed` : 'all passed');

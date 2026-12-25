@@ -255,6 +255,7 @@ baseline.drain();
 | `baseline.wait(promise)` | Runs callbacks and timers until the promise settles, then returns its value (or throws its reason). |
 | `baseline.globalEval(code)` | Runs plain ES3 code at global scope. |
 | `baseline.promiseState(promise)` | `{ state: 'pending' }`, or `{ state: 'fulfilled' / 'rejected', value }`. |
+| `baseline.uncaughtErrors()` | How many errors from promise callbacks and timers `baseline.drain()` has printed and carried on past. Check it after draining, as `run.js` does for its exit code. |
 | `baseline.version` | The version string. |
 
 **Options** (all optional): `{ use: [...], ban: [...], path: "C:\\…\\file.js" }`. `path` says where the code came from, so its relative `import`s can be found. The most useful flags:
@@ -286,6 +287,7 @@ A file can set flags itself with directives at its top: `"use module";`, `"ban p
 | `BigInt arithmetic is not supported`, or `Cannot mix BigInt and other types` | Work with Numbers (exact up to 2^53), or keep BigInts for storing and comparing (`BigInt()`, `toString`, `===`). |
 | Strange characters like `←[33m` | The console is printing colors it can't show. Set `NO_COLOR=1` before running, or turn on `VirtualTerminalLevel` (search for it) to see the colors. |
 | A compiled file behaves differently after an update | Compile it again with the new `baseline.js`. |
+| `Uncaught TypeError: …`, and the run stops | An error nothing caught. `run.js` (and `xscript`) prints it and exits with code 1, so a batch file can check `%errorlevel%`; an error in a timer or a promise callback is printed too, and the rest still runs before the exit. Catch it with `try` / `catch`, or `.catch(…)` on a promise. |
 
 ## How it works
 
