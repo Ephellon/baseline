@@ -22524,25 +22524,31 @@
 
     /**
      * getIterator / runtime.iterator
-     * GetIterator(value, sync) (§7.4.4). runtime.iterator may give a record
-     * without its iterator object (`lazy`), which step(), rest(), close() and
-     * abort() need no object for; a caller that reads the record's `iterator`
-     * or `next` calls getIterator for a record that has both.
+     * GetIterator(value, sync) (§7.4.4), or with `found`, GetIteratorFromMethod
+     * (§7.4.3) for a method already read (iteratorMethod). runtime.iterator may
+     * give a record without its iterator object (`lazy`), which step(), rest(),
+     * close() and abort() need no object for; a caller that reads the record's
+     * `iterator` or `next` calls getIterator for a record that has both.
      *
      * @param {*} value
      * @param {boolean} lazy
+     * @param {*} [method] - the method, when found
+     * @param {boolean} [found] - whether the method was read already
      * @returns {IteratorRecord}
      */
-    function getIterator(value /*:any*/, lazy /*:boolean*/) /*:IteratorRecord*/ {
-        var method, iterator, record;
+    function getIterator(value /*:any*/, lazy /*:boolean*/, method /*:any*/, found /*:boolean*/) /*:IteratorRecord*/ {
+        var iterator, record;
 
-        method = value == null ? null : layerGet(value, SymbolIterator.key);
+        // iteratorMethod, with a JScript object's lookup written out: this
+        // runs at the start of every loop, spread and pattern.
+        if(!found && value instanceof Object) {
+            method = layerGet(value, SymbolIterator.key);
 
-        // A compiled sloppy function's arguments object is JScript's own, which
-        // lacks the Symbol.iterator the spec gives it (§10.4.4.7 step 20,
-        // CONTRACT.md D41).
-        if(method === void null && isNativeArguments(value))
-            method = arrayValues;
+            if(method === void null && isNativeArguments(value))
+                method = arrayValues;
+        } else if(!found) {
+            method = value == null ? null : iteratorMethod(value);
+        }
 
         if(typeof method !== 'function')
             throw new TypeError((value === null ? "null" : typeof value) + " is not iterable");
@@ -22575,6 +22581,61 @@
     runtime.iterator = function(value /*:any*/) /*:IteratorRecord*/ {
         return getIterator(value, true);
     };
+
+    /**
+     * iteratorMethod
+     * GetMethod(value, @@iterator) (§7.3.10), and the method for two values
+     * that iterate without holding the key: an arguments object JScript made,
+     * which compiled sloppy functions read (§10.4.4.7 step 20, CONTRACT.md D41),
+     * and a COM collection, any host object JScript's Enumerator takes (D42).
+     * The collection's Enumerator is made here, once, and the method walks
+     * that one: some collections (a forward-only WMI query) enumerate only once.
+     *
+     * @param {*} value
+     * @returns {*} the method, or undefined
+     */
+    function iteratorMethod(value /*:any*/) /*:any*/ {
+        var method, items;
+
+        if(value instanceof Object || typeof value !== 'object' || value === null) {
+            method = layerGet(value, SymbolIterator.key);
+
+            return method === void null && isNativeArguments(value) ? arrayValues : method;
+        }
+
+        // A COM object may refuse a name it does not know.
+        try {
+            method = value[SymbolIterator.key];
+        } catch(error) {
+            method = void null;
+        }
+
+        if(method !== void null || typeof Enumerator === 'undefined')
+            return method;
+
+        try {
+            items = new Enumerator(value);
+        } catch(error) {
+            return void null;
+        }
+
+        return function() /*:object*/ {
+            return new CollectionIterator(function() /*:object*/ {
+                var item;
+
+                if(items == null || items.atEnd()) {
+                    items = null;
+
+                    return { value: void null, done: true };
+                }
+
+                item = items.item();
+                items.moveNext();
+
+                return { value: item, done: false };
+            });
+        };
+    }
 
     /**
      * Whether a value is an arguments object JScript made: its own `callee` and
@@ -22872,11 +22933,12 @@
         return Kind;
     }
 
-    var ArrayIterator    = iteratorKind('Array Iterator')
-        , StringIterator = iteratorKind('String Iterator')
-        , MapIterator    = iteratorKind('Map Iterator')
-        , SetIterator    = iteratorKind('Set Iterator')
-        , ARRAY_NEXT     = ArrayIterator.prototype.next;
+    var ArrayIterator        = iteratorKind('Array Iterator')
+        , StringIterator     = iteratorKind('String Iterator')
+        , MapIterator        = iteratorKind('Map Iterator')
+        , SetIterator        = iteratorKind('Set Iterator')
+        , CollectionIterator = iteratorKind('Collection Iterator')
+        , ARRAY_NEXT         = ArrayIterator.prototype.next;
 
     /**
      * ToObject for the array methods, except that a String object reads as its
@@ -23021,7 +23083,7 @@
         if(!isObject(value) && !(strings && typeof value === 'string'))
             throw new TypeError(runtime.typeOf(value) + " is not an iterator or iterable");
 
-        method   = layerGet(value, SymbolIterator.key);
+        method   = iteratorMethod(value);
         iterator = method == null ? value : callable(method, "Symbol.iterator").call(value);
 
         if(!isObject(iterator))
@@ -24246,10 +24308,10 @@
         if(items == null)
             throw new TypeError("Array.from requires an array-like or iterable");
 
-        method = layerGet(items, SymbolIterator.key);
+        method = iteratorMethod(items);
 
         if(method != null) {
-            record = runtime.iterator(items);
+            record = getIterator(items, true, method, true);
 
             for(var index = 0; record.step(); ++index)
                 out.push(fn !== void null ? fn.call(self, record.value, index) : record.value);
@@ -33738,7 +33800,7 @@
         if(own(first, BUFFER) && first[BUFFER] instanceof BufferRecord)
             return fromBuffer(object, type, first[BUFFER], second, third);
 
-        method = layerGet(first, SymbolIterator.key);
+        method = iteratorMethod(first);
 
         if(method != null) {
             iterator = callable(method, "Symbol.iterator").call(first);
@@ -33849,7 +33911,7 @@
         if(source == null)
             throw new TypeError("%TypedArray%.from called with null or undefined");
 
-        method = layerGet(source, SymbolIterator.key);
+        method = iteratorMethod(source);
 
         if(method != null) {
             iterator = callable(method, "Symbol.iterator").call(source);

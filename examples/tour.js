@@ -32,16 +32,11 @@ log("Map and Set:", new Map([["x", 1]]).get("x"), new Set([1, 1, 2]).size);
 log("arrays:", [[1, 2], [3]].flat().includes(3), [5, 1, 4].toSorted().join(), Object.groupBy([1, 2, 3], (n) => n % 2 ? "odd" : "even").odd.join());
 log("strings:", "7".padStart(3, "0"), "a-b-c".replaceAll("-", "+"), "abc".at(-1));
 
-// Windows objects work as they always did. Their collections are not iterable,
-// so a small generator turns one into something for...of and spread accept.
-function* each(collection) {
-    for(const items = new Enumerator(collection); !items.atEnd(); items.moveNext())
-        yield items.item();
-}
-
+// Windows objects work as they always did, and their collections work with
+// for...of and spread.
 const files = new ActiveXObject("Scripting.FileSystemObject");
 
-log("files here:", [...each(files.GetFolder(".").Files)].map((file) => file.Name).join(", "));
+log("files here:", [...files.GetFolder(".").Files].map((file) => file.Name).join(", "));
 
 // The pipe operator, one of baseline's extras: % is the value so far.
 log("pipe:", [1, 2, 3] |> %.map((n) => n * 10) |> %.join("/"));

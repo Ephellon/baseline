@@ -44,6 +44,7 @@ const FRONT_END = ['baseline', 'parse', 'analyze', 'lowerProgram', 'printProgram
 // Checks beyond the fixtures, named beside the built-ins they cover.
 const CHECKS = {
     'String.prototype.normalize': '`normalize-check.js`: every code point in all four forms, and 200 000 random sequences'
+    , '%CollectionIteratorPrototype%.next': '`host-check.js`: COM collections (a folder\'s files, a dictionary, a forward-only WMI query) in both modes, which Node has none of'
 };
 
 for(const name of ['cbrt', 'log2', 'log10', 'log1p', 'expm1', 'hypot', 'sinh', 'cosh', 'tanh', 'acosh', 'asinh', 'atanh', 'trunc', 'sign'])

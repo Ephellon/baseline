@@ -39,7 +39,7 @@ Read these before anything larger than a small fix:
   - a number printed as text may end in another last digit than Node's, though it reads back as the same number (D11). JScript's own Math functions may differ from V8's by an ulp.
 - **COM objects:**
   - JScript's assignment through a parameterized property works: `dictionary.Item(key) = value`;
-  - an `Enumerator` is not iterable: write `for(const items = new Enumerator(collection); !items.atEnd(); items.moveNext())`;
+  - a COM collection (a folder's `Files`, a WMI query, a `Scripting.Dictionary`, `WScript.Arguments`) is iterable: `for…of`, spread, destructuring and `Array.from` walk it with one `Enumerator`, but it has no `Symbol.iterator` to read (D42). An `Enumerator` itself is not iterable;
   - `typeof` can be `'unknown'` or `'date'`. Two COM dates subtract to milliseconds, but compared with `<` or `>=` they give `-1` or `0`, not booleans;
   - plain JScript reads a module's export with `baseline.get(exports, "name")`, since an export may be an accessor.
 - **Text files:** `baseline.loader(path)` reads UTF-8 and drops a byte order mark; FileSystemObject reads the ANSI code page. Write UTF-8 with `ADODB.Stream` (README, "Text files"), which adds a byte order mark.

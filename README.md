@@ -13,12 +13,7 @@ baseline fixes that. It is one file, `baseline.js`, that you load into a script.
 const fso = new ActiveXObject("Scripting.FileSystemObject");
 const stamp = new Date().toISOString().slice(0, 10);
 
-function* each(collection) {
-    for(const items = new Enumerator(collection); !items.atEnd(); items.moveNext())
-        yield items.item();
-}
-
-for(const file of each(fso.GetFolder(WScript.Arguments.Item(1)).Files))
+for(const file of fso.GetFolder(WScript.Arguments.Item(1)).Files)
     if(file.Name.endsWith(".txt") && !file.Name.startsWith(stamp))
         file.Name = `${stamp} ${file.Name}`;
 ```
@@ -130,28 +125,22 @@ Your script is ordinary modern JavaScript. `run.js` runs it as a **module**: it 
 Under `run.js`, `WScript.Arguments` holds what `run.js` was given: `Item(0)` is your script's path, and your own arguments start at `Item(1)`. `WScript.Arguments.length` counts them all. (In a plain JScript file you run with `cscript` directly, as in [Using baseline from your own script](#using-baseline-from-your-own-script), they start at `Item(0)` as usual.)
 
 ```js
-const args = [];
-
-for(let index = 1; index < WScript.Arguments.length; ++index)
-    args.push(WScript.Arguments.Item(index));
+const args = [...WScript.Arguments].slice(1);
 ```
 
 ### Windows objects
 
-`new ActiveXObject("…")` works as it always has: `Scripting.FileSystemObject`, `WScript.Shell`, `Excel.Application`, `ADODB.Stream`, and the rest. `GetObject("…")` does too, for objects you connect to rather than create, such as WMI (`GetObject("winmgmts:")`) or an open workbook. Their *collections* (a folder's files, a WMI query's results) aren't JavaScript iterables, so wrap them in this generator to use `for…of`, spread, and array methods:
+`new ActiveXObject("…")` works as it always has: `Scripting.FileSystemObject`, `WScript.Shell`, `Excel.Application`, `ADODB.Stream`, and the rest. `GetObject("…")` does too, for objects you connect to rather than create, such as WMI (`GetObject("winmgmts:")`) or an open workbook. Their *collections* (a folder's files, a WMI query's results, a dictionary's keys) work with `for…of`, spread, destructuring and `Array.from`, so the array methods are one step away:
 
 ```js
-function* each(collection) {
-    for(const items = new Enumerator(collection); !items.atEnd(); items.moveNext())
-        yield items.item();
-}
-
 const fso = new ActiveXObject("Scripting.FileSystemObject");
-const big = [...each(fso.GetFolder("C:\\Windows").Files)].filter((file) => file.Size > 1e6);
+const big = [...fso.GetFolder("C:\\Windows").Files].filter((file) => file.Size > 1e6);
 
 const wmi = GetObject("winmgmts:");
-const running = [...each(wmi.ExecQuery("SELECT Name FROM Win32_Process"))].map((process) => process.Name);
+const running = Array.from(wmi.ExecQuery("SELECT Name FROM Win32_Process"), (process) => process.Name);
 ```
+
+A collection is walked once, as JScript's `Enumerator` walks it, which is all some allow (a WMI query made with `wbemFlagForwardOnly`). It has no `Symbol.iterator` you can read, though: `files[Symbol.iterator]` is `undefined` ([CONTRACT](docs/CONTRACT.md#6-deviations) D42).
 
 ### Text files
 

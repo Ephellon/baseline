@@ -149,6 +149,13 @@ var checks = [
     , ['legacy RegExp statics after replace', "'a1b22'.replace(/\\d+$/, '#'); RegExp.lastMatch + '|' + RegExp.leftContext", '22|a1b']
     , ['the statics wait for a program that can read them', "baseline.legacyStatics = false; const was = nativeEval('RegExp.$1'); /(\\d+)/.exec('n 7319'); const off = nativeEval('RegExp.$1') === was; baseline.legacyStatics = true; /(\\d+)/.exec('n 8'); const on = nativeEval('RegExp.$1'); baseline.legacyStatics = false; off + ':' + on", 'true:8']
     , ['programs that can read the statics', "staticsMismatches()", '']
+    // A COM collection iterates through JScript's Enumerator (D42): every form,
+    // once only (a forward-only query enumerates once), and a host object that is
+    // not a collection is still not iterable.
+    , ['for-of and spread over a COM collection', "const files = new ActiveXObject('Scripting.FileSystemObject').GetFolder(checkFolder).Files; let n = 0; for(const file of files) n += typeof file.Name === 'string' ? 1 : 0; [n === files.Count, [...files].length === files.Count].join()", 'true,true']
+    , ['a dictionary iterates its keys', "dictionary.Add('b', 2); const [first, ...rest] = dictionary; [[...dictionary].join(), first, rest.join(), Array.from(dictionary, (key) => key + '!').join(), new Set(dictionary).size, Iterator.from(dictionary).toArray().join()].join(' ')", 'a,b a b a!,b! 2 a,b']
+    , ['a forward-only query is enumerated once', "const query = GetObject('winmgmts:').ExecQuery('SELECT Name FROM Win32_OperatingSystem', 'WQL', 48); [...query].length", '1']
+    , ['a COM object that is no collection', "let threw = 'none'; try { for(const item of new ActiveXObject('WScript.Shell')); } catch(error) { threw = error.name + ': ' + error.message; } threw", 'TypeError: object is not iterable']
     , ['native code reads a new String', "const s = new String('ab'); nativeRead(s, 0) + nativeRead(s, 1) + ':' + nativeRead(Object('ab'), 0)", 'ab:undefined']
     , ['a native call\'s strict this', "nativeCall(function() { 'use strict'; return typeof this + ':' + this[1]; }, 'ab')", 'string:b']
     , ['a native call\'s sloppy this', "nativeCall(function() { return typeof this + ':' + this[1] + ':' + (1 in this); }, 'ab')", 'object:b:false']
