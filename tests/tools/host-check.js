@@ -4,7 +4,7 @@
 // object called as a function, optional calls of COM methods (R-OPT-1), String
 // objects as native code and JScript's own boxing see them (D29), how a
 // compiled program leaves the event loop to the code that runs it (R7, R11),
-// the rejection tracker's count, which no program can read, and which programs
+// when baseline.eval's `drain` option runs it, the rejection tracker's count, which no program can read, and which programs
 // turn on the copy of the legacy RegExp statics, which a program that cannot
 // read them cannot see either.
 // Each snippet runs compiled and under baseline.eval and must give the stated
@@ -168,6 +168,14 @@ var checks = [
     // running it (runtime.endProgram); `hostSeen` is the list the programs log to.
     , ['the footer drains a program run natively', "const seen = []; globalThis.hostSeen = seen; nativeEval(String(baseline(\"const s = hostSeen; Promise.resolve().then(() => s.push('job')); s.push('ran');\"))); seen.push('after'); seen.join()", 'ran,job,after']
     , ['the footer leaves jobs to globalEval\'s caller', "const seen = []; globalThis.hostSeen = seen; baseline.globalEval(String(baseline(\"const s = hostSeen; Promise.resolve().then(() => s.push('job')); s.push('ran');\"))); seen.push('after'); const before = seen.join(); baseline.drain(); before + '/' + seen.join()", 'ran,after/ran,after,job']
+
+    // baseline.eval leaves the event loop to its caller, unless `drain: true`
+    // runs it before the call returns; a program that throws leaves it waiting.
+    , ['baseline.eval leaves jobs and timers to its caller', "const seen = []; globalThis.hostSeen = seen; baseline.eval(\"hostSeen.push('ran'); setTimeout(() => hostSeen.push('timer'), 0); Promise.resolve().then(() => hostSeen.push('job'));\"); seen.push('after'); const before = seen.join(); baseline.drain(); before + '/' + seen.join()", 'ran,after/ran,after,job,timer']
+    , ['baseline.eval with drain: true runs them first', "const seen = []; globalThis.hostSeen = seen; const value = baseline.eval(\"hostSeen.push('ran'); setTimeout(() => hostSeen.push('timer'), 0); Promise.resolve().then(() => hostSeen.push('job')); 7\", { drain: true }); seen.push('after'); seen.join() + ':' + value", 'ran,job,timer,after:7']
+    , ['drain: true settles a module that awaits', "const seen = []; globalThis.hostSeen = seen; const pending = baseline.eval(\"await new Promise((resolve) => setTimeout(resolve, 0)); hostSeen.push('module');\", { use: ['module'], drain: true }); seen.push('after'); baseline.promiseState(pending).state + ':' + seen.join()", 'fulfilled:module,after']
+    , ['drain: true leaves a throwing program\'s timers waiting', "const seen = []; globalThis.hostSeen = seen; let threw = 'none'; try { baseline.eval(\"setTimeout(() => hostSeen.push('timer'), 0); throw new Error('stop');\", { drain: true }); } catch(error) { threw = error.message; } const before = seen.join(); baseline.drain(); threw + ':' + before + '/' + seen.join()", 'stop:/timer']
+    , ['the drain option is baseline.eval\'s', "const why = (run) => { try { run(); return 'none'; } catch(error) { return error.name + ': ' + error.message; } }; [why(() => baseline('1', { drain: true })), why(() => baseline.eval('1', { drain: 'yes' })), why(() => baseline.eval('1', { drain: false }))].join(' | ')", "TypeError: The 'drain' option is baseline.eval's; a compiled program runs the event loop in its footer | TypeError: The 'drain' option must be true or false | none"]
     , ['a precompiled module, through a host loader', "const seen = []; globalThis.hostSeen = seen; const name = 'precompiled-' + (globalThis.hostModules = (globalThis.hostModules || 0) + 1); const files = { [name]: String(baseline(\"hostSeen.push('module'); export const x = 1;\", { use: ['module'] })) }; const loader = baseline.loader; baseline.loader = (path) => files[path]; let ns; try { Promise.resolve().then(() => seen.push('job')); const pending = import(name); seen.push('imported'); ns = baseline.wait(pending); } finally { baseline.loader = loader; } seen.join() + ':' + ns.x", 'module,imported,job:1']
     , ['the header\'s hash is the one Node computes', "/@baseline ([0-9a-f]{16}) /.exec(String(baseline('let a = 12;')))[1]", 'c7caf6a6af01144b']
     , ['a precompiled file, then one character of it changed', "const out = String(baseline('let a = 12;')); const start = out.indexOf('*/ ') + 3; const edited = out.slice(0, start) + out.slice(start).replace('12', '13'); String(baseline(out).precompiled) + ':' + String(baseline(edited).precompiled)", 'true:false']

@@ -53,7 +53,7 @@ Evaluate `baseline.js` with `eval` at the **top level** of a plain JScript file:
 | Call | Does |
 |---|---|
 | `baseline(source, { use, ban, path, output, outputFormat })` | compiles to ES3; the result is a String, with `.output` |
-| `baseline.eval(source, options)` | interprets, and returns the last statement's value (a promise for a module that awaits) |
+| `baseline.eval(source, options)` | interprets, and returns the last statement's value (a promise for a module that awaits); `drain: true` runs its jobs and timers before it returns |
 | `baseline.importModule(path)` | loads a module with its imports, runs it once, and returns its exports |
 | `baseline.drain()` | runs waiting promise callbacks and timers until none are left; a host calls it when its own code ends |
 | `baseline.wait(promise)` | runs them until the promise settles, then returns its value or throws its reason |

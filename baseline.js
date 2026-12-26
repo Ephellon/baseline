@@ -35937,17 +35937,19 @@
 
     /**
      * Validates the caller's options: { use: [names], ban: [names], path, output,
-     * outputFormat } (CONTRACT.md §4). `path` is where the source was read from:
+     * outputFormat, drain } (CONTRACT.md §4). `path` is where the source was read from:
      * baseline.eval resolves a module's relative imports, and import.meta.url, from it.
      * `output` is where the compiled copy will be written; with `path`, it lets
      * a relative `script:` import keep naming the same file (Lowerer#moduleSpecifier).
      * `outputFormat` lays the output out (Printer): "minify", "beautify" or "typify".
+     * `drain`, baseline.eval's only, runs the event loop once the program returns.
      *
      * @param {*} options
+     * @param {boolean} evaluating - true for baseline.eval, which alone takes `drain`
      * @returns {object}
      */
-    function readOptions(options /*:any*/) /*:object*/ {
-        var out = { use: {}, ban: {}, path: null, output: null, outputFormat: null };
+    function readOptions(options /*:any*/, evaluating /*:boolean*/) /*:object*/ {
+        var out = { use: {}, ban: {}, path: null, output: null, outputFormat: null, drain: false };
 
         if(options == null)
             return out;
@@ -35973,6 +35975,18 @@
                     throw new TypeError("The 'outputFormat' option must be \"minify\", \"beautify\" or \"typify\"");
 
                 out.outputFormat = options.outputFormat;
+
+                continue;
+            }
+
+            if(key === 'drain') {
+                if(!evaluating)
+                    throw new TypeError("The 'drain' option is baseline.eval's; a compiled program runs the event loop in its footer");
+
+                if(typeof options.drain !== 'boolean')
+                    throw new TypeError("The 'drain' option must be true or false");
+
+                out.drain = options.drain;
 
                 continue;
             }
@@ -36132,7 +36146,7 @@
             throw new TypeError("baseline() expects the program text as a string");
 
         source = NativeString(source);
-        flags  = readOptions(options);
+        flags  = readOptions(options, false);
 
         if(isPrecompiled(source))
             return result(source, { input: source, precompiled: true, startedTransform: started, stoppedTransform: new NativeDate, transformingTook: 0 });
@@ -36419,19 +36433,21 @@
      * one Script twice is a SyntaxError when it declares a top-level `let` or `const`.
      *
      * @param {string} source   - the program text
-     * @param {?object} options - `{ use, ban, path }`, all optional, as for baseline();
-     *     `path` is where relative imports and `import.meta.url` resolve from
+     * @param {?object} options - `{ use, ban, path, drain }`, all optional, as for baseline();
+     *     `path` is where relative imports and `import.meta.url` resolve from;
+     *     `drain: true` runs the program's promise callbacks and timers before returning,
+     *     as `baseline.drain()` would right after (not when the program throws)
      * @returns {*} the completion value, or a promise for a module that awaits at its top level
      * @throws {SyntaxError} when the program is not valid
      */
     baseline.eval = function(source /*:string*/, options /*:?object*/) /*:any*/ {
-        var flags, program, useFlags, record, interpreter, outcome;
+        var flags, program, useFlags, record, interpreter, outcome, value;
 
         if(typeof source !== 'string' && !(source instanceof NativeString))
             throw new TypeError("baseline.eval() expects the program text as a string");
 
         source   = NativeString(source);
-        flags    = readOptions(options);
+        flags    = readOptions(options, true);
 
         // An input error names the file the source came from (errorIn).
         try {
@@ -36450,30 +36466,37 @@
             throw errorIn(error, flags.path);
         }
 
-        if(useFlags.use.es3)
-            return runtime.globalEval(source);
+        if(useFlags.use.es3) {
+            value = runtime.globalEval(source);
+        } else {
+            // A module read from a file joins the registry, so a cycle back to it
+            // finds this evaluation.
+            if(program.sourceType === 'module') {
+                record = { path: flags.path || '', exports: runtime.withPrototype({}, null) };
+                record.exports[SymbolToStringTag.key] = 'Module';
+                hide(record.exports, SymbolToStringTag.key);
 
-        // A module read from a file joins the registry, so a cycle back to it
-        // finds this evaluation.
-        if(program.sourceType === 'module') {
-            record = { path: flags.path || '', exports: runtime.withPrototype({}, null) };
-            record.exports[SymbolToStringTag.key] = 'Module';
-            hide(record.exports, SymbolToStringTag.key);
+                if(flags.path != null)
+                    modules['$' + flags.path] = record;
+            }
 
-            if(flags.path != null)
-                modules['$' + flags.path] = record;
+            interpreter = new Interpreter(program, source, useFlags, record, flags.path);
+            outcome     = interpreter.runProgram();
+
+            if(!(outcome instanceof Completion))
+                value = asyncRun(new MachineCoroutine(interpreter.machine), { kind: outcome.suspend, value: outcome.value });
+            else if(outcome.type === 'throw')
+                throw outcome.value;
+            else
+                value = outcome.value === EMPTY ? void null : outcome.value;
         }
 
-        interpreter = new Interpreter(program, source, useFlags, record, flags.path);
-        outcome     = interpreter.runProgram();
+        // Where the caller's own baseline.drain() would run: after the program
+        // returns. An error it throws goes to the caller, and its timers wait.
+        if(flags.drain)
+            runtime.drain();
 
-        if(!(outcome instanceof Completion))
-            return asyncRun(new MachineCoroutine(interpreter.machine), { kind: outcome.suspend, value: outcome.value });
-
-        if(outcome.type === 'throw')
-            throw outcome.value;
-
-        return outcome.value === EMPTY ? void null : outcome.value;
+        return value;
     };
 
     // ---- The state-machine pass (R-GEN-…) ----
