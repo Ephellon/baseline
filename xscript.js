@@ -9,6 +9,8 @@
  *     xscript //C:wsc NaCl\tools.js   compiles a module into a Windows Script Component (see compileComponent)
  *     xscript //highlight hello.js    prints it with its syntax in color (see highlightFile);
  *                                     //highlight:lines numbers its lines too
+ *     xscript //debugger hello.js     runs it stopping before its first statement, with the
+ *                                     inspector in a window of its own (see debugTarget)
  *
  * `xscript //?` lists the switches. run.js and compile.js call this file too,
  * for the commands they have always taken: `cscript //nologo run.js hello.js`
@@ -65,11 +67,11 @@ eval(fileSystem.OpenTextFile(here + "\\baseline.js").ReadAll());
  * The switches this run was given: by run.js or compile.js (`XSCRIPT_ENTRY`),
  * or by xscript.bat (`XSCRIPT_OPTIONS`).
  *
- * @returns {object} `{ compile, component, run, logo, help }`, each a boolean;
+ * @returns {object} `{ compile, component, run, logo, help, highlight, lines, debug }`, each a boolean;
  *     `job`, the job //Job names, and `format`, the output format //O names, or null
  */
 function readOptions() /*:object*/ {
-    var options = { compile: false, component: false, run: true, logo: false, help: false, job: null, format: null, highlight: false, lines: false }
+    var options = { compile: false, component: false, run: true, logo: false, help: false, job: null, format: null, highlight: false, lines: false, debug: false }
         , environment, given;
 
     if(typeof XSCRIPT_ENTRY == 'string') {
@@ -98,6 +100,7 @@ function readOptions() /*:object*/ {
             case '//?': options.help = true; break;
             case '//HIGHLIGHT': options.highlight = true; break;
             case '//HIGHLIGHT:LINES': options.highlight = true; options.lines = true; break;
+            case '//DEBUGGER': options.debug = true; break;
             default:
                 if(/^\/\/JOB:/i.test(given[index]))
                     options.job = given[index].slice(6);
@@ -301,6 +304,8 @@ function printUsage() /*:void*/ {
         "    xscript //highlight FILE       prints it with its syntax in color; every other",
         "                                   switch is ignored",
         "    xscript //highlight:lines FILE prints it so, its lines numbered",
+        "    xscript //debugger FILE        runs it under the debugger: it stops before its first",
+        "                                   statement, and the inspector opens in its own window",
         "",
         "Switches, anywhere on the line:",
         "    //B           batch mode: errors and prompts print nothing, and the exit code is 0",
@@ -822,6 +827,69 @@ function loadHelpersFor(source /*:string*/) /*:void*/ {
 }
 
 /**
+ * Runs a file under the debugger (`//debugger`). The file runs here, interpreted, as
+ * runFile runs it, and stops before its first statement; the inspector opens in a
+ * window of its own (debugger\inspector.js, with debugger\keys.ps1 reading its keys),
+ * and the two talk through a folder under %TEMP% (debugger\program.esx.js). The
+ * console and fetch load first, so their own code never stops.
+ *
+ * @param {string} path - the file to run
+ */
+function debugTarget(path /*:string*/) /*:void*/ {
+    var name    = fileSystem.GetFileName(path)
+        , shell = new ActiveXObject("WScript.Shell")
+        , folder, source, session, stamp;
+
+    if(/\.wsf$/i.test(path))
+        throw new Error("//debugger runs a .js file; " + name + " is a Windows Script File");
+
+    if(!fileSystem.FileExists(here + "\\debugger\\program.esx.js"))
+        throw new Error("//debugger needs the debugger folder beside xscript.js");
+
+    source = baseline.loader(path);
+
+    if(/^\/\* @baseline [0-9a-f]{16} /.test(source))
+        throw new Error("//debugger runs source code; " + name + " was compiled, so debug the file it was compiled from");
+
+    loadHelpersFor(source);
+
+    folder = shell.ExpandEnvironmentStrings("%TEMP%") + "\\baseline-debugger";
+    stamp  = new Date();
+    session = folder + "\\" + stamp.getFullYear() + ("0" + (stamp.getMonth() + 1)).slice(-2) + ("0" + stamp.getDate()).slice(-2) + "-" + stamp.getTime() % 100000000 + "-" + Math.floor(Math.random() * 10000);
+
+    if(!fileSystem.FolderExists(folder))
+        fileSystem.CreateFolder(folder);
+
+    // A session whose inspector window was closed by its X leaves its folder;
+    // those older than two days go.
+    for(var old = new Enumerator(fileSystem.GetFolder(folder).SubFolders); !old.atEnd(); old.moveNext()) {
+        try {
+            if(new Date().getTime() - new Date(old.item().DateLastModified).getTime() > 2 * 24 * 3600 * 1000)
+                old.item().Delete(true);
+        } catch(busy) {
+            /* INTENTIONALLY LEFT BLANK */
+        }
+    }
+
+    fileSystem.CreateFolder(session);
+
+    shell.Run('cmd /c start "baseline inspector - ' + name.replace(/["%^&|<>]/g, '') + '" cmd /c "powershell -NoProfile -ExecutionPolicy Bypass -File "' + here + '\\debugger\\keys.ps1" | cscript //nologo "' + here + '\\debugger\\inspector.js" "' + session + '""', 0, false);
+
+    try {
+        baseline.get(baseline.importModule(here + "\\debugger\\program.esx.js"), "debugFile")(path, session);
+    } finally {
+        // The inspector clears the folder when it closes; one that never came, or
+        // was closed with its window, leaves it here.
+        try {
+            if(fileSystem.FolderExists(session) && !fileSystem.FileExists(session + "\\inspector.alive"))
+                fileSystem.DeleteFolder(session, true);
+        } catch(busy) {
+            /* INTENTIONALLY LEFT BLANK */
+        }
+    }
+}
+
+/**
  * Loads NAME\NAME.esx.js, beside this file, when the code uses one of its names and
  * does not import it itself.
  *
@@ -1164,6 +1232,9 @@ var target   = fileSystem.GetAbsolutePathName(WScript.Arguments.Item(0))
     , compiled = null;
 
 try {
+    if(xscriptOptions.debug && xscriptOptions.compile)
+        throw new Error("//debugger runs a file as it is; leave out //C");
+
     if(xscriptOptions.compile) {
         if(xscriptOptions.run && fileSystem.FolderExists(target))
             throw new Error("//C //R compiles one file, then runs it; " + target + " is a folder");
@@ -1182,7 +1253,9 @@ try {
         }
     }
 
-    if(xscriptOptions.run)
+    if(xscriptOptions.debug)
+        debugTarget(target);
+    else if(xscriptOptions.run)
         runFile(compiled || target);
 } catch(runError) {
     reportUncaught(runError);

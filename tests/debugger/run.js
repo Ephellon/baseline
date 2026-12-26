@@ -267,6 +267,89 @@ const EXPECTED = {
     ]
 };
 
+/*
+ * windowSession
+ * Both sides for real, without a window: the program side under cscript, and the
+ * inspector window's own script (debugger/inspector.js, compiled copy and all),
+ * with this script writing what keys.ps1 would (a size, ticks, keys) and reading
+ * the screens it draws. Each step waits for a text on the screen, then types.
+ */
+async function windowSession() {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'baseline-debugger-'));
+    const program = childProcess.spawn('cscript', ['//nologo', RUN, HOST, folder, path.join(FIXTURES, 'shop.js')], { windowsHide: true });
+    const inspector = childProcess.spawn('cscript', ['//nologo', '//U', path.join(ROOT, 'debugger', 'inspector.js'), folder], { windowsHide: true });
+    const exits = [program, inspector].map((child) => new Promise((resolve) => child.on('exit', (code) => resolve(code))));
+    const log = [];
+    let screen = '', programOutput = '';
+
+    const type = (line) => inspector.stdin.write(Buffer.from(line + '\r\n', 'utf16le'));
+    const plain = () => screen.replace(/\x1B\[[0-9;?]*[A-Za-z]|\x1B\][^\x07]*\x07/g, '');
+    const until = async (text, timeout = TIMEOUT) => {
+        const started = Date.now();
+
+        while(!plain().includes(text)) {
+            if(Date.now() - started > timeout)
+                throw new Error(`the screen never showed ${JSON.stringify(text)}`);
+
+            await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+
+        screen = '';
+        log.push('saw ' + text);
+    };
+
+    inspector.stdout.on('data', (data) => { screen += data.toString('utf16le'); });
+    program.stdout.on('data', (data) => { programOutput += data; });
+    program.stderr.on('data', (data) => { programOutput += data; });
+    type('size 100x28');
+
+    const ticks = setInterval(() => type('tick'), 100);
+
+    try {
+        await until('Paused before the first statement at shop.js:2');
+
+        for(const key of ['Down', 'Down', 'Down', 'Down', 'F9', 'F8'])
+            type(key);
+
+        await until('Paused on a breakpoint at shop.js:6');
+        type('Escape');
+
+        for(const character of "'tea!' + sum")
+            type('code:' + character.charCodeAt(0).toString(16).padStart(4, '0'));
+
+        type('Enter');
+        await until('"tea!0"');
+        type('F9');
+        type('F8');
+        await until('The program ended: 16');
+        type('Ctrl+Q');
+    } catch(error) {
+        log.push('! ' + error.message);
+        inspector.kill();
+        program.kill();
+    } finally {
+        clearInterval(ticks);
+        inspector.stdin.end();
+    }
+
+    const [programCode, inspectorCode] = await Promise.all(exits);
+
+    log.push(`program exit ${programCode}${programOutput.trim() ? ': ' + programOutput.trim() : ''}`, `inspector exit ${inspectorCode}`, 'folder ' + (fs.existsSync(folder) ? 'left' : 'cleared'));
+    fs.rmSync(folder, { recursive: true, force: true });
+
+    return log;
+}
+
+const WINDOW_EXPECTED = [
+    'saw Paused before the first statement at shop.js:2',
+    'saw Paused on a breakpoint at shop.js:6',
+    'saw "tea!0"',
+    'saw The program ended: 16',
+    'program exit 0',
+    'inspector exit 0',
+    'folder cleared'
+];
+
 const OPTIONS  = process.argv.slice(2);
 const SCREENS  = path.join(__dirname, 'screens');
 const RECORDED = path.join(__dirname, 'expected');
@@ -337,6 +420,19 @@ function screens() {
         for(let index = 0; index < Math.max(log.length, expected.length); ++index)
             if(log[index] !== expected[index])
                 console.log(`      line ${index + 1}: expected ${JSON.stringify(expected[index])}, got ${JSON.stringify(log[index])}`);
+    }
+
+    const both = await windowSession();
+
+    if(JSON.stringify(both) === JSON.stringify(WINDOW_EXPECTED)) {
+        console.log('PASS  both sides, the inspector window\'s own script included');
+    } else {
+        ++failures;
+        console.log('FAIL  both sides, the inspector window\'s own script included');
+
+        for(let index = 0; index < Math.max(both.length, WINDOW_EXPECTED.length); ++index)
+            if(both[index] !== WINDOW_EXPECTED[index])
+                console.log(`      line ${index + 1}: expected ${JSON.stringify(WINDOW_EXPECTED[index])}, got ${JSON.stringify(both[index])}`);
     }
 
     console.log(failures ? failures + ' failed' : 'all passed');

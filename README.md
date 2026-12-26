@@ -84,10 +84,13 @@ xscript takes switches the way cscript does, anywhere on the line (`xscript //?`
 | `//U` | use Unicode for redirected input and output |
 | `//D`, `//X` | cscript's debugger switches: allow `debugger` statements, or start the script in the debugger |
 | `//highlight` | print the file with its syntax in color, instead of running it; every other switch is ignored (see below). `//highlight:lines` numbers its lines too |
+| `//debugger` | run the file under baseline's debugger, with the inspector in a window of its own (see below) |
 
 `//E` is refused: it would choose the script engine for xscript itself. Quote an argument that holds `&`, `|`, `<`, `>` or `^`.
 
 **Seeing your code in color:** `xscript //highlight hello.js` prints `hello.js` with keywords purple, strings green, numbers orange, your names red, classes yellow, functions blue, operators aqua and comments grey, when the `highlight` folder is next to `xscript.js` (without it, the file prints as it is). `xscript //highlight:lines hello.js` numbers the lines down the left side. The colors are at the top of `highlight\highlight.esx.js`, in plain words, to change as you like: change one, save, and run `xscript //highlight highlight\highlight.esx.js` to see it at once. `xscript //C highlight` makes it start faster.
+
+**Stepping through your code:** `xscript //debugger hello.js` runs `hello.js` interpreted and stops before its first statement, and the inspector opens in a second window: the source with the next line marked, the call stack, each scope's variables, a watch list, and a console that evaluates code where the program stopped. F8 resumes (or pauses a running program), F10 steps over, F11 into, Shift+F11 out, F9 sets a breakpoint on the line, Ctrl+E stops at every exception, F1 lists the rest, and Ctrl+Q closes the inspector and lets the program run on. The program's own output and input stay in the first window. It needs the `debugger` folder beside `xscript.js`, and runs `.js` source files only: debug the file a compiled copy was made from.
 
 **Windows Script Files:** xscript runs a `.wsf` file too, with modern JavaScript in its scripts:
 

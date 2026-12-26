@@ -5,7 +5,8 @@
 //   compiled copy, and //C //R, which compiles one file and runs the copy;
 // - the switches: cscript's own //T, //B (no error shown, exit code 0, as
 //   cscript), //H:WScript (this run under wscript.exe), //Logo and //NoLogo, //S
-//   (saved switches, in a scratch APPDATA), //?, the refused //E, an unknown one;
+//   (saved switches, in a scratch APPDATA), //?, the refused //E, an unknown one,
+//   and what //debugger refuses (a .wsf file, a compiled file, //C with it);
 // - the exit code 1 and report for an error nothing caught, or a rejection
 //   nothing handled;
 // - //highlight and //highlight:lines, with colors and without, and from a copy
@@ -341,6 +342,9 @@ check('refuses an <object> with events', ['//Job:events', 'refused.wsf'], 'Uncau
 check('makes an <object> from its classid', ['//Job:classid', 'refused.wsf'], 'by classid: 1');
 check("gives an error the line it has in the file", ['//Job:error', 'refused.wsf'], '   |' + ' '.repeat(19) + "^ Uncaught SyntaxError: Unexpected ';' (at refused.wsf:10:20)", 1, { has: true });
 check('refuses //C for a .wsf file', ['//C', 'basic.wsf'], 'Uncaught Error: //C compiles .js files; a .wsf file runs as it is: xscript basic.wsf', 1);
+check('refuses //debugger for a .wsf file', ['//debugger', 'basic.wsf'], 'Uncaught Error: //debugger runs a .js file; basic.wsf is a Windows Script File', 1);
+check('refuses //debugger for a compiled file', ['//debugger', 'app\\dist\\main.js'], 'Uncaught Error: //debugger runs source code; main.js was compiled, so debug the file it was compiled from', 1);
+check('refuses //debugger with //C', ['//C', '//debugger', 'app\\main.js'], 'Uncaught Error: //debugger runs a file as it is; leave out //C', 1);
 check('runs a .wsf file through run.js too', ['//nologo', path.join(ROOT, 'run.js'), 'basic.wsf', 'Kim'], 'Hello & welcome, KIM! (1, 1 < 2)', 0, { command: 'cscript' });
 
 run(XSCRIPT, ['//H:WScript', 'host.js', 'wscript-ran.txt']);

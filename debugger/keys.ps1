@@ -1,0 +1,102 @@
+# keys.ps1
+# The inspector window's keys. Windows Script Host reads its input a line at a
+# time, so `xscript //debugger` starts the inspector as
+#
+#     powershell -NoProfile -File keys.ps1 | cscript inspector.js SESSION
+#
+# in a window of its own: PowerShell reads each key as it is pressed and writes
+# its name as a line (F10, Shift+F11, Ctrl+E, Up, Enter, ...; a character as
+# code: and its UTF-16 code in hexadecimal, so no code page can change it),
+# `size WIDTHxHEIGHT` when the window's size changes, and `tick` ten times a
+# second, which wakes the inspector to read what the program side sent. It
+# stops when the inspector does, as the pipe closes.
+
+$ErrorActionPreference = 'Stop'
+[Console]::TreatControlCAsInput = $true
+
+$out = [Console]::Out
+
+function Send([string] $line) {
+    $out.WriteLine($line)
+    $out.Flush()
+}
+
+# The inspector draws with escape sequences. Windows Terminal takes them, and so
+# does a console when the registry's VirtualTerminalLevel is 1; otherwise this
+# console is asked to (ENABLE_VIRTUAL_TERMINAL_PROCESSING on its screen), which
+# the inspector, writing to the same screen, then has too.
+$level = (Get-ItemProperty -Path HKCU:\Console -Name VirtualTerminalLevel -ErrorAction SilentlyContinue).VirtualTerminalLevel
+
+if(-not $env:WT_SESSION -and $level -ne 1) {
+    try {
+        Add-Type -Namespace BaselineDebugger -Name Screen -MemberDefinition @'
+[DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr CreateFile(string name, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
+[DllImport("kernel32.dll", SetLastError = true)] public static extern bool GetConsoleMode(IntPtr handle, out uint mode);
+[DllImport("kernel32.dll", SetLastError = true)] public static extern bool SetConsoleMode(IntPtr handle, uint mode);
+'@
+        $screen = [BaselineDebugger.Screen]::CreateFile('CONOUT$', [uint32]3221225472, [uint32]3, [IntPtr]::Zero, [uint32]3, [uint32]0, [IntPtr]::Zero)
+        $mode = [uint32]0
+
+        if([BaselineDebugger.Screen]::GetConsoleMode($screen, [ref]$mode)) {
+            $null = [BaselineDebugger.Screen]::SetConsoleMode($screen, $mode -bor 4)
+        }
+    } catch {
+        # Left as it is: the inspector's colors and layout will show as text.
+    }
+}
+
+# Key names, as the inspector takes them.
+$NAMES = @{
+    'UpArrow' = 'Up'; 'DownArrow' = 'Down'; 'LeftArrow' = 'Left'; 'RightArrow' = 'Right'
+    'PageUp' = 'PageUp'; 'PageDown' = 'PageDown'; 'Home' = 'Home'; 'End' = 'End'
+    'Enter' = 'Enter'; 'Tab' = 'Tab'; 'Escape' = 'Escape'; 'Backspace' = 'Backspace'; 'Delete' = 'Delete'
+}
+
+function NameOf($key) {
+    $control = ($key.Modifiers -band [ConsoleModifiers]::Control) -ne 0
+    $alt = ($key.Modifiers -band [ConsoleModifiers]::Alt) -ne 0
+    $shift = ($key.Modifiers -band [ConsoleModifiers]::Shift) -ne 0
+    $code = $key.Key.ToString()
+    $name = $NAMES[$code]
+
+    if(-not $name -and $code -match '^F([1-9]|1[0-9]|2[0-4])$') {
+        $name = $code
+    }
+
+    if($name) {
+        return ($(if($control) { 'Ctrl+' } else { '' }) + $(if($alt) { 'Alt+' } else { '' }) + $(if($shift) { 'Shift+' } else { '' }) + $name)
+    }
+
+    if($control -and $code -match '^[A-Z]$') {
+        return 'Ctrl+' + $code
+    }
+
+    if([int]$key.KeyChar -ge 32) {
+        return 'code:' + ([int]$key.KeyChar).ToString('X4')
+    }
+
+    return 'key:' + $code
+}
+
+$width = 0
+$height = 0
+$last = [DateTime]::Now
+
+while($true) {
+    if([Console]::WindowWidth -ne $width -or [Console]::WindowHeight -ne $height) {
+        $width = [Console]::WindowWidth
+        $height = [Console]::WindowHeight
+        Send ('size ' + $width + 'x' + $height)
+    }
+
+    if([Console]::KeyAvailable) {
+        Send (NameOf ([Console]::ReadKey($true)))
+    } else {
+        Start-Sleep -Milliseconds 25
+
+        if(([DateTime]::Now - $last).TotalMilliseconds -ge 100) {
+            $last = [DateTime]::Now
+            Send 'tick'
+        }
+    }
+}

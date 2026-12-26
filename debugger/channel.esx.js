@@ -9,7 +9,7 @@
 //
 // Each side also keeps a heartbeat, `program.alive` or `inspector.alive`, the
 // time it last showed it was there, so the other can tell a closed window from
-// a slow one.
+// a slow one, and writes `program.gone` or `inspector.gone` when it leaves.
 //
 //   const channel = createChannel(folder, 'program');
 //   channel.send({ type: 'hello' });
@@ -57,7 +57,7 @@ function readText(path /*:string*/) /*:string*/ {
  *
  * @param {string} folder - the session's folder, which both sides share
  * @param {string} side - 'program' or 'inspector'
- * @returns {object} { folder, side, send(message), receive(), wait(timeout, idle), beat(), alive(stale) }
+ * @returns {object} { folder, side, send(message), receive(), wait(timeout, idle), beat(), leave(), alive(stale), remove() }
  */
 export function createChannel(folder /*:string*/, side /*:string*/) /*:object*/ {
     if(!Object.prototype.hasOwnProperty.call(PREFIXES, side))
@@ -135,12 +135,28 @@ export function createChannel(folder /*:string*/, side /*:string*/) /*:object*/ 
         }
 
         /*
+         * leave
+         * Notes that this side is gone for good.
+         */
+        , leave() /*:void*/ {
+            try {
+                writeText(files.BuildPath(folder, side + '.gone'), String(Date.now()));
+            } catch(error) {
+                /* INTENTIONALLY LEFT BLANK: the folder is gone already */
+            }
+        }
+
+        /*
          * alive
          * Whether the other side has shown it is there within the last `stale` ms.
-         * A heartbeat not written yet, or caught being written, counts as there.
+         * A heartbeat not written yet, or caught being written, counts as there;
+         * a side that left, or a folder that is gone, does not.
          */
         , alive(stale /*:number*/) /*:boolean*/ {
             const path = files.BuildPath(folder, other + '.alive');
+
+            if(!files.FolderExists(folder) || files.FileExists(files.BuildPath(folder, other + '.gone')))
+                return false;
 
             try {
                 const time = Number(readText(path));
@@ -148,6 +164,18 @@ export function createChannel(folder /*:string*/, side /*:string*/) /*:object*/ 
                 return !(time > 0) || Date.now() - time < stale;
             } catch(error) {
                 return true;
+            }
+        }
+
+        /*
+         * remove
+         * Deletes the session's folder, for the side that finishes last.
+         */
+        , remove() /*:void*/ {
+            try {
+                files.DeleteFolder(folder, true);
+            } catch(error) {
+                /* INTENTIONALLY LEFT BLANK: gone already, or a file still open */
             }
         }
     };

@@ -1,0 +1,117 @@
+/**
+ * @file inspector.js runs the inspector window of `xscript //debugger FILE`:
+ *
+ *     powershell -NoProfile -File keys.ps1 | cscript //nologo inspector.js SESSION
+ *
+ * xscript starts it so, in a window of its own; it is not meant to be run by
+ * hand. It loads baseline.js, makes a compiled copy of the inspector and the
+ * modules it imports (once for each version of them), and runs that copy at
+ * JScript's own speed: interpreted, each key would take a sixth of a second
+ * to draw.
+ */
+
+var inspectorFiles   = new ActiveXObject("Scripting.FileSystemObject")
+    , inspectorShell = new ActiveXObject("WScript.Shell")
+    , inspectorHere  = inspectorFiles.GetParentFolderName(WScript.ScriptFullName)
+    , inspectorRoot  = inspectorFiles.GetParentFolderName(inspectorHere);
+
+// At the top level, so that baseline becomes a global (JScript's eval runs in
+// its caller's scope).
+eval(inspectorFiles.OpenTextFile(inspectorRoot + "\\baseline.js").ReadAll());
+
+// The modules the window runs, from the folder above this one.
+var INSPECTOR_MODULES = ["debugger\\window.esx.js", "debugger\\inspector.esx.js", "debugger\\channel.esx.js", "console\\ansi.esx.js", "highlight\\highlight.esx.js"];
+
+/*
+ * fingerprint
+ * A short name for what the copy is made from: baseline.js and each module, by
+ * size and time (FNV-1a over that text).
+ */
+function fingerprint() /*:string*/ {
+    var text = [], hash = 0x811C9DC5, index, file;
+
+    for(index = -1; index < INSPECTOR_MODULES.length; ++index) {
+        file = inspectorFiles.GetFile(inspectorRoot + "\\" + (index < 0 ? "baseline.js" : INSPECTOR_MODULES[index]));
+        text.push(file.Size + "@" + new Date(file.DateLastModified).getTime());
+    }
+
+    text = text.join("|");
+
+    for(index = 0; index < text.length; ++index) {
+        hash ^= text.charCodeAt(index);
+        hash = (hash * 0x01000193) >>> 0;
+    }
+
+    return ("0000000" + hash.toString(16)).slice(-8);
+}
+
+/*
+ * makeFolders
+ * A folder and the ones above it.
+ */
+function makeFolders(path /*:string*/) /*:void*/ {
+    if(!inspectorFiles.FolderExists(path)) {
+        makeFolders(inspectorFiles.GetParentFolderName(path));
+        inspectorFiles.CreateFolder(path);
+    }
+}
+
+/*
+ * writeUtf8
+ * A whole file of text, as UTF-8.
+ */
+function writeUtf8(path /*:string*/, text /*:string*/) /*:void*/ {
+    var stream = new ActiveXObject("ADODB.Stream");
+
+    stream.Type    = 2;
+    stream.Charset = "utf-8";
+    stream.Open();
+    stream.WriteText(text);
+    stream.SaveToFile(path, 2);
+    stream.Close();
+}
+
+/*
+ * compiledCopy
+ * The compiled window.esx.js, made first if need be: each module compiled into
+ * a folder of its own name under %LOCALAPPDATA%\baseline\debugger, its folders
+ * keeping their places so that the modules' relative imports find each other.
+ * The copy is made beside its place and moved in when whole.
+ */
+function compiledCopy() /*:string*/ {
+    var base  = inspectorShell.ExpandEnvironmentStrings("%LOCALAPPDATA%") + "\\baseline\\debugger"
+        , place = base + "\\" + fingerprint()
+        , draft = place + "-" + new Date().getTime() + ".tmp"
+        , index, source, target;
+
+    if(inspectorFiles.FileExists(place + "\\debugger\\window.esx.js"))
+        return place + "\\debugger\\window.esx.js";
+
+    WScript.StdOut.Write("Preparing the inspector (once for each version of it)...");
+
+    for(index = 0; index < INSPECTOR_MODULES.length; ++index) {
+        source = inspectorRoot + "\\" + INSPECTOR_MODULES[index];
+        target = draft + "\\" + INSPECTOR_MODULES[index];
+        makeFolders(inspectorFiles.GetParentFolderName(target));
+        writeUtf8(target, String(baseline(baseline.loader(source), { use: ["module"], path: source, output: target })));
+    }
+
+    try {
+        inspectorFiles.MoveFolder(draft, place);
+    } catch(error) {
+        // Another window made the same copy meanwhile.
+        inspectorFiles.DeleteFolder(draft, true);
+    }
+
+    return place + "\\debugger\\window.esx.js";
+}
+
+try {
+    baseline.get(baseline.importModule(compiledCopy()), "runWindow")(WScript.Arguments.Item(0));
+} catch(failure) {
+    // The window closes when this ends, so the error waits for a key.
+    WScript.StdOut.Write("\u001b[0m\u001b[?25h\u001b[?1049l\r\nThe inspector failed: " + (failure && failure.message !== undefined ? failure.message : failure) + "\r\nPress a key to close this window.");
+
+    while(!WScript.StdIn.AtEndOfStream && /^(tick|size .*)$/.test(WScript.StdIn.ReadLine()))
+        /* INTENTIONALLY LEFT BLANK */;
+}

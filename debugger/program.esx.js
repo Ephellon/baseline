@@ -483,18 +483,28 @@ export function debugFile(path /*:string*/, folder /*:string*/, options /*:?obje
 
     let value;
 
+    // The side that finishes last clears the session's folder; a window
+    // closed without leaving is swept later (xscript's debugTarget).
+    const finish = (outcome) => {
+        side.ended(outcome);
+        baseline.debug.detach();
+
+        if(channel.alive(Infinity))
+            channel.leave();
+        else
+            channel.remove();
+    };
+
     try {
         value = baseline.eval(source, { use: ['module'], path });
         baseline.drain();
     } catch(error) {
-        side.ended({ threw: true, error });
-        baseline.debug.detach();
+        finish({ threw: true, error });
 
         throw error;
     }
 
-    side.ended({ threw: false, value });
-    baseline.debug.detach();
+    finish({ threw: false, value });
 
     return value;
 }

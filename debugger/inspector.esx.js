@@ -158,6 +158,7 @@ export class Inspector {
         this.help    = false;
         this.done    = false;
         this.outcome = null;
+        this.quiet   = false;
     }
 
     // ---- The program's messages ----
@@ -896,7 +897,7 @@ export class Inspector {
             , ended: 'The program is over (Ctrl+Q closes)'
         }[this.state] || this.state;
 
-        return this.paint(' ' + (this.state === 'paused' ? '⏸ ' : this.state === 'running' ? '▶ ' : '■ ') + state + (this.exceptions ? ' · stops at exceptions' : ''), STYLE.status) + this.paint('   F8 go/pause  F10 over  F11 into  Shift+F11 out  F9 breakpoint  F1 help', STYLE.hint);
+        return this.paint(' ' + (this.state === 'paused' ? '⏸ ' : this.state === 'running' ? '▶ ' : '■ ') + state + (this.quiet ? ' · busy, or waiting for its own input' : '') + (this.exceptions ? ' · stops at exceptions' : ''), STYLE.status) + this.paint('   F8 go/pause  F10 over  F11 into  Shift+F11 out  F9 breakpoint  F1 help', STYLE.hint);
     }
 
     /*
