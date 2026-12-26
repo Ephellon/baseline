@@ -71,21 +71,77 @@ function writeUtf8(path /*:string*/, text /*:string*/) /*:void*/ {
     stream.Close();
 }
 
+// How long a copy no window has used is kept, and a half-made one (a window
+// that failed while making it), in ms.
+var INSPECTOR_UNUSED = 7 * 24 * 60 * 60 * 1000
+    , INSPECTOR_DRAFT = 60 * 60 * 1000;
+
+/*
+ * sweepCopies
+ * Deletes the copies beside this one that no window has used for a week, and
+ * the drafts an hour old. Each copy notes its last use in a file `used`; one
+ * without goes by its folder's date. Copies of other versions in use (another
+ * checkout of baseline) stay.
+ */
+function sweepCopies(base /*:string*/, place /*:string*/) /*:void*/ {
+    var now = new Date().getTime()
+        , folders = new Enumerator(inspectorFiles.GetFolder(base).SubFolders)
+        , folder, used;
+
+    for(; !folders.atEnd(); folders.moveNext()) {
+        folder = folders.item();
+
+        if(folder.Path.toLowerCase() === place.toLowerCase())
+            continue;
+
+        try {
+            if(/\.tmp$/i.test(folder.Name))
+                used = new Date(folder.DateLastModified).getTime() + INSPECTOR_DRAFT;
+            else if(inspectorFiles.FileExists(folder.Path + "\\used"))
+                used = new Date(inspectorFiles.GetFile(folder.Path + "\\used").DateLastModified).getTime() + INSPECTOR_UNUSED;
+            else
+                used = new Date(folder.DateLastModified).getTime() + INSPECTOR_UNUSED;
+
+            if(used < now)
+                inspectorFiles.DeleteFolder(folder.Path, true);
+        } catch(error) {
+            // A file still open, or another window sweeping too: left for later.
+        }
+    }
+}
+
 /*
  * compiledCopy
  * The compiled window.esx.js, made first if need be: each module compiled into
  * a folder of its own name under %LOCALAPPDATA%\baseline\debugger, its folders
  * keeping their places so that the modules' relative imports find each other.
- * The copy is made beside its place and moved in when whole.
+ * The copy is made beside its place and moved in when whole; its use is noted,
+ * and stale copies beside it are swept.
  */
 function compiledCopy() /*:string*/ {
     var base  = inspectorShell.ExpandEnvironmentStrings("%LOCALAPPDATA%") + "\\baseline\\debugger"
         , place = base + "\\" + fingerprint()
-        , draft = place + "-" + new Date().getTime() + ".tmp"
-        , index, source, target;
+        , draft = place + "-" + new Date().getTime() + ".tmp";
 
-    if(inspectorFiles.FileExists(place + "\\debugger\\window.esx.js"))
-        return place + "\\debugger\\window.esx.js";
+    if(!inspectorFiles.FileExists(place + "\\debugger\\window.esx.js"))
+        makeCopy(place, draft);
+
+    try {
+        inspectorFiles.CreateTextFile(place + "\\used", true).Close();
+        sweepCopies(base, place);
+    } catch(error) {
+        // The cache can't be written to: the copy still runs.
+    }
+
+    return place + "\\debugger\\window.esx.js";
+}
+
+/*
+ * makeCopy
+ * Compiles the modules into a draft folder, then moves it into place.
+ */
+function makeCopy(place /*:string*/, draft /*:string*/) /*:void*/ {
+    var index, source, target;
 
     WScript.StdOut.Write("Preparing the inspector (once for each version of it)...");
 
@@ -102,8 +158,6 @@ function compiledCopy() /*:string*/ {
         // Another window made the same copy meanwhile.
         inspectorFiles.DeleteFolder(draft, true);
     }
-
-    return place + "\\debugger\\window.esx.js";
 }
 
 try {

@@ -278,17 +278,59 @@ const EXPECTED = {
     ]
 };
 
+// The copies of the inspector a window's start finds beside its own, as
+// [name, days since used (the `used` file's date, or the folder's when it has
+// none), has a `used` file]; WINDOW_EXPECTED says which the start sweeps.
+const STALE_COPIES = [['00000000', 8, true], ['11111111', 1, true], ['22222222', 8, false], ['33333333-1.tmp', 2 / 24, false], ['44444444-2.tmp', 0, false]];
+
+/*
+ * cacheFolder
+ * A scratch %LOCALAPPDATA% for the inspector: the real cache's copies (so the
+ * window need not compile one), and the copies of STALE_COPIES, with their dates.
+ */
+function cacheFolder() {
+    const local = fs.mkdtempSync(path.join(os.tmpdir(), 'baseline-cache-'));
+    const base = path.join(local, 'baseline', 'debugger');
+    const real = path.join(process.env.LOCALAPPDATA, 'baseline', 'debugger');
+
+    fs.mkdirSync(base, { recursive: true });
+
+    if(fs.existsSync(real))
+        for(const name of fs.readdirSync(real))
+            if(!name.endsWith('.tmp'))
+                fs.cpSync(path.join(real, name), path.join(base, name), { recursive: true });
+
+    for(const [name, days, used] of STALE_COPIES) {
+        const copy = path.join(base, name);
+        const when = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+
+        fs.mkdirSync(path.join(copy, 'debugger'), { recursive: true });
+        fs.writeFileSync(path.join(copy, 'debugger', 'window.esx.js'), '');
+
+        if(used) {
+            fs.writeFileSync(path.join(copy, 'used'), '');
+            fs.utimesSync(path.join(copy, 'used'), when, when);
+        }
+
+        fs.utimesSync(copy, when, when);
+    }
+
+    return local;
+}
+
 /*
  * windowSession
  * Both sides for real, without a window: the program side under cscript, and the
  * inspector window's own script (debugger/inspector.js, compiled copy and all),
  * with this script writing what keys.ps1 would (a size, ticks, keys) and reading
  * the screens it draws. Each step waits for a text on the screen, then types.
+ * The inspector's cache is a scratch one, to see what its start sweeps.
  */
 async function windowSession() {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'baseline-debugger-'));
+    const local = cacheFolder();
     const program = childProcess.spawn('cscript', ['//nologo', RUN, HOST, folder, path.join(FIXTURES, 'shop.js')], { windowsHide: true });
-    const inspector = childProcess.spawn('cscript', ['//nologo', '//U', path.join(ROOT, 'debugger', 'inspector.js'), folder], { windowsHide: true });
+    const inspector = childProcess.spawn('cscript', ['//nologo', '//U', path.join(ROOT, 'debugger', 'inspector.js'), folder], { windowsHide: true, env: { ...process.env, LOCALAPPDATA: local } });
     const exits = [program, inspector].map((child) => new Promise((resolve) => child.on('exit', (code) => resolve(code))));
     const log = [];
     let screen = '', programOutput = '';
@@ -346,7 +388,15 @@ async function windowSession() {
     const [programCode, inspectorCode] = await Promise.all(exits);
 
     log.push(`program exit ${programCode}${programOutput.trim() ? ': ' + programOutput.trim() : ''}`, `inspector exit ${inspectorCode}`, 'folder ' + (fs.existsSync(folder) ? 'left' : 'cleared'));
+
+    const base = path.join(local, 'baseline', 'debugger');
+    const left = fs.readdirSync(base);
+    const fakes = new Set(STALE_COPIES.map(([name]) => name));
+    const current = left.filter((name) => !fakes.has(name) && fs.existsSync(path.join(base, name, 'used')) && fs.existsSync(path.join(base, name, 'debugger', 'window.esx.js')));
+
+    log.push('cache: swept ' + STALE_COPIES.map(([name]) => name).filter((name) => !left.includes(name)).join(' ') + '; kept ' + STALE_COPIES.map(([name]) => name).filter((name) => left.includes(name)).join(' ') + '; ' + (current.length > 0 ? 'its own copy marked used' : 'no copy marked used'));
     fs.rmSync(folder, { recursive: true, force: true });
+    fs.rmSync(local, { recursive: true, force: true });
 
     return log;
 }
@@ -358,7 +408,8 @@ const WINDOW_EXPECTED = [
     'saw The program ended: 16',
     'program exit 0',
     'inspector exit 0',
-    'folder cleared'
+    'folder cleared',
+    'cache: swept 00000000 22222222 33333333-1.tmp; kept 11111111 44444444-2.tmp; its own copy marked used'
 ];
 
 const OPTIONS  = process.argv.slice(2);
