@@ -14715,6 +14715,10 @@
             try {
                 suspension = step.call(this.interpreter, this, frame);
             } catch(error) {
+                // A debugger may stop at the throw, before it unwinds (section 8m).
+                if(debugging != null && this.interpreter.debugged === true)
+                    debugThrow(this, error);
+
                 this.pending = new Completion('throw', error, null);
 
                 continue loop;
@@ -14792,12 +14796,24 @@
      * @param {object} flags
      * @param {?object} module
      */
-    function Interpreter(program /*:object*/, source /*:string*/, flags /*:object*/, module /*:?object*/) {
+    function Interpreter(program /*:object*/, source /*:string*/, flags /*:object*/, module /*:?object*/, path /*:?string*/) {
         this.program = program;
         this.source  = source;
         this.flags   = flags;
         this.module  = module;
+        this.path    = path != null ? NativeString(path) : module != null && module.path != null ? module.path : '';
         this.steps   = INTERPRETER_STEPS;
+
+        // Made while a debugger is attached (section 8m): stops before statements.
+        if(debugging != null) {
+            this.steps      = debugSteps();
+            this.invoke     = debugInvoke;
+            this.runProgram = debugRunProgram;
+            this.debugged   = true;
+
+            if(this.path !== '')
+                debugging.scripts.push({ path: this.path, source: source });
+        }
     }
 
     // The step functions, by node type. Statement steps finish with
@@ -19262,7 +19278,9 @@
         program = parse(source, { module: false, use: use, ban: {} });
         analyze(program, source);
         checkSupported(program.body, source, false, false);
-        interpreter = new Interpreter(program, source, this.flags, this.module);
+
+        // Eval code has lines of its own, which no file's breakpoints name.
+        interpreter = new Interpreter(program, source, this.flags, this.module, '');
         lexEnv.strict = strict || program.strict;
 
         if(lexEnv.strict) {
@@ -19787,6 +19805,528 @@
         return null;
     };
 
+    // ---- 8m. The debug core ----
+    // baseline.debug stops interpreted code before a statement, for a debugger
+    // to look at it. While a controller is attached, every Interpreter made runs
+    // on DEBUG_STEPS, which checks before each statement whether to stop there;
+    // the checks (a breakpoint, a step, a pause request, `debugger;`) are made
+    // here, and the controller is called only to stop. An Interpreter made while
+    // none is attached runs on INTERPRETER_STEPS and pays nothing. The call
+    // stack is kept by the debugging interpreters' own invoke and runProgram.
+
+    // The statements a stop can come before; a block, a label, a function
+    // declaration and an import stop at what they hold, or not at all.
+    var STOPPING = wordSet('ExpressionStatement VariableDeclaration ReturnStatement IfStatement ForStatement ForInStatement ForOfStatement WhileStatement DoWhileStatement ThrowStatement TryStatement SwitchStatement BreakStatement ContinueStatement DebuggerStatement ClassDeclaration WithStatement')
+        , DEBUG_POLL  = 1000
+        , DEBUG_STEPS = null
+        , DEBUG_FRAMES = '\x01bl\x01frames'
+        , debugging   = null;
+
+    /**
+     * DebugState
+     * An attached controller and what it asked for: the breakpoints (by lower-cased
+     * path and line, each with its condition or ''), how to step (`mode`, from the
+     * call depth `depth`), a stop wanted at the next statement (`request`), whether
+     * to stop at every throw, the call records, and the scripts seen.
+     *
+     * @param {object} controller - { paused(event): action, poll?() }
+     */
+    function DebugState(controller /*:object*/) {
+        this.controller  = controller;
+        this.breakpoints = {};
+        this.mode        = null;
+        this.depth       = 0;
+        this.request     = null;
+        this.exceptions  = false;
+        this.stack       = [];
+        this.scripts     = [];
+        this.count       = 0;
+        this.busy        = false;
+        this.thrown      = EMPTY;
+    }
+
+    /**
+     * debugSteps / stoppingStep
+     * The step table of a debugging interpreter, made once: INTERPRETER_STEPS,
+     * with each STOPPING statement's step checking first (debugStatement). A
+     * statement's frame is new each time it runs, so `stopped` marks one run.
+     *
+     * @returns {object}
+     */
+    function debugSteps() /*:object*/ {
+        if(DEBUG_STEPS == null) {
+            DEBUG_STEPS = {};
+
+            types: for(var type in INTERPRETER_STEPS) {
+                if(!own(INTERPRETER_STEPS, type))
+                    continue types;
+
+                DEBUG_STEPS[type] = own(STOPPING, type) ? stoppingStep(INTERPRETER_STEPS[type]) : INTERPRETER_STEPS[type];
+            } // :types
+        }
+
+        return DEBUG_STEPS;
+    }
+
+    function stoppingStep(step /*:function*/) /*:function*/ {
+        return function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+            if(frame.stopped !== true) {
+                frame.stopped = true;
+                debugStatement(this, machine, frame);
+            }
+
+            return step.call(this, machine, frame);
+        };
+    }
+
+    /**
+     * debugInvoke / debugRunProgram
+     * A debugging interpreter's invoke and runProgram: each call, and each
+     * program or module body, has a record on the call stack while it runs. A
+     * record learns where it is (`frame`) from its statements as they run.
+     */
+    function debugInvoke(code /*:FunctionCode*/, fn /*:function*/, self /*:any*/, args /*:Array*/, newTarget /*:any*/) /*:any*/ {
+        return debugRecord(this, debugName(fn, code), Interpreter.prototype.invoke, arguments);
+    }
+
+    /**
+     * A function's name for the call stack: its `name` (the one the spec gives
+     * it, inferred ones included), else its declaration's, else (anonymous).
+     *
+     * @param {?function} fn
+     * @param {?FunctionCode} code
+     * @returns {string}
+     */
+    function debugName(fn /*:?function*/, code /*:?FunctionCode*/) /*:string*/ {
+        var name = fn != null ? fn.name : void null;
+
+        if(typeof name === 'string' && name !== '')
+            return name;
+
+        return code != null && code.node != null && code.node.id != null ? code.node.id.name : '(anonymous)';
+    }
+
+    function debugRunProgram() /*:object*/ {
+        return debugRecord(this, this.program.sourceType === 'module' ? '(module)' : '(script)', Interpreter.prototype.runProgram, []);
+    }
+
+    function debugRecord(interpreter /*:Interpreter*/, name /*:string*/, run /*:function*/, args /*:any*/) /*:any*/ {
+        var state = debugging;
+
+        if(state == null)
+            return run.apply(interpreter, args);
+
+        state.stack.push({ name: name, interpreter: interpreter, frame: null });
+
+        try {
+            return run.apply(interpreter, args);
+        } finally {
+            state.stack.pop();
+        }
+    }
+
+    /**
+     * debugStatement
+     * Before one statement of a debugging interpreter: whether to stop there, for
+     * a pause asked for, a breakpoint on its line, `debugger;`, or the end of a
+     * step; and, every DEBUG_POLL statements, the controller's poll(), which may
+     * ask for a pause. Nothing stops while the controller runs (`busy`).
+     *
+     * @param {Interpreter} interpreter
+     * @param {Machine} machine
+     * @param {object} frame
+     */
+    function debugStatement(interpreter /*:Interpreter*/, machine /*:Machine*/, frame /*:object*/) /*:void*/ {
+        var state = debugging
+            , node  = frame.node
+            , record, reason, depth;
+
+        if(state == null || state.busy)
+            return;
+
+        // A for loop's own declaration (`for(let i = 0; ...)`) runs as a
+        // statement, but stops with its loop.
+        if(node.type === 'VariableDeclaration' && machine.stack.length > 1 && machine.stack[machine.stack.length - 2].node.init === node)
+            return;
+
+        record = state.stack.length ? state.stack[state.stack.length - 1] : null;
+        state.thrown = EMPTY;
+
+        if(record !== null && record.interpreter === interpreter)
+            record.frame = frame;
+
+        if(++state.count >= DEBUG_POLL && typeof state.controller.poll === 'function') {
+            state.count = 0;
+            debugCall(state, function() { state.controller.poll(); });
+        }
+
+        depth  = state.stack.length;
+        reason = state.request;
+
+        if(reason == null && debugBreakpoint(state, interpreter, frame))
+            reason = 'breakpoint';
+
+        if(reason == null && node.type === 'DebuggerStatement')
+            reason = 'debugger';
+
+        if(reason == null && (state.mode === 'into' || (state.mode === 'over' && depth <= state.depth) || (state.mode === 'out' && depth < state.depth)))
+            reason = 'step';
+
+        if(reason != null)
+            debugPause(state, reason, interpreter, frame, void null);
+    }
+
+    /**
+     * debugThrow
+     * A throw in a debugging interpreter, before it unwinds: a stop there when
+     * the controller asked to stop at exceptions. A value rethrown on its way out
+     * of a call is the same throw, and stops once.
+     *
+     * @param {Machine} machine
+     * @param {*} error
+     */
+    function debugThrow(machine /*:Machine*/, error /*:any*/) /*:void*/ {
+        var state = debugging
+            , frame;
+
+        if(state == null || state.busy || !state.exceptions || state.thrown === error)
+            return;
+
+        state.thrown = error;
+        frame = statementOf(machine);
+
+        if(frame != null) {
+            if(state.stack.length && state.stack[state.stack.length - 1].interpreter === machine.interpreter)
+                state.stack[state.stack.length - 1].frame = frame;
+
+            debugPause(state, 'exception', machine.interpreter, frame, error);
+        }
+    }
+
+    /**
+     * The innermost statement a machine is running, or null.
+     *
+     * @param {Machine} machine
+     * @returns {?object}
+     */
+    function statementOf(machine /*:Machine*/) /*:?object*/ {
+        for(var index = machine.stack.length - 1; index >= 0; --index)
+            if(own(STOPPING, machine.stack[index].node.type))
+                return machine.stack[index];
+
+        return null;
+    }
+
+    /**
+     * debugBreakpoint / statementLines
+     * Whether a breakpoint stops this statement: one is set on its line, in its
+     * file, the statement is the first on that line (so a line stops once, not
+     * at each statement on it), and its condition, if any, holds in the
+     * statement's scope. A condition that throws does not stop. The first
+     * statements of a program's lines are found once, by walking its tree.
+     *
+     * @returns {boolean}
+     */
+    function debugBreakpoint(state /*:DebugState*/, interpreter /*:Interpreter*/, frame /*:object*/) /*:boolean*/ {
+        var key   = '$' + interpreter.path.toLowerCase() + '|' + frame.node.line
+            , point = state.breakpoints[key]
+            , holds;
+
+        if(point === void null || !own(state.breakpoints, key))
+            return false;
+
+        if(interpreter.lineStarts == null)
+            interpreter.lineStarts = statementLines(interpreter.program);
+
+        if(interpreter.lineStarts['$' + frame.node.line] !== frame.node)
+            return false;
+
+        if(point === '')
+            return true;
+
+        state.busy = true;
+
+        try {
+            holds = !!interpreter.directEval(frame.env, [point]);
+        } catch(error) {
+            holds = false;
+        } finally {
+            state.busy = false;
+        }
+
+        return holds;
+    }
+
+    function statementLines(program /*:object*/) /*:object*/ {
+        var lines = {}
+            , pending = [program]
+            , node, key, value;
+
+        walking: while(pending.length) {
+            node = pending.pop();
+
+            if(own(STOPPING, node.type) && node.line != null) {
+                key = '$' + node.line;
+
+                if(!own(lines, key) || lines[key].start > node.start)
+                    lines[key] = node;
+            }
+
+            children: for(var field in node) {
+                value = own(node, field) ? node[field] : null;
+
+                if(value == null || typeof value !== 'object')
+                    continue children;
+
+                if(isArray(value)) {
+                    for(var index = 0; index < value.length; ++index)
+                        if(value[index] != null && typeof value[index].type === 'string')
+                            pending.push(value[index]);
+                } else if(typeof value.type === 'string' && value !== node) {
+                    pending.push(value);
+                }
+            } // :children
+        } // :walking
+
+        return lines;
+    }
+
+    /**
+     * debugCall / debugPause
+     * Runs the controller with stops off; stops for a reason: the controller's
+     * paused(event) decides what happens next ('into', 'over' or 'out' steps,
+     * anything else runs on), and from then on the event can no longer be read.
+     * A controller that throws must not throw inside the program: the debugger
+     * is detached, its error kept as baseline.debug.failure, and the program
+     * runs on.
+     */
+    function debugCall(state /*:DebugState*/, call /*:function*/) /*:any*/ {
+        state.busy = true;
+
+        try {
+            return call();
+        } catch(error) {
+            DEBUG_CONTROLS.failure = error;
+
+            if(debugging === state)
+                debugging = null;
+
+            return void null;
+        } finally {
+            state.busy = false;
+        }
+    }
+
+    function debugPause(state /*:DebugState*/, reason /*:string*/, interpreter /*:Interpreter*/, frame /*:object*/, exception /*:any*/) /*:void*/ {
+        var event = new PauseEvent(state, reason, interpreter, frame, exception)
+            , action;
+
+        state.request = null;
+        action = debugCall(state, function() { return state.controller.paused(event); });
+        event[DEBUG_FRAMES] = null;
+        state.mode  = action === 'into' || action === 'over' || action === 'out' ? action : null;
+        state.depth = state.stack.length;
+    }
+
+    /**
+     * PauseEvent
+     * Where the program stopped and why, for the controller's paused(): `reason`
+     * (entry, pause, breakpoint, debugger, step, exception), `exception` (the
+     * value thrown, for an exception), and `frames`, innermost first, each
+     * { name, path, line, column }. scopes(), evaluate() and source() take a
+     * frame's index; they work only while the program is stopped.
+     *
+     * @param {DebugState} state
+     * @param {string} reason
+     * @param {Interpreter} interpreter
+     * @param {object} frame
+     * @param {*} exception
+     */
+    function PauseEvent(state /*:DebugState*/, reason /*:string*/, interpreter /*:Interpreter*/, frame /*:object*/, exception /*:any*/) {
+        var internal = []
+            , top      = state.stack.length ? state.stack[state.stack.length - 1] : null
+            , inside   = top !== null && top.interpreter === interpreter
+            , record, index;
+
+        // The innermost frame is where the program stopped; the records above it
+        // are the calls it is inside, each at the statement that made the call.
+        // Code the innermost record did not start itself is eval code, or an
+        // async function going on after an await.
+        internal.push({ name: inside ? top.name : interpreter.path === '' ? '(eval)' : '(async)', interpreter: interpreter, frame: frame });
+
+        for(index = state.stack.length - (inside ? 2 : 1); index >= 0; --index) {
+            record = state.stack[index];
+
+            if(record.frame != null)
+                internal.push({ name: record.name, interpreter: record.interpreter, frame: record.frame });
+        }
+
+        this.reason    = reason;
+        this.exception = exception;
+        this.frames    = [];
+
+        for(index = 0; index < internal.length; ++index)
+            this.frames.push({ name: internal[index].name, path: internal[index].interpreter.path, line: internal[index].frame.node.line, column: internal[index].frame.node.column });
+
+        this[DEBUG_FRAMES] = internal;
+        hide(this, DEBUG_FRAMES);
+    }
+
+    /**
+     * PauseEvent.prototype.frameAt
+     * One of the event's frames, while the program is stopped.
+     *
+     * @param {number} index
+     * @returns {object}
+     */
+    PauseEvent.prototype.frameAt = function(index /*:number*/) /*:object*/ {
+        var internal = this[DEBUG_FRAMES];
+
+        if(internal == null)
+            throw new Error("The program is no longer stopped here");
+
+        if(!(index >= 0 && index < internal.length))
+            throw new RangeError("No frame " + index);
+
+        return internal[index];
+    };
+
+    /**
+     * PauseEvent.prototype.scopes
+     * A frame's scopes, innermost first, as Chrome groups them: `kind` (block,
+     * catch, with, local, closure, module, script, global), `name` (the function,
+     * for local and closure), and `variables`, each { name, value, uninitialized }
+     * (a let or const not yet reached); a with scope and the global scope give
+     * their `object` instead.
+     *
+     * @param {number} index
+     * @returns {Array}
+     */
+    PauseEvent.prototype.scopes = function(index /*:number*/) /*:Array*/ {
+        var out    = []
+            , inside = false
+            , callee = null
+            , env, kind, code, variables, keys;
+
+        scopes: for(env = this.frameAt(index).frame.env; env != null; env = env.parent) {
+            code = env.code != null ? env.code : null;
+            kind = env === realm ? 'script' : env.object != null ? 'with' : env.isCatch ? 'catch' : code != null ? (inside ? 'closure' : 'local') : env.isVarScope ? (env.globalVars ? 'script' : 'module') : 'block';
+            inside = inside || code != null;
+
+            // A named function expression's own name sits in a scope of its own
+            // just outside its call's (§15.2.5), which Chrome does not show.
+            if(kind === 'block' && callee !== null) {
+                keys = ownKeys(env.values);
+
+                if(keys.length === 1 && env.values[keys[0]] === callee) {
+                    callee = null;
+
+                    continue scopes;
+                }
+            }
+
+            callee = code != null ? env.callee : null;
+
+            if(kind === 'with') {
+                out.push({ kind: kind, name: '', object: env.object });
+
+                continue scopes;
+            }
+
+            variables = [];
+
+            if(kind === 'local' && env.hasThis)
+                variables.push({ name: 'this', value: env.thisValue, uninitialized: env.thisValue === runtime.UNINIT });
+
+            names: for(var key in env.values) {
+                if(!own(env.values, key) || key.charAt(0) !== '$')
+                    continue names;
+
+                variables.push({ name: key.slice(1), value: env.values[key], uninitialized: env.values[key] === runtime.UNINIT });
+            } // :names
+
+            if(variables.length || kind === 'local')
+                out.push({ kind: kind, name: code != null ? debugName(env.callee, code) : '', variables: variables });
+        } // :scopes
+
+        out.push({ kind: 'global', name: '', object: global });
+
+        return out;
+    };
+
+    /**
+     * PauseEvent.prototype.evaluate / source
+     * Runs source text in a frame's scope, as a direct eval there would, with
+     * stops off; and the text of the program a frame runs in.
+     *
+     * @param {number} index
+     * @param {string} source
+     * @returns {*}
+     */
+    PauseEvent.prototype.evaluate = function(index /*:number*/, source /*:string*/) /*:any*/ {
+        var internal = this.frameAt(index);
+
+        return internal.interpreter.directEval(internal.frame.env, [NativeString(source)]);
+    };
+
+    PauseEvent.prototype.source = function(index /*:number*/) /*:string*/ {
+        return this.frameAt(index).interpreter.source;
+    };
+
+    /**
+     * baseline.debug
+     * The debug core's controls, for a debugger such as `xscript //debugger`:
+     *
+     *     baseline.debug.attach(controller, { pauseOnEntry: true });
+     *     baseline.debug.setBreakpoint(path, line, condition);
+     *
+     * A controller is { paused(event) } and may have poll(), called now and then
+     * while the program runs, which can call pause(). Only code that starts
+     * running after attach() stops: an Interpreter takes its steps when it is
+     * made. Lines and columns count from 1; paths are as the program and its
+     * imports were loaded, and compare without case. `failure` holds the error
+     * of a controller that threw, which detached it. The runtime, made in
+     * section 9, holds these as runtime.debug.
+     */
+    var DEBUG_CONTROLS = {
+        failure: null
+        , attach: function(controller /*:object*/, options /*:?object*/) /*:void*/ {
+            if(controller == null || typeof controller.paused !== 'function')
+                throw new TypeError("baseline.debug.attach needs a controller with a paused(event) method");
+
+            DEBUG_CONTROLS.failure = null;
+            debugging = new DebugState(controller);
+
+            if(options != null && options.pauseOnEntry)
+                debugging.request = 'entry';
+        }
+        , detach: function() /*:void*/ {
+            debugging = null;
+        }
+        , attached: function() /*:boolean*/ {
+            return debugging != null;
+        }
+        , setBreakpoint: function(path /*:string*/, line /*:number*/, condition /*:?string*/) /*:void*/ {
+            if(debugging != null)
+                debugging.breakpoints['$' + NativeString(path).toLowerCase() + '|' + (line | 0)] = condition == null ? '' : NativeString(condition);
+        }
+        , clearBreakpoint: function(path /*:string*/, line /*:number*/) /*:void*/ {
+            if(debugging != null)
+                delete debugging.breakpoints['$' + NativeString(path).toLowerCase() + '|' + (line | 0)];
+        }
+        , pause: function() /*:void*/ {
+            if(debugging != null && debugging.request == null)
+                debugging.request = 'pause';
+        }
+        , pauseOnExceptions: function(on /*:boolean*/) /*:void*/ {
+            if(debugging != null)
+                debugging.exceptions = !!on;
+        }
+        , scripts: function() /*:Array*/ {
+            return debugging != null ? debugging.scripts.slice(0) : [];
+        }
+    };
+
     // :interpreter-end
 
     // ================================================================
@@ -19796,6 +20336,9 @@
     // the spec algorithm it names; PROOF.md cites them as R-RT-… lemmas.
 
     var runtime = {};
+
+    // The interpreter's debug core (section 8m).
+    runtime.debug = DEBUG_CONTROLS;
 
     // -- The property layer (CONTRACT.md §8) --
 
@@ -35887,7 +36430,7 @@
                 modules['$' + flags.path] = record;
         }
 
-        interpreter = new Interpreter(program, source, useFlags, record);
+        interpreter = new Interpreter(program, source, useFlags, record, flags.path);
         outcome     = interpreter.runProgram();
 
         if(!(outcome instanceof Completion))

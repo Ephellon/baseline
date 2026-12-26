@@ -121,6 +121,7 @@ The tests need Node, as the reference, and Windows, for cscript. [tests/README.m
 | `node tests/tools/parse-check.js` | the lexer or parser, against Node's verdicts |
 | `node tests/tools/roundtrip-check.js baseline.js xscript.js run.js compile.js` | the printer (it takes ES3 files only) |
 | `cscript //nologo tests\tools\host-check.js` | anything COM objects or the event loop touch |
+| `node tests/tools/debug-check.js` | the interpreter's debug core (`baseline.debug`), or how the interpreter runs statements and calls |
 | `node tests/tools/xscript-check.js` | `xscript.js`, `xscript.bat`, `run.js` or `compile.js` |
 | `node tests\console\run.js` | the console, or anything it prints with |
 | `node tests\fetch\run.js` (and `--compiled`) | `fetch`, or the event loop |

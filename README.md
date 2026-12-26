@@ -346,6 +346,7 @@ baseline.drain();
 | `baseline.globalEval(code)` | Runs plain ES3 code at global scope. |
 | `baseline.promiseState(promise)` | `{ state: 'pending' }`, or `{ state: 'fulfilled' / 'rejected', value }`. |
 | `baseline.uncaughtErrors()` | How many errors from promise callbacks and timers, and promises rejected with nothing to handle them, `baseline.drain()` has printed and carried on past. Check it after draining, as `run.js` does for its exit code. |
+| `baseline.debug` | Stops code `baseline.eval` runs before a statement, for a debugger: `attach(controller)` with a `paused(event)` that answers `'into'`, `'over'`, `'out'` or `'continue'`, then `setBreakpoint(path, line, condition)`, `pause()` and `pauseOnExceptions(true)`. The event gives the call stack (`frames`), each frame's `scopes(index)`, and `evaluate(index, code)` in that scope. Only code that starts after `attach` stops. |
 | `baseline.legacyStatics` | Set it to `true` when your own JScript reads `RegExp.$1`, `RegExp.lastMatch` or the other legacy statics after a match. Code that baseline compiles or runs turns it on by itself when it can read them. |
 | `baseline.version` | The version string. |
 
