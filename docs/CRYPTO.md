@@ -33,7 +33,7 @@ const encoded = btoa("Hello, world!");                       // "SGVsbG8sIHdvcmx
 
 Each `Scriptlet.TypeLib` object Windows makes holds a new version 4 GUID: 122 random bits, besides the version and variant. Each GUID gives 15 whole bytes (30 of its hex digits), and bytes not handed out yet wait for the next call. Compiled, a UUID takes about 2 ms, 4096 random bytes about 0.3 s, and the full 65536 about 5 s.
 
-Two other sources were measured (2026-12-26):
+Three sources were measured (2026-12-26), and the GUIDs were chosen for their speed:
 
 | Source | Documented as cryptographic | Cost |
 |---|---|---|
@@ -69,7 +69,7 @@ The runtime's `Uint8Array.prototype.toBase64` and `Uint8Array.fromBase64` (ES202
 
 Each of these is a decision for later, not a promise.
 
-1. **The random source.** Choose between the GUIDs (fast, not documented as cryptographic), PowerShell's generator (documented, about 2 s for each call that needs more bytes), or both: a cryptographic generator in ESX (ChaCha20, or NIST's HMAC_DRBG) seeded once from PowerShell, which would make every later call fast without leaning on the GUIDs.
+1. **The random source stays the GUIDs** (decided 2026-12-26). If keys or other secrets ever need bytes documented as cryptographic, the way there is a cryptographic generator in ESX (ChaCha20, or NIST's HMAC_DRBG) seeded once from PowerShell's: one slow call, then fast ones.
 2. **`crypto.subtle`, in steps,** each step a part of the SubtleCrypto interface, whose methods return promises:
    1. `digest`, for SHA-1, SHA-256, SHA-384 and SHA-512, in ESX, since .NET's hashes cannot be reached through COM here;
    2. `importKey` and `exportKey` for raw keys, with HMAC's `sign` and `verify`;

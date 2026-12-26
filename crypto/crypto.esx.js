@@ -15,7 +15,8 @@
 // are random. Each GUID gives 15 whole bytes, from 30 of its hex digits, and bytes not
 // handed out yet wait in a pool for the next call. That is about a millisecond for
 // each 15 bytes. Microsoft describes these GUIDs as unique, not as a cryptographic
-// generator's output, which the standard asks for; docs/CRYPTO.md has the trade-off.
+// generator's output, which the standard asks for; they were chosen for their speed
+// (docs/CRYPTO.md has the sources measured).
 
 import './base64.esx.js';
 import { DOMException, QuotaExceededError } from './exceptions.esx.js';
