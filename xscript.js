@@ -813,7 +813,7 @@ function stableGuid(text /*:string*/) /*:string*/ {
 }
 
 /**
- * Windows Script Host has no console, and no fetch.
+ * Windows Script Host has no console, no fetch, and no crypto, atob or btoa.
  * Code that uses one without importing it gets the one in its folder beside this file:
  * the copy compiling made, which starts faster, or else the source, interpreted.
  * The test is for the bare word, since compiled code reads `console` into a temporary
@@ -824,6 +824,7 @@ function stableGuid(text /*:string*/) /*:string*/ {
 function loadHelpersFor(source /*:string*/) /*:void*/ {
     loadFolderFor(source, 'console', /\bconsole\b/);
     loadFolderFor(source, 'fetch', /\b(fetch|Headers|Request|Response|ReadableStream)\b/);
+    loadFolderFor(source, 'crypto', /\b(crypto|Crypto|atob|btoa|DOMException|QuotaExceededError)\b/);
 }
 
 /**
@@ -831,7 +832,7 @@ function loadHelpersFor(source /*:string*/) /*:void*/ {
  * runFile runs it, and stops before its first statement; the inspector opens in a
  * window of its own (debugger\inspector.js, with debugger\keys.ps1 reading its keys),
  * and the two talk through a folder under %TEMP% (debugger\program.esx.js). The
- * console and fetch load first, so their own code never stops.
+ * console, fetch and crypto load first, so their own code never stops.
  *
  * @param {string} path - the file to run
  */

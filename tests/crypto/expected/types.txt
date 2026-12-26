@@ -1,0 +1,13 @@
+a plain array -> TypeError undefined false false
+a number -> TypeError undefined false false
+nothing -> TypeError undefined false false
+over the quota: QuotaExceededError 22 65536 65538 true true
+made: QuotaExceededError Too much 22 10 12 QuotaExceededError: Too much
+bare: "" null null
+quota below 0 -> RangeError undefined false false
+requested below 0 -> RangeError undefined false false
+requested below quota -> RangeError undefined false false
+quota not finite -> TypeError undefined false false
+options not an object -> TypeError undefined false false
+a Symbol message -> TypeError undefined false false
+class string: [object QuotaExceededError] subtle: undefined

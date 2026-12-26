@@ -1,0 +1,23 @@
+Int8Array filled: true 8 true
+Uint8Array filled: true 8 true
+Uint8ClampedArray filled: true 8 true
+Int16Array filled: true 8 true
+Uint16Array filled: true 8 true
+Int32Array filled: true 8 true
+Uint32Array filled: true 8 true
+BigInt64Array filled: true 8 true
+BigUint64Array filled: true 8 true
+outside the view: 0,0,0,0,0,0,0,0
+Float32Array -> TypeMismatchError 17
+Float64Array -> TypeMismatchError 17
+DataView -> TypeMismatchError 17
+65536 bytes -> 65536
+65537 bytes -> QuotaExceededError 22
+16385 Uint32 values -> QuotaExceededError 22
+an empty array -> 0
+every byte value seen: true
+UUIDs in form: true all different: true
+variants seen: 89ab
+class string: [object Crypto]
+new Crypto() -> TypeError 
+getRandomValues on another object -> TypeError 

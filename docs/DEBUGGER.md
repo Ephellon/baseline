@@ -89,7 +89,7 @@ In Windows Terminal, F11 is the terminal's own key for full screen, and Ctrl+, o
 - **`debugger;`** stops there, as a breakpoint would.
 - **Exceptions,** with Ctrl+E on: a stop at the statement that threw (a `throw`, or one whose call threw), before anything catches it. A value thrown again out of a `catch` or a call stops once.
 - **A pause** (F8 while running) stops at the next statement. A program waiting in a host call (`WScript.StdIn.ReadLine()`, `WScript.Sleep`, a slow COM call) stops once the call returns.
-- **What runs:** the file, the source modules it imports, `baseline.eval` code, and the timers and promise callbacks that run after the file's last statement, until the event loop is empty. Compiled code does not stop, nor does code loaded before the program started: a module's `dist` copy, and the `console` and `fetch` that xscript loads for the program, and stepping into one of their functions steps over it.
+- **What runs:** the file, the source modules it imports, `baseline.eval` code, and the timers and promise callbacks that run after the file's last statement, until the event loop is empty. Compiled code does not stop, nor does code loaded before the program started: a module's `dist` copy, and the `console`, `fetch` and `crypto` that xscript loads for the program, and stepping into one of their functions steps over it.
 
 ## How it works
 

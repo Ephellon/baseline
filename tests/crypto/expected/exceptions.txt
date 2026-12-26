@@ -1,0 +1,27 @@
+defaults: "Error" "" 0
+given: NotFoundError / Nothing here / 8 / NotFoundError: Nothing here
+an Error: true true true
+class string: [object DOMException]
+own name or message: false false
+InvalidCharacterError 5
+TypeMismatchError 17
+QuotaExceededError 22
+SyntaxError 12
+DataError 0
+OperationError 0
+Error 0
+Whatever 0
+converted: "42" "null"
+INDEX_SIZE_ERR 1 1
+DOMSTRING_SIZE_ERR 2 2
+INVALID_CHARACTER_ERR 5 5
+NO_DATA_ALLOWED_ERR 6 6
+VALIDATION_ERR 16 16
+TYPE_MISMATCH_ERR 17 17
+QUOTA_EXCEEDED_ERR 22 22
+DATA_CLONE_ERR 25 25
+a constant: false true false
+an attribute: function undefined true true
+read from a plain object: TypeError
+called without new: TypeError
+length: 0 DOMException

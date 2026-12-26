@@ -25,7 +25,7 @@ Read these before anything larger than a small fix:
 
 - **Compile again after updating `baseline.js`.** A compiled copy's header holds a hash of the runtime it was made for; with another runtime it is no longer recognized as compiled.
 - **Interpreting is slow, compiled code fast:** interpret while writing, compile what runs often. Code heavy with property reads is still two to three times slower than plain JScript.
-- `console`, `fetch` (with `Headers`, `Request`, `Response`, `ReadableStream`) and `//highlight` come from the `console`, `fetch` and `highlight` folders beside `xscript.js`. xscript loads the first two for any file that uses their names without importing them. [docs/CONSOLE.md](docs/CONSOLE.md) and [docs/FETCH.md](docs/FETCH.md) describe them, and [docs/DEBUGGER.md](docs/DEBUGGER.md) the `debugger` folder behind `//debugger`. A script that imports `markdown/markdown.esx.js` gets `markdown.print(text)`, which shows Markdown in the console with the `console` and `highlight` folders' help (`examples/markdown.js` shows a file).
+- `console`, `fetch` (with `Headers`, `Request`, `Response`, `ReadableStream`), `crypto` (with `atob`, `btoa`, `DOMException`) and `//highlight` come from the `console`, `fetch`, `crypto` and `highlight` folders beside `xscript.js`. xscript loads the first three for any file that uses their names without importing them. [docs/CONSOLE.md](docs/CONSOLE.md), [docs/FETCH.md](docs/FETCH.md) and [docs/CRYPTO.md](docs/CRYPTO.md) describe them, and [docs/DEBUGGER.md](docs/DEBUGGER.md) the `debugger` folder behind `//debugger`. A script that imports `markdown/markdown.esx.js` gets `markdown.print(text)`, which shows Markdown in the console with the `console` and `highlight` folders' help (`examples/markdown.js` shows a file).
 
 ### Writing code for Windows Script Host
 
@@ -73,7 +73,7 @@ README ("Using baseline from your own script") has the rest. A syntax error carr
 
 - **`baseline.js`:** one hand-written ES3 file, which JScript runs as it is, in sections in this order (STYLEGUIDE §VIII): environment, diagnostics, lexer (`Lexer`), parser (`parse`), scope analysis (`analyze`), the lowering passes (`Lowerer`, with `choosePrefix` and `fresh` for generated names), the printer (`printProgram`, with the output formats), the interpreter (`baseline.eval`), the runtime (the event loop, the property layer, the built-ins), and orchestration (`baseline()`, `compileSource`, options and flags, the header). `baseline.internals` exposes `Lexer`, `parse`, `analyze`, `printProgram` and `parsePattern` to tools.
 - **The hosts:** `xscript.js` (ES3, like `baseline.js`), `xscript.bat`, and `run.js` and `compile.js`, which only call `xscript.js`.
-- **The ESX folders:** `console`, `fetch`, `highlight`, `markdown` and `debugger`, run through baseline; `xscript //C NAME` writes a compiled copy into `NAME\dist`, which git ignores. `markdown` runs interpreted only: its `syntax` subfolder and its imports of `../console` and `../highlight` have no place in a `dist` copy. The debugger's inspector window (`debugger/inspector.js`) compiles itself and the modules it imports into `%LOCALAPPDATA%\baseline\debugger\<fingerprint>` on first use, and again once `baseline.js` or one of them changes; each start deletes the copies no window has used for a week.
+- **The ESX folders:** `console`, `fetch`, `crypto`, `highlight`, `markdown` and `debugger`, run through baseline; `xscript //C NAME` writes a compiled copy into `NAME\dist`, which git ignores. `markdown` runs interpreted only: its `syntax` subfolder and its imports of `../console` and `../highlight` have no place in a `dist` copy. The debugger's inspector window (`debugger/inspector.js`) compiles itself and the modules it imports into `%LOCALAPPDATA%\baseline\debugger\<fingerprint>` on first use, and again once `baseline.js` or one of them changes; each start deletes the copies no window has used for a week.
 - **The documents:**
   - [docs/CONTRACT.md](docs/CONTRACT.md): the guarantee, the flags, what is refused, and the deviations;
   - [docs/GRAMMAR.md](docs/GRAMMAR.md): the language, pinned to ES2025, and the extras;
@@ -127,6 +127,7 @@ The tests need Node, as the reference, and Windows, for cscript. [tests/README.m
 | `node tests/tools/xscript-check.js` | `xscript.js`, `xscript.bat`, `run.js` or `compile.js` |
 | `node tests\console\run.js` | the console, or anything it prints with |
 | `node tests\fetch\run.js` (and `--compiled`) | `fetch`, or the event loop |
+| `node tests\crypto\run.js` (and `--compiled`) | `crypto`, `atob`, `btoa` or `DOMException` |
 | `node tests\markdown\run.js` | the markdown folder, or the console's escapes and the highlight folder's colors it uses |
 | `node tests/tools/coverage.js --write` | the runtime's built-ins (about five minutes) |
 | `node tests/tools/math-check.js`, `binary-check.js`, `normalize-check.js` | Math, binary data, or `normalize` |

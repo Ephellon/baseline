@@ -1,0 +1,42 @@
+btoa "" -> ""
+btoa "f" -> "Zg=="
+btoa "fo" -> "Zm8="
+btoa "foo" -> "Zm9v"
+btoa "foob" -> "Zm9vYg=="
+btoa "fooba" -> "Zm9vYmE="
+btoa "foobar" -> "Zm9vYmFy"
+btoa "Hello, world!" -> "SGVsbG8sIHdvcmxkIQ=="
+every byte encodes to 344 characters and back: true
+btoa(null) -> "bnVsbA=="
+btoa(12345) -> "MTIzNDU="
+btoa(undefined) -> "dW5kZWZpbmVk"
+btoa "\u0100" -> InvalidCharacterError 5 true
+btoa "\u20AC" -> InvalidCharacterError 5 true
+btoa a lone surrogate -> InvalidCharacterError 5 true
+atob "" -> ""
+atob "Zg==" -> "f"
+atob "Zg" -> "f"
+atob "Zm8=" -> "fo"
+atob "Zm8" -> "fo"
+atob "Zm9v" -> "foo"
+atob "Zm9vYg==" -> "foob"
+atob " Zm9v\tYmFy\n" -> "foobar"
+atob "Zm9v\fYg\r==" -> "foob"
+atob "YQ" -> "a"
+atob "YR" -> "a"
+atob "AA==" -> "\u0000"
+atob "AAAA" -> "\u0000\u0000\u0000"
+atob "a" -> InvalidCharacterError 5 true
+atob "abcde" -> InvalidCharacterError 5 true
+atob "YQ=" -> InvalidCharacterError 5 true
+atob "YQ===" -> InvalidCharacterError 5 true
+atob "Y=Q=" -> InvalidCharacterError 5 true
+atob "====" -> InvalidCharacterError 5 true
+atob "=" -> InvalidCharacterError 5 true
+atob "ab*c" -> InvalidCharacterError 5 true
+atob "ab-c" -> InvalidCharacterError 5 true
+atob "ab_c" -> InvalidCharacterError 5 true
+atob "Zm9v\u00a0" -> InvalidCharacterError 5 true
+atob "Zm9v\u3000" -> InvalidCharacterError 5 true
+atob(undefined) -> InvalidCharacterError 5 true
+atob(null) -> "\u009e\u00e9e"
