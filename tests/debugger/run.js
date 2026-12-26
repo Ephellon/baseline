@@ -7,7 +7,12 @@
 // while the program runs, a request made while it runs, a script's source,
 // detaching, an inspector window that goes quiet, and how the program ended.
 //
-// Usage: node tests\debugger\run.js
+// Then it plays each scenario of screens/ through the inspector (screens.js,
+// under cscript) and compares the screens and messages with expected/.
+//
+// Usage: node tests\debugger\run.js [--screens] [--record]
+//   --screens   only the inspector's screens
+//   --record    write the screens as the expected output instead of comparing
 
 'use strict';
 
@@ -262,8 +267,59 @@ const EXPECTED = {
     ]
 };
 
-(async () => {
+const OPTIONS  = process.argv.slice(2);
+const SCREENS  = path.join(__dirname, 'screens');
+const RECORDED = path.join(__dirname, 'expected');
+
+/*
+ * screens
+ * Plays each scenario of screens/ through the inspector; the number that differ
+ * from expected/ (none when recording).
+ */
+function screens() {
     let failures = 0;
+
+    for(const file of fs.readdirSync(SCREENS).filter((name) => name.endsWith('.json'))) {
+        const name = file.slice(0, -5);
+        const output = childProcess.execFileSync('cscript', ['//nologo', '//U', RUN, path.join(__dirname, 'screens.js'), path.join(SCREENS, file)], { windowsHide: true, maxBuffer: 1 << 26 }).toString('utf16le').replace(/\r\n/g, '\n');
+        const target = path.join(RECORDED, name + '.txt');
+
+        if(OPTIONS.includes('--record')) {
+            fs.mkdirSync(RECORDED, { recursive: true });
+            fs.writeFileSync(target, output);
+            console.log('recorded screens ' + name);
+
+            continue;
+        }
+
+        const wanted = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : null;
+
+        if(output === wanted) {
+            console.log('PASS  screens ' + name);
+
+            continue;
+        }
+
+        ++failures;
+
+        const got = output.split('\n'), want = (wanted ?? '').split('\n');
+        const line = got.findIndex((text, index) => text !== want[index]);
+
+        console.log('FAIL  screens ' + name + (wanted === null ? ': nothing recorded' : `: line ${line + 1}: expected ${JSON.stringify(want[line])}, got ${JSON.stringify(got[line])}`));
+    }
+
+    return failures;
+}
+
+(async () => {
+    let failures = screens();
+
+    if(OPTIONS.includes('--screens') || OPTIONS.includes('--record')) {
+        console.log(failures ? failures + ' failed' : 'all passed');
+        process.exitCode = failures ? 1 : 0;
+
+        return;
+    }
 
     for(const [label, fixture, play, stale] of SCENARIOS) {
         const log = await session(fixture, play, stale);

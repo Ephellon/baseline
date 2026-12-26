@@ -1,0 +1,968 @@
+// inspector.esx.js
+// The inspector window of `xscript //debugger FILE`, drawn in the console as
+// Chrome's Sources panel is: the source on the left (breakpoints, the line the
+// program stopped at), Watch, Call Stack and Scope on the right, and a Console
+// below that evaluates in the selected frame. It talks to the program side
+// (program.esx.js) through a send function, takes the program's messages with
+// message(), and keys with key(); screen() gives the window's lines.
+//
+// Keys, as the key helper names them (Chrome's and VS Code's):
+//   F8          resume, or pause while running       F9        breakpoint on the line
+//   F10         step over                            Shift+F9  a breakpoint with a condition
+//   F11         step into                            Ctrl+E    stop at exceptions, or not
+//   Shift+F11   step out                             Tab       the next pane (Shift+Tab: back)
+//   Up, Down, PageUp, PageDown, Home, End            move in the pane
+//   Left, Right in Sources: the other loaded scripts; in Scope: fold, unfold
+//   Enter       in Scope: unfold, or read a getter; in Watch: add or edit; in
+//               Console: evaluate
+//   Delete      in Watch: remove the expression
+//   Escape      the Console and back                 F1        help
+//   Ctrl+Q      leave: the program runs on without the debugger
+// A typed character comes as `text:` and the character.
+
+import { paint, strip, visibleLength } from '../console/ansi.esx.js';
+import { highlight } from '../highlight/highlight.esx.js';
+
+// The panes, in Tab's order.
+const PANES = ['sources', 'watch', 'stack', 'scope', 'console'];
+
+// What a stop's reason reads as, after "Paused".
+const REASONS = {
+    entry: 'before the first statement'
+    , breakpoint: 'on a breakpoint'
+    , debugger: 'on a debugger statement'
+    , step: 'after a step'
+    , exception: 'on an exception'
+    , pause: 'by request'
+};
+
+// The colors, as SGR parameters: 16 of them, as every console shows.
+const STYLE = {
+    border: '2'
+    , title: '1'
+    , focused: '1;96'
+    , status: '1;97'
+    , hint: '2'
+    , gutter: '90'
+    , breakpoint: '91'
+    , current: '93'
+    , here: '44'
+    , cursor: '7'
+    , selected: '7'
+    , name: '96'
+    , number: '33'
+    , string: '32'
+    , empty: '90'
+    , function: '95'
+    , error: '91'
+    , input: '97'
+};
+
+/*
+ * clip
+ * Styled text cut to `width` visible characters, its escape sequences kept and
+ * any style still open reset, then padded with spaces to exactly `width`.
+ */
+function clip(text /*:string*/, width /*:number*/) /*:string*/ {
+    if(width <= 0)
+        return '';
+
+    // Text with no escape sequences is cut and padded as it is.
+    if(text.indexOf('\x1B') < 0)
+        return text.length >= width ? text.slice(0, width) : text + ' '.repeat(width - text.length);
+
+    const visible = visibleLength(text);
+
+    if(visible <= width)
+        return text + ' '.repeat(width - visible);
+
+    let out = ''
+        , shown = 0
+        , index = 0;
+
+    cutting: while(index < text.length && shown < width) {
+        const sequence = text.charAt(index) === '\x1B' ? /^\x1B(?:\[[0-?]*[ -\/]*[@-~]|\][^\x07\x1B]*(?:\x07|\x1B\\)?|[ -\/]*[0-~])/.exec(text.slice(index)) : null;
+
+        if(sequence !== null) {
+            out += sequence[0];
+            index += sequence[0].length;
+
+            continue cutting;
+        }
+
+        out += text.charAt(index);
+        ++index;
+        ++shown;
+    } // :cutting
+
+    return out + '\x1B[0m';
+}
+
+/*
+ * opensFirst
+ * Whether a scope shows unfolded when a frame is first shown: the innermost
+ * one, and the scopes of the function itself, as Chrome shows them.
+ */
+function opensFirst(scope /*:object*/, position /*:number*/) /*:boolean*/ {
+    return position === 0 || ['block', 'catch', 'with', 'local'].includes(scope.kind);
+}
+
+/*
+ * shortPath
+ * A path's file name, for titles and the call stack.
+ */
+function shortPath(path /*:string*/) /*:string*/ {
+    return String(path || '(eval)').replace(/^.*[\\\/]/, '') || '(eval)';
+}
+
+/*
+ * keyOf
+ * A breakpoint's key: its path without case, and its line.
+ */
+function keyOf(path /*:string*/, line /*:number*/) /*:string*/ {
+    return String(path).toLowerCase() + '|' + line;
+}
+
+/**
+ * The inspector: what one session shows, and what its keys do.
+ */
+export class Inspector {
+    #send;
+    #colors;
+    #ids = 0;
+    #pending = new Map();
+    #scripts = new Map();
+
+    constructor(options /*:object*/) {
+        this.#send   = options.send;
+        this.#colors = options.colors !== false;
+        this.width   = options.width || 120;
+        this.height  = options.height || 30;
+        this.state   = 'waiting';
+        this.main    = null;
+        this.paused  = null;
+        this.frame   = 0;
+        this.scopes  = new Map();
+        this.open    = new Set();
+        this.members = new Map();
+        this.breakpoints = new Map();
+        this.exceptions = false;
+        this.watches = [];
+        this.log     = [];
+        this.history = [];
+        this.recall  = -1;
+        this.input   = { text: '', at: 0, mode: 'console', line: 0 };
+        this.focus   = 'sources';
+        this.view    = { path: null, line: 1, top: 1 };
+        this.rows    = { watch: 0, scope: 0 };
+        this.help    = false;
+        this.done    = false;
+        this.outcome = null;
+    }
+
+    // ---- The program's messages ----
+
+    /*
+     * message
+     * One message from the program side.
+     */
+    message(message /*:object*/) /*:void*/ {
+        switch(message.type) {
+            case 'hello': {
+                this.main = message.path;
+                this.#scripts.set(message.path.toLowerCase(), { path: message.path, source: message.source, lines: null });
+                this.show(message.path, 1);
+                this.state = 'starting';
+                this.#send({ type: 'start', breakpoints: [...this.breakpoints.values()], exceptions: this.exceptions });
+            } break;
+
+            case 'paused': {
+                this.state   = 'paused';
+                this.paused  = message;
+                this.frame   = 0;
+                this.rows.scope = 0;
+                this.scopes  = new Map([[0, message.scopes]]);
+                this.members = new Map();
+                this.open    = new Set(message.scopes.map((scope, index) => opensFirst(scope, index) ? '0:' + index : null).filter((key) => key !== null));
+
+                if(message.reason === 'exception' && message.exception)
+                    this.say('error', 'Exception: ' + message.exception.description);
+
+                this.showFrame(0);
+                this.evaluateWatches();
+            } break;
+
+            case 'resumed': {
+                this.state  = 'running';
+                this.paused = null;
+                this.members = new Map();
+            } break;
+
+            case 'reply': {
+                const then = this.#pending.get(message.id);
+
+                this.#pending.delete(message.id);
+
+                if(then !== undefined)
+                    then(message.error ? null : message.result, message.error || null);
+            } break;
+
+            case 'ended': {
+                this.state   = 'ended';
+                this.paused  = null;
+                this.outcome = message;
+
+                if(message.error)
+                    this.say('error', 'The program ended with ' + message.error.name + ': ' + message.error.message);
+                else
+                    this.say('info', 'The program ended' + (message.value && message.value.type !== 'undefined' ? ': ' + message.value.description : '.'));
+
+                if(message.failure)
+                    this.say('error', 'The debugger failed: ' + message.failure.message);
+            } break;
+        } // :switch message.type
+    }
+
+    /*
+     * request
+     * Asks the program side something; `then` gets the result, or null and the error.
+     */
+    request(method /*:string*/, params /*:object*/, then /*:function*/) /*:void*/ {
+        const id = ++this.#ids;
+
+        this.#pending.set(id, then);
+        this.#send({ type: 'request', id, method, params });
+    }
+
+    /*
+     * say
+     * Adds a line to the Console's log.
+     */
+    say(kind /*:string*/, text /*:string*/) /*:void*/ {
+        for(const line of String(text).split('\n'))
+            this.log.push({ kind, text: line });
+
+        if(this.log.length > 500)
+            this.log.splice(0, this.log.length - 500);
+    }
+
+    // ---- What the panes look at ----
+
+    /*
+     * script
+     * A loaded script by path, asking the program for its source the first time.
+     */
+    script(path /*:string*/) /*:?object*/ {
+        const key = String(path).toLowerCase();
+
+        if(this.#scripts.has(key))
+            return this.#scripts.get(key);
+
+        if(path) {
+            this.#scripts.set(key, { path, source: null, lines: null });
+            this.request('source', { path }, (source) => {
+                this.#scripts.get(key).source = source === null ? '(no source)' : source;
+            });
+        }
+
+        return this.#scripts.get(key) || null;
+    }
+
+    /*
+     * show / showFrame
+     * Puts a file and line in the Sources pane; a frame's place.
+     */
+    show(path /*:string*/, line /*:number*/) /*:void*/ {
+        this.view.path = path;
+        this.view.line = Math.max(1, line);
+        this.script(path);
+    }
+
+    showFrame(index /*:number*/) /*:void*/ {
+        const frame = this.paused !== null ? this.paused.frames[index] : null;
+
+        if(frame != null)
+            this.show(frame.path || this.main, frame.line);
+    }
+
+    /*
+     * evaluateWatches
+     * Each watch expression, in the selected frame.
+     */
+    evaluateWatches() /*:void*/ {
+        for(const watch of this.watches)
+            this.evaluateWatch(watch);
+    }
+
+    evaluateWatch(watch /*:object*/) /*:void*/ {
+        if(this.state !== 'paused') {
+            watch.value = null;
+
+            return;
+        }
+
+        this.request('evaluate', { frame: this.frame, code: watch.code }, (result, error) => {
+            watch.value = error !== null
+                ? { type: 'error', description: error.message }
+                : result.thrown ? { type: 'error', description: result.error.name + ': ' + result.error.message } : result.value;
+        });
+    }
+
+    /*
+     * selectFrame
+     * Makes a frame the one the Scope, Watch and Console panes look at.
+     */
+    selectFrame(index /*:number*/) /*:void*/ {
+        if(this.paused === null || index < 0 || index >= this.paused.frames.length)
+            return;
+
+        this.frame = index;
+        this.rows.scope = 0;
+        this.showFrame(index);
+
+        if(!this.scopes.has(index)) {
+            this.request('scopes', { frame: index }, (scopes) => {
+                if(scopes !== null && this.paused !== null) {
+                    this.scopes.set(index, scopes);
+                    scopes.forEach((scope, position) => {
+                        if(opensFirst(scope, position))
+                            this.open.add(index + ':' + position);
+                    });
+                }
+            });
+        }
+
+        this.evaluateWatches();
+    }
+
+    // ---- Keys ----
+
+    /*
+     * key
+     * One key, as the key helper names it.
+     */
+    key(name /*:string*/) /*:void*/ {
+        if(this.help) {
+            this.help = false;
+
+            return;
+        }
+
+        switch(name) {
+            case 'F8': {
+                if(this.state === 'paused')
+                    this.#send({ type: 'continue' });
+                else if(this.state === 'running')
+                    this.#send({ type: 'pause' });
+            } return;
+
+            case 'F10':
+            case 'F11':
+            case 'Shift+F11': {
+                if(this.state === 'paused')
+                    this.#send({ type: name === 'F10' ? 'over' : name === 'F11' ? 'into' : 'out' });
+            } return;
+
+            case 'F9': {
+                this.toggleBreakpoint(this.view.path, this.view.line, null);
+            } return;
+
+            case 'Shift+F9': {
+                this.focus = 'console';
+                this.input = { text: '', at: 0, mode: 'condition', line: this.view.line, path: this.view.path };
+            } return;
+
+            case 'Ctrl+E': {
+                this.exceptions = !this.exceptions;
+                this.say('info', this.exceptions ? 'The program stops at every exception.' : 'The program no longer stops at exceptions.');
+
+                if(this.state !== 'waiting' && this.state !== 'ended')
+                    this.#send({ type: 'exceptions', on: this.exceptions });
+            } return;
+
+            case 'Ctrl+Q': {
+                if(this.state !== 'ended' && this.state !== 'waiting')
+                    this.#send({ type: 'detach' });
+
+                this.done = true;
+            } return;
+
+            case 'F1': {
+                this.help = true;
+            } return;
+
+            case 'Tab':
+            case 'Shift+Tab': {
+                this.focus = PANES[(PANES.indexOf(this.focus) + (name === 'Tab' ? 1 : PANES.length - 1)) % PANES.length];
+            } return;
+
+            case 'Escape': {
+                if(this.input.mode !== 'console') {
+                    const from = this.input.from;
+
+                    this.input = { text: '', at: 0, mode: 'console', line: 0 };
+                    this.focus = from || 'sources';
+                } else {
+                    this.focus = this.focus === 'console' ? 'sources' : 'console';
+                }
+            } return;
+        } // :switch name
+
+        switch(this.focus) {
+            case 'sources': this.sourcesKey(name); break;
+            case 'watch': this.watchKey(name); break;
+            case 'stack': this.stackKey(name); break;
+            case 'scope': this.scopeKey(name); break;
+            case 'console': this.consoleKey(name); break;
+        } // :switch this.focus
+    }
+
+    /*
+     * toggleBreakpoint
+     * Sets a breakpoint on a line, or clears the one there.
+     */
+    toggleBreakpoint(path /*:string*/, line /*:number*/, condition /*:?string*/) /*:void*/ {
+        if(!path)
+            return;
+
+        const key = keyOf(path, line);
+        const live = this.state !== 'waiting' && this.state !== 'ended';
+
+        if(this.breakpoints.has(key) && condition === null) {
+            this.breakpoints.delete(key);
+
+            if(live)
+                this.#send({ type: 'clearBreakpoint', path, line });
+
+            return;
+        }
+
+        this.breakpoints.set(key, condition ? { path, line, condition } : { path, line });
+
+        if(live)
+            this.#send(condition ? { type: 'setBreakpoint', path, line, condition } : { type: 'setBreakpoint', path, line });
+    }
+
+    sourcesKey(name /*:string*/) /*:void*/ {
+        const script = this.script(this.view.path);
+        const count = script !== null && script.source !== null ? script.source.split('\n').length : 1;
+        const page = Math.max(1, this.layout().top - 3);
+
+        switch(name) {
+            case 'Up': this.view.line = Math.max(1, this.view.line - 1); break;
+            case 'Down': this.view.line = Math.min(count, this.view.line + 1); break;
+            case 'PageUp': this.view.line = Math.max(1, this.view.line - page); break;
+            case 'PageDown': this.view.line = Math.min(count, this.view.line + page); break;
+            case 'Home': this.view.line = 1; break;
+            case 'End': this.view.line = count; break;
+
+            case 'Left':
+            case 'Right': {
+                const paths = this.paused !== null ? this.paused.scripts : [...this.#scripts.values()].map((entry) => entry.path);
+                const at = paths.findIndex((path) => path.toLowerCase() === String(this.view.path).toLowerCase());
+
+                if(paths.length > 1)
+                    this.show(paths[(at + (name === 'Right' ? 1 : paths.length - 1)) % paths.length], 1);
+            } break;
+
+            default: {
+                if(name === 'text:?')
+                    this.help = true;
+            }
+        } // :switch name
+    }
+
+    watchKey(name /*:string*/) /*:void*/ {
+        switch(name) {
+            case 'Up': this.rows.watch = Math.max(0, this.rows.watch - 1); break;
+            case 'Down': this.rows.watch = Math.min(this.watches.length, this.rows.watch + 1); break;
+
+            case 'Enter': {
+                const watch = this.watches[this.rows.watch];
+
+                this.input = { text: watch ? watch.code : '', at: watch ? watch.code.length : 0, mode: 'watch', index: this.rows.watch, from: 'watch' };
+                this.focus = 'console';
+            } break;
+
+            case 'Delete':
+            case 'Backspace': {
+                if(this.rows.watch < this.watches.length)
+                    this.watches.splice(this.rows.watch, 1);
+            } break;
+
+            default: {
+                if(name === 'text:?')
+                    this.help = true;
+            }
+        } // :switch name
+    }
+
+    stackKey(name /*:string*/) /*:void*/ {
+        switch(name) {
+            case 'Up': this.selectFrame(this.frame - 1); break;
+            case 'Down': this.selectFrame(this.frame + 1); break;
+            case 'Home': this.selectFrame(0); break;
+            case 'End': this.selectFrame(this.paused !== null ? this.paused.frames.length - 1 : 0); break;
+
+            default: {
+                if(name === 'text:?')
+                    this.help = true;
+            }
+        } // :switch name
+    }
+
+    scopeKey(name /*:string*/) /*:void*/ {
+        const rows = this.scopeRows();
+        const row = rows[this.rows.scope];
+
+        switch(name) {
+            case 'Up': this.rows.scope = Math.max(0, this.rows.scope - 1); break;
+            case 'Down': this.rows.scope = Math.min(Math.max(0, rows.length - 1), this.rows.scope + 1); break;
+            case 'Home': this.rows.scope = 0; break;
+            case 'End': this.rows.scope = Math.max(0, rows.length - 1); break;
+
+            case 'Right':
+            case 'Enter': {
+                if(row === undefined)
+                    break;
+
+                if(row.getter) {
+                    this.request('getter', { handle: row.owner, name: row.name }, (value, error) => {
+                        row.member.value = error !== null ? { type: 'error', description: error.message } : value;
+                        row.member.getter = false;
+                    });
+                } else if(row.key !== null && !this.open.has(row.key)) {
+                    this.open.add(row.key);
+
+                    if(row.handle != null && !this.members.has(row.handle))
+                        this.request('properties', { handle: row.handle }, (members) => {
+                            this.members.set(row.handle, members === null ? [] : members);
+                        });
+                } else if(name === 'Right' && row.key !== null) {
+                    this.rows.scope = Math.min(rows.length - 1, this.rows.scope + 1);
+                }
+            } break;
+
+            case 'Left': {
+                if(row === undefined)
+                    break;
+
+                if(row.key !== null && this.open.has(row.key))
+                    this.open.delete(row.key);
+                else if(row.parent != null)
+                    this.rows.scope = rows.indexOf(row.parent);
+            } break;
+
+            default: {
+                if(name === 'text:?')
+                    this.help = true;
+            }
+        } // :switch name
+    }
+
+    consoleKey(name /*:string*/) /*:void*/ {
+        const input = this.input;
+
+        if(name.startsWith('text:')) {
+            const text = name.slice(5);
+
+            input.text = input.text.slice(0, input.at) + text + input.text.slice(input.at);
+            input.at += text.length;
+
+            return;
+        }
+
+        switch(name) {
+            case 'Backspace': {
+                if(input.at > 0) {
+                    input.text = input.text.slice(0, input.at - 1) + input.text.slice(input.at);
+                    --input.at;
+                }
+            } break;
+
+            case 'Delete': input.text = input.text.slice(0, input.at) + input.text.slice(input.at + 1); break;
+            case 'Left': input.at = Math.max(0, input.at - 1); break;
+            case 'Right': input.at = Math.min(input.text.length, input.at + 1); break;
+            case 'Home': input.at = 0; break;
+            case 'End': input.at = input.text.length; break;
+
+            case 'Up':
+            case 'Down': {
+                if(input.mode !== 'console' || this.history.length === 0)
+                    break;
+
+                this.recall = name === 'Up'
+                    ? (this.recall < 0 ? this.history.length - 1 : Math.max(0, this.recall - 1))
+                    : (this.recall < 0 ? -1 : this.recall + 1 >= this.history.length ? -1 : this.recall + 1);
+                input.text = this.recall < 0 ? '' : this.history[this.recall];
+                input.at = input.text.length;
+            } break;
+
+            case 'Enter': this.submit(); break;
+        } // :switch name
+    }
+
+    /*
+     * submit
+     * The input line: code to evaluate, a watch expression, or a breakpoint's condition.
+     */
+    submit() /*:void*/ {
+        const input = this.input;
+        const text = input.text.trim();
+
+        this.input = { text: '', at: 0, mode: 'console', line: 0 };
+        this.recall = -1;
+
+        if(input.mode === 'watch') {
+            this.focus = 'watch';
+
+            if(text === '')
+                return;
+
+            const watch = { code: text, value: null };
+
+            if(input.index < this.watches.length)
+                this.watches[input.index] = watch;
+            else
+                this.watches.push(watch);
+
+            this.evaluateWatch(watch);
+
+            return;
+        }
+
+        if(input.mode === 'condition') {
+            this.focus = 'sources';
+
+            if(text !== '')
+                this.toggleBreakpoint(input.path, input.line, text);
+
+            return;
+        }
+
+        if(text === '')
+            return;
+
+        this.history.push(text);
+        this.say('input', '> ' + text);
+
+        if(this.state !== 'paused') {
+            this.say('error', 'The program is ' + (this.state === 'ended' ? 'over' : 'running') + '; code runs while it is stopped (F8 pauses it).');
+
+            return;
+        }
+
+        this.request('evaluate', { frame: this.frame, code: text }, (result, error) => {
+            if(error !== null)
+                this.say('error', error.message);
+            else if(result.thrown)
+                this.say('error', 'Uncaught ' + result.value.description);
+            else
+                this.say(result.value.type, result.value.description);
+        });
+    }
+
+    // ---- The Scope pane's tree ----
+
+    /*
+     * scopeRows
+     * The rows of the Scope pane: each scope, and under an open one its variables,
+     * and under an open object its members, as far as they have come.
+     */
+    scopeRows() /*:Array*/ {
+        const rows = [];
+        const scopes = this.scopes.get(this.frame) || [];
+
+        const value = (label, remote, depth, parent, member) => {
+            const key = remote != null && remote.handle != null && (remote.type === 'object' || remote.type === 'function') ? 'h' + remote.handle : null;
+            const row = { label, remote, depth, parent, key, handle: remote != null ? remote.handle : null, member, getter: false };
+
+            rows.push(row);
+
+            if(key !== null && this.open.has(key) && this.members.has(remote.handle)) {
+                for(const entry of this.members.get(remote.handle)) {
+                    if(entry.getter) {
+                        rows.push({ label: entry.name, remote: { type: 'getter', description: '(...)' }, depth: depth + 1, parent: row, key: null, handle: null, getter: true, owner: remote.handle, name: entry.name, member: entry });
+                    } else if(entry.more !== undefined) {
+                        rows.push({ label: '…', remote: { type: 'empty', description: entry.more + ' more' }, depth: depth + 1, parent: row, key: null, handle: null });
+                    } else {
+                        value(entry.name, entry.value, depth + 1, row, entry);
+                    }
+                }
+            }
+        };
+
+        scopes.forEach((scope, position) => {
+            const key = this.frame + ':' + position;
+            const title = { block: 'Block', catch: 'Catch', with: 'With', local: 'Local', closure: 'Closure', module: 'Module', script: 'Script', global: 'Global' }[scope.kind] || scope.kind;
+            const row = { label: title + (scope.name && scope.kind === 'closure' ? ' (' + scope.name + ')' : ''), remote: null, depth: 0, parent: null, key, handle: null, group: true };
+
+            rows.push(row);
+
+            if(!this.open.has(key))
+                return;
+
+            if(scope.object !== undefined) {
+                if(scope.object.handle != null && !this.members.has(scope.object.handle)) {
+                    this.members.set(scope.object.handle, []);
+                    this.request('properties', { handle: scope.object.handle }, (members) => {
+                        this.members.set(scope.object.handle, members === null ? [] : members.filter((member) => member.name !== '[[Prototype]]'));
+                    });
+                }
+
+                for(const entry of this.members.get(scope.object.handle) || [])
+                    if(!entry.getter && entry.more === undefined)
+                        value(entry.name, entry.value, 1, row, entry);
+
+                return;
+            }
+
+            for(const variable of scope.variables)
+                value(variable.name, variable.value, 1, row, variable);
+        });
+
+        return rows;
+    }
+
+    // ---- The screen ----
+
+    /*
+     * paint
+     * Styled text, when the window shows colors.
+     */
+    paint(text /*:string*/, style /*:string*/) /*:string*/ {
+        return this.#colors && style ? paint(text, style) : text;
+    }
+
+    /*
+     * valueText
+     * A value's description in its type's color.
+     */
+    valueText(remote /*:?object*/) /*:string*/ {
+        if(remote == null)
+            return this.paint('…', STYLE.empty);
+
+        const style = { number: STYLE.number, bigint: STYLE.number, boolean: STYLE.number, string: STYLE.string, undefined: STYLE.empty, null: STYLE.empty, empty: STYLE.empty, function: STYLE.function, error: STYLE.error, getter: STYLE.empty }[remote.type] || '';
+
+        return this.paint(String(remote.description).split('\n')[0], style);
+    }
+
+    /*
+     * layout
+     * Where the panes go: the Sources pane's width and the height above the Console.
+     */
+    layout() /*:object*/ {
+        const width  = Math.max(60, this.width)
+            , height = Math.max(16, this.height)
+            , lower  = Math.max(6, Math.floor(height / 4))
+            , top    = height - 1 - lower
+            , left   = Math.floor(width * 0.6);
+
+        return { width, height, lower, top, left, right: width - left };
+    }
+
+    /*
+     * box
+     * A pane: a border with its title, and its lines clipped to fit inside.
+     */
+    box(pane /*:?string*/, title /*:string*/, width /*:number*/, height /*:number*/, lines /*:Array*/) /*:Array*/ {
+        const focused = pane !== null && this.focus === pane
+            , inner   = width - 2
+            , label   = ' ' + title + ' '
+            , head    = this.paint('┌', STYLE.border) + this.paint(label, focused ? STYLE.focused : STYLE.title) + this.paint('─'.repeat(Math.max(0, inner - visibleLength(label))) + '┐', STYLE.border)
+            , out     = [visibleLength(label) > inner ? clip(head, width) : head];
+
+        for(let index = 0; index < height - 2; ++index)
+            out.push(this.paint('│', STYLE.border) + clip(lines[index] !== undefined ? lines[index] : '', inner) + this.paint('│', STYLE.border));
+
+        out.push(this.paint('└' + '─'.repeat(inner) + '┘', STYLE.border));
+
+        return out;
+    }
+
+    /*
+     * sourcesLines
+     * The Sources pane: line numbers, breakpoints, the stopped line, the cursor.
+     */
+    sourcesLines(height /*:number*/) /*:Array*/ {
+        const script = this.view.path !== null ? this.script(this.view.path) : null;
+
+        if(script === null)
+            return [this.paint(this.state === 'waiting' ? 'Waiting for the program to start…' : 'No source.', STYLE.empty)];
+
+        if(script.source === null)
+            return [this.paint('Loading ' + shortPath(script.path) + '…', STYLE.empty)];
+
+        if(script.lines === null)
+            script.lines = highlight(script.source, { colors: this.#colors });
+
+        const lines = script.lines
+            , count = lines.length
+            , digits = String(count).length
+            , rows = height - 2
+            , here = this.paused !== null && this.paused.frames[this.frame] != null && String(this.paused.frames[this.frame].path || this.main).toLowerCase() === String(script.path).toLowerCase() ? this.paused.frames[this.frame].line : null;
+
+        // Keep the cursor in view, a few lines from the edges.
+        if(this.view.line < this.view.top + 2)
+            this.view.top = Math.max(1, this.view.line - 2);
+
+        if(this.view.line > this.view.top + rows - 3)
+            this.view.top = Math.max(1, Math.min(count - rows + 1, this.view.line - rows + 3));
+
+        const out = [];
+
+        for(let number = this.view.top; number < this.view.top + rows && number <= count; ++number) {
+            const point = this.breakpoints.get(keyOf(script.path, number));
+            const mark = point ? this.paint(point.condition ? '◆' : '●', STYLE.breakpoint) : ' ';
+            const arrow = number === here ? this.paint('▶', STYLE.current) : ' ';
+            const label = (number === this.view.line && this.focus === 'sources') ? this.paint(String(number).padStart(digits), STYLE.cursor) : this.paint(String(number).padStart(digits), STYLE.gutter);
+            const code = number === here ? this.paint(strip(lines[number - 1]), STYLE.here) : lines[number - 1];
+
+            out.push(mark + label + arrow + ' ' + code);
+        }
+
+        return out;
+    }
+
+    /*
+     * watchLines / stackLines / scopeLines / consoleLines
+     * The other panes' lines, the selected row marked when the pane has focus.
+     */
+    watchLines() /*:Array*/ {
+        const out = this.watches.map((watch, index) => this.mark('watch', index, this.paint(watch.code, STYLE.name) + ': ' + (this.state === 'paused' ? this.valueText(watch.value) : this.paint('(not stopped)', STYLE.empty))));
+
+        out.push(this.mark('watch', this.watches.length, this.paint('+ Enter adds an expression', STYLE.empty)));
+
+        return out;
+    }
+
+    stackLines() /*:Array*/ {
+        if(this.paused === null)
+            return [this.paint(this.state === 'running' ? 'Running (F8 pauses).' : this.state === 'ended' ? 'The program is over.' : 'Not stopped.', STYLE.empty)];
+
+        return this.paused.frames.map((frame, index) => {
+            const text = (index === this.frame ? this.paint('▶', STYLE.current) : ' ') + ' ' + frame.name + '  ' + this.paint(shortPath(frame.path) + ':' + frame.line, STYLE.empty);
+
+            return this.focus === 'stack' && index === this.frame ? this.paint(strip(text), STYLE.selected) : text;
+        });
+    }
+
+    scopeLines() /*:Array*/ {
+        if(this.paused === null)
+            return [];
+
+        return this.scopeRows().map((row, index) => {
+            const indent = '  '.repeat(row.depth);
+            const fold = row.key !== null ? (this.open.has(row.key) ? '▼ ' : '▶ ') : '  ';
+            const text = row.group
+                ? indent + fold + this.paint(row.label, STYLE.title)
+                : indent + fold + this.paint(row.label, STYLE.name) + ': ' + this.valueText(row.remote);
+
+            return this.mark('scope', index, text);
+        });
+    }
+
+    consoleLines(height /*:number*/) /*:Array*/ {
+        const rows = height - 2
+            , input = this.input
+            , prompt = input.mode === 'watch' ? 'Watch: ' : input.mode === 'condition' ? 'Condition for line ' + input.line + ': ' : '> '
+            , cursor = this.focus === 'console' ? this.paint(input.text.charAt(input.at) || ' ', STYLE.cursor) : (input.text.charAt(input.at) || '')
+            , line = this.paint(prompt, STYLE.input) + input.text.slice(0, input.at) + cursor + input.text.slice(input.at + 1)
+            , styles = { input: STYLE.input, error: STYLE.error, info: STYLE.empty, number: STYLE.number, bigint: STYLE.number, boolean: STYLE.number, string: STYLE.string, undefined: STYLE.empty, null: STYLE.empty, function: STYLE.function }
+            , shown = this.log.slice(Math.max(0, this.log.length - (rows - 1)));
+
+        return shown.map((entry) => this.paint(entry.text, styles[entry.kind] || '')).concat([line]);
+    }
+
+    /*
+     * mark
+     * A row of a list pane, shown selected when it is that pane's row and the pane has focus.
+     */
+    mark(pane /*:string*/, index /*:number*/, text /*:string*/) /*:string*/ {
+        return this.focus === pane && this.rows[pane] === index ? this.paint(strip(text), STYLE.selected) : text;
+    }
+
+    /*
+     * status
+     * The top line: what the program is doing, and the keys.
+     */
+    status() /*:string*/ {
+        const where = this.paused !== null && this.paused.frames[0] ? ' at ' + shortPath(this.paused.frames[0].path) + ':' + this.paused.frames[0].line : '';
+        const state = {
+            waiting: 'Waiting for the program'
+            , starting: 'Starting'
+            , running: 'Running'
+            , paused: 'Paused ' + (this.paused !== null ? REASONS[this.paused.reason] || this.paused.reason : '') + where
+            , ended: 'The program is over (Ctrl+Q closes)'
+        }[this.state] || this.state;
+
+        return this.paint(' ' + (this.state === 'paused' ? '⏸ ' : this.state === 'running' ? '▶ ' : '■ ') + state + (this.exceptions ? ' · stops at exceptions' : ''), STYLE.status) + this.paint('   F8 go/pause  F10 over  F11 into  Shift+F11 out  F9 breakpoint  F1 help', STYLE.hint);
+    }
+
+    /*
+     * helpLines
+     * The keys, for F1.
+     */
+    helpLines() /*:Array*/ {
+        return [
+            'F8           resume, or pause while the program runs'
+            , 'F10          step over: the next statement here, past any call'
+            , 'F11          step into: the next statement, inside a call too'
+            , 'Shift+F11    step out: back in the caller'
+            , 'F9           set or clear a breakpoint on the line in Sources'
+            , 'Shift+F9     a breakpoint with a condition, typed in the Console'
+            , 'Ctrl+E       stop at every exception, or not'
+            , 'Tab          the next pane: Sources, Watch, Call Stack, Scope, Console'
+            , 'Up, Down     move in a pane; PageUp, PageDown, Home, End too'
+            , 'Left, Right  Sources: the other scripts; Scope: fold and unfold'
+            , 'Enter        Scope: unfold, read a getter; Watch: add or edit; Console: evaluate'
+            , 'Delete       Watch: remove the expression'
+            , 'Escape       to the Console and back'
+            , 'Ctrl+Q       leave; the program runs on without the debugger'
+            , ''
+            , 'Any key closes this.'
+        ];
+    }
+
+    /*
+     * screen
+     * The whole window, line by line.
+     */
+    screen() /*:Array*/ {
+        const layout = this.layout();
+        const out = [clip(this.status(), layout.width)];
+
+        if(this.help) {
+            out.push(...this.box(null, 'Keys', layout.width, layout.height - 1, this.helpLines()));
+
+            return out;
+        }
+
+        const watchHeight = Math.max(3, Math.min(this.watches.length + 3, Math.floor(layout.top / 4)));
+        const stackHeight = Math.max(4, Math.floor((layout.top - watchHeight) / 3));
+        const scopeHeight = layout.top - watchHeight - stackHeight;
+        const left = this.box('sources', this.view.path !== null ? shortPath(this.view.path) : 'Sources', layout.left, layout.top, this.sourcesLines(layout.top));
+        const right = this.box('watch', 'Watch', layout.right, watchHeight, this.watchLines())
+            .concat(this.box('stack', 'Call Stack', layout.right, stackHeight, this.stackLines()))
+            .concat(this.box('scope', 'Scope', layout.right, scopeHeight, this.scopeView(scopeHeight)));
+
+        for(let index = 0; index < layout.top; ++index)
+            out.push(left[index] + right[index]);
+
+        out.push(...this.box('console', 'Console', layout.width, layout.lower, this.consoleLines(layout.lower)));
+
+        return out;
+    }
+
+    /*
+     * scopeView
+     * The Scope pane's lines scrolled so the selected row shows.
+     */
+    scopeView(height /*:number*/) /*:Array*/ {
+        const lines = this.scopeLines()
+            , rows = height - 2
+            , first = Math.max(0, Math.min(this.rows.scope - rows + 1, lines.length - rows));
+
+        return lines.slice(Math.max(0, first), Math.max(0, first) + rows);
+    }
+}

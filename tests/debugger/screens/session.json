@@ -1,0 +1,97 @@
+{
+    "about": "A session on shop.js as the inspector sees it: waiting, hello and start, a breakpoint set with F9, the stop before the first statement, help, running, the breakpoint's stop, a watch, another frame, unfolding an object in Scope, the Console, a step, stops at exceptions, the end, and leaving.",
+    "steps": [
+        { "screen": "waiting" },
+        { "message": { "type": "hello", "path": "C:\\test\\shop.js", "sourceFile": "../fixtures/shop.js" } },
+        { "key": "Down" }, { "key": "Down" }, { "key": "Down" }, { "key": "Down" }, { "key": "Down" },
+        { "key": "F9" },
+        { "sent": true },
+        { "message": { "type": "paused", "reason": "entry", "exception": null,
+            "frames": [{ "name": "(module)", "path": "C:\\test\\shop.js", "line": 2, "column": 1 }],
+            "scopes": [
+                { "kind": "module", "name": "", "variables": [
+                    { "name": "shop", "uninitialized": true, "value": { "type": "undefined", "description": "<uninitialized>" } },
+                    { "name": "total", "uninitialized": false, "value": { "type": "function", "handle": 0, "description": "ƒ total(list)" } },
+                    { "name": "bill", "uninitialized": true, "value": { "type": "undefined", "description": "<uninitialized>" } }
+                ] },
+                { "kind": "global", "name": "", "object": { "type": "object", "handle": 1, "description": "Object [global]" } }
+            ],
+            "scripts": ["C:\\test\\shop.js"] } },
+        { "screen": "the stop before the first statement" },
+        { "key": "F1" },
+        { "screen": "help" },
+        { "key": "Down" },
+        { "key": "F8" },
+        { "message": { "type": "resumed", "action": "continue" } },
+        { "screen": "running" },
+        { "message": { "type": "paused", "reason": "breakpoint", "exception": null,
+            "frames": [
+                { "name": "total", "path": "C:\\test\\shop.js", "line": 6, "column": 9 },
+                { "name": "(module)", "path": "C:\\test\\shop.js", "line": 9, "column": 1 }
+            ],
+            "scopes": [
+                { "kind": "block", "name": "", "variables": [
+                    { "name": "item", "uninitialized": false, "value": { "type": "object", "handle": 0, "description": "{ name: \"tea\", price: 3 }" } }
+                ] },
+                { "kind": "local", "name": "total", "variables": [
+                    { "name": "this", "uninitialized": false, "value": { "type": "undefined", "description": "undefined" } },
+                    { "name": "list", "uninitialized": false, "value": { "type": "object", "handle": 1, "description": "Array(2) [[Object], [Object]]" } },
+                    { "name": "sum", "uninitialized": false, "value": { "type": "number", "description": "0" } }
+                ] },
+                { "kind": "module", "name": "", "variables": [
+                    { "name": "shop", "uninitialized": false, "value": { "type": "object", "handle": 2, "description": "{ count: [Getter], items: [Array], name: \"corner\" }" } },
+                    { "name": "total", "uninitialized": false, "value": { "type": "function", "handle": 3, "description": "ƒ total(list)" } },
+                    { "name": "bill", "uninitialized": true, "value": { "type": "undefined", "description": "<uninitialized>" } }
+                ] },
+                { "kind": "global", "name": "", "object": { "type": "object", "handle": 4, "description": "Object [global]" } }
+            ],
+            "scripts": ["C:\\test\\shop.js"] } },
+        { "screen": "the breakpoint" },
+        { "key": "Tab" },
+        { "key": "Enter" },
+        { "type": "sum * 2" },
+        { "key": "Enter" },
+        { "sent": true },
+        { "message": { "type": "reply", "id": 1, "result": { "thrown": false, "value": { "type": "number", "description": "0" } } } },
+        { "key": "Tab" },
+        { "key": "Down" },
+        { "sent": true },
+        { "message": { "type": "reply", "id": 2, "result": [
+            { "kind": "module", "name": "", "variables": [
+                { "name": "shop", "uninitialized": false, "value": { "type": "object", "handle": 5, "description": "{ count: [Getter], items: [Array], name: \"corner\" }" } },
+                { "name": "total", "uninitialized": false, "value": { "type": "function", "handle": 6, "description": "ƒ total(list)" } },
+                { "name": "bill", "uninitialized": true, "value": { "type": "undefined", "description": "<uninitialized>" } }
+            ] },
+            { "kind": "global", "name": "", "object": { "type": "object", "handle": 7, "description": "Object [global]" } }
+        ] } },
+        { "message": { "type": "reply", "id": 3, "result": { "thrown": true, "error": { "name": "ReferenceError", "message": "sum is not defined" }, "value": { "type": "object", "handle": 8, "description": "ReferenceError: sum is not defined" } } } },
+        { "screen": "the caller's frame" },
+        { "key": "Up" },
+        { "message": { "type": "reply", "id": 4, "result": { "thrown": false, "value": { "type": "number", "description": "0" } } } },
+        { "key": "Tab" },
+        { "key": "Down" },
+        { "key": "Right" },
+        { "sent": true },
+        { "message": { "type": "reply", "id": 5, "result": [
+            { "name": "name", "value": { "type": "string", "value": "tea", "description": "\"tea\"" }, "enumerable": true },
+            { "name": "price", "value": { "type": "number", "description": "3" }, "enumerable": true },
+            { "name": "[[Prototype]]", "value": { "type": "object", "handle": 9, "description": "Object" } }
+        ] } },
+        { "key": "Down" },
+        { "screen": "an object unfolded in Scope" },
+        { "key": "Escape" },
+        { "type": "item.price + 1" },
+        { "key": "Enter" },
+        { "sent": true },
+        { "message": { "type": "reply", "id": 6, "result": { "thrown": false, "value": { "type": "number", "description": "4" } } } },
+        { "key": "Ctrl+E" },
+        { "screen": "the Console" },
+        { "key": "F10" },
+        { "message": { "type": "resumed", "action": "over" } },
+        { "type": "n" },
+        { "key": "Enter" },
+        { "message": { "type": "ended", "value": { "type": "number", "description": "16" }, "failure": null } },
+        { "screen": "the end" },
+        { "key": "Ctrl+Q" }
+    ]
+}

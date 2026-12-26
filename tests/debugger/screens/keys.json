@@ -1,0 +1,55 @@
+{
+    "about": "The other keys: a breakpoint with a condition (Shift+F9), Escape out of a prompt, F9 clearing a breakpoint, a watch added and deleted, the Console's history, the other script with Right, a stop at an exception, a smaller window, and Ctrl+Q while the program runs.",
+    "steps": [
+        { "message": { "type": "hello", "path": "C:\\test\\loop.js", "sourceFile": "../fixtures/loop.js" } },
+        { "key": "Down" }, { "key": "Down" }, { "key": "Down" },
+        { "key": "Shift+F9" },
+        { "type": "n > 100" },
+        { "key": "Enter" },
+        { "key": "Up" },
+        { "key": "F9" },
+        { "key": "F9" },
+        { "key": "Shift+F9" },
+        { "type": "never" },
+        { "key": "Escape" },
+        { "sent": true },
+        { "message": { "type": "paused", "reason": "exception", "exception": { "type": "object", "handle": 0, "description": "TypeError: Cannot read properties of undefined" },
+            "frames": [
+                { "name": "helper", "path": "C:\\test\\lib.js", "line": 3, "column": 5 },
+                { "name": "(module)", "path": "C:\\test\\loop.js", "line": 4, "column": 5 }
+            ],
+            "scopes": [
+                { "kind": "local", "name": "helper", "variables": [
+                    { "name": "value", "uninitialized": false, "value": { "type": "undefined", "description": "undefined" } }
+                ] }
+            ],
+            "scripts": ["C:\\test\\loop.js", "C:\\test\\lib.js"] } },
+        { "sent": true },
+        { "message": { "type": "reply", "id": 1, "result": "export function helper(value) {\n    // Reads a property of what it is given.\n    return value.size;\n}\n" } },
+        { "screen": "a stop at an exception, in another file" },
+        { "key": "Right" },
+        { "screen": "the other script with Right" },
+        { "key": "Tab" },
+        { "key": "Enter" },
+        { "type": "value" },
+        { "key": "Enter" },
+        { "message": { "type": "reply", "id": 2, "result": { "thrown": false, "value": { "type": "undefined", "description": "undefined" } } } },
+        { "key": "Up" },
+        { "key": "Delete" },
+        { "key": "Escape" },
+        { "type": "1 + 1" },
+        { "key": "Enter" },
+        { "message": { "type": "reply", "id": 3, "result": { "thrown": false, "value": { "type": "number", "description": "2" } } } },
+        { "type": "value.size" },
+        { "key": "Enter" },
+        { "message": { "type": "reply", "id": 4, "result": { "thrown": true, "error": { "name": "TypeError", "message": "Cannot read properties of undefined" }, "value": { "type": "object", "handle": 5, "description": "TypeError: Cannot read properties of undefined" } } } },
+        { "key": "Up" },
+        { "key": "Up" },
+        { "size": [72, 20] },
+        { "screen": "the history recalled, in a smaller window" },
+        { "key": "Escape" },
+        { "key": "F8" },
+        { "message": { "type": "resumed", "action": "continue" } },
+        { "key": "Ctrl+Q" }
+    ]
+}

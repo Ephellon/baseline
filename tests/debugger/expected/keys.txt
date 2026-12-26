@@ -1,0 +1,90 @@
+sent {"type":"start","breakpoints":[],"exceptions":false}
+sent {"type":"setBreakpoint","path":"C:\\test\\loop.js","line":4,"condition":"n > 100"}
+sent {"type":"setBreakpoint","path":"C:\\test\\loop.js","line":3}
+sent {"type":"clearBreakpoint","path":"C:\\test\\loop.js","line":3}
+sent {"type":"request","id":1,"method":"source","params":{"path":"C:\\test\\lib.js"}}
+--- a stop at an exception, in another file ---
+ ⏸ Paused on an exception at lib.js:3   F8 go/pause  F10 over  F11 into  Shift+F11 out  F9 breakpoin
+┌ lib.js ──────────────────────────────────────────────────┐┌ Watch ───────────────────────────────┐
+│ 1  export function helper(value) {                       ││+ Enter adds an expression            │
+│ 2      // Reads a property of what it is given.          │└──────────────────────────────────────┘
+│ 3▶     return value.size;                                │┌ Call Stack ──────────────────────────┐
+│ 4  }                                                     ││▶ helper  lib.js:3                    │
+│                                                          ││  (module)  loop.js:4                 │
+│                                                          ││                                      │
+│                                                          │└──────────────────────────────────────┘
+│                                                          │┌ Scope ───────────────────────────────┐
+│                                                          ││▼ Local                               │
+│                                                          ││    value: undefined                  │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+└──────────────────────────────────────────────────────────┘└──────────────────────────────────────┘
+┌ Console ─────────────────────────────────────────────────────────────────────────────────────────┐
+│Exception: TypeError: Cannot read properties of undefined                                         │
+│>                                                                                                 │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+--- the other script with Right ---
+ ⏸ Paused on an exception at lib.js:3   F8 go/pause  F10 over  F11 into  Shift+F11 out  F9 breakpoin
+┌ loop.js ─────────────────────────────────────────────────┐┌ Watch ───────────────────────────────┐
+│ 1  // A long loop for tests/debugger, to pause while it r││+ Enter adds an expression            │
+│ 2  let n = 0;                                            │└──────────────────────────────────────┘
+│ 3  for(let i = 0; i < 20000; ++i)                        │┌ Call Stack ──────────────────────────┐
+│◆4      n += i % 7;                                       ││▶ helper  lib.js:3                    │
+│ 5  n;                                                    ││  (module)  loop.js:4                 │
+│                                                          ││                                      │
+│                                                          │└──────────────────────────────────────┘
+│                                                          │┌ Scope ───────────────────────────────┐
+│                                                          ││▼ Local                               │
+│                                                          ││    value: undefined                  │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+└──────────────────────────────────────────────────────────┘└──────────────────────────────────────┘
+┌ Console ─────────────────────────────────────────────────────────────────────────────────────────┐
+│Exception: TypeError: Cannot read properties of undefined                                         │
+│>                                                                                                 │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+--- the history recalled, in a smaller window ---
+ ⏸ Paused on an exception at lib.js:3   F8 go/pause  F10 over  F11 into
+┌ loop.js ────────────────────────────────┐┌ Watch ────────────────────┐
+│ 1  // A long loop for tests/debugger, to││+ Enter adds an expression │
+│ 2  let n = 0;                           │└───────────────────────────┘
+│ 3  for(let i = 0; i < 20000; ++i)       │┌ Call Stack ───────────────┐
+│◆4      n += i % 7;                      ││▶ helper  lib.js:3         │
+│ 5  n;                                   ││  (module)  loop.js:4      │
+│                                         │└───────────────────────────┘
+│                                         │┌ Scope ────────────────────┐
+│                                         ││▼ Local                    │
+│                                         ││    value: undefined       │
+│                                         ││                           │
+│                                         ││                           │
+└─────────────────────────────────────────┘└───────────────────────────┘
+┌ Console ─────────────────────────────────────────────────────────────┐
+│2                                                                     │
+│> value.size                                                          │
+│Uncaught TypeError: Cannot read properties of undefined               │
+│> 1 + 1                                                               │
+└──────────────────────────────────────────────────────────────────────┘
+sent {"type":"request","id":2,"method":"evaluate","params":{"frame":0,"code":"value"}}
+sent {"type":"request","id":3,"method":"evaluate","params":{"frame":0,"code":"1 + 1"}}
+sent {"type":"request","id":4,"method":"evaluate","params":{"frame":0,"code":"value.size"}}
+sent {"type":"continue"}
+sent {"type":"detach"}
+done true

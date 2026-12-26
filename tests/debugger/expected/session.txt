@@ -1,0 +1,273 @@
+--- waiting ---
+ ■ Waiting for the program   F8 go/pause  F10 over  F11 into  Shift+F11 out  F9 breakpoint  F1 help
+┌ Sources ─────────────────────────────────────────────────┐┌ Watch ───────────────────────────────┐
+│Waiting for the program to start…                         ││+ Enter adds an expression            │
+│                                                          │└──────────────────────────────────────┘
+│                                                          │┌ Call Stack ──────────────────────────┐
+│                                                          ││Not stopped.                          │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          │└──────────────────────────────────────┘
+│                                                          │┌ Scope ───────────────────────────────┐
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+└──────────────────────────────────────────────────────────┘└──────────────────────────────────────┘
+┌ Console ─────────────────────────────────────────────────────────────────────────────────────────┐
+│>                                                                                                 │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+sent {"type":"start","breakpoints":[],"exceptions":false}
+sent {"type":"setBreakpoint","path":"C:\\test\\shop.js","line":6}
+--- the stop before the first statement ---
+ ⏸ Paused before the first statement at shop.js:2   F8 go/pause  F10 over  F11 into  Shift+F11 out
+┌ shop.js ─────────────────────────────────────────────────┐┌ Watch ───────────────────────────────┐
+│  1  // A program for tests/debugger: a call with a loop, ││+ Enter adds an expression            │
+│  2▶ const shop = { name: 'corner', items: [{ name: 'tea',│└──────────────────────────────────────┘
+│  3  function total(list) {                               │┌ Call Stack ──────────────────────────┐
+│  4      let sum = 0;                                     ││▶ (module)  shop.js:2                 │
+│  5      for(const item of list)                          ││                                      │
+│● 6          sum += item.price;                           ││                                      │
+│  7      return sum;                                      │└──────────────────────────────────────┘
+│  8  }                                                    │┌ Scope ───────────────────────────────┐
+│  9  const bill = total(shop.items);                      ││▼ Module                              │
+│ 10  try {                                                ││    shop: <uninitialized>             │
+│ 11      JSON.parse('{ broken');                          ││  ▶ total: ƒ total(list)              │
+│ 12  } catch(error) {                                     ││    bill: <uninitialized>             │
+│ 13      shop.error = error.message;                      ││▶ Global                              │
+│ 14  }                                                    ││                                      │
+│ 15  bill * 2;                                            ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+└──────────────────────────────────────────────────────────┘└──────────────────────────────────────┘
+┌ Console ─────────────────────────────────────────────────────────────────────────────────────────┐
+│>                                                                                                 │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+--- help ---
+ ⏸ Paused before the first statement at shop.js:2   F8 go/pause  F10 over  F11 into  Shift+F11 out
+┌ Keys ────────────────────────────────────────────────────────────────────────────────────────────┐
+│F8           resume, or pause while the program runs                                              │
+│F10          step over: the next statement here, past any call                                    │
+│F11          step into: the next statement, inside a call too                                     │
+│Shift+F11    step out: back in the caller                                                         │
+│F9           set or clear a breakpoint on the line in Sources                                     │
+│Shift+F9     a breakpoint with a condition, typed in the Console                                  │
+│Ctrl+E       stop at every exception, or not                                                      │
+│Tab          the next pane: Sources, Watch, Call Stack, Scope, Console                            │
+│Up, Down     move in a pane; PageUp, PageDown, Home, End too                                      │
+│Left, Right  Sources: the other scripts; Scope: fold and unfold                                   │
+│Enter        Scope: unfold, read a getter; Watch: add or edit; Console: evaluate                  │
+│Delete       Watch: remove the expression                                                         │
+│Escape       to the Console and back                                                              │
+│Ctrl+Q       leave; the program runs on without the debugger                                      │
+│                                                                                                  │
+│Any key closes this.                                                                              │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+--- running ---
+ ▶ Running   F8 go/pause  F10 over  F11 into  Shift+F11 out  F9 breakpoint  F1 help
+┌ shop.js ─────────────────────────────────────────────────┐┌ Watch ───────────────────────────────┐
+│  1  // A program for tests/debugger: a call with a loop, ││+ Enter adds an expression            │
+│  2  const shop = { name: 'corner', items: [{ name: 'tea',│└──────────────────────────────────────┘
+│  3  function total(list) {                               │┌ Call Stack ──────────────────────────┐
+│  4      let sum = 0;                                     ││Running (F8 pauses).                  │
+│  5      for(const item of list)                          ││                                      │
+│● 6          sum += item.price;                           ││                                      │
+│  7      return sum;                                      │└──────────────────────────────────────┘
+│  8  }                                                    │┌ Scope ───────────────────────────────┐
+│  9  const bill = total(shop.items);                      ││                                      │
+│ 10  try {                                                ││                                      │
+│ 11      JSON.parse('{ broken');                          ││                                      │
+│ 12  } catch(error) {                                     ││                                      │
+│ 13      shop.error = error.message;                      ││                                      │
+│ 14  }                                                    ││                                      │
+│ 15  bill * 2;                                            ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+└──────────────────────────────────────────────────────────┘└──────────────────────────────────────┘
+┌ Console ─────────────────────────────────────────────────────────────────────────────────────────┐
+│>                                                                                                 │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+--- the breakpoint ---
+ ⏸ Paused on a breakpoint at shop.js:6   F8 go/pause  F10 over  F11 into  Shift+F11 out  F9 breakpoi
+┌ shop.js ─────────────────────────────────────────────────┐┌ Watch ───────────────────────────────┐
+│  1  // A program for tests/debugger: a call with a loop, ││+ Enter adds an expression            │
+│  2  const shop = { name: 'corner', items: [{ name: 'tea',│└──────────────────────────────────────┘
+│  3  function total(list) {                               │┌ Call Stack ──────────────────────────┐
+│  4      let sum = 0;                                     ││▶ total  shop.js:6                    │
+│  5      for(const item of list)                          ││  (module)  shop.js:9                 │
+│● 6▶         sum += item.price;                           ││                                      │
+│  7      return sum;                                      │└──────────────────────────────────────┘
+│  8  }                                                    │┌ Scope ───────────────────────────────┐
+│  9  const bill = total(shop.items);                      ││▼ Block                               │
+│ 10  try {                                                ││  ▶ item: { name: "tea", price: 3 }   │
+│ 11      JSON.parse('{ broken');                          ││▼ Local                               │
+│ 12  } catch(error) {                                     ││    this: undefined                   │
+│ 13      shop.error = error.message;                      ││  ▶ list: Array(2) [[Object], [Object]│
+│ 14  }                                                    ││    sum: 0                            │
+│ 15  bill * 2;                                            ││▶ Module                              │
+│                                                          ││▶ Global                              │
+│                                                          ││                                      │
+│                                                          ││                                      │
+└──────────────────────────────────────────────────────────┘└──────────────────────────────────────┘
+┌ Console ─────────────────────────────────────────────────────────────────────────────────────────┐
+│>                                                                                                 │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+sent {"type":"continue"}
+sent {"type":"request","id":1,"method":"evaluate","params":{"frame":0,"code":"sum * 2"}}
+sent {"type":"request","id":2,"method":"scopes","params":{"frame":1}}
+sent {"type":"request","id":3,"method":"evaluate","params":{"frame":1,"code":"sum * 2"}}
+--- the caller's frame ---
+ ⏸ Paused on a breakpoint at shop.js:6   F8 go/pause  F10 over  F11 into  Shift+F11 out  F9 breakpoi
+┌ shop.js ─────────────────────────────────────────────────┐┌ Watch ───────────────────────────────┐
+│  1  // A program for tests/debugger: a call with a loop, ││sum * 2: ReferenceError: sum is not de│
+│  2  const shop = { name: 'corner', items: [{ name: 'tea',││+ Enter adds an expression            │
+│  3  function total(list) {                               │└──────────────────────────────────────┘
+│  4      let sum = 0;                                     │┌ Call Stack ──────────────────────────┐
+│  5      for(const item of list)                          ││  total  shop.js:6                    │
+│● 6          sum += item.price;                           ││▶ (module)  shop.js:9                 │
+│  7      return sum;                                      ││                                      │
+│  8  }                                                    │└──────────────────────────────────────┘
+│  9▶ const bill = total(shop.items);                      │┌ Scope ───────────────────────────────┐
+│ 10  try {                                                ││▼ Module                              │
+│ 11      JSON.parse('{ broken');                          ││  ▶ shop: { count: [Getter], items: [A│
+│ 12  } catch(error) {                                     ││  ▶ total: ƒ total(list)              │
+│ 13      shop.error = error.message;                      ││    bill: <uninitialized>             │
+│ 14  }                                                    ││▶ Global                              │
+│ 15  bill * 2;                                            ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+└──────────────────────────────────────────────────────────┘└──────────────────────────────────────┘
+┌ Console ─────────────────────────────────────────────────────────────────────────────────────────┐
+│>                                                                                                 │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+sent {"type":"request","id":4,"method":"evaluate","params":{"frame":0,"code":"sum * 2"}}
+sent {"type":"request","id":5,"method":"properties","params":{"handle":0}}
+--- an object unfolded in Scope ---
+ ⏸ Paused on a breakpoint at shop.js:6   F8 go/pause  F10 over  F11 into  Shift+F11 out  F9 breakpoi
+┌ shop.js ─────────────────────────────────────────────────┐┌ Watch ───────────────────────────────┐
+│  1  // A program for tests/debugger: a call with a loop, ││sum * 2: 0                            │
+│  2  const shop = { name: 'corner', items: [{ name: 'tea',││+ Enter adds an expression            │
+│  3  function total(list) {                               │└──────────────────────────────────────┘
+│  4      let sum = 0;                                     │┌ Call Stack ──────────────────────────┐
+│  5      for(const item of list)                          ││▶ total  shop.js:6                    │
+│● 6▶         sum += item.price;                           ││  (module)  shop.js:9                 │
+│  7      return sum;                                      ││                                      │
+│  8  }                                                    │└──────────────────────────────────────┘
+│  9  const bill = total(shop.items);                      │┌ Scope ───────────────────────────────┐
+│ 10  try {                                                ││▼ Block                               │
+│ 11      JSON.parse('{ broken');                          ││  ▼ item: { name: "tea", price: 3 }   │
+│ 12  } catch(error) {                                     ││      name: "tea"                     │
+│ 13      shop.error = error.message;                      ││      price: 3                        │
+│ 14  }                                                    ││    ▶ [[Prototype]]: Object           │
+│ 15  bill * 2;                                            ││▼ Local                               │
+│                                                          ││    this: undefined                   │
+│                                                          ││  ▶ list: Array(2) [[Object], [Object]│
+│                                                          ││    sum: 0                            │
+└──────────────────────────────────────────────────────────┘└──────────────────────────────────────┘
+┌ Console ─────────────────────────────────────────────────────────────────────────────────────────┐
+│>                                                                                                 │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+sent {"type":"request","id":6,"method":"evaluate","params":{"frame":0,"code":"item.price + 1"}}
+--- the Console ---
+ ⏸ Paused on a breakpoint at shop.js:6 · stops at exceptions   F8 go/pause  F10 over  F11 into  Shif
+┌ shop.js ─────────────────────────────────────────────────┐┌ Watch ───────────────────────────────┐
+│  1  // A program for tests/debugger: a call with a loop, ││sum * 2: 0                            │
+│  2  const shop = { name: 'corner', items: [{ name: 'tea',││+ Enter adds an expression            │
+│  3  function total(list) {                               │└──────────────────────────────────────┘
+│  4      let sum = 0;                                     │┌ Call Stack ──────────────────────────┐
+│  5      for(const item of list)                          ││▶ total  shop.js:6                    │
+│● 6▶         sum += item.price;                           ││  (module)  shop.js:9                 │
+│  7      return sum;                                      ││                                      │
+│  8  }                                                    │└──────────────────────────────────────┘
+│  9  const bill = total(shop.items);                      │┌ Scope ───────────────────────────────┐
+│ 10  try {                                                ││▼ Block                               │
+│ 11      JSON.parse('{ broken');                          ││  ▼ item: { name: "tea", price: 3 }   │
+│ 12  } catch(error) {                                     ││      name: "tea"                     │
+│ 13      shop.error = error.message;                      ││      price: 3                        │
+│ 14  }                                                    ││    ▶ [[Prototype]]: Object           │
+│ 15  bill * 2;                                            ││▼ Local                               │
+│                                                          ││    this: undefined                   │
+│                                                          ││  ▶ list: Array(2) [[Object], [Object]│
+│                                                          ││    sum: 0                            │
+└──────────────────────────────────────────────────────────┘└──────────────────────────────────────┘
+┌ Console ─────────────────────────────────────────────────────────────────────────────────────────┐
+│> item.price + 1                                                                                  │
+│4                                                                                                 │
+│The program stops at every exception.                                                             │
+│>                                                                                                 │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+--- the end ---
+ ■ The program is over (Ctrl+Q closes) · stops at exceptions   F8 go/pause  F10 over  F11 into  Shif
+┌ shop.js ─────────────────────────────────────────────────┐┌ Watch ───────────────────────────────┐
+│  1  // A program for tests/debugger: a call with a loop, ││sum * 2: (not stopped)                │
+│  2  const shop = { name: 'corner', items: [{ name: 'tea',││+ Enter adds an expression            │
+│  3  function total(list) {                               │└──────────────────────────────────────┘
+│  4      let sum = 0;                                     │┌ Call Stack ──────────────────────────┐
+│  5      for(const item of list)                          ││The program is over.                  │
+│● 6          sum += item.price;                           ││                                      │
+│  7      return sum;                                      ││                                      │
+│  8  }                                                    │└──────────────────────────────────────┘
+│  9  const bill = total(shop.items);                      │┌ Scope ───────────────────────────────┐
+│ 10  try {                                                ││                                      │
+│ 11      JSON.parse('{ broken');                          ││                                      │
+│ 12  } catch(error) {                                     ││                                      │
+│ 13      shop.error = error.message;                      ││                                      │
+│ 14  }                                                    ││                                      │
+│ 15  bill * 2;                                            ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+└──────────────────────────────────────────────────────────┘└──────────────────────────────────────┘
+┌ Console ─────────────────────────────────────────────────────────────────────────────────────────┐
+│The program stops at every exception.                                                             │
+│> n                                                                                               │
+│The program is running; code runs while it is stopped (F8 pauses it).                             │
+│The program ended: 16                                                                             │
+│>                                                                                                 │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+sent {"type":"exceptions","on":true}
+sent {"type":"over"}
+done true
