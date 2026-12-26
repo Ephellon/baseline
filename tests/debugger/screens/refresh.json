@@ -1,0 +1,68 @@
+{
+    "about": "Code in the Console that changes what the panes show: a watch and an unfolded object, then the Console sets sum and item.price, and the inspector asks for the scopes, the unfolded object and the watch again, keeping the object unfolded.",
+    "steps": [
+        { "message": { "type": "hello", "path": "C:\\test\\shop.js", "sourceFile": "../fixtures/shop.js" } },
+        { "message": { "type": "paused", "reason": "breakpoint", "exception": null,
+            "frames": [
+                { "name": "total", "path": "C:\\test\\shop.js", "line": 6, "column": 9 },
+                { "name": "(module)", "path": "C:\\test\\shop.js", "line": 9, "column": 1 }
+            ],
+            "scopes": [
+                { "kind": "block", "name": "", "variables": [
+                    { "name": "item", "uninitialized": false, "value": { "type": "object", "handle": 0, "description": "{ name: \"tea\", price: 3 }" } }
+                ] },
+                { "kind": "local", "name": "total", "variables": [
+                    { "name": "this", "uninitialized": false, "value": { "type": "undefined", "description": "undefined" } },
+                    { "name": "list", "uninitialized": false, "value": { "type": "object", "handle": 1, "description": "Array(2) [[Object], [Object]]" } },
+                    { "name": "sum", "uninitialized": false, "value": { "type": "number", "description": "0" } }
+                ] },
+                { "kind": "module", "name": "", "variables": [
+                    { "name": "shop", "uninitialized": false, "value": { "type": "object", "handle": 2, "description": "{ count: [Getter], items: [Array], name: \"corner\" }" } },
+                    { "name": "total", "uninitialized": false, "value": { "type": "function", "handle": 3, "description": "ƒ total(list)" } },
+                    { "name": "bill", "uninitialized": true, "value": { "type": "undefined", "description": "<uninitialized>" } }
+                ] },
+                { "kind": "global", "name": "", "object": { "type": "object", "handle": 4, "description": "Object [global]" } }
+            ],
+            "scripts": ["C:\\test\\shop.js"] } },
+        { "key": "Tab" }, { "key": "Enter" }, { "type": "sum * 2" }, { "key": "Enter" },
+        { "message": { "type": "reply", "id": 1, "result": { "thrown": false, "value": { "type": "number", "description": "0" } } } },
+        { "key": "Tab" }, { "key": "Tab" }, { "key": "Down" }, { "key": "Right" },
+        { "message": { "type": "reply", "id": 2, "result": [
+            { "name": "name", "value": { "type": "string", "value": "tea", "description": "\"tea\"" }, "enumerable": true },
+            { "name": "price", "value": { "type": "number", "description": "3" }, "enumerable": true },
+            { "name": "[[Prototype]]", "value": { "type": "object", "handle": 5, "description": "Object" } }
+        ] } },
+        { "sent": true },
+        { "screen": "a watch, and an object unfolded" },
+        { "key": "Escape" },
+        { "type": "item.price = 4; sum = 8" },
+        { "key": "Enter" },
+        { "sent": true },
+        { "message": { "type": "reply", "id": 3, "result": { "thrown": false, "value": { "type": "number", "description": "8" } } } },
+        { "sent": true },
+        { "message": { "type": "reply", "id": 4, "result": [
+            { "kind": "block", "name": "", "variables": [
+                { "name": "item", "uninitialized": false, "value": { "type": "object", "handle": 0, "description": "{ name: \"tea\", price: 4 }" } }
+            ] },
+            { "kind": "local", "name": "total", "variables": [
+                { "name": "this", "uninitialized": false, "value": { "type": "undefined", "description": "undefined" } },
+                { "name": "list", "uninitialized": false, "value": { "type": "object", "handle": 1, "description": "Array(2) [[Object], [Object]]" } },
+                { "name": "sum", "uninitialized": false, "value": { "type": "number", "description": "8" } }
+            ] },
+            { "kind": "module", "name": "", "variables": [
+                { "name": "shop", "uninitialized": false, "value": { "type": "object", "handle": 2, "description": "{ count: [Getter], items: [Array], name: \"corner\" }" } },
+                { "name": "total", "uninitialized": false, "value": { "type": "function", "handle": 3, "description": "ƒ total(list)" } },
+                { "name": "bill", "uninitialized": true, "value": { "type": "undefined", "description": "<uninitialized>" } }
+            ] },
+            { "kind": "global", "name": "", "object": { "type": "object", "handle": 4, "description": "Object [global]" } }
+        ] } },
+        { "message": { "type": "reply", "id": 5, "result": [
+            { "name": "name", "value": { "type": "string", "value": "tea", "description": "\"tea\"" }, "enumerable": true },
+            { "name": "price", "value": { "type": "number", "description": "4" }, "enumerable": true },
+            { "name": "[[Prototype]]", "value": { "type": "object", "handle": 5, "description": "Object" } }
+        ] } },
+        { "message": { "type": "reply", "id": 6, "result": { "thrown": false, "value": { "type": "number", "description": "16" } } } },
+        { "screen": "after the Console changed sum and item.price" },
+        { "key": "Ctrl+Q" }
+    ]
+}

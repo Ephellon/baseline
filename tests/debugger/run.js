@@ -177,6 +177,16 @@ const SCENARIOS = [
 
         log.push('  handle 999: ' + stale.error.name);
 
+        // What the Console changes shows when the scopes are asked for again,
+        // and an object sent again keeps its handle.
+        await channel.request('evaluate', { frame: 0, code: 'sum = 10' });
+
+        const changed = await channel.request('scopes', { frame: 0 });
+        const again = (await channel.request('scopes', { frame: 1 })).find((entry) => entry.kind === 'module').variables.find((variable) => variable.name === 'shop');
+
+        await channel.request('evaluate', { frame: 0, code: 'sum = 0' });
+        log.push('  after sum = 10: ' + scope(changed.find((entry) => entry.kind === 'local')) + '; shop sent again, same handle: ' + (again.value.handle === shop.value.handle));
+
         channel.send({ type: 'clearBreakpoint', path: hello.path, line: 6 });
         channel.send({ type: 'out' });
         log.push('resumed ' + (await channel.next('resumed')).action);
@@ -243,6 +253,7 @@ const EXPECTED = {
         '  shop: name="corner", items=Array(2) [[Object], [Object]], count (getter), [[Prototype]]=Object',
         '  shop.count = 2',
         '  handle 999: RangeError',
+        '  after sum = 10: local total: list=Array(2) [[Object], [Object]], sum=10; shop sent again, same handle: true',
         'resumed out',
         'step (module)@10',
         'exception (module)@11',

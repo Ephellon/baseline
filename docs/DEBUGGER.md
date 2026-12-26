@@ -46,7 +46,7 @@ xscript //debugger examples\hello.js
 - **Watch:** expressions, each evaluated again at every stop, in the frame selected in Call Stack.
 - **Call Stack:** the calls that led to the stop, the newest first. Selecting one shows its line in Sources and its scopes in Scope, and the Console then evaluates there.
 - **Scope:** the selected frame's scopes, innermost first: Block, Catch, With, Local (with `this`), Closure, Module, Script and Global. An object unfolds into its own properties; a getter shows as `(...)` until Enter calls it.
-- **Console:** code to evaluate in the selected frame, as if written there: it reads and changes the program's variables. Up and Down recall what you typed before. It also shows what the debugger has to say: an evaluation's error, the program's end.
+- **Console:** code to evaluate in the selected frame, as if written there: it reads and changes the program's variables, and Scope and Watch then show what it changed, the objects unfolded there staying so. Up and Down recall what you typed before. It also shows what the debugger has to say: an evaluation's error, the program's end.
 
 The window takes its size from the console, and draws again when the console is resized.
 
@@ -85,7 +85,7 @@ In Windows Terminal, F11 is the terminal's own key for full screen: unbind it in
 
 `xscript //debugger FILE` makes a session folder in `%TEMP%\baseline-debugger`, starts the inspector's window, and runs FILE in its own window under `baseline.debug`, the interpreter's debug core ([Your own debugger](#your-own-debugger), and the README's [Using baseline from your own script](../README.md#using-baseline-from-your-own-script)). The two sides talk through the folder: each message is a file of JSON, written beside its name and then renamed, so the other side never reads half of one, and each side writes a heartbeat file every second. The side that finishes last deletes the folder, and xscript deletes folders more than two days old that a closed window left.
 
-- **The program's side** (`debugger/program.esx.js`) waits up to a minute for the inspector, then runs the file. At each stop it sends where the program is, and answers what the inspector asks until it says how to go on: a frame's scopes, an object's properties, a getter's value, an evaluation, a script's source. Objects go by number, good while the program stays stopped. The header of `program.esx.js` lists the messages.
+- **The program's side** (`debugger/program.esx.js`) waits up to a minute for the inspector, then runs the file. At each stop it sends where the program is, and answers what the inspector asks until it says how to go on: a frame's scopes, an object's properties, a getter's value, an evaluation, a script's source. Objects go by number, an object sent again keeping its number, good while the program stays stopped. The header of `program.esx.js` lists the messages.
 - **The inspector's side:** `powershell -File debugger\keys.ps1` reads the keys, one at a time, and writes each one's name on a line, with `tick` ten times a second and the window's size when it changes; `cscript debugger\inspector.js` reads those lines, runs `debugger/window.esx.js`, which takes the program's messages, and draws `debugger/inspector.esx.js` on the console's alternate screen, rewriting only the lines that changed.
 - **Speed:** the program runs interpreted, about a quarter slower under the debugger than without it; a program that is not debugged pays nothing for it. The inspector runs compiled: `inspector.js` compiles itself and the modules it imports into `%LOCALAPPDATA%\baseline\debugger`, in a folder named for the versions of `baseline.js` and those modules, and makes a new one when one changes. A key then draws in about 10 ms, against a sixth of a second interpreted. Older folders stay there until you delete them.
 
@@ -127,7 +127,6 @@ A controller that throws is detached, so the program runs on, and its error is k
 - **Generators and async functions:** a generator's body resumed by `next()` shows under the caller in Call Stack, and an async function's code after an `await` shows as `(async)`.
 - **Exceptions:** Ctrl+E stops at every one, caught or not; there is no stopping at uncaught exceptions only.
 - **No `.wsf` files,** and no editing the code while it runs: change the file and start again.
-- **Changed variables:** the Console's code changes them, but Scope and Watch show their values at the stop until the next one.
 
 ## Tests
 

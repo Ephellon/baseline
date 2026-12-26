@@ -84,7 +84,9 @@ sent {"type":"request","id":1,"method":"source","params":{"path":"C:\\test\\lib.
 └──────────────────────────────────────────────────────────────────────┘
 sent {"type":"request","id":2,"method":"evaluate","params":{"frame":0,"code":"value"}}
 sent {"type":"request","id":3,"method":"evaluate","params":{"frame":0,"code":"1 + 1"}}
-sent {"type":"request","id":4,"method":"evaluate","params":{"frame":0,"code":"value.size"}}
+sent {"type":"request","id":4,"method":"scopes","params":{"frame":0}}
+sent {"type":"request","id":5,"method":"evaluate","params":{"frame":0,"code":"value.size"}}
+sent {"type":"request","id":6,"method":"scopes","params":{"frame":0}}
 sent {"type":"continue"}
 sent {"type":"detach"}
 done true

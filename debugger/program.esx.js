@@ -37,16 +37,24 @@ const MAX_STRING = 10000;
 
 /*
  * Handles
- * The objects sent while the program is stopped, by number; a new stop starts
- * over, as Chrome's object ids do.
+ * The objects sent while the program is stopped, by number, an object sent
+ * again keeping its number, so that the inspector can ask for the same scopes
+ * again and keep what it unfolded; a new stop starts over, as Chrome's object
+ * ids do.
  */
 class Handles {
     #objects = [];
+    #numbers = new Map();
 
     add(value /*:any*/) /*:number*/ {
-        this.#objects.push(value);
+        let handle = this.#numbers.get(value);
 
-        return this.#objects.length - 1;
+        if(handle === undefined) {
+            handle = this.#objects.push(value) - 1;
+            this.#numbers.set(value, handle);
+        }
+
+        return handle;
     }
 
     get(handle /*:number*/) /*:any*/ {
@@ -58,6 +66,7 @@ class Handles {
 
     clear() /*:void*/ {
         this.#objects = [];
+        this.#numbers = new Map();
     }
 }
 

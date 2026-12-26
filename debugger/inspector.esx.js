@@ -654,13 +654,45 @@ export class Inspector {
         }
 
         this.request('evaluate', { frame: this.frame, code: text }, (result, error) => {
-            if(error !== null)
+            if(error !== null) {
                 this.say('error', error.message);
-            else if(result.thrown)
+
+                return;
+            }
+
+            if(result.thrown)
                 this.say('error', 'Uncaught ' + result.value.description);
             else
                 this.say(result.value.type, result.value.description);
+
+            this.refresh();
         });
+    }
+
+    /*
+     * refresh
+     * After code in the Console ran, which may have changed what the panes show:
+     * the scopes already loaded, the objects unfolded and the watch expressions,
+     * asked for again. An object keeps its handle while the program is stopped,
+     * so what was unfolded stays so.
+     */
+    refresh() /*:void*/ {
+        if(this.state !== 'paused')
+            return;
+
+        for(const index of [...this.scopes.keys()])
+            this.request('scopes', { frame: index }, (scopes) => {
+                if(scopes !== null && this.paused !== null)
+                    this.scopes.set(index, scopes);
+            });
+
+        for(const handle of [...this.members.keys()])
+            this.request('properties', { handle }, (members) => {
+                if(members !== null && this.paused !== null)
+                    this.members.set(handle, members);
+            });
+
+        this.evaluateWatches();
     }
 
     // ---- The Scope pane's tree ----
@@ -707,12 +739,12 @@ export class Inspector {
                 if(scope.object.handle != null && !this.members.has(scope.object.handle)) {
                     this.members.set(scope.object.handle, []);
                     this.request('properties', { handle: scope.object.handle }, (members) => {
-                        this.members.set(scope.object.handle, members === null ? [] : members.filter((member) => member.name !== '[[Prototype]]'));
+                        this.members.set(scope.object.handle, members === null ? [] : members);
                     });
                 }
 
                 for(const entry of this.members.get(scope.object.handle) || [])
-                    if(!entry.getter && entry.more === undefined)
+                    if(!entry.getter && entry.more === undefined && entry.name !== '[[Prototype]]')
                         value(entry.name, entry.value, 1, row, entry);
 
                 return;

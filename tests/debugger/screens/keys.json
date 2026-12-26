@@ -42,7 +42,7 @@
         { "message": { "type": "reply", "id": 3, "result": { "thrown": false, "value": { "type": "number", "description": "2" } } } },
         { "type": "value.size" },
         { "key": "Enter" },
-        { "message": { "type": "reply", "id": 4, "result": { "thrown": true, "error": { "name": "TypeError", "message": "Cannot read properties of undefined" }, "value": { "type": "object", "handle": 5, "description": "TypeError: Cannot read properties of undefined" } } } },
+        { "message": { "type": "reply", "id": 5, "result": { "thrown": true, "error": { "name": "TypeError", "message": "Cannot read properties of undefined" }, "value": { "type": "object", "handle": 5, "description": "TypeError: Cannot read properties of undefined" } } } },
         { "key": "Up" },
         { "key": "Up" },
         { "size": [72, 20] },
