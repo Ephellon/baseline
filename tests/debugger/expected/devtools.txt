@@ -126,6 +126,97 @@ sent {"type":"into"}
 sent {"type":"out"}
 sent {"type":"into"}
 sent {"type":"continue"}
+--- Go to line, typed in the Console ---
+ ⏸ Paused by request at shop.js:6   F8 go/pause  F10 over  F11 into  Shift+F11 out  Ctrl+B breakpoin
+┌ shop.js ─────────────────────────────────────────────────┐┌ Watch ───────────────────────────────┐
+│  1  // A program for tests/debugger: a call with a loop, ││+ Enter adds an expression            │
+│  2  const shop = { name: 'corner', items: [{ name: 'tea',│└──────────────────────────────────────┘
+│  3  function total(list) {                               │┌ Call Stack ──────────────────────────┐
+│  4      let sum = 0;                                     ││▶ total  shop.js:6                    │
+│  5      for(const item of list)                          ││  (module)  shop.js:9                 │
+│● 6▶         sum += item.price;                           ││                                      │
+│  7      return sum;                                      │└──────────────────────────────────────┘
+│  8  }                                                    │┌ Scope ───────────────────────────────┐
+│  9  const bill = total(shop.items);                      ││▼ Local                               │
+│ 10  try {                                                ││    this: undefined                   │
+│ 11      JSON.parse('{ broken');                          ││    sum: 0                            │
+│ 12  } catch(error) {                                     ││▶ Global                              │
+│ 13      shop.error = error.message;                      ││                                      │
+│ 14  }                                                    ││                                      │
+│ 15  bill * 2;                                            ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+└──────────────────────────────────────────────────────────┘└──────────────────────────────────────┘
+┏ Console ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃Go to line (1-16): 12                                                                             ┃
+┃                                                                                                  ┃
+┃                                                                                                  ┃
+┃                                                                                                  ┃
+┃                                                                                                  ┃
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+sent {"type":"setBreakpoint","path":"C:\\test\\shop.js","line":12}
+sent {"type":"setBreakpoint","path":"C:\\test\\shop.js","line":3}
+sent {"type":"setBreakpoint","path":"C:\\test\\shop.js","line":16}
+sent {"type":"clearBreakpoint","path":"C:\\test\\shop.js","line":16}
+--- breakpoints on the lines Go to line went to ---
+ ⏸ Paused by request at shop.js:6   F8 go/pause  F10 over  F11 into  Shift+F11 out  Ctrl+B breakpoin
+┏ shop.js ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌ Watch ───────────────────────────────┐
+┃  1  // A program for tests/debugger: a call with a loop, ┃│+ Enter adds an expression            │
+┃  2  const shop = { name: 'corner', items: [{ name: 'tea',┃└──────────────────────────────────────┘
+┃● 3  function total(list) {                               ┃┌ Call Stack ──────────────────────────┐
+┃  4      let sum = 0;                                     ┃│▶ total  shop.js:6                    │
+┃  5      for(const item of list)                          ┃│  (module)  shop.js:9                 │
+┃● 6▶         sum += item.price;                           ┃│                                      │
+┃  7      return sum;                                      ┃└──────────────────────────────────────┘
+┃  8  }                                                    ┃┌ Scope ───────────────────────────────┐
+┃  9  const bill = total(shop.items);                      ┃│▼ Local                               │
+┃ 10  try {                                                ┃│    this: undefined                   │
+┃ 11      JSON.parse('{ broken');                          ┃│    sum: 0                            │
+┃●12  } catch(error) {                                     ┃│▶ Global                              │
+┃ 13      shop.error = error.message;                      ┃│                                      │
+┃ 14  }                                                    ┃│                                      │
+┃ 15  bill * 2;                                            ┃│                                      │
+┃                                                          ┃│                                      │
+┃                                                          ┃│                                      │
+┃                                                          ┃│                                      │
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛└──────────────────────────────────────┘
+┌ Console ─────────────────────────────────────────────────────────────────────────────────────────┐
+│Not a line number: line                                                                           │
+│>                                                                                                 │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+--- the help, scrolled to its end ---
+ ⏸ Paused by request at shop.js:6   F8 go/pause  F10 over  F11 into  Shift+F11 out  Ctrl+B breakpoin
+┌ Keys: DevTools' shortcuts (lines 2-26 of 26; Up, Down for more) ─────────────────────────────────┐
+│  F8 / Ctrl+\                       resume, or pause while the program runs                       │
+│  F10 / Ctrl+'                      step over: the next statement here, past any call             │
+│  F11 / Ctrl+; / F9                 step into: the next statement, inside a call too              │
+│  Shift+F11 / Ctrl+Shift+;          step out: on in the caller, once this function returns        │
+│Sources and breakpoints                                                                           │
+│  Ctrl+G                            go to a line in Sources, by its number                        │
+│  Ctrl+B                            set or clear a breakpoint on the line marked in Sources       │
+│  Ctrl+Alt+B                        a breakpoint with a condition, typed in the Console           │
+│  Ctrl+Shift+B                      enable or disable the breakpoint on the line                  │
+│  Ctrl+F8                           deactivate every breakpoint, or activate them again           │
+│  Ctrl+E                            stop at exceptions, every one, or not                         │
+│Call Stack and Console                                                                            │
+│  Ctrl+. / Ctrl+,                   the next call frame (its caller), or the previous one         │
+│  Escape / Ctrl+`                   to the Console and back                                       │
+│  Enter                             in the Console: evaluate the line in the selected frame       │
+│  Up / Down                         in the Console: recall what you typed before                  │
+│  Ctrl+L                            clear the Console                                             │
+│Panes and the window                                                                              │
+│  Tab / Shift+Tab                   the next pane, or the one before                              │
+│  Up Down PageUp PageDown Home End  move in the pane                                              │
+│  Left / Right                      Sources: the other scripts; Scope: fold and unfold            │
+│  Enter                             Scope: unfold, or call a getter; Watch: add or edit           │
+│  Delete                            Watch: remove the expression                                  │
+│  F1 / ?                            this help: Up and Down scroll it, any other key closes it     │
+│  Ctrl+Q                            close the debugger; the program continues without it          │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
 sent {"type":"pause"}
 sent {"type":"detach"}
 done true

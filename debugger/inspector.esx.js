@@ -24,6 +24,7 @@ const ACTIONS = {
     , 'F10': 'over', "Ctrl+'": 'over'
     , 'F11': 'into', 'Ctrl+;': 'into', 'F9': 'into'
     , 'Shift+F11': 'out', 'Ctrl+Shift+;': 'out'
+    , 'Ctrl+G': 'line'
     , 'Ctrl+B': 'breakpoint', 'Ctrl+Alt+B': 'condition', 'Ctrl+Shift+B': 'enable', 'Ctrl+F8': 'activate'
     , 'Ctrl+E': 'exceptions'
     , 'Ctrl+.': 'nextFrame', 'Ctrl+,': 'previousFrame'
@@ -40,7 +41,8 @@ const HELP = [
     , [['F10', "Ctrl+'"], 'step *over*: the next statement here, past any call']
     , [['F11', 'Ctrl+;', 'F9'], 'step *into*: the next statement, inside a call too']
     , [['Shift+F11', 'Ctrl+Shift+;'], 'step *out*: on in the caller, once this function returns']
-    , 'Breakpoints'
+    , 'Sources and breakpoints'
+    , [['Ctrl+G'], '*go to* a line in Sources, by its number']
     , [['Ctrl+B'], '*set* or *clear* a breakpoint on the line marked in Sources']
     , [['Ctrl+Alt+B'], 'a breakpoint with a *condition*, typed in the Console']
     , [['Ctrl+Shift+B'], '*enable* or *disable* the breakpoint on the line']
@@ -58,7 +60,7 @@ const HELP = [
     , [['Left', 'Right'], 'Sources: the *other scripts*; Scope: *fold* and *unfold*']
     , [['Enter'], 'Scope: *unfold*, or call a getter; Watch: *add* or *edit*']
     , [['Delete'], 'Watch: *remove* the expression']
-    , [['F1', '?'], 'this *help*; any key closes it']
+    , [['F1', '?'], 'this *help*: Up and Down scroll it, any other key closes it']
     , [['Ctrl+Q'], '*close* the debugger; the program continues without it']
 ];
 
@@ -214,6 +216,7 @@ export class Inspector {
         this.view    = { path: null, line: 1, top: 1 };
         this.rows    = { watch: 0, scope: 0 };
         this.help    = false;
+        this.helpTop = 0;
         this.done    = false;
         this.outcome = null;
         this.quiet   = false;
@@ -402,7 +405,21 @@ export class Inspector {
      */
     key(name /*:string*/) /*:void*/ {
         if(this.help) {
+            const rows = this.layout().height - 3
+                , last = Math.max(0, HELP.length - rows)
+                , top = Math.min(this.helpTop, last);
+
+            switch(name) {
+                case 'Up': this.helpTop = Math.max(0, top - 1); return;
+                case 'Down': this.helpTop = Math.min(last, top + 1); return;
+                case 'PageUp': this.helpTop = Math.max(0, top - rows); return;
+                case 'PageDown': this.helpTop = Math.min(last, top + rows); return;
+                case 'Home': this.helpTop = 0; return;
+                case 'End': this.helpTop = last; return;
+            } // :switch name
+
             this.help = false;
+            this.helpTop = 0;
 
             return;
         }
@@ -422,6 +439,14 @@ export class Inspector {
             case 'out': {
                 if(this.state === 'paused')
                     this.#send({ type: action });
+            } return;
+
+            case 'line': {
+                if(this.view.path === null)
+                    return;
+
+                this.focus = 'console';
+                this.input = { text: '', at: 0, mode: 'line', line: 0 };
             } return;
 
             case 'breakpoint': {
@@ -581,9 +606,18 @@ export class Inspector {
                 this.tell(point, active);
     }
 
-    sourcesKey(name /*:string*/) /*:void*/ {
+    /*
+     * lineCount
+     * How many lines the script in Sources has (1 while its source is on its way).
+     */
+    lineCount() /*:number*/ {
         const script = this.script(this.view.path);
-        const count = script !== null && script.source !== null ? script.source.split('\n').length : 1;
+
+        return script !== null && script.source !== null ? script.source.split('\n').length : 1;
+    }
+
+    sourcesKey(name /*:string*/) /*:void*/ {
+        const count = this.lineCount();
         const page = Math.max(1, this.layout().top - 3);
 
         switch(name) {
@@ -774,6 +808,24 @@ export class Inspector {
 
             if(text !== '')
                 this.toggleBreakpoint(input.path, input.line, text);
+
+            return;
+        }
+
+        // A line number, as DevTools' Go to line takes it: 12, :12 or 12:5 (the
+        // column is left aside), kept within the script.
+        if(input.mode === 'line') {
+            const number = /^:?(\d+)(?::\d+)?$/.exec(text);
+
+            this.focus = 'sources';
+
+            if(text === '')
+                return;
+
+            if(number === null)
+                this.say('error', 'Not a line number: ' + text);
+            else
+                this.view.line = Math.max(1, Math.min(this.lineCount(), Number(number[1])));
 
             return;
         }
@@ -1057,7 +1109,7 @@ export class Inspector {
     consoleLines(height /*:number*/) /*:Array*/ {
         const rows = height - 2
             , input = this.input
-            , prompt = input.mode === 'watch' ? 'Watch: ' : input.mode === 'condition' ? 'Condition for line ' + input.line + ': ' : '> '
+            , prompt = input.mode === 'watch' ? 'Watch: ' : input.mode === 'condition' ? 'Condition for line ' + input.line + ': ' : input.mode === 'line' ? 'Go to line (1-' + this.lineCount() + '): ' : '> '
             , cursor = this.focus === 'console' ? this.paint(input.text.charAt(input.at) || ' ', STYLE.cursor) : (input.text.charAt(input.at) || '')
             , line = this.paint(prompt, STYLE.input) + input.text.slice(0, input.at) + cursor + input.text.slice(input.at + 1)
             , styles = { input: STYLE.input, error: STYLE.error, info: STYLE.empty, number: STYLE.number, bigint: STYLE.number, boolean: STYLE.number, string: STYLE.string, undefined: STYLE.empty, null: STYLE.empty, function: STYLE.function }
@@ -1121,8 +1173,14 @@ export class Inspector {
         const layout = this.layout();
         const out = [clip(this.status(), layout.width)];
 
+        // The help scrolls when the window is too short for it.
         if(this.help) {
-            out.push(...this.box(null, "Keys: DevTools' shortcuts", layout.width, layout.height - 1, this.helpLines()));
+            const lines = this.helpLines()
+                , rows = layout.height - 3
+                , top = Math.min(this.helpTop, Math.max(0, lines.length - rows))
+                , title = "Keys: DevTools' shortcuts" + (lines.length > rows ? ' (lines ' + (top + 1) + '-' + Math.min(lines.length, top + rows) + ' of ' + lines.length + '; Up, Down for more)' : '');
+
+            out.push(...this.box(null, title, layout.width, layout.height - 1, lines.slice(top)));
 
             return out;
         }

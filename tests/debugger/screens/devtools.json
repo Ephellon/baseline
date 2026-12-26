@@ -1,5 +1,5 @@
 {
-    "about": "DevTools' other shortcuts: Ctrl+Shift+B disabling and enabling a breakpoint (and on a line without one), Ctrl+F8 deactivating every breakpoint and activating them again, Ctrl+. and Ctrl+, between call frames, Ctrl+` to the Console and back, Ctrl+L clearing it, and the second keys for stepping and pausing: Ctrl+', Ctrl+;, Ctrl+Shift+;, F9 and Ctrl+\\.",
+    "about": "DevTools' other shortcuts: Ctrl+Shift+B disabling and enabling a breakpoint (and on a line without one), Ctrl+F8 deactivating every breakpoint and activating them again, Ctrl+. and Ctrl+, between call frames, Ctrl+` to the Console and back, Ctrl+L clearing it, Ctrl+G going to a line (and refusing what is not a number), the help scrolled, and the second keys for stepping and pausing: Ctrl+', Ctrl+;, Ctrl+Shift+;, F9 and Ctrl+\\.",
     "steps": [
         { "message": { "type": "hello", "path": "C:\\test\\shop.js", "sourceFile": "../fixtures/shop.js" } },
         { "key": "Down" }, { "key": "Down" }, { "key": "Down" }, { "key": "Down" }, { "key": "Down" },
@@ -43,6 +43,18 @@
         { "key": "F9" },
         { "key": "Ctrl+\\" },
         { "sent": true },
+        { "key": "Ctrl+G" }, { "type": "12" },
+        { "screen": "Go to line, typed in the Console" },
+        { "key": "Enter" }, { "key": "Ctrl+B" },
+        { "key": "Ctrl+G" }, { "type": "line" }, { "key": "Enter" },
+        { "key": "Ctrl+G" }, { "type": ":3:5" }, { "key": "Enter" }, { "key": "Ctrl+B" },
+        { "key": "Ctrl+G" }, { "type": "99" }, { "key": "Enter" }, { "key": "Ctrl+B" },
+        { "key": "Ctrl+G" }, { "type": "7" }, { "key": "Escape" }, { "key": "Ctrl+B" },
+        { "sent": true },
+        { "screen": "breakpoints on the lines Go to line went to" },
+        { "key": "F1" }, { "key": "End" },
+        { "screen": "the help, scrolled to its end" },
+        { "key": "Enter" },
         { "message": { "type": "resumed", "action": "continue" } },
         { "key": "Ctrl+\\" },
         { "key": "Ctrl+Q" }

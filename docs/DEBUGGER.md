@@ -61,6 +61,7 @@ The keys are Chrome DevTools' own, its default shortcuts. F1 shows them, each li
 | F10, Ctrl+' | step over: stop at the next statement in this function, or in its caller once it returns |
 | F11, Ctrl+;, F9 | step into: stop at the next statement, inside a call too (F9 is DevTools' "Step") |
 | Shift+F11, Ctrl+Shift+; | step out: stop in the caller, after this function returns |
+| Ctrl+G | go to a line in Sources: type its number in the Console (`12`, or `:12:5` as DevTools takes it), then Enter |
 | Ctrl+B | set or clear a breakpoint on the line marked in Sources |
 | Ctrl+Alt+B | a breakpoint with a condition, typed in the Console: it stops only when the condition is truthy |
 | Ctrl+Shift+B | disable the breakpoint on the line, keeping it, or enable it again |
@@ -74,7 +75,7 @@ The keys are Chrome DevTools' own, its default shortcuts. F1 shows them, each li
 | Left, Right | in Sources, the other scripts; in Scope, fold and unfold |
 | Enter | in Scope, unfold, or call a getter; in Watch, add or edit an expression; in the Console, evaluate |
 | Delete | in Watch, remove the expression |
-| F1, or `?` outside the Console | the keys; any key closes them |
+| F1, or `?` outside the Console | the keys; in a window too short for them, Up, Down, PageUp, PageDown, Home and End scroll them; any other key closes them |
 | Ctrl+Q | close the debugger; the program continues without it (this window's own) |
 
 The punctuation keys are named by where they are on a US keyboard, as DevTools names them. DevTools' keys for selected text (Ctrl+Shift+E, Ctrl+Shift+A) have no match here: Sources marks a line, not text.

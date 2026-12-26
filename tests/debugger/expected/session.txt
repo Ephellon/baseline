@@ -60,13 +60,14 @@ sent {"type":"setBreakpoint","path":"C:\\test\\shop.js","line":6}
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
 --- help ---
  ⏸ Paused before the first statement at shop.js:2   F8 go/pause  F10 over  F11 into  Shift+F11 out
-┌ Keys: DevTools' shortcuts ───────────────────────────────────────────────────────────────────────┐
+┌ Keys: DevTools' shortcuts (lines 1-25 of 26; Up, Down for more) ─────────────────────────────────┐
 │Stepping                                                                                          │
 │  F8 / Ctrl+\                       resume, or pause while the program runs                       │
 │  F10 / Ctrl+'                      step over: the next statement here, past any call             │
 │  F11 / Ctrl+; / F9                 step into: the next statement, inside a call too              │
 │  Shift+F11 / Ctrl+Shift+;          step out: on in the caller, once this function returns        │
-│Breakpoints                                                                                       │
+│Sources and breakpoints                                                                           │
+│  Ctrl+G                            go to a line in Sources, by its number                        │
 │  Ctrl+B                            set or clear a breakpoint on the line marked in Sources       │
 │  Ctrl+Alt+B                        a breakpoint with a condition, typed in the Console           │
 │  Ctrl+Shift+B                      enable or disable the breakpoint on the line                  │
@@ -84,8 +85,7 @@ sent {"type":"setBreakpoint","path":"C:\\test\\shop.js","line":6}
 │  Left / Right                      Sources: the other scripts; Scope: fold and unfold            │
 │  Enter                             Scope: unfold, or call a getter; Watch: add or edit           │
 │  Delete                            Watch: remove the expression                                  │
-│  F1 / ?                            this help; any key closes it                                  │
-│  Ctrl+Q                            close the debugger; the program continues without it          │
+│  F1 / ?                            this help: Up and Down scroll it, any other key closes it     │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
 --- running ---
  ▶ Running   F8 go/pause  F10 over  F11 into  Shift+F11 out  Ctrl+B breakpoint  F1 help

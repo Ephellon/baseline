@@ -20,7 +20,7 @@
         { "screen": "the stop before the first statement" },
         { "key": "F1" },
         { "screen": "help" },
-        { "key": "Down" },
+        { "key": "Escape" },
         { "key": "F8" },
         { "message": { "type": "resumed", "action": "continue" } },
         { "screen": "running" },

@@ -17,20 +17,20 @@
 ␛[2m└──────────────────────────────────────────────────────────┘␛[0m
 --- the help, in color ---
 ␛[1;97m ⏸ Paused before the first statement at shop.js:2␛[0m   ␛[1;93mF8␛[0m ␛[2mgo/pa␛[0m
-␛[2m┌␛[0m␛[1m Keys: DevTools' shortcuts ␛[0m␛[2m───────────────────────────────┐␛[0m
+␛[2m┌␛[0m␛[1m Keys: DevTools' shortcuts (lines 1-13 of 26; Up, Down for ␛[0m
 ␛[2m│␛[0m␛[1;4mStepping␛[0m                                                  ␛[2m│␛[0m
 ␛[2m│␛[0m  ␛[1;93mF8␛[0m␛[2m / ␛[0m␛[1;93mCtrl+\␛[0m                       ␛[1;96mresume␛[0m, or ␛[1;96mpause␛[0m while␛[0m␛[2m│␛[0m
 ␛[2m│␛[0m  ␛[1;93mF10␛[0m␛[2m / ␛[0m␛[1;93mCtrl+'␛[0m                      step ␛[1;96mover␛[0m: the next st␛[0m␛[2m│␛[0m
 ␛[2m│␛[0m  ␛[1;93mF11␛[0m␛[2m / ␛[0m␛[1;93mCtrl+;␛[0m␛[2m / ␛[0m␛[1;93mF9␛[0m                 step ␛[1;96minto␛[0m: the next st␛[0m␛[2m│␛[0m
 ␛[2m│␛[0m  ␛[1;93mShift+F11␛[0m␛[2m / ␛[0m␛[1;93mCtrl+Shift+;␛[0m          step ␛[1;96mout␛[0m: on in the ca␛[0m␛[2m│␛[0m
-␛[2m│␛[0m␛[1;4mBreakpoints␛[0m                                               ␛[2m│␛[0m
+␛[2m│␛[0m␛[1;4mSources and breakpoints␛[0m                                   ␛[2m│␛[0m
+␛[2m│␛[0m  ␛[1;93mCtrl+G␛[0m                            ␛[1;96mgo to␛[0m a line in Source␛[0m␛[2m│␛[0m
 ␛[2m│␛[0m  ␛[1;93mCtrl+B␛[0m                            ␛[1;96mset␛[0m or ␛[1;96mclear␛[0m a breakpo␛[0m␛[2m│␛[0m
 ␛[2m│␛[0m  ␛[1;93mCtrl+Alt+B␛[0m                        a breakpoint with a ␛[1;96mco␛[0m␛[2m│␛[0m
 ␛[2m│␛[0m  ␛[1;93mCtrl+Shift+B␛[0m                      ␛[1;96menable␛[0m or ␛[1;96mdisable␛[0m the ␛[0m␛[2m│␛[0m
 ␛[2m│␛[0m  ␛[1;93mCtrl+F8␛[0m                           ␛[1;96mdeactivate␛[0m every break␛[0m␛[2m│␛[0m
 ␛[2m│␛[0m  ␛[1;93mCtrl+E␛[0m                            ␛[1;96mstop at exceptions␛[0m, ev␛[0m␛[2m│␛[0m
 ␛[2m│␛[0m␛[1;4mCall Stack and Console␛[0m                                    ␛[2m│␛[0m
-␛[2m│␛[0m  ␛[1;93mCtrl+.␛[0m␛[2m / ␛[0m␛[1;93mCtrl+,␛[0m                   the ␛[1;96mnext␛[0m call frame (i␛[0m␛[2m│␛[0m
 ␛[2m└──────────────────────────────────────────────────────────┘␛[0m
 sent {"type":"start","breakpoints":[],"exceptions":false}
 done false
