@@ -2,7 +2,7 @@ sent {"type":"start","breakpoints":[],"exceptions":false}
 sent {"type":"request","id":1,"method":"evaluate","params":{"frame":0,"code":"sum * 2"}}
 sent {"type":"request","id":2,"method":"properties","params":{"handle":0}}
 --- a watch, and an object unfolded ---
- ⏸ Paused on a breakpoint at shop.js:6   F8 go/pause  F10 over  F11 into  Shift+F11 out  F9 breakpoi
+ ⏸ Paused on a breakpoint at shop.js:6   F8 go/pause  F10 over  F11 into  Shift+F11 out  Ctrl+B brea
 ┌ shop.js ─────────────────────────────────────────────────┐┌ Watch ───────────────────────────────┐
 │  1  // A program for tests/debugger: a call with a loop, ││sum * 2: 0                            │
 │  2  const shop = { name: 'corner', items: [{ name: 'tea',││+ Enter adds an expression            │
@@ -12,17 +12,17 @@ sent {"type":"request","id":2,"method":"properties","params":{"handle":0}}
 │  6▶         sum += item.price;                           ││  (module)  shop.js:9                 │
 │  7      return sum;                                      ││                                      │
 │  8  }                                                    │└──────────────────────────────────────┘
-│  9  const bill = total(shop.items);                      │┌ Scope ───────────────────────────────┐
-│ 10  try {                                                ││▼ Block                               │
-│ 11      JSON.parse('{ broken');                          ││  ▼ item: { name: "tea", price: 3 }   │
-│ 12  } catch(error) {                                     ││      name: "tea"                     │
-│ 13      shop.error = error.message;                      ││      price: 3                        │
-│ 14  }                                                    ││    ▶ [[Prototype]]: Object           │
-│ 15  bill * 2;                                            ││▼ Local                               │
-│                                                          ││    this: undefined                   │
-│                                                          ││  ▶ list: Array(2) [[Object], [Object]│
-│                                                          ││    sum: 0                            │
-└──────────────────────────────────────────────────────────┘└──────────────────────────────────────┘
+│  9  const bill = total(shop.items);                      │┏ Scope ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+│ 10  try {                                                │┃▼ Block                               ┃
+│ 11      JSON.parse('{ broken');                          │┃  ▼ item: { name: "tea", price: 3 }   ┃
+│ 12  } catch(error) {                                     │┃      name: "tea"                     ┃
+│ 13      shop.error = error.message;                      │┃      price: 3                        ┃
+│ 14  }                                                    │┃    ▶ [[Prototype]]: Object           ┃
+│ 15  bill * 2;                                            │┃▼ Local                               ┃
+│                                                          │┃    this: undefined                   ┃
+│                                                          │┃  ▶ list: Array(2) [[Object], [Object]┃
+│                                                          │┃    sum: 0                            ┃
+└──────────────────────────────────────────────────────────┘┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 ┌ Console ─────────────────────────────────────────────────────────────────────────────────────────┐
 │>                                                                                                 │
 │                                                                                                  │
@@ -35,7 +35,7 @@ sent {"type":"request","id":4,"method":"scopes","params":{"frame":0}}
 sent {"type":"request","id":5,"method":"properties","params":{"handle":0}}
 sent {"type":"request","id":6,"method":"evaluate","params":{"frame":0,"code":"sum * 2"}}
 --- after the Console changed sum and item.price ---
- ⏸ Paused on a breakpoint at shop.js:6   F8 go/pause  F10 over  F11 into  Shift+F11 out  F9 breakpoi
+ ⏸ Paused on a breakpoint at shop.js:6   F8 go/pause  F10 over  F11 into  Shift+F11 out  Ctrl+B brea
 ┌ shop.js ─────────────────────────────────────────────────┐┌ Watch ───────────────────────────────┐
 │  1  // A program for tests/debugger: a call with a loop, ││sum * 2: 16                           │
 │  2  const shop = { name: 'corner', items: [{ name: 'tea',││+ Enter adds an expression            │
@@ -56,12 +56,12 @@ sent {"type":"request","id":6,"method":"evaluate","params":{"frame":0,"code":"su
 │                                                          ││  ▶ list: Array(2) [[Object], [Object]│
 │                                                          ││    sum: 8                            │
 └──────────────────────────────────────────────────────────┘└──────────────────────────────────────┘
-┌ Console ─────────────────────────────────────────────────────────────────────────────────────────┐
-│> item.price = 4; sum = 8                                                                         │
-│8                                                                                                 │
-│>                                                                                                 │
-│                                                                                                  │
-│                                                                                                  │
-└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+┏ Console ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃> item.price = 4; sum = 8                                                                         ┃
+┃8                                                                                                 ┃
+┃>                                                                                                 ┃
+┃                                                                                                  ┃
+┃                                                                                                  ┃
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 sent {"type":"detach"}
 done true

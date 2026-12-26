@@ -6,25 +6,70 @@
 // (program.esx.js) through a send function, takes the program's messages with
 // message(), and keys with key(); screen() gives the window's lines.
 //
-// Keys, as the key helper names them (Chrome's and VS Code's):
-//   F8          resume, or pause while running       F9        breakpoint on the line
-//   F10         step over                            Shift+F9  a breakpoint with a condition
-//   F11         step into                            Ctrl+E    stop at exceptions, or not
-//   Shift+F11   step out                             Tab       the next pane (Shift+Tab: back)
-//   Up, Down, PageUp, PageDown, Home, End            move in the pane
-//   Left, Right in Sources: the other loaded scripts; in Scope: fold, unfold
-//   Enter       in Scope: unfold, or read a getter; in Watch: add or edit; in
-//               Console: evaluate
-//   Delete      in Watch: remove the expression
-//   Escape      the Console and back                 F1        help
-//   Ctrl+Q      leave: the program runs on without the debugger
-// A typed character comes as `text:` and the character.
+// The keys are DevTools' own (its default shortcuts), as the key helper names
+// them; ACTIONS has them, and HELP says what each does. A typed character comes
+// as `text:` and the character.
 
 import { paint, strip, visibleLength } from '../console/ansi.esx.js';
 import { highlight } from '../highlight/highlight.esx.js';
 
 // The panes, in Tab's order.
 const PANES = ['sources', 'watch', 'stack', 'scope', 'console'];
+
+// What each key does, by DevTools' default shortcuts: F9 is its "Step", which
+// here is step into; Ctrl+E (stop at exceptions) and Ctrl+Q (close) are this
+// window's own. Keys not here go to the pane with focus.
+const ACTIONS = {
+    'F8': 'go', 'Ctrl+\\': 'go'
+    , 'F10': 'over', "Ctrl+'": 'over'
+    , 'F11': 'into', 'Ctrl+;': 'into', 'F9': 'into'
+    , 'Shift+F11': 'out', 'Ctrl+Shift+;': 'out'
+    , 'Ctrl+B': 'breakpoint', 'Ctrl+Alt+B': 'condition', 'Ctrl+Shift+B': 'enable', 'Ctrl+F8': 'activate'
+    , 'Ctrl+E': 'exceptions'
+    , 'Ctrl+.': 'nextFrame', 'Ctrl+,': 'previousFrame'
+    , 'Escape': 'console', 'Ctrl+`': 'console', 'Ctrl+L': 'clear'
+    , 'Tab': 'nextPane', 'Shift+Tab': 'previousPane'
+    , 'F1': 'help', 'Ctrl+Q': 'close'
+};
+
+// The help (F1): headings, and keys with what they do, the words to notice
+// between asterisks.
+const HELP = [
+    'Stepping'
+    , [['F8', 'Ctrl+\\'], '*resume*, or *pause* while the program runs']
+    , [['F10', "Ctrl+'"], 'step *over*: the next statement here, past any call']
+    , [['F11', 'Ctrl+;', 'F9'], 'step *into*: the next statement, inside a call too']
+    , [['Shift+F11', 'Ctrl+Shift+;'], 'step *out*: on in the caller, once this function returns']
+    , 'Breakpoints'
+    , [['Ctrl+B'], '*set* or *clear* a breakpoint on the line marked in Sources']
+    , [['Ctrl+Alt+B'], 'a breakpoint with a *condition*, typed in the Console']
+    , [['Ctrl+Shift+B'], '*enable* or *disable* the breakpoint on the line']
+    , [['Ctrl+F8'], '*deactivate* every breakpoint, or activate them again']
+    , [['Ctrl+E'], '*stop at exceptions*, every one, or not']
+    , 'Call Stack and Console'
+    , [['Ctrl+.', 'Ctrl+,'], 'the *next* call frame (its caller), or the *previous* one']
+    , [['Escape', 'Ctrl+`'], 'to the *Console* and back']
+    , [['Enter'], 'in the Console: *evaluate* the line in the selected frame']
+    , [['Up', 'Down'], 'in the Console: *recall* what you typed before']
+    , [['Ctrl+L'], '*clear* the Console']
+    , 'Panes and the window'
+    , [['Tab', 'Shift+Tab'], 'the *next* pane, or the one before']
+    , [['Up Down PageUp PageDown Home End'], '*move* in the pane']
+    , [['Left', 'Right'], 'Sources: the *other scripts*; Scope: *fold* and *unfold*']
+    , [['Enter'], 'Scope: *unfold*, or call a getter; Watch: *add* or *edit*']
+    , [['Delete'], 'Watch: *remove* the expression']
+    , [['F1', '?'], 'this *help*; any key closes it']
+    , [['Ctrl+Q'], '*close* the debugger; the program continues without it']
+];
+
+// The keys the top line names.
+const HINT = [['F8', 'go/pause'], ['F10', 'over'], ['F11', 'into'], ['Shift+F11', 'out'], ['Ctrl+B', 'breakpoint'], ['F1', 'help']];
+
+// The pane borders: light, and heavy for the pane with focus, which is drawn in
+// the colors of the rainbow too.
+const LIGHT = ['┌', '─', '┐', '│', '└', '┘'];
+const HEAVY = ['┏', '━', '┓', '┃', '┗', '┛'];
+const RAINBOW = ['91', '93', '92', '96', '94', '95'];
 
 // What a stop's reason reads as, after "Paused".
 const REASONS = {
@@ -40,9 +85,13 @@ const REASONS = {
 const STYLE = {
     border: '2'
     , title: '1'
-    , focused: '1;96'
+    , focused: '1;97'
     , status: '1;97'
     , hint: '2'
+    , key: '1;93'
+    , keyword: '1;96'
+    , heading: '1;4'
+    , off: '90'
     , gutter: '90'
     , breakpoint: '91'
     , current: '93'
@@ -123,6 +172,14 @@ function keyOf(path /*:string*/, line /*:number*/) /*:string*/ {
     return String(path).toLowerCase() + '|' + line;
 }
 
+/*
+ * wire
+ * A breakpoint as the program side takes it: its path, line and any condition.
+ */
+function wire(point /*:object*/) /*:object*/ {
+    return point.condition ? { path: point.path, line: point.line, condition: point.condition } : { path: point.path, line: point.line };
+}
+
 /**
  * The inspector: what one session shows, and what its keys do.
  */
@@ -146,6 +203,7 @@ export class Inspector {
         this.open    = new Set();
         this.members = new Map();
         this.breakpoints = new Map();
+        this.active  = true;
         this.exceptions = false;
         this.watches = [];
         this.log     = [];
@@ -174,7 +232,7 @@ export class Inspector {
                 this.#scripts.set(message.path.toLowerCase(), { path: message.path, source: message.source, lines: null });
                 this.show(message.path, 1);
                 this.state = 'starting';
-                this.#send({ type: 'start', breakpoints: [...this.breakpoints.values()], exceptions: this.exceptions });
+                this.#send({ type: 'start', breakpoints: [...this.breakpoints.values()].filter((point) => this.isOn(point)).map(wire), exceptions: this.exceptions });
             } break;
 
             case 'paused': {
@@ -349,55 +407,74 @@ export class Inspector {
             return;
         }
 
-        switch(name) {
-            case 'F8': {
+        const action = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : null;
+
+        switch(action) {
+            case 'go': {
                 if(this.state === 'paused')
                     this.#send({ type: 'continue' });
                 else if(this.state === 'running')
                     this.#send({ type: 'pause' });
             } return;
 
-            case 'F10':
-            case 'F11':
-            case 'Shift+F11': {
+            case 'over':
+            case 'into':
+            case 'out': {
                 if(this.state === 'paused')
-                    this.#send({ type: name === 'F10' ? 'over' : name === 'F11' ? 'into' : 'out' });
+                    this.#send({ type: action });
             } return;
 
-            case 'F9': {
+            case 'breakpoint': {
                 this.toggleBreakpoint(this.view.path, this.view.line, null);
             } return;
 
-            case 'Shift+F9': {
+            case 'condition': {
                 this.focus = 'console';
                 this.input = { text: '', at: 0, mode: 'condition', line: this.view.line, path: this.view.path };
             } return;
 
-            case 'Ctrl+E': {
+            case 'enable': {
+                this.enableBreakpoint(this.view.path, this.view.line);
+            } return;
+
+            case 'activate': {
+                this.activateBreakpoints(!this.active);
+            } return;
+
+            case 'exceptions': {
                 this.exceptions = !this.exceptions;
                 this.say('info', this.exceptions ? 'The program stops at every exception.' : 'The program no longer stops at exceptions.');
 
-                if(this.state !== 'waiting' && this.state !== 'ended')
+                if(this.live())
                     this.#send({ type: 'exceptions', on: this.exceptions });
             } return;
 
-            case 'Ctrl+Q': {
-                if(this.state !== 'ended' && this.state !== 'waiting')
+            case 'nextFrame':
+            case 'previousFrame': {
+                this.selectFrame(this.frame + (action === 'nextFrame' ? 1 : -1));
+            } return;
+
+            case 'clear': {
+                this.log = [];
+            } return;
+
+            case 'close': {
+                if(this.live())
                     this.#send({ type: 'detach' });
 
                 this.done = true;
             } return;
 
-            case 'F1': {
+            case 'help': {
                 this.help = true;
             } return;
 
-            case 'Tab':
-            case 'Shift+Tab': {
-                this.focus = PANES[(PANES.indexOf(this.focus) + (name === 'Tab' ? 1 : PANES.length - 1)) % PANES.length];
+            case 'nextPane':
+            case 'previousPane': {
+                this.focus = PANES[(PANES.indexOf(this.focus) + (action === 'nextPane' ? 1 : PANES.length - 1)) % PANES.length];
             } return;
 
-            case 'Escape': {
+            case 'console': {
                 if(this.input.mode !== 'console') {
                     const from = this.input.from;
 
@@ -407,7 +484,7 @@ export class Inspector {
                     this.focus = this.focus === 'console' ? 'sources' : 'console';
                 }
             } return;
-        } // :switch name
+        } // :switch action
 
         switch(this.focus) {
             case 'sources': this.sourcesKey(name); break;
@@ -419,6 +496,32 @@ export class Inspector {
     }
 
     /*
+     * live
+     * Whether the program side is there to tell: started, and not over.
+     */
+    live() /*:boolean*/ {
+        return this.state !== 'waiting' && this.state !== 'ended';
+    }
+
+    /*
+     * isOn
+     * Whether a breakpoint stops the program: enabled, while breakpoints are
+     * active. The program side has only these.
+     */
+    isOn(point /*:object*/) /*:boolean*/ {
+        return this.active && point.enabled;
+    }
+
+    /*
+     * tell
+     * Gives the program side a breakpoint, or takes it back.
+     */
+    tell(point /*:object*/, on /*:boolean*/) /*:void*/ {
+        if(this.live())
+            this.#send(on ? { type: 'setBreakpoint', ...wire(point) } : { type: 'clearBreakpoint', path: point.path, line: point.line });
+    }
+
+    /*
      * toggleBreakpoint
      * Sets a breakpoint on a line, or clears the one there.
      */
@@ -427,21 +530,55 @@ export class Inspector {
             return;
 
         const key = keyOf(path, line);
-        const live = this.state !== 'waiting' && this.state !== 'ended';
+        const old = this.breakpoints.get(key);
 
-        if(this.breakpoints.has(key) && condition === null) {
+        if(old !== undefined && condition === null) {
             this.breakpoints.delete(key);
 
-            if(live)
-                this.#send({ type: 'clearBreakpoint', path, line });
+            if(this.isOn(old))
+                this.tell(old, false);
 
             return;
         }
 
-        this.breakpoints.set(key, condition ? { path, line, condition } : { path, line });
+        const point = condition ? { path, line, condition, enabled: true } : { path, line, enabled: true };
 
-        if(live)
-            this.#send(condition ? { type: 'setBreakpoint', path, line, condition } : { type: 'setBreakpoint', path, line });
+        this.breakpoints.set(key, point);
+
+        if(this.isOn(point))
+            this.tell(point, true);
+    }
+
+    /*
+     * enableBreakpoint
+     * Turns the breakpoint on a line off, keeping it, or on again.
+     */
+    enableBreakpoint(path /*:string*/, line /*:number*/) /*:void*/ {
+        const point = path ? this.breakpoints.get(keyOf(path, line)) : undefined;
+
+        if(point === undefined) {
+            this.say('info', 'No breakpoint on line ' + line + ' to enable or disable (Ctrl+B sets one).');
+
+            return;
+        }
+
+        point.enabled = !point.enabled;
+
+        if(this.active)
+            this.tell(point, point.enabled);
+    }
+
+    /*
+     * activateBreakpoints
+     * Turns every breakpoint off at once, keeping them, or on again.
+     */
+    activateBreakpoints(active /*:boolean*/) /*:void*/ {
+        this.active = active;
+        this.say('info', active ? 'Breakpoints are active again.' : 'Breakpoints are deactivated (Ctrl+F8 activates them).');
+
+        for(const point of this.breakpoints.values())
+            if(point.enabled)
+                this.tell(point, active);
     }
 
     sourcesKey(name /*:string*/) /*:void*/ {
@@ -796,21 +933,43 @@ export class Inspector {
 
     /*
      * box
-     * A pane: a border with its title, and its lines clipped to fit inside.
+     * A pane: a border with its title, and its lines clipped to fit inside. The
+     * pane with focus has a heavy border, in the colors of the rainbow.
      */
     box(pane /*:?string*/, title /*:string*/, width /*:number*/, height /*:number*/, lines /*:Array*/) /*:Array*/ {
         const focused = pane !== null && this.focus === pane
+            , [corner, across, right, down, foot, end] = focused ? HEAVY : LIGHT
             , inner   = width - 2
             , label   = ' ' + title + ' '
-            , head    = this.paint('┌', STYLE.border) + this.paint(label, focused ? STYLE.focused : STYLE.title) + this.paint('─'.repeat(Math.max(0, inner - visibleLength(label))) + '┐', STYLE.border)
-            , out     = [visibleLength(label) > inner ? clip(head, width) : head];
+            , shown   = visibleLength(label)
+            , edge    = (text, row, column) => this.edge(text, row, column, focused)
+            , head    = edge(corner, 0, 0) + this.paint(label, focused ? STYLE.focused : STYLE.title) + edge(across.repeat(Math.max(0, inner - shown)) + right, 0, 1 + shown)
+            , out     = [shown > inner ? clip(head, width) : head];
 
         for(let index = 0; index < height - 2; ++index)
-            out.push(this.paint('│', STYLE.border) + clip(lines[index] !== undefined ? lines[index] : '', inner) + this.paint('│', STYLE.border));
+            out.push(edge(down, index + 1, 0) + clip(lines[index] !== undefined ? lines[index] : '', inner) + edge(down, index + 1, width - 1));
 
-        out.push(this.paint('└' + '─'.repeat(inner) + '┘', STYLE.border));
+        out.push(edge(foot + across.repeat(inner) + end, height - 1, 0));
 
         return out;
+    }
+
+    /*
+     * edge
+     * A run of a pane's border, starting at a row and column of the pane: dim,
+     * or for the pane with focus a color a character, the rainbow's colors in
+     * stripes along the diagonals.
+     */
+    edge(text /*:string*/, row /*:number*/, column /*:number*/, focused /*:boolean*/) /*:string*/ {
+        if(!focused || !this.#colors)
+            return this.paint(text, STYLE.border);
+
+        let out = '';
+
+        for(let index = 0; index < text.length; ++index)
+            out += '\x1B[' + RAINBOW[(row + column + index) % RAINBOW.length] + 'm' + text.charAt(index);
+
+        return out + '\x1B[0m';
     }
 
     /*
@@ -846,7 +1005,7 @@ export class Inspector {
 
         for(let number = this.view.top; number < this.view.top + rows && number <= count; ++number) {
             const point = this.breakpoints.get(keyOf(script.path, number));
-            const mark = point ? this.paint(point.condition ? '◆' : '●', STYLE.breakpoint) : ' ';
+            const mark = point === undefined ? ' ' : this.isOn(point) ? this.paint(point.condition ? '◆' : '●', STYLE.breakpoint) : this.paint(point.condition ? '◇' : '○', STYLE.off);
             const arrow = number === here ? this.paint('▶', STYLE.current) : ' ';
             const label = (number === this.view.line && this.focus === 'sources') ? this.paint(String(number).padStart(digits), STYLE.cursor) : this.paint(String(number).padStart(digits), STYLE.gutter);
             const code = number === here ? this.paint(strip(lines[number - 1]), STYLE.here) : lines[number - 1];
@@ -929,32 +1088,29 @@ export class Inspector {
             , ended: 'The program is over (Ctrl+Q closes)'
         }[this.state] || this.state;
 
-        return this.paint(' ' + (this.state === 'paused' ? '⏸ ' : this.state === 'running' ? '▶ ' : '■ ') + state + (this.quiet ? ' · busy, or waiting for its own input' : '') + (this.exceptions ? ' · stops at exceptions' : ''), STYLE.status) + this.paint('   F8 go/pause  F10 over  F11 into  Shift+F11 out  F9 breakpoint  F1 help', STYLE.hint);
+        const notes = (this.quiet ? ' · busy, or waiting for its own input' : '') + (this.exceptions ? ' · stops at exceptions' : '') + (this.active ? '' : ' · breakpoints off');
+        const hint = HINT.map(([key, word]) => this.paint(key, STYLE.key) + ' ' + this.paint(word, STYLE.hint)).join('  ');
+
+        return this.paint(' ' + (this.state === 'paused' ? '⏸ ' : this.state === 'running' ? '▶ ' : '■ ') + state + notes, STYLE.status) + '   ' + hint;
     }
 
     /*
      * helpLines
-     * The keys, for F1.
+     * The keys, for F1: each heading, then each line's keys in a column, and what
+     * they do with its words to notice in bold.
      */
     helpLines() /*:Array*/ {
-        return [
-            'F8           resume, or pause while the program runs'
-            , 'F10          step over: the next statement here, past any call'
-            , 'F11          step into: the next statement, inside a call too'
-            , 'Shift+F11    step out: back in the caller'
-            , 'F9           set or clear a breakpoint on the line in Sources'
-            , 'Shift+F9     a breakpoint with a condition, typed in the Console'
-            , 'Ctrl+E       stop at every exception, or not'
-            , 'Tab          the next pane: Sources, Watch, Call Stack, Scope, Console'
-            , 'Up, Down     move in a pane; PageUp, PageDown, Home, End too'
-            , 'Left, Right  Sources: the other scripts; Scope: fold and unfold'
-            , 'Enter        Scope: unfold, read a getter; Watch: add or edit; Console: evaluate'
-            , 'Delete       Watch: remove the expression'
-            , 'Escape       to the Console and back'
-            , 'Ctrl+Q       leave; the program runs on without the debugger'
-            , ''
-            , 'Any key closes this.'
-        ];
+        const named = (keys) => keys.join(' / ')
+            , width = Math.max(...HELP.filter((entry) => typeof entry !== 'string').map(([keys]) => named(keys).length)) + 2;
+
+        return HELP.map((entry) => {
+            if(typeof entry === 'string')
+                return this.paint(entry, STYLE.heading);
+
+            const [keys, text] = entry;
+
+            return '  ' + keys.map((key) => this.paint(key, STYLE.key)).join(this.paint(' / ', STYLE.hint)) + ' '.repeat(width - named(keys).length) + text.replace(/\*([^*]+)\*/g, (all, word) => this.paint(word, STYLE.keyword));
+        });
     }
 
     /*
@@ -966,7 +1122,7 @@ export class Inspector {
         const out = [clip(this.status(), layout.width)];
 
         if(this.help) {
-            out.push(...this.box(null, 'Keys', layout.width, layout.height - 1, this.helpLines()));
+            out.push(...this.box(null, "Keys: DevTools' shortcuts", layout.width, layout.height - 1, this.helpLines()));
 
             return out;
         }

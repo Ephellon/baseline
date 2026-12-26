@@ -1,10 +1,10 @@
 {
-    "about": "A session on shop.js as the inspector sees it: waiting, hello and start, a breakpoint set with F9, the stop before the first statement, help, running, the breakpoint's stop, a watch, another frame, unfolding an object in Scope, the Console, a step, stops at exceptions, the end, and leaving.",
+    "about": "A session on shop.js as the inspector sees it: waiting, hello and start, a breakpoint set with Ctrl+B, the stop before the first statement, help, running, the breakpoint's stop, a watch, another frame, unfolding an object in Scope, the Console, a step, stops at exceptions, the end, and leaving.",
     "steps": [
         { "screen": "waiting" },
         { "message": { "type": "hello", "path": "C:\\test\\shop.js", "sourceFile": "../fixtures/shop.js" } },
         { "key": "Down" }, { "key": "Down" }, { "key": "Down" }, { "key": "Down" }, { "key": "Down" },
-        { "key": "F9" },
+        { "key": "Ctrl+B" },
         { "sent": true },
         { "message": { "type": "paused", "reason": "entry", "exception": null,
             "frames": [{ "name": "(module)", "path": "C:\\test\\shop.js", "line": 2, "column": 1 }],

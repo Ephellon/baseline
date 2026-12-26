@@ -1,0 +1,36 @@
+--- Call Stack with focus, in color ---
+␛[1;97m ⏸ Paused before the first statement at shop.js:2␛[0m   ␛[1;93mF8␛[0m ␛[2mgo/pa␛[0m
+␛[2m┌␛[0m␛[1m shop.js ␛[0m␛[2m─────────────────────────┐␛[0m␛[2m┌␛[0m␛[1m Watch ␛[0m␛[2m───────────────┐␛[0m
+␛[2m│␛[0m ␛[90m 1␛[0m  ␛[90m// A program for tests/debugg␛[0m␛[2m│␛[0m␛[2m│␛[0m␛[90m+ Enter adds an expres␛[0m␛[2m│␛[0m
+␛[2m│␛[0m ␛[90m 2␛[0m␛[93m▶␛[0m ␛[44mconst shop = { name: 'corner'␛[0m␛[2m│␛[0m␛[2m└──────────────────────┘␛[0m
+␛[2m│␛[0m ␛[90m 3␛[0m  ␛[35mfunction␛[0m ␛[94mtotal␛[0m(␛[31mlist␛[0m) {       ␛[2m│␛[0m␛[91m┏␛[0m␛[1;97m Call Stack ␛[0m␛[93m━␛[92m━␛[96m━␛[94m━␛[95m━␛[91m━␛[93m━␛[92m━␛[96m━␛[94m━␛[95m┓␛[0m
+␛[2m│␛[0m ␛[90m 4␛[0m      ␛[35mlet␛[0m ␛[31msum␛[0m ␛[36m=␛[0m ␛[33m0␛[0m;             ␛[2m│␛[0m␛[93m┃␛[0m␛[7m▶ (module)  shop.js:2␛[0m ␛[91m┃␛[0m
+␛[2m│␛[0m ␛[90m 5␛[0m      ␛[35mfor␛[0m(␛[35mconst␛[0m ␛[31mitem␛[0m ␛[35mof␛[0m ␛[31mlist␛[0m)  ␛[2m│␛[0m␛[92m┃␛[0m                      ␛[93m┃␛[0m
+␛[2m│␛[0m ␛[90m 6␛[0m          ␛[31msum␛[0m ␛[36m+=␛[0m ␛[31mitem␛[0m.price;   ␛[2m│␛[0m␛[96m┗␛[94m━␛[95m━␛[91m━␛[93m━␛[92m━␛[96m━␛[94m━␛[95m━␛[91m━␛[93m━␛[92m━␛[96m━␛[94m━␛[95m━␛[91m━␛[93m━␛[92m━␛[96m━␛[94m━␛[95m━␛[91m━␛[93m━␛[92m┛␛[0m
+␛[2m│␛[0m ␛[90m 7␛[0m      ␛[35mreturn␛[0m ␛[31msum␛[0m;              ␛[2m│␛[0m␛[2m┌␛[0m␛[1m Scope ␛[0m␛[2m───────────────┐␛[0m
+␛[2m└──────────────────────────────────┘␛[0m␛[2m└──────────────────────┘␛[0m
+␛[2m┌␛[0m␛[1m Console ␛[0m␛[2m─────────────────────────────────────────────────┐␛[0m
+␛[2m│␛[0m␛[97m> ␛[0m                                                        ␛[2m│␛[0m
+␛[2m│␛[0m                                                          ␛[2m│␛[0m
+␛[2m│␛[0m                                                          ␛[2m│␛[0m
+␛[2m│␛[0m                                                          ␛[2m│␛[0m
+␛[2m└──────────────────────────────────────────────────────────┘␛[0m
+--- the help, in color ---
+␛[1;97m ⏸ Paused before the first statement at shop.js:2␛[0m   ␛[1;93mF8␛[0m ␛[2mgo/pa␛[0m
+␛[2m┌␛[0m␛[1m Keys: DevTools' shortcuts ␛[0m␛[2m───────────────────────────────┐␛[0m
+␛[2m│␛[0m␛[1;4mStepping␛[0m                                                  ␛[2m│␛[0m
+␛[2m│␛[0m  ␛[1;93mF8␛[0m␛[2m / ␛[0m␛[1;93mCtrl+\␛[0m                       ␛[1;96mresume␛[0m, or ␛[1;96mpause␛[0m while␛[0m␛[2m│␛[0m
+␛[2m│␛[0m  ␛[1;93mF10␛[0m␛[2m / ␛[0m␛[1;93mCtrl+'␛[0m                      step ␛[1;96mover␛[0m: the next st␛[0m␛[2m│␛[0m
+␛[2m│␛[0m  ␛[1;93mF11␛[0m␛[2m / ␛[0m␛[1;93mCtrl+;␛[0m␛[2m / ␛[0m␛[1;93mF9␛[0m                 step ␛[1;96minto␛[0m: the next st␛[0m␛[2m│␛[0m
+␛[2m│␛[0m  ␛[1;93mShift+F11␛[0m␛[2m / ␛[0m␛[1;93mCtrl+Shift+;␛[0m          step ␛[1;96mout␛[0m: on in the ca␛[0m␛[2m│␛[0m
+␛[2m│␛[0m␛[1;4mBreakpoints␛[0m                                               ␛[2m│␛[0m
+␛[2m│␛[0m  ␛[1;93mCtrl+B␛[0m                            ␛[1;96mset␛[0m or ␛[1;96mclear␛[0m a breakpo␛[0m␛[2m│␛[0m
+␛[2m│␛[0m  ␛[1;93mCtrl+Alt+B␛[0m                        a breakpoint with a ␛[1;96mco␛[0m␛[2m│␛[0m
+␛[2m│␛[0m  ␛[1;93mCtrl+Shift+B␛[0m                      ␛[1;96menable␛[0m or ␛[1;96mdisable␛[0m the ␛[0m␛[2m│␛[0m
+␛[2m│␛[0m  ␛[1;93mCtrl+F8␛[0m                           ␛[1;96mdeactivate␛[0m every break␛[0m␛[2m│␛[0m
+␛[2m│␛[0m  ␛[1;93mCtrl+E␛[0m                            ␛[1;96mstop at exceptions␛[0m, ev␛[0m␛[2m│␛[0m
+␛[2m│␛[0m␛[1;4mCall Stack and Console␛[0m                                    ␛[2m│␛[0m
+␛[2m│␛[0m  ␛[1;93mCtrl+.␛[0m␛[2m / ␛[0m␛[1;93mCtrl+,␛[0m                   the ␛[1;96mnext␛[0m call frame (i␛[0m␛[2m│␛[0m
+␛[2m└──────────────────────────────────────────────────────────┘␛[0m
+sent {"type":"start","breakpoints":[],"exceptions":false}
+done false

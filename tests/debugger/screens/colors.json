@@ -1,0 +1,21 @@
+{
+    "about": "The window in color, at 60 by 16: the pane with focus in the rainbow's colors, the keys on the top line, and the help with its keys and the words to notice in color.",
+    "colors": true,
+    "steps": [
+        { "size": [60, 16] },
+        { "message": { "type": "hello", "path": "C:\\test\\shop.js", "sourceFile": "../fixtures/shop.js" } },
+        { "message": { "type": "paused", "reason": "entry", "exception": null,
+            "frames": [{ "name": "(module)", "path": "C:\\test\\shop.js", "line": 2, "column": 1 }],
+            "scopes": [
+                { "kind": "module", "name": "", "variables": [
+                    { "name": "shop", "uninitialized": true, "value": { "type": "undefined", "description": "<uninitialized>" } }
+                ] }
+            ],
+            "scripts": ["C:\\test\\shop.js"] } },
+        { "key": "Tab" }, { "key": "Tab" },
+        { "screen": "Call Stack with focus, in color" },
+        { "key": "F1" },
+        { "screen": "the help, in color" },
+        { "key": "Ctrl+Q" }
+    ]
+}

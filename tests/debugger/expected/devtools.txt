@@ -1,0 +1,131 @@
+sent {"type":"start","breakpoints":[],"exceptions":false}
+sent {"type":"setBreakpoint","path":"C:\\test\\shop.js","line":6}
+sent {"type":"clearBreakpoint","path":"C:\\test\\shop.js","line":6}
+--- a breakpoint disabled ---
+ ■ Starting   F8 go/pause  F10 over  F11 into  Shift+F11 out  Ctrl+B breakpoint  F1 help
+┏ shop.js ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌ Watch ───────────────────────────────┐
+┃  1  // A program for tests/debugger: a call with a loop, ┃│+ Enter adds an expression            │
+┃  2  const shop = { name: 'corner', items: [{ name: 'tea',┃└──────────────────────────────────────┘
+┃  3  function total(list) {                               ┃┌ Call Stack ──────────────────────────┐
+┃  4      let sum = 0;                                     ┃│Not stopped.                          │
+┃  5      for(const item of list)                          ┃│                                      │
+┃○ 6          sum += item.price;                           ┃│                                      │
+┃  7      return sum;                                      ┃└──────────────────────────────────────┘
+┃  8  }                                                    ┃┌ Scope ───────────────────────────────┐
+┃  9  const bill = total(shop.items);                      ┃│                                      │
+┃ 10  try {                                                ┃│                                      │
+┃ 11      JSON.parse('{ broken');                          ┃│                                      │
+┃ 12  } catch(error) {                                     ┃│                                      │
+┃ 13      shop.error = error.message;                      ┃│                                      │
+┃ 14  }                                                    ┃│                                      │
+┃ 15  bill * 2;                                            ┃│                                      │
+┃                                                          ┃│                                      │
+┃                                                          ┃│                                      │
+┃                                                          ┃│                                      │
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛└──────────────────────────────────────┘
+┌ Console ─────────────────────────────────────────────────────────────────────────────────────────┐
+│>                                                                                                 │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+sent {"type":"setBreakpoint","path":"C:\\test\\shop.js","line":6}
+sent {"type":"clearBreakpoint","path":"C:\\test\\shop.js","line":6}
+--- every breakpoint deactivated, and a pause ---
+ ⏸ Paused by request at shop.js:6 · breakpoints off   F8 go/pause  F10 over  F11 into  Shift+F11 out
+┏ shop.js ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌ Watch ───────────────────────────────┐
+┃  1  // A program for tests/debugger: a call with a loop, ┃│+ Enter adds an expression            │
+┃  2  const shop = { name: 'corner', items: [{ name: 'tea',┃└──────────────────────────────────────┘
+┃  3  function total(list) {                               ┃┌ Call Stack ──────────────────────────┐
+┃  4      let sum = 0;                                     ┃│▶ total  shop.js:6                    │
+┃  5      for(const item of list)                          ┃│  (module)  shop.js:9                 │
+┃○ 6▶         sum += item.price;                           ┃│                                      │
+┃  7      return sum;                                      ┃└──────────────────────────────────────┘
+┃  8  }                                                    ┃┌ Scope ───────────────────────────────┐
+┃  9  const bill = total(shop.items);                      ┃│▼ Local                               │
+┃ 10  try {                                                ┃│    this: undefined                   │
+┃ 11      JSON.parse('{ broken');                          ┃│    sum: 0                            │
+┃ 12  } catch(error) {                                     ┃│▶ Global                              │
+┃ 13      shop.error = error.message;                      ┃│                                      │
+┃ 14  }                                                    ┃│                                      │
+┃ 15  bill * 2;                                            ┃│                                      │
+┃                                                          ┃│                                      │
+┃                                                          ┃│                                      │
+┃                                                          ┃│                                      │
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛└──────────────────────────────────────┘
+┌ Console ─────────────────────────────────────────────────────────────────────────────────────────┐
+│No breakpoint on line 5 to enable or disable (Ctrl+B sets one).                                   │
+│Breakpoints are deactivated (Ctrl+F8 activates them).                                             │
+│>                                                                                                 │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+sent {"type":"setBreakpoint","path":"C:\\test\\shop.js","line":6}
+sent {"type":"request","id":1,"method":"scopes","params":{"frame":1}}
+--- the next call frame ---
+ ⏸ Paused by request at shop.js:6   F8 go/pause  F10 over  F11 into  Shift+F11 out  Ctrl+B breakpoin
+┏ shop.js ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌ Watch ───────────────────────────────┐
+┃  1  // A program for tests/debugger: a call with a loop, ┃│+ Enter adds an expression            │
+┃  2  const shop = { name: 'corner', items: [{ name: 'tea',┃└──────────────────────────────────────┘
+┃  3  function total(list) {                               ┃┌ Call Stack ──────────────────────────┐
+┃  4      let sum = 0;                                     ┃│  total  shop.js:6                    │
+┃  5      for(const item of list)                          ┃│▶ (module)  shop.js:9                 │
+┃● 6          sum += item.price;                           ┃│                                      │
+┃  7      return sum;                                      ┃└──────────────────────────────────────┘
+┃  8  }                                                    ┃┌ Scope ───────────────────────────────┐
+┃  9▶ const bill = total(shop.items);                      ┃│                                      │
+┃ 10  try {                                                ┃│                                      │
+┃ 11      JSON.parse('{ broken');                          ┃│                                      │
+┃ 12  } catch(error) {                                     ┃│                                      │
+┃ 13      shop.error = error.message;                      ┃│                                      │
+┃ 14  }                                                    ┃│                                      │
+┃ 15  bill * 2;                                            ┃│                                      │
+┃                                                          ┃│                                      │
+┃                                                          ┃│                                      │
+┃                                                          ┃│                                      │
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛└──────────────────────────────────────┘
+┌ Console ─────────────────────────────────────────────────────────────────────────────────────────┐
+│No breakpoint on line 5 to enable or disable (Ctrl+B sets one).                                   │
+│Breakpoints are deactivated (Ctrl+F8 activates them).                                             │
+│Breakpoints are active again.                                                                     │
+│>                                                                                                 │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+--- the Console cleared ---
+ ⏸ Paused by request at shop.js:6   F8 go/pause  F10 over  F11 into  Shift+F11 out  Ctrl+B breakpoin
+┌ shop.js ─────────────────────────────────────────────────┐┌ Watch ───────────────────────────────┐
+│  1  // A program for tests/debugger: a call with a loop, ││+ Enter adds an expression            │
+│  2  const shop = { name: 'corner', items: [{ name: 'tea',│└──────────────────────────────────────┘
+│  3  function total(list) {                               │┌ Call Stack ──────────────────────────┐
+│  4      let sum = 0;                                     ││▶ total  shop.js:6                    │
+│  5      for(const item of list)                          ││  (module)  shop.js:9                 │
+│● 6▶         sum += item.price;                           ││                                      │
+│  7      return sum;                                      │└──────────────────────────────────────┘
+│  8  }                                                    │┌ Scope ───────────────────────────────┐
+│  9  const bill = total(shop.items);                      ││▼ Local                               │
+│ 10  try {                                                ││    this: undefined                   │
+│ 11      JSON.parse('{ broken');                          ││    sum: 0                            │
+│ 12  } catch(error) {                                     ││▶ Global                              │
+│ 13      shop.error = error.message;                      ││                                      │
+│ 14  }                                                    ││                                      │
+│ 15  bill * 2;                                            ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+│                                                          ││                                      │
+└──────────────────────────────────────────────────────────┘└──────────────────────────────────────┘
+┏ Console ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃> sum                                                                                             ┃
+┃                                                                                                  ┃
+┃                                                                                                  ┃
+┃                                                                                                  ┃
+┃                                                                                                  ┃
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+sent {"type":"over"}
+sent {"type":"into"}
+sent {"type":"out"}
+sent {"type":"into"}
+sent {"type":"continue"}
+sent {"type":"pause"}
+sent {"type":"detach"}
+done true

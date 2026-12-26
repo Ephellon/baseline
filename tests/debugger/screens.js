@@ -4,7 +4,8 @@
 // ({ "message": … }), a key ({ "key": "F10" }, or { "type": "sum + 1" } for one
 // key per character), a new size ({ "size": [80, 24] }), or a look:
 // { "sent": true } prints what the inspector sent since the last look, and
-// { "screen": "label" } prints the window.
+// { "screen": "label" } prints the window. A scenario with "colors": true is
+// drawn in color, each escape character printed as ␛.
 
 import { Inspector } from "../../debugger/inspector.esx.js";
 
@@ -18,7 +19,7 @@ for(const step of scenario.steps)
     if(step.message !== undefined && step.message.sourceFile !== undefined)
         step.message.source = baseline.loader(files.BuildPath(files.GetParentFolderName(path), step.message.sourceFile)).replace(/\r\n/g, '\n');
 
-const inspector = new Inspector({ send: (message) => sent.push(message), width: 100, height: 28, colors: false });
+const inspector = new Inspector({ send: (message) => sent.push(message), width: 100, height: 28, colors: scenario.colors === true });
 const out = [];
 
 for(const step of scenario.steps) {
@@ -34,7 +35,7 @@ for(const step of scenario.steps) {
     else if(step.sent !== undefined)
         out.push(...sent.splice(0).map((message) => 'sent ' + JSON.stringify(message)));
     else if(step.screen !== undefined)
-        out.push('--- ' + step.screen + ' ---', ...inspector.screen().map((line) => line.replace(/\s+$/, '')));
+        out.push('--- ' + step.screen + ' ---', ...inspector.screen().map((line) => line.replace(/\s+$/, '').replace(/\x1B/g, '␛')));
 }
 
 out.push(...sent.splice(0).map((message) => 'sent ' + JSON.stringify(message)));

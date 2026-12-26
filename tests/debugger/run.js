@@ -361,7 +361,7 @@ async function windowSession() {
     try {
         await until('Paused before the first statement at shop.js:2');
 
-        for(const key of ['Down', 'Down', 'Down', 'Down', 'F9', 'F8'])
+        for(const key of ['Down', 'Down', 'Down', 'Down', 'Ctrl+B', 'F8'])
             type(key);
 
         await until('Paused on a breakpoint at shop.js:6');
@@ -372,7 +372,7 @@ async function windowSession() {
 
         type('Enter');
         await until('"tea!0"');
-        type('F9');
+        type('Ctrl+B');
         type('F8');
         await until('The program ended: 16');
         type('Ctrl+Q');
@@ -395,6 +395,14 @@ async function windowSession() {
     const current = left.filter((name) => !fakes.has(name) && fs.existsSync(path.join(base, name, 'used')) && fs.existsSync(path.join(base, name, 'debugger', 'window.esx.js')));
 
     log.push('cache: swept ' + STALE_COPIES.map(([name]) => name).filter((name) => !left.includes(name)).join(' ') + '; kept ' + STALE_COPIES.map(([name]) => name).filter((name) => left.includes(name)).join(' ') + '; ' + (current.length > 0 ? 'its own copy marked used' : 'no copy marked used'));
+
+    // A copy the window had to make goes into the real cache, for the next run.
+    const real = path.join(process.env.LOCALAPPDATA, 'baseline', 'debugger');
+
+    for(const name of current)
+        if(!fs.existsSync(path.join(real, name)))
+            fs.cpSync(path.join(base, name), path.join(real, name), { recursive: true });
+
     fs.rmSync(folder, { recursive: true, force: true });
     fs.rmSync(local, { recursive: true, force: true });
 

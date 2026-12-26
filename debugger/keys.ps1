@@ -5,11 +5,11 @@
 #     powershell -NoProfile -File keys.ps1 | cscript inspector.js SESSION
 #
 # in a window of its own: PowerShell reads each key as it is pressed and writes
-# its name as a line (F10, Shift+F11, Ctrl+E, Up, Enter, ...; a character as
-# code: and its UTF-16 code in hexadecimal, so no code page can change it),
-# `size WIDTHxHEIGHT` when the window's size changes, and `tick` ten times a
-# second, which wakes the inspector to read what the program side sent. It
-# stops when the inspector does, as the pipe closes.
+# its name as a line (F10, Shift+F11, Ctrl+B, Ctrl+Shift+;, Up, Enter, ...; a
+# character as code: and its UTF-16 code in hexadecimal, so no code page can
+# change it), `size WIDTHxHEIGHT` when the window's size changes, and `tick` ten
+# times a second, which wakes the inspector to read what the program side sent.
+# It stops when the inspector does, as the pipe closes.
 
 $ErrorActionPreference = 'Stop'
 [Console]::TreatControlCAsInput = $true
@@ -52,30 +52,52 @@ $NAMES = @{
     'Enter' = 'Enter'; 'Tab' = 'Tab'; 'Escape' = 'Escape'; 'Backspace' = 'Backspace'; 'Delete' = 'Delete'
 }
 
+# The punctuation keys, named by what they type on a US keyboard, as DevTools
+# names its shortcuts (Ctrl+. for the next call frame, Ctrl+\ to pause).
+$MARKS = @{
+    'OemPeriod' = '.'; 'OemComma' = ','; 'Oem1' = ';'; 'Oem7' = "'"; 'Oem5' = '\'; 'Oem3' = '`'
+    'OemMinus' = '-'; 'OemPlus' = '='; 'Oem2' = '/'; 'Oem4' = '['; 'Oem6' = ']'
+}
+
+# A key with Ctrl or Alt is named with its modifiers (Ctrl+B, Ctrl+Shift+;,
+# Ctrl+Alt+B); one without them, or a character typed with AltGr (Ctrl and Alt
+# together), is the character it types.
 function NameOf($key) {
     $control = ($key.Modifiers -band [ConsoleModifiers]::Control) -ne 0
     $alt = ($key.Modifiers -band [ConsoleModifiers]::Alt) -ne 0
     $shift = ($key.Modifiers -band [ConsoleModifiers]::Shift) -ne 0
     $code = $key.Key.ToString()
+    $prefix = $(if($control) { 'Ctrl+' } else { '' }) + $(if($alt) { 'Alt+' } else { '' }) + $(if($shift) { 'Shift+' } else { '' })
     $name = $NAMES[$code]
+    $typed = [int]$key.KeyChar -ge 32
 
     if(-not $name -and $code -match '^F([1-9]|1[0-9]|2[0-4])$') {
         $name = $code
     }
 
     if($name) {
-        return ($(if($control) { 'Ctrl+' } else { '' }) + $(if($alt) { 'Alt+' } else { '' }) + $(if($shift) { 'Shift+' } else { '' }) + $name)
+        return $prefix + $name
     }
 
-    if($control -and $code -match '^[A-Z]$') {
-        return 'Ctrl+' + $code
+    if(($control -or $alt) -and -not ($control -and $alt -and $typed)) {
+        if($code -match '^[A-Z]$') {
+            return $prefix + $code
+        }
+
+        if($code -match '^D([0-9])$') {
+            return $prefix + $Matches[1]
+        }
+
+        if($MARKS[$code]) {
+            return $prefix + $MARKS[$code]
+        }
     }
 
-    if([int]$key.KeyChar -ge 32) {
+    if($typed) {
         return 'code:' + ([int]$key.KeyChar).ToString('X4')
     }
 
-    return 'key:' + $code
+    return 'key:' + $prefix + $code
 }
 
 $width = 0

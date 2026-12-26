@@ -17,32 +17,33 @@ xscript //debugger examples\hello.js
 ## The window
 
 ```
- ⏸ Paused on a breakpoint at shop.js:6   F8 go/pause  F10 over  F11 into  Shift+F11 out  F9 breakpoi
-┌ shop.js ─────────────────────────────────────────────────┐┌ Watch ───────────────────────────────┐
-│  1  // A program for tests/debugger: a call with a loop, ││+ Enter adds an expression            │
-│  2  const shop = { name: 'corner', items: [{ name: 'tea',│└──────────────────────────────────────┘
-│  3  function total(list) {                               │┌ Call Stack ──────────────────────────┐
-│  4      let sum = 0;                                     ││▶ total  shop.js:6                    │
-│  5      for(const item of list)                          ││  (module)  shop.js:9                 │
-│● 6▶         sum += item.price;                           ││                                      │
-│  7      return sum;                                      │└──────────────────────────────────────┘
-│  8  }                                                    │┌ Scope ───────────────────────────────┐
-│  9  const bill = total(shop.items);                      ││▼ Block                               │
-│ 10  try {                                                ││  ▶ item: { name: "tea", price: 3 }   │
-│ 11      JSON.parse('{ broken');                          ││▼ Local                               │
-│ 12  } catch(error) {                                     ││    this: undefined                   │
-│ 13      shop.error = error.message;                      ││  ▶ list: Array(2) [[Object], [Object]│
-│ 14  }                                                    ││    sum: 0                            │
-│ 15  bill * 2;                                            ││▶ Module                              │
-└──────────────────────────────────────────────────────────┘└──────────────────────────────────────┘
+ ⏸ Paused on a breakpoint at shop.js:6   F8 go/pause  F10 over  F11 into  Shift+F11 out  Ctrl+B brea
+┏ shop.js ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌ Watch ───────────────────────────────┐
+┃  1  // A program for tests/debugger: a call with a loop, ┃│+ Enter adds an expression            │
+┃  2  const shop = { name: 'corner', items: [{ name: 'tea',┃└──────────────────────────────────────┘
+┃  3  function total(list) {                               ┃┌ Call Stack ──────────────────────────┐
+┃  4      let sum = 0;                                     ┃│▶ total  shop.js:6                    │
+┃  5      for(const item of list)                          ┃│  (module)  shop.js:9                 │
+┃● 6▶         sum += item.price;                           ┃│                                      │
+┃  7      return sum;                                      ┃└──────────────────────────────────────┘
+┃  8  }                                                    ┃┌ Scope ───────────────────────────────┐
+┃  9  const bill = total(shop.items);                      ┃│▼ Block                               │
+┃ 10  try {                                                ┃│  ▶ item: { name: "tea", price: 3 }   │
+┃ 11      JSON.parse('{ broken');                          ┃│▼ Local                               │
+┃ 12  } catch(error) {                                     ┃│    this: undefined                   │
+┃ 13      shop.error = error.message;                      ┃│  ▶ list: Array(2) [[Object], [Object]│
+┃ 14  }                                                    ┃│    sum: 0                            │
+┃ 15  bill * 2;                                            ┃│▶ Module                              │
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛└──────────────────────────────────────┘
 ┌ Console ─────────────────────────────────────────────────────────────────────────────────────────┐
 │> sum * 2                                                                                         │
 │0                                                                                                 │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **The status line:** stopped (⏸, and why), running (▶) or over (■). While the program runs and has sent nothing for three seconds, it adds "busy, or waiting for its own input".
-- **Sources:** the script, in color, with ● on a breakpoint's line and ▶ on the line the program stopped at. Left and Right show the other scripts it has loaded.
+- **The status line:** stopped (⏸, and why), running (▶) or over (■), then the main keys, in yellow. While the program runs and has sent nothing for three seconds, it adds "busy, or waiting for its own input"; with every breakpoint deactivated, "breakpoints off".
+- **The pane with focus** has a heavy border, drawn in the colors of the rainbow. Tab moves to the next pane.
+- **Sources:** the script, in color, with ● on a breakpoint's line (◆ for one with a condition, ○ grey while it is disabled or deactivated) and ▶ on the line the program stopped at. Left and Right show the other scripts it has loaded.
 - **Watch:** expressions, each evaluated again at every stop, in the frame selected in Call Stack.
 - **Call Stack:** the calls that led to the stop, the newest first. Selecting one shows its line in Sources and its scopes in Scope, and the Console then evaluates there.
 - **Scope:** the selected frame's scopes, innermost first: Block, Catch, With, Local (with `this`), Closure, Module, Script and Global. An object unfolds into its own properties; a getter shows as `(...)` until Enter calls it.
@@ -52,25 +53,33 @@ The window takes its size from the console, and draws again when the console is 
 
 ## Keys
 
+The keys are Chrome DevTools' own, its default shortcuts. F1 shows them, each line's keys in yellow and the words to notice in bold.
+
 | Key | Does |
 |---|---|
-| F8 | resume, or pause while the program runs |
-| F10 | step over: stop at the next statement in this function, or in its caller once it returns |
-| F11 | step into: stop at the next statement, inside a call too |
-| Shift+F11 | step out: stop in the caller, after this function returns |
-| F9 | set or clear a breakpoint on the line marked in Sources |
-| Shift+F9 | a breakpoint with a condition, typed in the Console: it stops only when the condition is truthy |
-| Ctrl+E | stop at every exception, or not |
+| F8, Ctrl+\ | resume, or pause while the program runs |
+| F10, Ctrl+' | step over: stop at the next statement in this function, or in its caller once it returns |
+| F11, Ctrl+;, F9 | step into: stop at the next statement, inside a call too (F9 is DevTools' "Step") |
+| Shift+F11, Ctrl+Shift+; | step out: stop in the caller, after this function returns |
+| Ctrl+B | set or clear a breakpoint on the line marked in Sources |
+| Ctrl+Alt+B | a breakpoint with a condition, typed in the Console: it stops only when the condition is truthy |
+| Ctrl+Shift+B | disable the breakpoint on the line, keeping it, or enable it again |
+| Ctrl+F8 | deactivate every breakpoint at once, or activate them again; `debugger;` still stops |
+| Ctrl+E | stop at every exception, or not (this window's own) |
+| Ctrl+., Ctrl+, | the next call frame (the caller), or the previous one |
+| Escape, Ctrl+` | to the Console and back |
+| Ctrl+L | clear the Console |
 | Tab, Shift+Tab | the next pane, or the one before |
-| Escape | to the Console and back |
 | Up, Down, PageUp, PageDown, Home, End | move in the pane |
 | Left, Right | in Sources, the other scripts; in Scope, fold and unfold |
 | Enter | in Scope, unfold, or call a getter; in Watch, add or edit an expression; in the Console, evaluate |
 | Delete | in Watch, remove the expression |
 | F1, or `?` outside the Console | the keys; any key closes them |
-| Ctrl+Q | leave: the program runs on without the debugger |
+| Ctrl+Q | close the debugger; the program continues without it (this window's own) |
 
-In Windows Terminal, F11 is the terminal's own key for full screen: unbind it in its settings to step into calls there. xscript opens the inspector with `start`, in Windows' default terminal app, so this matters only where that is Windows Terminal.
+The punctuation keys are named by where they are on a US keyboard, as DevTools names them. DevTools' keys for selected text (Ctrl+Shift+E, Ctrl+Shift+A) have no match here: Sources marks a line, not text.
+
+In Windows Terminal, F11 is the terminal's own key for full screen, and Ctrl+, opens its settings: unbind them in its settings, or use Ctrl+; and the Call Stack pane instead. xscript opens the inspector with `start`, in Windows' default terminal app, so this matters only where that is Windows Terminal.
 
 ## What stops
 
