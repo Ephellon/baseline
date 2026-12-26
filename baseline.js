@@ -22984,8 +22984,13 @@
      * ListState / listAdvance
      * Where an array iterator stands. listAdvance moves it one step, leaving
      * the step's value in `value`, or reports that it has finished; once
-     * finished it lets go of its target. `array` marks a JScript Array, whose
-     * length is a plain number and whose elements read as layerGet reads them.
+     * finished it lets go of its target. `native` marks a JScript object (an
+     * Array, an arguments object, any array-like the program made), whose
+     * properties read natively as layerGet reads them when a value is there:
+     * a length that is a whole number below 2^32 is its own ToLength, and an
+     * element only needs the accessor check. Anything else goes through
+     * lengthOf and elementAt. `array` marks an Array, whose length always is
+     * such a number.
      *
      * @param {*} target
      * @param {string} kind
@@ -22995,14 +23000,22 @@
         this.kind   = kind;
         this.index  = 0;
         this.value  = void null;
-        this.array  = target instanceof Object && isArray(target);
+        this.native = target instanceof Object;
+        this.array  = this.native && isArray(target);
+    }
+
+    function listLength(state /*:ListState*/) /*:number*/ {
+        var length = state.native ? state.target.length : void null;
+
+        // Only a number: >>> would call an object's valueOf.
+        return typeof length === 'number' && length === length >>> 0 ? length : lengthOf(state.target);
     }
 
     function listAdvance(state /*:ListState*/) /*:boolean*/ {
         var target = state.target
             , position, value;
 
-        if(target == null || state.index >= (state.array ? target.length : lengthOf(target))) {
+        if(target == null || state.index >= (state.array ? target.length : listLength(state))) {
             state.target = null;
 
             return false;
@@ -23012,7 +23025,7 @@
 
         if(state.kind !== 'values')
             state.value = state.kind === 'keys' ? position : [position, elementAt(target, position)];
-        else if(state.array && (value = target[position]) !== void null)
+        else if(state.native && (value = target[position]) !== void null)
             state.value = value instanceof Accessor ? value.read(target) : value === symbolKey ? symbolToString : value;
         else
             state.value = elementAt(target, position);

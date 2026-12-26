@@ -114,6 +114,21 @@ const [head, ...tail] = [1, 2, 3];
 const [, , missing = 'default'] = [1, 2];
 log(head, tail.join(), missing);
 
+// An array-like's length is read at each step, as the spec reads it: through
+// valueOf or a getter each time, and converted by ToLength.
+let conversions = 0, gets = 0;
+const values = Array.prototype.values;
+const converted = { length: { valueOf() { ++conversions; return 2; } }, 0: 'x', 1: 'y', [Symbol.iterator]: values };
+const gotten = { 0: 'p', [Symbol.iterator]: values };
+Object.defineProperty(gotten, 'length', { get() { ++gets; return 1; } });
+log([...converted].join(), conversions, [...gotten].join(), gets);
+log([...{ length: 2.5, 0: 'a', 1: 'b', 2: 'c', [Symbol.iterator]: values }].join(), [...{ length: '2', 0: 'a', 1: 'b', [Symbol.iterator]: values }].join(), [...{ length: -1, 0: 'a', [Symbol.iterator]: values }].length);
+const inherited = Object.create({ 1: 'from the prototype' });
+inherited.length = 2;
+inherited[0] = 'own';
+inherited[Symbol.iterator] = values;
+log([...inherited].join('|'));
+
 // A proxy over an array sees each read the iterator makes.
 const order = [];
 const proxied = new Proxy([1, 2], {
