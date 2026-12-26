@@ -25086,27 +25086,53 @@
             return object;
         }
 
-        get = layerGet(descriptor, 'get');
-        set = layerGet(descriptor, 'set');
+        // ValidateAndApplyPropertyDescriptor (§10.1.6.3), for the one attribute
+        // the runtime keeps (D27): a field the descriptor leaves out keeps the
+        // property's own value, or is false for a new property, and a property
+        // that changes kind keeps its enumerability.
+        // A descriptor's fields may be inherited (§6.2.6.5 ToPropertyDescriptor):
+        // JScript's own `in` finds them, except on a proxy.
+        var existed    = own(object, name)
+            , current  = existed ? object[name] : void null
+            , plain    = proxyOf(descriptor) == null
+            , hasGet   = plain ? 'get' in descriptor : hasProperty(descriptor, 'get')
+            , hasSet   = plain ? 'set' in descriptor : hasProperty(descriptor, 'set')
+            , hasValue = plain ? 'value' in descriptor : hasProperty(descriptor, 'value')
+            , writable = plain ? 'writable' in descriptor : hasProperty(descriptor, 'writable')
+            , enumerable = (plain ? 'enumerable' in descriptor : hasProperty(descriptor, 'enumerable')) ? !!layerGet(descriptor, 'enumerable') : existed && isEnumerable(object, name);
 
-        if(get !== void null || set !== void null) {
-            if('value' in descriptor || 'writable' in descriptor)
+        if(hasGet || hasSet) {
+            if(hasValue || writable)
                 throw new TypeError("A property cannot be both an accessor and have a value");
 
-            runtime.defineAccessor(object, name, get == null ? null : callable(get, "getter"), set == null ? null : callable(set, "setter"), !!layerGet(descriptor, 'enumerable'));
+            get = hasGet ? layerGet(descriptor, 'get') : void null;
+            set = hasSet ? layerGet(descriptor, 'set') : void null;
+            get = get == null ? null : callable(get, "getter");
+            set = set == null ? null : callable(set, "setter");
 
-            return object;
-        }
+            if(current instanceof Accessor) {
+                if(hasGet)
+                    current.get = get;
 
-        if('value' in descriptor) {
-            if(own(object, name) && object[name] instanceof Accessor)
+                if(hasSet)
+                    current.set = set;
+            } else {
+                object[name] = new Accessor(get, set, enumerable);
+            }
+        } else if(current instanceof Accessor ? hasValue || writable : hasValue || !existed) {
+            // A data property: a new one, or one an accessor becomes, holds
+            // undefined unless it is given a value.
+            if(current instanceof Accessor)
                 delete object[name];
 
-            object[name] = layerGet(descriptor, 'value');
+            object[name] = hasValue ? layerGet(descriptor, 'value') : void null;
         }
 
-        if(!layerGet(descriptor, 'enumerable'))
+        // A new property has no flag to clear: deleting a property clears its own.
+        if(!enumerable)
             hide(object, name);
+        else if(existed)
+            delete object[HIDDEN + name];
 
         return object;
     });
