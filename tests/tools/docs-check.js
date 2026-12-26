@@ -16,7 +16,7 @@ const fs   = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const DOCS = ['README.md', 'AGENTS.md', 'docs/CONTRACT.md', 'docs/GRAMMAR.md', 'docs/PROOF.md', 'docs/STYLEGUIDE.md', 'docs/CONSOLE.md', 'docs/FETCH.md', 'docs/COVERAGE.md', 'tests/README.md', ...walk('proposals').filter((file) => file.endsWith('.md'))];
+const DOCS = ['README.md', 'AGENTS.md', 'docs/CONTRACT.md', 'docs/GRAMMAR.md', 'docs/PROOF.md', 'docs/STYLEGUIDE.md', 'docs/CONSOLE.md', 'docs/FETCH.md', 'docs/DEBUGGER.md', 'docs/COVERAGE.md', 'tests/README.md', ...walk('proposals').filter((file) => file.endsWith('.md'))];
 
 const problems = [];
 

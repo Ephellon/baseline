@@ -25,7 +25,7 @@ Read these before anything larger than a small fix:
 
 - **Compile again after updating `baseline.js`.** A compiled copy's header holds a hash of the runtime it was made for; with another runtime it is no longer recognized as compiled.
 - **Interpreting is slow, compiled code fast:** interpret while writing, compile what runs often. Code heavy with property reads is still two to three times slower than plain JScript.
-- `console`, `fetch` (with `Headers`, `Request`, `Response`, `ReadableStream`) and `//highlight` come from the `console`, `fetch` and `highlight` folders beside `xscript.js`. xscript loads the first two for any file that uses their names without importing them. [docs/CONSOLE.md](docs/CONSOLE.md) and [docs/FETCH.md](docs/FETCH.md) describe them. A script that imports `markdown/markdown.esx.js` gets `markdown.print(text)`, which shows Markdown in the console with the `console` and `highlight` folders' help (`examples/markdown.js` shows a file).
+- `console`, `fetch` (with `Headers`, `Request`, `Response`, `ReadableStream`) and `//highlight` come from the `console`, `fetch` and `highlight` folders beside `xscript.js`. xscript loads the first two for any file that uses their names without importing them. [docs/CONSOLE.md](docs/CONSOLE.md) and [docs/FETCH.md](docs/FETCH.md) describe them, and [docs/DEBUGGER.md](docs/DEBUGGER.md) the `debugger` folder behind `//debugger`. A script that imports `markdown/markdown.esx.js` gets `markdown.print(text)`, which shows Markdown in the console with the `console` and `highlight` folders' help (`examples/markdown.js` shows a file).
 
 ### Writing code for Windows Script Host
 
