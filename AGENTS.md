@@ -72,7 +72,7 @@ README ("Using baseline from your own script") has the rest. A syntax error carr
 
 - **`baseline.js`:** one hand-written ES3 file, which JScript runs as it is, in sections in this order (STYLEGUIDE §VIII): environment, diagnostics, lexer (`Lexer`), parser (`parse`), scope analysis (`analyze`), the lowering passes (`Lowerer`, with `choosePrefix` and `fresh` for generated names), the printer (`printProgram`, with the output formats), the interpreter (`baseline.eval`), the runtime (the event loop, the property layer, the built-ins), and orchestration (`baseline()`, `compileSource`, options and flags, the header). `baseline.internals` exposes `Lexer`, `parse`, `analyze`, `printProgram` and `parsePattern` to tools.
 - **The hosts:** `xscript.js` (ES3, like `baseline.js`), `xscript.bat`, and `run.js` and `compile.js`, which only call `xscript.js`.
-- **The ESX folders:** `console`, `fetch`, `highlight` and `markdown`, run through baseline; `xscript //C NAME` writes a compiled copy into `NAME\dist`, which git ignores. `markdown` runs interpreted only: its `syntax` subfolder and its imports of `../console` and `../highlight` have no place in a `dist` copy.
+- **The ESX folders:** `console`, `fetch`, `highlight`, `markdown` and `debugger` (being built: its program side and channel so far), run through baseline; `xscript //C NAME` writes a compiled copy into `NAME\dist`, which git ignores. `markdown` runs interpreted only: its `syntax` subfolder and its imports of `../console` and `../highlight` have no place in a `dist` copy.
 - **The documents:**
   - [docs/CONTRACT.md](docs/CONTRACT.md): the guarantee, the flags, what is refused, and the deviations;
   - [docs/GRAMMAR.md](docs/GRAMMAR.md): the language, pinned to ES2025, and the extras;
@@ -122,6 +122,7 @@ The tests need Node, as the reference, and Windows, for cscript. [tests/README.m
 | `node tests/tools/roundtrip-check.js baseline.js xscript.js run.js compile.js` | the printer (it takes ES3 files only) |
 | `cscript //nologo tests\tools\host-check.js` | anything COM objects or the event loop touch |
 | `node tests/tools/debug-check.js` | the interpreter's debug core (`baseline.debug`), or how the interpreter runs statements and calls |
+| `node tests\debugger\run.js` | the debugger's program side and its channel (`debugger/`) |
 | `node tests/tools/xscript-check.js` | `xscript.js`, `xscript.bat`, `run.js` or `compile.js` |
 | `node tests\console\run.js` | the console, or anything it prints with |
 | `node tests\fetch\run.js` (and `--compiled`) | `fetch`, or the event loop |

@@ -1,0 +1,288 @@
+// run.js
+// Runs the debugger's program side (debugger/program.esx.js) under cscript, with
+// this script playing the inspector through the session folder, and checks what
+// it says at each step: hello, start, stops and why, scopes, evaluation (in two
+// frames, and code that throws), expanding an object and reading its getter,
+// breakpoints set and cleared, stepping out, a stop at a throw, a pause asked for
+// while the program runs, a request made while it runs, a script's source,
+// detaching, an inspector window that goes quiet, and how the program ended.
+//
+// Usage: node tests\debugger\run.js
+
+'use strict';
+
+const fs           = require('fs');
+const os           = require('os');
+const path         = require('path');
+const childProcess = require('child_process');
+
+const ROOT     = path.join(__dirname, '..', '..');
+const RUN      = path.join(ROOT, 'run.js');
+const HOST     = path.join(__dirname, 'program.js');
+const FIXTURES = path.join(__dirname, 'fixtures');
+const TIMEOUT  = 90000;
+
+/*
+ * asciiJSON
+ * JSON with every character outside printable ASCII escaped, as the program
+ * side writes and reads it.
+ */
+function asciiJSON(value) {
+    return JSON.stringify(value).replace(/[^\x20-\x7e]/g, (character) => '\\u' + character.charCodeAt(0).toString(16).padStart(4, '0'));
+}
+
+/*
+ * channel
+ * The inspector's side of a session's folder (debugger/channel.esx.js).
+ */
+function channel(folder) {
+    let sent = 0, read = 0, ids = 0;
+    const named = (prefix, number) => path.join(folder, `${prefix}-${String(number).padStart(6, '0')}.json`);
+
+    const self = {
+        send(message) {
+            const file = named('to-program', ++sent);
+
+            fs.writeFileSync(file + '.tmp', asciiJSON(message));
+            fs.renameSync(file + '.tmp', file);
+        },
+
+        async next(type) {
+            const file = named('to-inspector', read + 1), started = Date.now();
+
+            while(!fs.existsSync(file)) {
+                if(Date.now() - started > TIMEOUT)
+                    throw new Error(`no message after ${TIMEOUT / 1000} s, waiting for ${type || 'any'}`);
+
+                await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+
+            const message = JSON.parse(fs.readFileSync(file, 'latin1'));
+
+            fs.unlinkSync(file);
+            ++read;
+
+            if(type && message.type !== type)
+                throw new Error(`expected ${type}, got ${JSON.stringify(message).slice(0, 300)}`);
+
+            return message;
+        },
+
+        async request(method, params) {
+            const id = ++ids;
+
+            self.send({ type: 'request', id, method, params });
+
+            const reply = await self.next('reply');
+
+            if(reply.id !== id)
+                throw new Error(`reply ${reply.id} for request ${id}`);
+
+            if(reply.error)
+                return { error: reply.error };
+
+            return reply.result;
+        }
+    };
+
+    return self;
+}
+
+/*
+ * stop / scope
+ * A paused message, and one of its scopes, as lines of the log.
+ */
+function stop(message) {
+    return `${message.reason} ${message.frames.map((frame) => frame.name + '@' + frame.line).join(' < ')}`;
+}
+
+function scope(entry) {
+    const head = entry.kind + (entry.name ? ' ' + entry.name : '');
+
+    if(entry.object)
+        return `${head}: (object)`;
+
+    return `${head}: ${entry.variables.filter((variable) => variable.name !== 'this').map((variable) => variable.name + '=' + variable.value.description).sort().join(', ')}`;
+}
+
+/*
+ * session
+ * Runs one fixture with `play` as the inspector; the log, then how cscript exited.
+ */
+async function session(fixture, play, stale) {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'baseline-debugger-'));
+    const args = ['//nologo', RUN, HOST, folder, path.join(FIXTURES, fixture)].concat(stale ? [String(stale)] : []);
+    const child = childProcess.spawn('cscript', args, { windowsHide: true });
+    const exited = new Promise((resolve) => child.on('exit', (code) => resolve(code)));
+    const beat = () => fs.writeFileSync(path.join(folder, 'inspector.alive'), String(Date.now()));
+    const log = [];
+    let output = '', heart = setInterval(beat, 300);
+
+    child.stdout.on('data', (data) => { output += data; });
+    child.stderr.on('data', (data) => { output += data; });
+    beat();
+
+    try {
+        await play(channel(folder), log, () => { clearInterval(heart); heart = null; });
+    } catch(error) {
+        log.push('! ' + error.message);
+        child.kill();
+    } finally {
+        if(heart !== null)
+            clearInterval(heart);
+    }
+
+    const code = await exited;
+
+    log.push(`exit ${code}${output.trim() ? ': ' + output.trim().replace(/\r?\n/g, ' | ') : ''}`);
+    fs.rmSync(folder, { recursive: true, force: true });
+
+    return log;
+}
+
+const SCENARIOS = [
+    ['a whole session on shop.js', 'shop.js', async (channel, log) => {
+        const hello = await channel.next('hello');
+
+        log.push(`hello ${path.basename(hello.path)}, ${hello.source.split('\n').length} lines`);
+        channel.send({ type: 'start', breakpoints: [{ path: hello.path, line: 6 }], exceptions: false });
+
+        log.push(stop(await channel.next('paused')));
+        channel.send({ type: 'continue' });
+        log.push('resumed ' + (await channel.next('resumed')).action);
+
+        const paused = await channel.next('paused');
+
+        log.push(stop(paused), ...paused.scopes.map((entry) => '  ' + scope(entry)));
+
+        const sum = await channel.request('evaluate', { frame: 0, code: 'sum + item.price' });
+        const name = await channel.request('evaluate', { frame: 1, code: 'shop.name' });
+        const missing = await channel.request('evaluate', { frame: 0, code: 'nothing.here' });
+
+        log.push(`  sum + item.price = ${sum.value.description}; shop.name = ${name.value.description}; nothing.here threw ${missing.thrown} ${missing.error.name}`);
+
+        const shop = await channel.request('evaluate', { frame: 1, code: 'shop' });
+        const members = await channel.request('properties', { handle: shop.value.handle });
+        const count = await channel.request('getter', { handle: shop.value.handle, name: 'count' });
+
+        log.push('  shop: ' + members.map((member) => member.name + (member.getter ? ' (getter)' : '=' + member.value.description)).join(', '));
+        log.push('  shop.count = ' + count.description);
+
+        const stale = await channel.request('properties', { handle: 999 });
+
+        log.push('  handle 999: ' + stale.error.name);
+
+        channel.send({ type: 'clearBreakpoint', path: hello.path, line: 6 });
+        channel.send({ type: 'out' });
+        log.push('resumed ' + (await channel.next('resumed')).action);
+        log.push(stop(await channel.next('paused')));
+
+        channel.send({ type: 'exceptions', on: true });
+        channel.send({ type: 'continue' });
+        await channel.next('resumed');
+
+        const thrown = await channel.next('paused');
+
+        log.push(stop(thrown), '  exception ' + thrown.exception.description.split('\n')[0]);
+        channel.send({ type: 'continue' });
+        await channel.next('resumed');
+
+        const ended = await channel.next('ended');
+
+        log.push('ended ' + ended.value.description);
+    }, null],
+
+    ['a pause while loop.js runs, a source, and detaching', 'loop.js', async (channel, log) => {
+        const hello = await channel.next('hello');
+
+        channel.send({ type: 'start' });
+        log.push(stop(await channel.next('paused')));
+        channel.send({ type: 'continue' });
+        await channel.next('resumed');
+
+        const running = await channel.request('evaluate', { frame: 0, code: 'n' });
+
+        log.push('while running: ' + running.error.message);
+        channel.send({ type: 'pause' });
+
+        const paused = await channel.next('paused');
+        const source = await channel.request('source', { path: hello.path });
+        const scripts = await channel.request('scripts', {});
+
+        log.push(stop(paused), '  source line 1: ' + source.split('\n')[0], '  scripts: ' + scripts.map((script) => path.basename(script)).join(' '));
+        channel.send({ type: 'detach' });
+        log.push('resumed ' + (await channel.next('resumed')).action);
+        log.push('ended ' + (await channel.next('ended')).value.description);
+    }, null],
+
+    ['an inspector that goes quiet is let go', 'loop.js', async (channel, log, quiet) => {
+        await channel.next('hello');
+        channel.send({ type: 'start' });
+        log.push(stop(await channel.next('paused')));
+        quiet();
+        log.push('ended ' + (await channel.next('ended')).value.description);
+    }, 1500]
+];
+
+const EXPECTED = {
+    'a whole session on shop.js': [
+        'hello shop.js, 16 lines',
+        'entry (module)@2',
+        'resumed continue',
+        'breakpoint total@6 < (module)@9',
+        '  block: item={ name: "tea", price: 3 }',
+        '  local total: list=Array(2) [[Object], [Object]], sum=0',
+        '  module: bill=<uninitialized>, shop={ count: [Getter], items: [Array], name: "corner" }, total=ƒ total(list)',
+        '  global: (object)',
+        '  sum + item.price = 3; shop.name = "corner"; nothing.here threw true ReferenceError',
+        '  shop: name="corner", items=Array(2) [[Object], [Object]], count (getter), [[Prototype]]=Object',
+        '  shop.count = 2',
+        '  handle 999: RangeError',
+        'resumed out',
+        'step (module)@10',
+        'exception (module)@11',
+        '  exception SyntaxError: JSON.parse: expected a string key at position 2',
+        'ended 16',
+        'exit 0'
+    ],
+    'a pause while loop.js runs, a source, and detaching': [
+        'entry (module)@2',
+        'while running: The program is running; evaluate works while it is stopped',
+        'pause (module)@4',
+        '  source line 1: // A long loop for tests/debugger, to pause while it runs.',
+        '  scripts: loop.js',
+        'resumed continue',
+        'ended 59997',
+        'exit 0'
+    ],
+    'an inspector that goes quiet is let go': [
+        'entry (module)@2',
+        'ended 59997',
+        'exit 0'
+    ]
+};
+
+(async () => {
+    let failures = 0;
+
+    for(const [label, fixture, play, stale] of SCENARIOS) {
+        const log = await session(fixture, play, stale);
+        const expected = EXPECTED[label];
+
+        if(JSON.stringify(log) === JSON.stringify(expected)) {
+            console.log('PASS  ' + label);
+
+            continue;
+        }
+
+        ++failures;
+        console.log('FAIL  ' + label);
+
+        for(let index = 0; index < Math.max(log.length, expected.length); ++index)
+            if(log[index] !== expected[index])
+                console.log(`      line ${index + 1}: expected ${JSON.stringify(expected[index])}, got ${JSON.stringify(log[index])}`);
+    }
+
+    console.log(failures ? failures + ' failed' : 'all passed');
+    process.exitCode = failures ? 1 : 0;
+})();

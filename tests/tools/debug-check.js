@@ -302,6 +302,18 @@ check('a program started with no debugger never stops', (() => {
     return log;
 })(), ['attached false', '= 2']);
 
+check('functionInfo: what an interpreted function was made from', (() => {
+    fresh();
+
+    const made = baseline.eval('[function* walk(a, { b } = {}) {}, async (x) => x, class Shop { constructor(name) {} }, class Plain {}, Math.max];', { path: 'C:\\test\\kinds.js' });
+
+    return made.map((fn) => {
+        const info = debug.functionInfo(fn);
+
+        return info === null ? 'null' : `${info.name} ${info.kind}${info.async ? ' async' : ''}${info.generator ? ' generator' : ''} (${info.params}) ${info.line === null ? 'no place' : info.path.replace(/^.*\\/, '') + ':' + info.line + ':' + info.column}`;
+    });
+})(), ['walk normal generator (a, { b } = {}) kinds.js:1:2', '(anonymous) arrow async (x) kinds.js:1:36', 'Shop class (name) kinds.js:1:65', 'Plain class () no place', 'null']);
+
 check('attach refuses a controller without paused()', (() => {
     try {
         debug.attach({});

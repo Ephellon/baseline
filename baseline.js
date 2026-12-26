@@ -19891,7 +19891,9 @@
 
     /**
      * A function's name for the call stack: its `name` (the one the spec gives
-     * it, inferred ones included), else its declaration's, else (anonymous).
+     * it, inferred ones included), else a class's `displayName` (an engine that
+     * will not rename a function, as V8 in a vm, keeps the class's name only
+     * there), else its declaration's, else (anonymous).
      *
      * @param {?function} fn
      * @param {?FunctionCode} code
@@ -19902,6 +19904,9 @@
 
         if(typeof name === 'string' && name !== '')
             return name;
+
+        if(fn != null && typeof fn.displayName === 'string' && fn.displayName !== '')
+            return fn.displayName;
 
         return code != null && code.node != null && code.node.id != null ? code.node.id.name : '(anonymous)';
     }
@@ -20324,6 +20329,35 @@
         }
         , scripts: function() /*:Array*/ {
             return debugging != null ? debugging.scripts.slice(0) : [];
+        }
+
+        /*
+         * functionInfo
+         * What an interpreted function was made from: { name, kind (normal,
+         * arrow, method, class...), async, generator, params (their source
+         * text), path, line, column }, the place null for a class's default
+         * constructor; null for a function the interpreter did not make.
+         */
+        , functionInfo: function(fn /*:any*/) /*:?object*/ {
+            var code   = fn != null && typeof fn === 'function' && own(fn, CODE) ? fn[CODE] : null
+                , node, params;
+
+            if(code == null || !(code instanceof FunctionCode))
+                return null;
+
+            node   = code.node;
+            params = node != null && node.params != null ? node.params : [];
+
+            return {
+                name: debugName(fn, code)
+                , kind: code.classConstructor ? 'class' : code.kind
+                , async: code.coroutine === 'async' || code.coroutine === 'async-generator'
+                , generator: code.coroutine === 'generator' || code.coroutine === 'async-generator'
+                , params: params.length ? code.interpreter.source.slice(params[0].start, params[params.length - 1].end) : ''
+                , path: code.interpreter.path
+                , line: node != null ? node.line : null
+                , column: node != null ? node.column : null
+            };
         }
     };
 
