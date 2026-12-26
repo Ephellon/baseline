@@ -37,7 +37,7 @@ JavaScript goes through the highlight folder's highlighter:
 
  unknown
 ┌────────────────────────────────────────────────┐
- painted grey, as a language it does not know
+ painted gray, as a language it does not know
 └────────────────────────────────────────────────┘
 
 ┌────────────────┐
@@ -96,7 +96,7 @@ JavaScript goes through the highlight folder's highlighter:
 
 \e[2m unknown\e[0m
 \e[2m┌────────────────────────────────────────────────┐\e[0m
- \e[90mpainted grey, as a language it does not know\e[0m
+ \e[90mpainted gray, as a language it does not know\e[0m
 \e[2m└────────────────────────────────────────────────┘\e[0m
 
 \e[2m┌────────────────┐\e[0m

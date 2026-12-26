@@ -16,10 +16,10 @@ function f(x) { order.push(x); return x; }
 const pipe6 = (t = f(1), [t, f(2), t]);
 log(pipe6, order);
 
-function normalise(v = 0, min = 0, max = 100) {
+function normalize(v = 0, min = 0, max = 100) {
     var u;
 
     return (u = v, u = Math.max(u, min), u = Math.min(u, max), (u - min) / (max - min) || 0);
 }
 
-log(normalise(50), normalise(150), normalise(-5));
+log(normalize(50), normalize(150), normalize(-5));

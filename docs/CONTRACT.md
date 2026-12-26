@@ -239,7 +239,7 @@ MDN's list of deprecated and obsolete JavaScript features (read 2026-12-24), eac
 | octal escapes in strings and regexes, legacy octal literals (§12.9.3–4, §B.1.2) | JScript's, and baseline's lexer and matcher, in sloppy code |
 | `escape` / `unescape` (§B.2.1) | JScript's, which agree with the spec |
 | `with` | `baseline.eval` only (§5); kept by ruling |
-| `for (var x = init in o)` (§B.3.5), a `var` that repeats a catch parameter (§B.3.4), labelled function declarations (§B.3.1) | JScript's, and baseline's parser and analyzer, in sloppy code |
+| `for (var x = init in o)` (§B.3.5), a `var` that repeats a catch parameter (§B.3.4), labeled function declarations (§B.3.1) | JScript's, and baseline's parser and analyzer, in sloppy code |
 | every obsolete feature: `for each`, `let` blocks, expression closures, legacy generators and iterators, `StopIteration`, comprehensions, sharp variables, `arity`, `__count__`, `__parent__`, `__iterator__`, `__noSuchMethod__`, `Object.prototype.eval`, `watch` / `unwatch`, `Object.observe` and `Array.observe`, the String and Array generics, `quote`, the `flags` argument of `match` / `replace` / `search`, `WeakMap.prototype.clear`, `toLocaleFormat`, `Number.toInteger`, `Proxy.create`, `ParallelArray`, `toSource` / `uneval`, and the RegExp constructor's `multiline` / `$*` | absent: the parser refuses the syntax, and neither JScript nor the runtime has the members |
 
 ---

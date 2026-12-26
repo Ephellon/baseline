@@ -43,7 +43,7 @@ xscript //debugger examples\hello.js
 
 - **The status line:** stopped (⏸, and why), running (▶) or over (■), then the main keys, in yellow. While the program runs and has sent nothing for three seconds, it adds "busy, or waiting for its own input"; with every breakpoint deactivated, "breakpoints off".
 - **The pane with focus** has a heavy border, drawn in the colors of the rainbow. Tab moves to the next pane.
-- **Sources:** the script, in color, with ● on a breakpoint's line (◆ for one with a condition, ○ grey while it is disabled or deactivated) and ▶ on the line the program stopped at. Left and Right show the other scripts it has loaded.
+- **Sources:** the script, in color, with ● on a breakpoint's line (◆ for one with a condition, ○ gray while it is disabled or deactivated) and ▶ on the line the program stopped at. Left and Right show the other scripts it has loaded.
 - **Watch:** expressions, each evaluated again at every stop, in the frame selected in Call Stack.
 - **Call Stack:** the calls that led to the stop, the newest first. Selecting one shows its line in Sources and its scopes in Scope, and the Console then evaluates there.
 - **Scope:** the selected frame's scopes, innermost first: Block, Catch, With, Local (with `this`), Closure, Module, Script and Global. An object unfolds into its own properties; a getter shows as `(...)` until Enter calls it.

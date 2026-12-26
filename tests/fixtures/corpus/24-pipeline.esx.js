@@ -22,11 +22,11 @@ function f(x) { order.push(x); return x; }
 const pipe6 = f(1) |> [%, f(2), %];
 log(pipe6, order);
 
-function normalise(v = 0, min = 0, max = 100) {
+function normalize(v = 0, min = 0, max = 100) {
     return v
         |> Math.max(%, min)
         |> Math.min(%, max)
         |> (% - min) / (max - min) || 0;
 }
 
-log(normalise(50), normalise(150), normalise(-5));
+log(normalize(50), normalize(150), normalize(-5));

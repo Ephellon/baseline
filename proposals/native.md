@@ -33,7 +33,7 @@ native static name ( params ) { body }     // class bodies
 
 ## Meaning
 
-The function is made as without `native`, and marked. For a marked function, `Function.prototype.toString` gives a text modelled on the NativeFunction form (ES2025 §20.2.3.5), made when compiling from the function's own header:
+The function is made as without `native`, and marked. For a marked function, `Function.prototype.toString` gives a text modeled on the NativeFunction form (ES2025 §20.2.3.5), made when compiling from the function's own header:
 
 - `function`, with the other words its header has: `async` before it for an async function, `*` after it for a generator (`async function*` for both), and `get` or `set` after it for an accessor. `static` is not part of a method's own text, so it is left out;
 - the function's name, as its `name` property gives it;

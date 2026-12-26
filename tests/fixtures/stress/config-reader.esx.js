@@ -74,7 +74,7 @@ log('identifiers', alpha, beta, π, café, $ + _, ǅ, typeof \u0061lpha)
 }
 if (true) function inIf() { return 'if' }
 else function notThis() { return 'else' }
-labelled: function inLabel() { return 'label' }
+labeled: function inLabel() { return 'label' }
 log('annex b', inBlock(), inIf(), typeof notThis, inLabel())
 
 // Mapped arguments in a sloppy function, and a sloppy this.

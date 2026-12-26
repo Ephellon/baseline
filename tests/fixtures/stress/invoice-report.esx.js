@@ -1,5 +1,5 @@
 // Stress: an invoice report, written the way few people would write one.
-// switch (true) for tax bands, labelled blocks left with break, do-while (false)
+// switch (true) for tax bands, labeled blocks left with break, do-while (false)
 // as a block that continue leaves, comma expressions in returns and loop heads,
 // destructuring whose defaults read earlier bindings and computed keys, getters
 // with numeric names, a tagged template for the columns, and money rounded at

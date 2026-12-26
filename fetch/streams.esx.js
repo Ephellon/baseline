@@ -399,7 +399,7 @@ Object.defineProperty(ReadableStreamDefaultReader.prototype, Symbol.toStringTag,
 
 /**
  * ReadableStreamDefaultTee: two streams that each give every chunk of one, read from
- * it as the faster branch asks. The source is cancelled once both branches are.
+ * it as the faster branch asks. The source is canceled once both branches are.
  *
  * @param {ReadableStream} stream
  * @returns {ReadableStream[]}
@@ -407,7 +407,7 @@ Object.defineProperty(ReadableStreamDefaultReader.prototype, Symbol.toStringTag,
 export function teeStream(stream /*:ReadableStream*/) /*:ReadableStream[]*/ {
     const reader     = new ReadableStreamDefaultReader(stream)
         , branches   = [null, null]
-        , cancelled  = [false, false];
+        , canceled  = [false, false];
 
     let reading = false;
 
@@ -421,7 +421,7 @@ export function teeStream(stream /*:ReadableStream*/) /*:ReadableStream[]*/ {
             reading = false;
 
             each: for(let index = 0; index < 2; ++index) {
-                if(cancelled[index])
+                if(canceled[index])
                     continue each;
 
                 if(result.done)
@@ -441,9 +441,9 @@ export function teeStream(stream /*:ReadableStream*/) /*:ReadableStream[]*/ {
         }
         , pull
         , cancel() {
-            cancelled[index] = true;
+            canceled[index] = true;
 
-            if(cancelled[0] && cancelled[1])
+            if(canceled[0] && canceled[1])
                 return reader.cancel();
         }
     });
@@ -452,7 +452,7 @@ export function teeStream(stream /*:ReadableStream*/) /*:ReadableStream[]*/ {
 }
 
 /**
- * Whether a stream has been read or cancelled (IsReadableStreamDisturbed).
+ * Whether a stream has been read or canceled (IsReadableStreamDisturbed).
  *
  * @param {ReadableStream} stream
  * @returns {boolean}

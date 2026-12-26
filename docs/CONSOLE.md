@@ -38,7 +38,7 @@ Output goes to standard output, and `error`, `assert`, `warn`, `countReset` and 
   | `warn`, `countReset`, `reportWarning` | `WARNING` on its own line | yellow |
   | `error`, `assert` | `ERROR` on its own line | red |
   | `info` | none | blue |
-  | `debug` | none | dark grey |
+  | `debug` | none | dark gray |
 
   The level's color applies to the message's own strings, not to the values inside it.
 - **Messages:** `count` prints `label: N`; a missing count prints `Count for "x" does not exist`; a duplicate or missing timer warns `Timer "x" already exists` or `Timer "x" does not exist`.

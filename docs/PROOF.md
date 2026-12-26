@@ -925,7 +925,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-BLOCK-3, R-FN-1/2/3 | 12-default-params, 13-rest-params, hoisted-function-tdz, 35-function-names |
 | R-FN-4 | parameter-environment, parameter-scope |
 | R-LOOP-1, R-FOR-1 | 20-for-of, for-of-closure, 30-control-flow |
-| labels on loops (R-FOR-1 … 4) | labelled-loops |
+| labels on loops (R-FOR-1 … 4) | labeled-loops |
 | R-FOR-2 | 33-classes-advanced (for-in over an instance), 35-function-names |
 | R-FOR-3, R-PAT-1/2 | 07-destructuring-objects, 08-destructuring-arrays, 20-for-of, 31-generators-advanced |
 | R-FOR-4, R-ASYNC-1/2 | 19-async, 32-async-iteration |
@@ -1034,8 +1034,8 @@ Planning a host's rewrite (2026-12-24, R7, R11) found these in how programs are 
 - Code that `runtime.globalEval` ran, such as a `"use es3"` program under `baseline.eval`, saw `baseline` as its `this`, where a Script's is the global object.
 
 Writing a host's console and its AUTO language (2026-12-24) found these, all fixed:
-- A label on a `for`-`of`, `for`-`in` or `for await` loop was put on the block the lowering set up around the loop, so compiled output JScript refuses for a `continue` to it, or `for await` lost it. The labels now go onto the native loop (R-FOR-1 … 4; `labelled-loops`).
-- The parser refused `continue a` in `a: b: for …`, where the spec puts both labels in the loop's label set (§8.3.3; `labelled-loops`).
+- A label on a `for`-`of`, `for`-`in` or `for await` loop was put on the block the lowering set up around the loop, so compiled output JScript refuses for a `continue` to it, or `for await` lost it. The labels now go onto the native loop (R-FOR-1 … 4; `labeled-loops`).
+- The parser refused `continue a` in `a: b: for …`, where the spec puts both labels in the loop's label set (§8.3.3; `labeled-loops`).
 - `symbol.toString()` returned the internal key in both engines (R-PROP-7; `symbol-to-string`).
 - `Error`, `TypeError` and the other NativeErrors were JScript's, which take (number, description): `new Error(message, { cause })` made the message `"[object Object]"` and no cause. They are the runtime's now (R20; `error-cause`).
 - An `await` or `yield` in an object literal after its first property was an internal error ("the printer received a non-ES3 expression: ObjectProperty"): the state-machine pass stored each earlier property whole, as if it were an operand. It now stores the values (R-GEN-3; `object-literal-yield`).

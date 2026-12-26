@@ -97,7 +97,7 @@ each: for(const n of closing) {
 log('closing:', seen.join());
 seen.length = 0;
 
-function* labelledGenerator() {
+function* labeledGenerator() {
     rows: for(const row of [[1, 2], [3, 4]]) {
         for(const cell of row) {
             if(cell === 2)
@@ -108,9 +108,9 @@ function* labelledGenerator() {
     }
 }
 
-log('generator:', [...labelledGenerator()].join());
+log('generator:', [...labeledGenerator()].join());
 
-async function labelledAsync() {
+async function labeledAsync() {
     const got = [];
 
     items: for await(const item of [Promise.resolve(1), 2, Promise.resolve(3)]) {
@@ -125,4 +125,4 @@ async function labelledAsync() {
     return got.join();
 }
 
-labelledAsync().then((text) => log('for-await:', text));
+labeledAsync().then((text) => log('for-await:', text));

@@ -59,13 +59,13 @@ function strict() { 'use strict'; try { return arguments.callee; } catch(error) 
 log('callee', sloppy(), strict());
 
 // Legacy syntax: octal literals and escapes (§12.9.3–4), and from Annex B a
-// labelled function declaration (§B.3.1), a for-in initializer (§B.3.5), and
+// labeled function declaration (§B.3.1), a for-in initializer (§B.3.5), and
 // a var that repeats a catch parameter (§B.3.4).
 log('octal', 010, 019, '\101\7'.length, /\101/.test('A'));
 
-label: function labelled() { return 'labelled'; }
+label: function labeled() { return 'labeled'; }
 
-log('labelled', labelled());
+log('labeled', labeled());
 
 let seen = '';
 

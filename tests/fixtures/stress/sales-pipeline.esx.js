@@ -1,5 +1,5 @@
 // Stress: a sales report built as a data pipeline, through the built-ins'
-// less travelled paths. Array methods borrowed onto strings and array-likes,
+// less traveled paths. Array methods borrowed onto strings and array-likes,
 // holes kept and skipped, reduce with and without a start, sorting that must be
 // stable, property order with integer-like keys, every replacement pattern of
 // replace, split with captures and limits, and JSON with replacer arrays,

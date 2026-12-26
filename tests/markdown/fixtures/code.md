@@ -31,7 +31,7 @@ $items = @(1, 2) # a comment
 ```
 
 ```unknown
-painted grey, as a language it does not know
+painted gray, as a language it does not know
 ```
 
     indented code

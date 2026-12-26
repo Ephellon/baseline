@@ -82,7 +82,7 @@
         const RESET = "\x1b[0m";
         function color(code, text) { return `\x1b[${code}m${text}${RESET}`; }
         function black(s) { return color(30, s); }
-        function grey(s) { return color(90, s); }
+        function gray(s) { return color(90, s); }
         function red(s) { return color(31, s); }
         function green(s) { return color(32, s); }
         function orange(s) { return color(33, s); }
@@ -291,7 +291,7 @@
             for (const room of ordered) {
                 const [cx, cy] = centerOf(room);
                 const seen = graph.visited.has(coordKey(room.coord));
-                const fill = seen ? " " : grey("░");
+                const fill = seen ? " " : gray("░");
 
                 put(cx, cy - 2, "╱");
                 put(cx - 4, cy - 1, "╱"); put(cx + 4, cy - 1, "╲");
@@ -333,7 +333,7 @@
             const lines = [`${dim("┌─ ")}${cyan(FLOOR_NAMES[floor])}${dim(` ${"─".repeat(20)}`)}`];
             for (const line of canvas) lines.push(`  ${line.join("").trimEnd()}`);
             lines.push("");
-            lines.push(`  ${green(SYM_PLAYER)} You  ${orange(SYM_ITEM)} Item  ${red(SYM_VILLAIN)} Danger  ${cyan(SYM_STAIRS)} Stairs  ${grey(SYM_FOG)} Unknown`);
+            lines.push(`  ${green(SYM_PLAYER)} You  ${orange(SYM_ITEM)} Item  ${red(SYM_VILLAIN)} Danger  ${cyan(SYM_STAIRS)} Stairs  ${gray(SYM_FOG)} Unknown`);
             lines.push(dim(`└${"─".repeat(35)}`));
             return lines.join("\n");
         }

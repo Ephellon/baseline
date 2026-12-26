@@ -58,16 +58,16 @@ try {
     say('locked twice', error.name);
 }
 
-let cancelled = null;
+let canceled = null;
 
-const cancelling = new ReadableStream({
+const canceling = new ReadableStream({
     cancel(reason) {
-        cancelled = reason;
+        canceled = reason;
     }
 });
 
-await cancelling.cancel('enough');
-say('cancel', cancelled, (await cancelling.getReader().read()).done);
+await canceling.cancel('enough');
+say('cancel', canceled, (await canceling.getReader().read()).done);
 
 const failing = new ReadableStream({
     start(controller) {

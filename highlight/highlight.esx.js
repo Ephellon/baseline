@@ -14,7 +14,7 @@
 // 1. What each kind of word looks like.
 //
 //    Each line pairs a kind of word with a color from PALETTE (part 2). A color can
-//    have a style in front of it, too: 'bold purple', 'underline red', 'italic grey'.
+//    have a style in front of it, too: 'bold purple', 'underline red', 'italic gray'.
 //    'plain' leaves the console's own color.
 // ---------------------------------------------------------------------------------
 export const COLORS = {
@@ -29,8 +29,8 @@ export const COLORS = {
     , operator:    'aqua'    // + - * / = == => && || ? : and the others
     , regex:       'aqua'    // regular expressions: /\d+/g
     , punctuation: 'plain'   // ( ) [ ] { } , ; and the dot
-    , comment:     'grey'    // notes for people: // like this, and /* like this */
-    , lineNumber:  'grey'    // the numbers down the left side, with //highlight:lines
+    , comment:     'gray'    // notes for people: // like this, and /* like this */
+    , lineNumber:  'gray'    // the numbers down the left side, with //highlight:lines
 };
 
 // ---------------------------------------------------------------------------------
@@ -50,7 +50,7 @@ export const PALETTE = {
     , purple:  '35'
     , aqua:    '36'
     , silver:  '37'
-    , grey:    '90'
+    , gray:    '90'
     , pink:    '91'    // a bright red
     , lime:    '92'    // a bright green
     , yellow:  '93'

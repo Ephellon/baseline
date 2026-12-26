@@ -10,8 +10,8 @@ export const RESET = ESC + '[0m';
 
 // COLORS maps each color name to its SGR foreground parameter. The "dark" names are
 // the eight standard colors (30-37) and the plain names their bright counterparts
-// (90-97); grey is standard white (37) and darkgrey bright black (90), as the Windows
-// console names its sixteen colors.
+// (90-97); gray is standard white (37) and darkgray bright black (90), as the Windows
+// console names its sixteen colors. CSS's grey spellings name the same two colors.
 export const COLORS = {
     'black':         30
     , 'darkred':     31
@@ -23,10 +23,10 @@ export const COLORS = {
     , 'darkmagenta': 35
     , 'purple':      35
     , 'darkcyan':    36
-    , 'grey':        37
     , 'gray':        37
-    , 'darkgrey':    90
+    , 'grey':        37
     , 'darkgray':    90
+    , 'darkgrey':    90
     , 'red':         91
     , 'green':       92
     , 'yellow':      93

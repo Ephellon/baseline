@@ -21,7 +21,7 @@ const LOOKS = {
     , 'error':         { label: "ERROR",   style: 'red' }
     , 'assert':        { label: "ERROR",   style: 'red' }
     , 'info':          { label: null,      style: 'blue' }
-    , 'debug':         { label: null,      style: 'darkgrey' }
+    , 'debug':         { label: null,      style: 'darkgray' }
 };
 
 // ERROR_LEVELS are the log levels hostSink() writes to standard error: the "warn" and
