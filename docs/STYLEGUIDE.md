@@ -4,7 +4,7 @@ This document outlines the rules and conventions used in `baseline.js`. All cont
 
 Rules are grouped by concern. Where a rule references another, the section name is used rather than a number so cross-references survive reorganization.
 
-Unless a rule says otherwise, it governs the **source** of `baseline.js`. The rules for the code baseline **generates** are collected under **Generated Output**. `CONTRACT.md` defines what "correct" means for both; `GRAMMAR.md` defines the input language.
+Unless a rule says otherwise, it governs the **source** of `baseline.js`. The rules for the code baseline **generates** are collected under **Generated Output**. `CONTRACT.md` defines what "correct" means for both; `GRAMMAR.md` defines the input language. A check that enforces these rules is planned in `LINT.md`.
 
 ---
 
@@ -30,7 +30,7 @@ Unless a rule says otherwise, it governs the **source** of `baseline.js`. The ru
   - `Object.prototype.toString.call(null)` is `"[object Object]"`. Test for `null` directly.
 
 ### Null & Undefined
-- Never use the bare identifier `undefined` — JScript lets any script assign to it. Use `void null` instead.
+- Never use the bare identifier `undefined` — JScript lets any script assign to it. Use `void null` instead. `void 0` is the minified form, for minified output only (the `minify` format), where bytes count.
 - Prefer `x == null` to test for both `null` and `void null` at once. Use `x === void null` only when you specifically mean "undefined, not null."
 
 ---
@@ -369,7 +369,7 @@ Unless a rule says otherwise, it governs the **source** of `baseline.js`. The ru
 
 ### Error Handling
 - baseline raises exactly four error types:
-  - `SyntaxError` — the input is not in the grammar (`GRAMMAR.md`), breaks an early-error rule, or has a misplaced, misspelled, or unknown flag.
+  - `SyntaxError` — the input is not in the grammar (`GRAMMAR.md`), breaks an early-error rule, or has a misplaced flag or a flag with the wrong word.
   - `TypeError` — a bad argument or option was passed to `baseline()` or `baseline.eval()`, or a caller option contradicts a file flag.
   - `baseline.UnsupportedError` — the input is valid but asks for something ES3 cannot express (see `CONTRACT.md`).
   - `baseline.InternalError` — a compiler invariant failed. This is always a bug in baseline, never in the input.
@@ -426,20 +426,18 @@ var FLAG_WORDS = {
     , 'headers':        'ban'
 };
 
-// FOREIGN_DIRECTIVES are other tools' directives. They look like flags but pass through untouched.
-var FOREIGN_DIRECTIVES = { 'use asm': true, 'use client': true, 'use server': true };
-
 /**
  * Reads the directive strings at the top of a file and returns the flags they set.
- * A directive is a flag when its text is "use NAME" or "ban NAME". Any other
- * directive is ordinary code and sets nothing. As with "use strict", a directive
- * written with escapes or line continuations never matches.
+ * A directive is a flag when its text is "use NAME" or "ban NAME" and NAME is a
+ * flag's. Any other directive is ordinary code and sets nothing: another tool may
+ * read its own. As with "use strict", a directive written with escapes or line
+ * continuations never matches.
  *
  * @param {Array} directives - the prologue's string tokens, in source order; `.text` is
  *     the raw source between the quotes
  * @returns {object} `{ use: { NAME: true }, ban: { NAME: true } }`
- * @throws {SyntaxError} for an unknown name, a name with the wrong word,
- *     or a name that is both used and banned
+ * @throws {SyntaxError} for a flag's name with the wrong word, or a name that is
+ *     both used and banned
  * @example
  * // "use strict"; "ban eval";  →  { use: { strict: true }, ban: { eval: true } }
  */
@@ -451,8 +449,8 @@ function readFlags(directives /*:Array*/) /*:object*/ {
         token = directives[index];
         words = /^(use|ban) ([a-z][a-z0-9-]*)$/.exec(token.text);
 
-        // Not shaped like a flag, or another tool's directive
-        if(words == null || FOREIGN_DIRECTIVES.hasOwnProperty(token.text))
+        // Not shaped like a flag, or a name that is no flag's: another tool's directive
+        if(words == null || !FLAG_WORDS.hasOwnProperty(words[2]))
             continue prologue;
 
         word  = words[1];
@@ -460,11 +458,6 @@ function readFlags(directives /*:Array*/) /*:object*/ {
         other = word === 'use'
             ? 'ban'
             : 'use';
-
-        if(!FLAG_WORDS.hasOwnProperty(name))
-            throw new SyntaxError([
-                "Unknown flag \"", token.text, "\" at line ", token.line, ", column ", token.column, "."
-            ].join(''));
 
         if(flags[other].hasOwnProperty(name))
             throw new SyntaxError([
