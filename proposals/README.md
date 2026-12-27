@@ -13,6 +13,7 @@ This folder holds baseline's own ideas only. TC39 proposals that baseline suppor
 | [JSONL](jsonl.md) | library: JSON Lines helpers | planning |
 | [`final`](final.md) | syntax: `this.x = final x`, and the `"ban stowaways"` flag | planning |
 | [`~:` and raw initializers](raw-property.md) | syntax: `{ temp ~: 'C:\temp\' }`, `const temp ~= 'C:\temp\'` | planning |
+| [Fallbacks for expressions that throw](try-fallback.md) | syntax: `const hasStdIn ~= !!WScript.StdIn, false`, or `!!WScript.StdIn catch false` | draft |
 | [`abstract`](abstract.md) | syntax: `abstract class Animal {}` | deferred |
 | [`protected`](protected.md) | syntax: `protected function log() {}` | deferred |
 | [`synchronized`](synchronized.md) | notes only | not planned |
