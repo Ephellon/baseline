@@ -10,7 +10,7 @@
 const b ~= 24n + 45n;       // 69n
 ```
 
-On the right of `~=`, the operators follow the spec for BigInts: `+`, `-`, `*`, `/`, `%`, `**`, the shifts and bitwise operators, unary `-` and `~`, `++` and `--`, the comparisons, and the tests of conditions, where `0n` is false. Everywhere else, baseline's operators stay JScript's own, and a BigInt operand throws a `TypeError`, as now (`docs/CONTRACT.md` D5). In a standard engine, `~=` would simply be `=`: the signal changes no result, it only tells baseline where to compile operators that can take BigInts.
+On the right of `~=`, in a declaration, an assignment or a class field, the operators follow the spec for BigInts: `+`, `-`, `*`, `/`, `%`, `**`, the shifts and bitwise operators, unary `-` and `~`, `++` and `--`, the comparisons, and the tests of conditions, where `0n` is false. So do the operators of a function written there, wherever it is called. Everywhere else, baseline's operators stay JScript's own, a BigInt operand throws a `TypeError`, as now (`docs/CONTRACT.md` D5), and a BigInt literal beside such an operator is refused when compiling. In a standard engine, `~=` would simply be `=`: the signal changes no result, it only tells baseline where to compile operators that can take BigInts.
 
 ## Motivation
 
@@ -34,9 +34,13 @@ VariableDeclaration :
 AssignmentExpression :
     …
     LeftHandSideExpression ~= AssignmentExpression
+
+FieldDefinition :
+    …
+    ClassElementName ~= AssignmentExpression
 ```
 
-(with the usual `[In, Yield, Await]` parameters.) `~=` is the punctuator it is today (`docs/GRAMMAR.md` §5.2); what may follow it changes, from a raw string literal to any expression. Its target is anything `=` takes there.
+(with the usual `[In, Yield, Await]` parameters.) A field may be `static`, as with `=`. `~=` is the punctuator it is today (`docs/GRAMMAR.md` §5.2); what may follow it changes, from a raw string literal to any expression. Its target is anything `=` takes there.
 
 `const b ~= 24n + 45n` and `b ~= 24n + 45n` are `SyntaxError`s today in Node and in baseline (measured 2026-12-27: "Missing initializer in const declaration", and "'~=' must be followed by a string literal"). Only `p ~= "C:\temp"`, `~=`'s raw assignment, parses, and the switch below keeps it from changing meaning.
 
@@ -51,7 +55,7 @@ The statement is evaluated as it would be with `=`, except that every operator w
 - **Conditions:** `!`, `&&`, `||` and `? :` treat `0n` as false. (`??` needs nothing: a BigInt is never nullish.)
 - **Numbers and strings** keep the results they have everywhere: these are the spec's operators for every type of operand, only slower.
 
-"Written on the right" is lexical: an operator inside a function or arrow written there is covered too (question 2).
+"Written on the right" is lexical, and reaches into functions (decision 2): an operator inside a function, arrow or method written on the right of `~=` takes BigInts too, wherever and however often that function is called later. A function written elsewhere and only called there is not covered: its operators are compiled where it is written.
 
 ## Examples
 
@@ -71,6 +75,21 @@ for(const file of files)
 const overflows ~= total > 2n ** 53n;                    // a boolean
 const half      ~= total / 2n;                           // truncated
 const wrong     ~= 1n + 1;                               // TypeError, as the spec says
+
+// Functions written after ~= keep the BigInt operators wherever they are called.
+const big ~= {
+    half: (n) => n / 2n,
+    sum: (list) => list.reduce((a, b) => a + b, 0n),
+};
+
+log(big.half(total));                                    // BigInt math inside any expression
+
+class Disk {
+    free ~= 0n;
+    static LIMIT ~= 2n ** 64n - 1n;
+}
+
+const bad = total * 2n;                                  // SyntaxError: BigInt arithmetic outside ~=
 ```
 
 ## Vanilla equivalent
@@ -94,6 +113,7 @@ var ticks = bl$.bitOr(bl$.shiftLeft(BigInt(high), bl$.bigint("32")), BigInt(low)
 Each is an early `SyntaxError`:
 
 - **Not a lone string literal.** `x ~= "…"` was `~=`'s raw string: once that retires, it is refused, with a message naming `x = @"…"` (see below).
+- **No BigInt literal beside an operator outside `~=`** (decision 3). Where the operators are JScript's own, a BigInt literal, negated or not, as an operand of an arithmetic, bitwise or shift operator, a comparison (`<`, `<=`, `>`, `>=`, `==`, `!=`), unary `-` or `~` (other than the literal's own minus), `++`, `--` or a compound assignment always throws (D5), so it is refused when compiling: `total * 2n`, `x < 10n`, `n -= 1n`. The message names `~=`; under `"ban proposals"`, which refuses `~=`, the error stays, and says that BigInt arithmetic is not supported. Not refused: `+`, which joins a BigInt to a string (`'total ' + 10n`); `===` and `!==`, which compare BigInts by value; and the logical operators, which do not throw (though `0n` is true there, D5).
 - **Under `"ban proposals"`**, with the other additions, under a feature tag of its own, `bigint-statements`.
 
 ## The switch from raw strings
@@ -102,7 +122,8 @@ Today `~=` takes only a raw string literal. Under this proposal, a right side th
 
 ## Known issues
 
-- **Only where marked.** A BigInt made with `~=` is an ordinary BigInt after it: `const c = b + 1n` on the next line throws, as D5 says. Every statement that does BigInt math needs the signal. The compiler can see a BigInt literal beside an arithmetic operator outside `~=` (`b + 1n`, `x * 2n`), which always throws there, and could warn (question 3).
+- **Only where marked.** A BigInt made with `~=` is an ordinary BigInt after it: `const c = b * a` on the next line throws, as D5 says. Every statement that does BigInt math needs the signal. The compiler refuses the cases it can see, a BigInt literal beside an operator (decision 3), but not one whose operands are both names: `b * a` throws only when it runs.
+- **Refused even where it would not run.** A line such as `x * 2n` that the program never reaches compiled before, and threw only if reached; now the file does not compile. That is the point of an error over a warning, and the fix is the same `~=`.
 - **Conditions outside.** `if(total)` outside `~=` treats `0n` as true (D5), and `total != 0n` there throws. `total !== 0n` works everywhere, since `===` and `!==` compare BigInts by value; or `const any ~= total != 0n`.
 - **Speed.** Every operator on the right of `~=` is a call, Numbers' too: a statement is best kept to its BigInt math.
 - **The runtime's part.** The runtime keeps a BigInt as its decimal digits, with conversions to other radices and the modular reduction of `asIntN` and `asUintN`, but no arithmetic. This proposal adds addition, subtraction, multiplication, division with remainder, exponentiation, the shifts and the bitwise operators (on two's complement, as `asIntN` works now) and comparison, once, in the runtime both engines share, so `baseline.eval` gives the same results.
@@ -119,10 +140,12 @@ Today `~=` takes only a raw string literal. Under this proposal, a right side th
 
 ## Decisions
 
-None yet.
+Decided 2026-12-27, as the user's idea ("It can be a `BigInt` statement signal, e.g. `const b ~= 24n + 45n;`") was drafted:
+
+1. **Where:** declarations, assignments and class fields ("class fields too").
+2. **Nested functions:** covered ("Inherited scope: yes"): a function written on the right of `~=` takes BigInts in its operators wherever it is called.
+3. **A BigInt literal beside an operator outside `~=`:** an early error ("Error"), as listed under Restrictions.
 
 ## Open questions
 
-1. **Where:** declarations and assignments, as drafted, or class fields too (`total ~= 0n` in a class body), and an expression form for arguments and `return` (`f(~(a + b))` would be the bitwise `~`, so it needs another spelling)?
-2. **Nested functions:** are the operators inside a function written on the right covered, as drafted (what is written after `~=` takes BigInts), or only the statement's own?
-3. **A BigInt literal beside an operator outside `~=`:** a warning, as suggested above, an error, since it always throws, or nothing?
+1. **An expression form,** for arguments and `return`? Asked, the user wondered whether a BigInt literal would do (`f(123n)`). A literal needs no signal: `f(123n)` works today, since only BigInt operators are unsupported. What a form would add is operators inside an expression, `f(a * 2n)` or `return total / 2n`, and `~(…)` is already the bitwise `~`, so it would need a spelling of its own. With decision 2, a function written after `~=` carries BigInt math into any expression (`big.half(total)`), and a `~=` declaration before the call covers the rest (`const twice ~= a * 2n; f(twice)`). This draft recommends no expression form for now.
