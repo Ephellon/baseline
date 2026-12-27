@@ -2,6 +2,8 @@
 
 **Status:** deferred, with `~:` (2026-12-27). **Kind:** syntax, one of baseline's own forms: a new use for `~=` once [raw string literals](raw-strings.md) retire its raw strings.
 
+**See also:** [`~=` for BigInt arithmetic](bigint-statements.md), a draft of the same day that would take `~=` for another use; this one would then need another spelling.
+
 ## Summary
 
 `x ~= f()` is `x = f()`, except that when `f()` throws, `x` keeps its value and the error is dropped. It is the [`catch` operator](try-fallback.md)'s compound assignment, as `??=` is `??`'s: `x ~= f()` does what `x = f() catch x` does, with the target written once.

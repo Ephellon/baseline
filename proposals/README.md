@@ -14,6 +14,7 @@ This folder holds baseline's own ideas only. TC39 proposals that baseline suppor
 | [`final`](final.md) | syntax: `this.x = final x`, and the `"ban stowaways"` flag | planning |
 | [Fallbacks for expressions that throw](try-fallback.md) | syntax: `const hasStdIn = !!WScript.StdIn catch false` | planning |
 | [Raw string literals](raw-strings.md) | syntax: `const temp = @'C:\temp\'`, in place of `~=` and `~:` | planning |
+| [`~=` for BigInt arithmetic](bigint-statements.md) | syntax: `const b ~= 24n + 45n`, the spec's operators in one statement | draft |
 | [`abstract`](abstract.md) | syntax: `abstract class Animal {}` | deferred |
 | [`~=` as catch assignment](catch-assign.md) | syntax: `theme ~= readTheme(path)`, keeping `theme` when it throws; `~:` with it | deferred |
 | [`protected`](protected.md) | syntax: `protected function log() {}` | deferred |

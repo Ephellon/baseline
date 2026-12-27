@@ -105,7 +105,7 @@ Each is an early `SyntaxError`:
 
 ## What `~=` and `~:` become
 
-- **`~=`** is built and published (`docs/GRAMMAR.md` §6.4). `path ~= "C:\x"` is `path = @"C:\x"`. `~=` with a raw literal stays for one published version, with a warning that names the new spelling, and then gives raw strings no more (decision 2): it is refused. A new use for it, [`~=` as catch assignment](catch-assign.md), is deferred. Nothing in this repository uses it outside its own fixtures and documentation.
+- **`~=`** is built and published (`docs/GRAMMAR.md` §6.4). `path ~= "C:\x"` is `path = @"C:\x"`. `~=` with a raw literal stays for one published version, with a warning that names the new spelling, and then gives raw strings no more (decision 2): it is refused. A new use for it, [`~=` as catch assignment](catch-assign.md), is deferred, and another, [`~=` for BigInt arithmetic](bigint-statements.md), is a draft. Nothing in this repository uses it outside its own fixtures and documentation.
 - **[`~:` and raw initializers](raw-property.md)**, decided but never built, are not planned now: `{ temp ~: 'C:\temp\' }` is `{ temp: @'C:\temp\' }`, and `const temp ~= 'C:\temp\'` is `const temp = @'C:\temp\'`.
 - **[`final`](final.md)'s raw forms** need no grammar of their own: `const f ~= final "C:\Users\"` is `const f = final @"C:\Users\"`, an ordinary `final` before an ordinary literal. `final.md` says so.
 
