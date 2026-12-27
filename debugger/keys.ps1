@@ -9,7 +9,9 @@
 # character as code: and its UTF-16 code in hexadecimal, so no code page can
 # change it), `size WIDTHxHEIGHT` when the window's size changes, and `tick` ten
 # times a second, which wakes the inspector to read what the program side sent.
-# It stops when the inspector does, as the pipe closes.
+# It stops after Ctrl+Q, which closes the inspector: PowerShell's writes to a pipe
+# whose reader has gone fail silently, so the pipe closing would not stop it, and
+# the window would stay open.
 
 $ErrorActionPreference = 'Stop'
 [Console]::TreatControlCAsInput = $true
@@ -112,7 +114,10 @@ while($true) {
     }
 
     if([Console]::KeyAvailable) {
-        Send (NameOf ([Console]::ReadKey($true)))
+        $name = NameOf ([Console]::ReadKey($true))
+        Send $name
+
+        if($name -eq 'Ctrl+Q') { break }
     } else {
         Start-Sleep -Milliseconds 25
 

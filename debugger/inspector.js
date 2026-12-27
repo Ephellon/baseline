@@ -163,9 +163,10 @@ function makeCopy(place /*:string*/, draft /*:string*/) /*:void*/ {
 try {
     baseline.get(baseline.importModule(compiledCopy()), "runWindow")(WScript.Arguments.Item(0));
 } catch(failure) {
-    // The window closes when this ends, so the error waits for a key.
-    WScript.StdOut.Write("\u001b[0m\u001b[?25h\u001b[?1049l\r\nThe inspector failed: " + (failure && failure.message !== undefined ? failure.message : failure) + "\r\nPress a key to close this window.");
+    // The window closes when this ends, so the error waits for Ctrl+Q, which also
+    // stops keys.ps1.
+    WScript.StdOut.Write("\u001b[0m\u001b[?25h\u001b[?1049l\r\nThe inspector failed: " + (failure && failure.message !== undefined ? failure.message : failure) + "\r\nPress Ctrl+Q to close this window.");
 
-    while(!WScript.StdIn.AtEndOfStream && /^(tick|size .*)$/.test(WScript.StdIn.ReadLine()))
+    while(!WScript.StdIn.AtEndOfStream && WScript.StdIn.ReadLine() !== "Ctrl+Q")
         /* INTENTIONALLY LEFT BLANK */;
 }
