@@ -21024,6 +21024,13 @@
 
         value = object[key];
 
+        // An engine RegExp's global, ignoreCase, multiline and source: JScript's
+        // RegExp.prototype holds them read-only, so a native read finds its empty
+        // values, and the runtime answers from the RegExp's state, as compiled
+        // code's reads do (R-PROP-4). Only those values are looked at again.
+        if((value === '' || value === false) && (key === 'source' || key === 'global' || key === 'ignoreCase' || key === 'multiline') && regexState(object) != null)
+            return runtime.regexField(object, key);
+
         // A proxy, or an object that inherits one and holds nothing under the
         // key, asks the proxy's get trap (R-PROP-6).
         if(value === void null && object[PROXY_KEY] !== void null && !own(object, key))
@@ -26735,7 +26742,8 @@
      * RegExp.prototype has them as read-only properties, which no object that
      * inherits it can shadow, so an engine RegExp answers from its state; any
      * other value is read through the property layer. (Native code reading them
-     * on an engine RegExp sees RegExp.prototype's: CONTRACT.md D12.)
+     * on an engine RegExp itself sees RegExp.prototype's, CONTRACT.md D12;
+     * baseline.get, which is layerGet, asks here.)
      */
     var REGEX_FIELDS = { global: 'g', ignoreCase: 'i', multiline: 'm', source: '' };
 

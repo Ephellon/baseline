@@ -163,6 +163,11 @@ var checks = [
     , ['"ban assists" and Symbol.toPrimitive', "const o = { [Symbol.toPrimitive]() { return 5; } }; String(o * 2) + ':' + String(o + 1) + ':' + `${o}`", 'NaN:[object Object]1:5', { ban: ['assists'] }, '10:6:5']
     , ['"ban assists" and Proxy', "const p = new Proxy({ a: 1 }, {}); String(p.a) + ':' + ('a' in p) + ':' + Reflect.get(p, 'a') + ':' + Object.keys(p)", 'undefined:false:1:a', { ban: ['assists'] }, '1:true:1:a']
     , ['native code reads a proxy\'s shell', "const p = new Proxy({ a: 1 }, {}); String(nativeRead(p, 'a')) + ':' + String(p.a)", 'undefined:1']
+    // An engine RegExp (one JScript cannot run as written) holds its source and
+    // flags in its state: a native read finds RegExp.prototype's (D12), and
+    // baseline.get, as a host reads it, finds its own; a plain object's own
+    // empty values stay.
+    , ['baseline.get reads an engine RegExp\'s fields', "const r = /a(?<n>b)+c/gu; [JSON.stringify(nativeRead(r, 'source')), baseline.get(r, 'source'), baseline.get(r, 'global'), baseline.get(r, 'ignoreCase'), baseline.get(r, 'multiline'), baseline.get(r, 'flags'), JSON.stringify(baseline.get({ source: '' }, 'source')), baseline.get({ global: false }, 'global')].join(' ')", '"" a(?<n>b)+c true false false gu "" false']
 
     // A compiled program's footer runs the event loop only when nothing else is
     // running it (runtime.endProgram); `hostSeen` is the list the programs log to.
