@@ -1,6 +1,6 @@
 # Proposal: `~=` as catch assignment
 
-**Status:** draft. **Kind:** syntax, one of baseline's own forms: a new use for `~=` once [raw string literals](raw-strings.md) retire its raw strings.
+**Status:** deferred, with `~:` (2026-12-27). **Kind:** syntax, one of baseline's own forms: a new use for `~=` once [raw string literals](raw-strings.md) retire its raw strings.
 
 ## Summary
 
@@ -107,7 +107,7 @@ Today `~=` takes a raw string literal: `path ~= "C:\temp"` stores `C:\temp`. A l
 
 ## Decisions
 
-None yet.
+- **Deferred, 2026-12-27:** asked whether `~=` should take this meaning, the user answered "no one is using this, shelve", and "`~:` follows": `~:` is set aside with it. Until this is picked up, `~=` has no use once its raw strings retire, and is refused. The questions below wait until then.
 
 ## Open questions
 

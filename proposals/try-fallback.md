@@ -115,7 +115,7 @@ Each is an early `SyntaxError`:
 - **`.:` after a number.** `{ 1.: 'C:\temp' }` is standard code today: the key `1.` and a string holding a tab. A raw `.:` would silently lose its meaning after a numeric key, for the same reason that `1.=2` reads `1.` then `=` (`docs/GRAMMAR.md` §5.2).
 - **Moving `~=`.** `~=` is built and published as raw assignment (`docs/GRAMMAR.md` §6.4); repurposing it would change the meaning of programs that use it.
 
-**A `try` expression** (offered 2026-12-27): `const e = try !!WScript.StdIn try false;`, `try` before the first alternative and between the others. It reads as "try this, then try that", and it is free today (measured 2026-12-27: `var e = try a try false;` is refused by Node and by baseline). `catch` stays the spelling unless this one is chosen instead, for these reasons:
+**A `try` expression** (offered 2026-12-27): `const e = try !!WScript.StdIn try false;`, `try` before the first alternative and between the others. It reads as "try this, then try that", and it is free today (measured 2026-12-27: `var e = try a try false;` is refused by Node and by baseline). Not taken (decision 1): a `try` expression, if baseline ever accepts one, is TC39's. The reasons:
 
 - **TC39's `try` operator.** `proposal-try-operator` spells a prefix `try expr`, which turns the expression into a result object. A `try` expression here would take the same word in the same place with another meaning; if TC39 adopts its operator, that meaning wins (ESX wins), and every `try … try …` changes. A postfix `catch` sits where TC39's form never does.
 - **The start of a statement.** There `try` is the `try` statement, so a `try` expression could not begin one: `try a try b;` would be written `(try a try b);`.
@@ -125,7 +125,7 @@ Each is an early `SyntaxError`:
 
 All decided 2026-12-27; implementation is deferred.
 
-1. **The spelling:** the `catch` operator (asked which spelling, the user answered "`catch` operator, concur"). The form as first put, and the `try` expression offered later, are under Alternatives considered. [Raw string literals](raw-strings.md), decided the same day, replace `~=`'s raw strings; [`~=` as catch assignment](catch-assign.md) drafts a new use for it.
+1. **The spelling:** the `catch` operator (asked which spelling, the user answered "`catch` operator, concur"). The form as first put is under Alternatives considered, and so is the `try` expression offered later, which is not taken either: for a `try` expression, the user would "prefer TC39 proposal". [Raw string literals](raw-strings.md), decided the same day, replace `~=`'s raw strings; [`~=` as catch assignment](catch-assign.md), a new use for `~=`, is deferred.
 2. **What fails:** a throw only, of anything ("only `throw` as failure: yes"). A value that is an `Error` is a value.
 3. **When every alternative throws:** the last error goes on, thrown out of the expression and so out of the assignment it is in, not given as the value ("last error as value: no; throw from assignment"). A chain that must give a value ends with one that cannot throw, as `null ?? void 0 ?? 123` ends with a value that is not nullish.
 4. **Seeing the error:** no form for it ("no; a standard `try....catch` block already does that, or the user can just wrap the expression").

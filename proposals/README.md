@@ -14,8 +14,8 @@ This folder holds baseline's own ideas only. TC39 proposals that baseline suppor
 | [`final`](final.md) | syntax: `this.x = final x`, and the `"ban stowaways"` flag | planning |
 | [Fallbacks for expressions that throw](try-fallback.md) | syntax: `const hasStdIn = !!WScript.StdIn catch false` | planning |
 | [Raw string literals](raw-strings.md) | syntax: `const temp = @'C:\temp\'`, in place of `~=` and `~:` | planning |
-| [`~=` as catch assignment](catch-assign.md) | syntax: `theme ~= readTheme(path)`, keeping `theme` when it throws | draft |
 | [`abstract`](abstract.md) | syntax: `abstract class Animal {}` | deferred |
+| [`~=` as catch assignment](catch-assign.md) | syntax: `theme ~= readTheme(path)`, keeping `theme` when it throws; `~:` with it | deferred |
 | [`protected`](protected.md) | syntax: `protected function log() {}` | deferred |
 | [`~:` and raw initializers](raw-property.md) | notes: `{ temp ~: 'C:\temp\' }`, replaced by raw string literals | not planned |
 | [Pipe assignment](pipe-assign.md) | notes: `path \|>= normalize(%)`, in place of `.=`, which stays | not planned |

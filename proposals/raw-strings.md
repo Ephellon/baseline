@@ -105,7 +105,7 @@ Each is an early `SyntaxError`:
 
 ## What `~=` and `~:` become
 
-- **`~=`** is built and published (`docs/GRAMMAR.md` §6.4). `path ~= "C:\x"` is `path = @"C:\x"`. `~=` with a raw literal stays for one published version, with a warning that names the new spelling, and then gives raw strings no more (decision 2): it is refused, or takes the new use drafted in [`~=` as catch assignment](catch-assign.md). Nothing in this repository uses it outside its own fixtures and documentation.
+- **`~=`** is built and published (`docs/GRAMMAR.md` §6.4). `path ~= "C:\x"` is `path = @"C:\x"`. `~=` with a raw literal stays for one published version, with a warning that names the new spelling, and then gives raw strings no more (decision 2): it is refused. A new use for it, [`~=` as catch assignment](catch-assign.md), is deferred. Nothing in this repository uses it outside its own fixtures and documentation.
 - **[`~:` and raw initializers](raw-property.md)**, decided but never built, are not planned now: `{ temp ~: 'C:\temp\' }` is `{ temp: @'C:\temp\' }`, and `const temp ~= 'C:\temp\'` is `const temp = @'C:\temp\'`.
 - **[`final`](final.md)'s raw forms** need no grammar of their own: `const f ~= final "C:\Users\"` is `const f = final @"C:\Users\"`, an ordinary `final` before an ordinary literal. `final.md` says so.
 
@@ -125,7 +125,7 @@ Each is an early `SyntaxError`:
 Decided 2026-12-27, the user concurring with the draft "as long as it doesn't collide with decorators" (it does not: see Known issues); implementation is deferred.
 
 1. **`@"…"` in place of `~=` and `~:`**, and [`~:` and raw initializers](raw-property.md) not planned now.
-2. **`~=`'s raw strings retire** after one published version that warns. What `~=` becomes then was asked the same day ("`~=` → new function?"), and is drafted in [`~=` as catch assignment](catch-assign.md).
+2. **`~=`'s raw strings retire** after one published version that warns. What `~=` becomes then was asked the same day ("`~=` → new function?"): nothing for now, so it is refused. The use drafted for it, [`~=` as catch assignment](catch-assign.md), is deferred, and `~:` with it.
 3. **Line breaks:** refused, as `~=` refuses them. A multi-line form can be added later without changing any literal that parses.
 4. **Doubled quotes:** two quotes of the literal's own kind stand for one, as in C#.
 
