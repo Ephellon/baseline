@@ -13,7 +13,9 @@ import "../markdown/markdown.esx.js";
 const fso  = new ActiveXObject("Scripting.FileSystemObject");
 const here = fso.GetParentFolderName(import.meta.url);
 const args = WScript.Arguments;
-const path = args.length > 1 ? fso.GetAbsolutePathName(args.Item(1)) : fso.BuildPath(here, "..\\README.md");
+const path = args.length > 1
+    ? fso.GetAbsolutePathName(args.Item(1))
+    : fso.BuildPath(here, "..\\README.md");
 const options = {};
 
 if(args.length > 2) {
@@ -28,7 +30,7 @@ let text;
 try {
     text = baseline.loader(path);
 } catch(error) {
-    WScript.Echo("Could not read " + path + ": " + error.message);
+    WScript.Echo(`Could not read ${ path }: ${ error.message }`);
     WScript.Quit(1);
 }
 
