@@ -12,8 +12,10 @@ This folder holds baseline's own ideas only. TC39 proposals that baseline suppor
 | [`implements`](implements.md) | syntax: a checked promise to use a value | planning |
 | [JSONL](jsonl.md) | library: JSON Lines helpers | planning |
 | [`final`](final.md) | syntax: `this.x = final x`, and the `"ban stowaways"` flag | planning |
-| [`~:` and raw initializers](raw-property.md) | syntax: `{ temp ~: 'C:\temp\' }`, `const temp ~= 'C:\temp\'` | planning |
-| [Fallbacks for expressions that throw](try-fallback.md) | syntax: `const hasStdIn ~= !!WScript.StdIn, false`, or `!!WScript.StdIn catch false` | draft |
+| [`~:` and raw initializers](raw-property.md) | syntax: `{ temp ~: 'C:\temp\' }`, `const temp ~= 'C:\temp\'` | planning; [raw string literals](raw-strings.md) would replace it |
+| [Fallbacks for expressions that throw](try-fallback.md) | syntax: `const hasStdIn = !!WScript.StdIn catch false` | draft; its spelling is decided |
+| [Raw string literals](raw-strings.md) | syntax: `const temp = @'C:\temp\'`, in place of `~=` and `~:` | draft |
+| [Pipe assignment](pipe-assign.md) | syntax: `path \|>= normalize(%)`, in place of `.=` | draft |
 | [`abstract`](abstract.md) | syntax: `abstract class Animal {}` | deferred |
 | [`protected`](protected.md) | syntax: `protected function log() {}` | deferred |
 | [`synchronized`](synchronized.md) | notes only | not planned |
