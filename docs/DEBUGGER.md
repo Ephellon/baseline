@@ -16,6 +16,10 @@ xscript //debugger examples\hello.js
 
 ## The window
 
+![The inspector in Windows Terminal, paused on a breakpoint: the source with the stopped line highlighted, Watch, Call Stack, and Scope (which has the focus) with an array unfolded, and the Console below](images/debugger.png)
+
+The same layout as text, stopped in one of the tests' programs (`tests/debugger/fixtures/shop.js`):
+
 ```
  ⏸ Paused on a breakpoint at shop.js:6   F8 go/pause  F10 over  F11 into  Shift+F11 out  Ctrl+B brea
 ┏ shop.js ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌ Watch ───────────────────────────────┐
