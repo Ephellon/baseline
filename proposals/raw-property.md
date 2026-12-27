@@ -1,8 +1,8 @@
 # Proposal: `~:` and raw initializers
 
-**Status:** planning (phase 0). **Kind:** syntax, one of baseline's own forms: raw strings beyond `~=`'s assignments (`docs/GRAMMAR.md` §6.4).
+**Status:** not planned. **Kind:** syntax, one of baseline's own forms: raw strings beyond `~=`'s assignments (`docs/GRAMMAR.md` §6.4).
 
-**See also:** [raw string literals](raw-strings.md), a draft of 2026-12-27 that would replace this proposal, and `~=` with it, by a literal usable anywhere: `{ temp: @'C:\temp\' }`, `const temp = @'C:\temp\'`.
+**Replaced** on 2026-12-27 by [raw string literals](raw-strings.md), a literal usable anywhere, which retires `~=`'s raw strings too: `{ temp: @'C:\temp\' }`, `const temp = @'C:\temp\'`. This file is kept as notes.
 
 ## Summary
 
@@ -122,7 +122,7 @@ Each is an early `SyntaxError`:
 
 ## Decisions
 
-Decided 2026-12-24; implementation is deferred.
+Decided 2026-12-24; not built, and not planned since 2026-12-27 (see the top).
 
 - **The feature tag:** `~:` takes `~=`'s, `raw-assign`.
 - **Class fields:** asked "do classes not use `=` ↔ `~=`?". They do write `=`, but a field's `=` is an initializer, not an assignment, which is why `~=` never covered it. This proposal adds `~=` there, and to declarations, which are the same kind of initializer and which [`final`](final.md)'s decided form `const f ~= final "C:\Users\"` needs.

@@ -1,6 +1,6 @@
 # Proposal: pipe assignment `|>=`
 
-**Status:** draft. **Kind:** syntax, one of baseline's own forms: `target |>= body`, which would replace `.=` (`docs/GRAMMAR.md` §6.3).
+**Status:** not planned: `.=` stays (decision, 2026-12-27). **Kind:** syntax, one of baseline's own forms: `target |>= body`, drafted to replace `.=` (`docs/GRAMMAR.md` §6.3). This file is kept as notes.
 
 ## Summary
 
@@ -87,10 +87,8 @@ Each is an early `SyntaxError`:
 
 ## Decisions
 
-None yet.
+- **Not taken, 2026-12-27:** asked whether `|>=` should replace `.=`, the user answered "no; looks worse, and is more difficult to read". `.=` stays as it is, and so do [`final`](final.md)'s `.= final` forms.
 
 ## Open questions
 
-1. **`|>=` in place of `.=`?** This draft recommends it.
-2. **Keep `.=` as a shorthand** for `|>= %.`? This draft recommends not: two spellings for one update, and a lexing rule kept for the shorter one.
-3. **`.=`'s retirement:** a warning for one published version and then a `SyntaxError`, or a `SyntaxError` at once? This draft recommends the warning first, as for `~=` in [raw string literals](raw-strings.md).
+None.

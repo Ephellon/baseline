@@ -4,7 +4,7 @@
 
 ## Summary
 
-`final` before a value makes the place it is stored in permanent: `this.x = final x` defines `x` as a property that cannot be written, deleted or redefined. It works wherever a value is stored: an assignment to a member or to a name, an object literal, a class field, a declaration. It goes after `=`, `~=` or `.=`: `settings.folder ~= final 'C:\temp\'`, `greeting .= final toUpperCase()`. Since baseline cannot make JScript refuse a write, the `"ban stowaways"` flag, on by default, reports any write that lands on a `final` property.
+`final` before a value makes the place it is stored in permanent: `this.x = final x` defines `x` as a property that cannot be written, deleted or redefined. It works wherever a value is stored: an assignment to a member or to a name, an object literal, a class field, a declaration. It goes after `=` or `.=`: `settings.folder = final @'C:\temp\'`, `greeting .= final toUpperCase()`. Since baseline cannot make JScript refuse a write, the `"ban stowaways"` flag, on by default, reports any write that lands on a `final` property.
 
 ## Motivation
 
@@ -22,24 +22,20 @@ which is long, easy to get wrong (leaving out `enumerable` makes the property hi
 AssignmentExpression :
     …
     LeftHandSideExpression = final [no LineTerminator here] FinalValue
-    LeftHandSideExpression ~= final [no LineTerminator here] RawStringLiteral
     LeftHandSideExpression .= final [no LineTerminator here] DotAssignTail
 
 PropertyDefinition :
     …
     PropertyName : final [no LineTerminator here] FinalValue
-    PropertyName ~: final [no LineTerminator here] RawStringLiteral
 
 FieldDefinition :
     ClassElementName = final [no LineTerminator here] FinalValue
-    ClassElementName ~= final [no LineTerminator here] RawStringLiteral
 
 LexicalBinding, VariableDeclaration :
     BindingIdentifier = final [no LineTerminator here] FinalValue
-    BindingIdentifier ~= final [no LineTerminator here] RawStringLiteral
 ```
 
-`DotAssignTail` and `RawStringLiteral` are `.=`'s and `~=`'s (`docs/GRAMMAR.md` §6.3–6.4). The `~=` forms in a field and a declaration are the raw initializers of [`~:` raw strings](raw-property.md); `~:` is the same proposal's form for object literals. `final` comes right after the operator, and the raw literal after `final`.
+`DotAssignTail` is `.=`'s (`docs/GRAMMAR.md` §6.3). `final` comes right after the operator. A raw string needs no form of its own: a [raw string literal](raw-strings.md) is a value like any other, so it follows `final` as one (`const users = final @"C:\Users\"`).
 
 A `FinalValue` is an `AssignmentExpression` that does not begin with a token that can follow an identifier today: not `(`, `[`, `` ` ``, `+`, `-`, `/`, `.` or `?.`. `final` is an ordinary identifier in ESX, in all code, and in JScript (measured 2026-12-24), so `final (x)` is a call of a function named `final`, `final [0]` reads its first element, and `final - 1` subtracts. In each position above, `final` followed by anything else, such as a name, a number, a string, `{`, `new`, `!` or `typeof`, is a `SyntaxError` today (measured: `x = final 0`), so no program that parses changes meaning.
 
@@ -53,7 +49,7 @@ A `FinalValue` is an `AssignmentExpression` that does not begin with a token tha
 - **`name = final value`**, for a `let` or `var` name: this assignment is the binding's last. A later write the compiler sees in the same block, with no loop around them, is an early `SyntaxError`. Any other write that runs after it, on a loop's next turn or in a closure called later, is a TypeError. At the top level of a Script, a `var`'s property of the global object is locked as well.
 - **`let x = final value`, `const x = final value`:** the same as `const x = value`. It is allowed, and adds nothing.
 - **`var x = final value`:** as a `var` assigned with `final` straight away: never assigned again.
-- **With `.=` and `~=`:** `target .= final tail` is `target = final target.tail`, and `target ~= final "…"` is `target = final "…"` with the literal read raw. Each evaluates `target` once.
+- **With `.=`:** `target .= final tail` is `target = final target.tail`, and evaluates `target` once.
 
 ## Examples
 
@@ -76,14 +72,14 @@ Object.keys(p);                            // ['x', 'y']: enumerable, as plain p
 const limits = { users: final 50, rooms: 10 };
 
 settings.version = final '1.2.0';          // locks a property of an object made elsewhere
-settings.folder ~= final 'C:\temp\';       // a raw string, in a locked property
+settings.folder = final @'C:\temp\';      // a raw string, in a locked property
 
 let greeting = "hello, world";
 
 greeting .= final toUpperCase().replace(/\W+/g, '');   // "HELLOWORLD", and the last assignment to greeting
 greeting = 'again';                        // SyntaxError: greeting is final
 
-const users ~= final "C:\Users\";          // a raw string; final adds nothing to a const
+const users = final @"C:\Users\";          // a raw string; final adds nothing to a const
 
 var MAX_RETRIES = final 3;                 // in a Script: a locked property of the global object
 ```
@@ -151,7 +147,7 @@ Each is an early `SyntaxError`:
 - **A property or a binding that can take it.** The target is a member (`a.b`, `a[b]`, `this.x`), or a `let` or `var` name. A `const` is refused, as for any assignment, except in its own declaration.
 - **One target.** Not in a destructuring pattern: `const { a } = final o` and `({ a: final b } = o)` are refused.
 - **Not with an accessor**, a method or a shorthand property in an object literal (`{ final x }`, `{ get x() {} }` cannot be final).
-- **`final` right after the operator.** `= final`, `~= final`, `.= final` and `: final`, nowhere else.
+- **`final` right after the operator.** `= final`, `.= final` and `: final`, nowhere else.
 - **A write the compiler sees** to a final name after its `final` assignment is refused, as described above.
 
 ## Known issues
@@ -168,7 +164,7 @@ Each is an early `SyntaxError`:
 Decided 2026-12-24; implementation is deferred.
 
 - **Static fields:** a `final` static locks the class's property, and baseline's copy of it in a subclass is final too.
-- **With `.=` and `~=`:** allowed, with `final` after the operator: `const f ~= final "C:\Users\"`, `f .= final toUpperCase().replace(/\W+/g, '')`. So `final` also takes a `let` or `var` name as its target.
+- **With `.=` and `~=`:** allowed, with `final` after the operator: `const f ~= final "C:\Users\"`, `f .= final toUpperCase().replace(/\W+/g, '')`. So `final` also takes a `let` or `var` name as its target. Since 2026-12-27, when [raw string literals](raw-strings.md) were decided, a raw string follows `= final` as any value does (`const f = final @"C:\Users\"`), and the `~=` forms are gone.
 - **Recording the attributes for `Object.getOwnPropertyDescriptor`:** not worth it. Instead, the `"ban stowaways"` flag, on by default, reports writes to `final` properties.
 
 ## Open questions

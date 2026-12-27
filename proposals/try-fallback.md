@@ -1,6 +1,6 @@
 # Proposal: fallbacks for expressions that throw
 
-**Status:** draft; its spelling is decided. **Kind:** syntax, one of baseline's own forms: a `catch` operator.
+**Status:** planning (phase 0). **Kind:** syntax, one of baseline's own forms: a `catch` operator.
 
 ## Summary
 
@@ -52,7 +52,9 @@ CatchExpression[In, Yield, Await] :
 
 ## Meaning
 
-`a catch b` evaluates `a`. If that completes normally, its value is the expression's value, and `b` is not evaluated. If it throws, `b` is evaluated, and its value is the expression's value; if `b` throws too, that error goes on (question 2). A chain tries each alternative in turn, until one completes without throwing, as `??` tries each until one is not nullish.
+`a catch b` evaluates `a`. If that completes normally, its value is the expression's value, and `b` is not evaluated. If it throws, `b` is evaluated, and its value is the expression's value; if `b` throws too, that error goes on, out of the expression (decision 3). A chain tries each alternative in turn, until one completes without throwing, as `??` tries each until one is not nullish; and as `null ?? void 0 ?? 123` ends with a value that is not nullish, a chain that must give a value ends with one that cannot throw.
+
+Only a throw fails (decision 2). A value is a value, an `Error` included: `new Error() catch "abc"` is the `Error`, since building one throws nothing, while `(throw new Error()) catch "abc"` is `"abc"`.
 
 The alternatives are expressions of the function they are written in: `this`, `arguments`, `await` and `yield` mean there what they mean around them. `await read() catch null` is `null` when the promise rejects.
 
@@ -70,9 +72,11 @@ function readLine(prompt) {
 const shell = new ActiveXObject("WScript.Shell")
     catch new ActiveXObject("Shell.Application")
     catch null;
+
 const settings = { theme: readTheme(path) catch 'default' };
 const data = JSON.parse(text) catch {};
 const page = await fetchPage(url) catch null;
+const strict = JSON.parse(text) catch JSON.parse(repair(text));   // the second error goes on
 ```
 
 ## Vanilla equivalent
@@ -91,13 +95,15 @@ In an expression position baseline would hoist the `try` into statements before 
 
 ## Restrictions
 
-- The right side of `catch` is an expression, not a block. `{ … }` there is an object literal, so `JSON.parse(text) catch {}` falls back to an empty object, and `f() catch { log(error) }` is a `SyntaxError`.
-- A `catch` operator cannot be the left side of an assignment or an update (`a catch b = c`), as no other operator's result can.
+Each is an early `SyntaxError`:
+
+- **The right side is an expression, not a block.** `{ … }` there is an object literal, so `JSON.parse(text) catch {}` falls back to an empty object, and `f() catch { log(error) }` is refused.
+- **Not an assignment target.** A `catch` operator cannot be the left side of an assignment or an update (`a catch b = c`), as no other operator's result can.
+- **A throw expression before `catch` is parenthesized**, as before any other binary operator (`docs/GRAMMAR.md` §6.5): `throw a catch b` is refused; write `(throw a) catch b`.
 
 ## Known issues
 
-- **What counts as failing.** A throw, of anything. A value that is an `Error` is a value like any other (a function that builds errors to log or return is not skipped), and a throw of something that is not an `Error` (`throw 'busy'`) fails all the same (question 1).
-- **Swallowing errors.** A fallback hides why the expression failed. That is the point for a probe, and a risk anywhere else; question 3 is a way to see the error.
+- **Swallowing errors.** A fallback hides why the expression failed. That is the point for a probe, and a risk anywhere else. The error is not offered to the fallback (decision 4): a `try` statement gives it, as it does today.
 - **A keyword without its `try`.** A reader who knows `catch` only as a clause looks for the `try` it belongs to. The operator's left side is that `try`, which the `try` statement's own form already suggests.
 - **TC39.** A proposal TC39 has not taken up (`proposal-try-operator`, which began as a "safe assignment operator", `?=`) would turn an expression into a result object with a prefix `try`. A postfix `catch` does not collide with a prefix `try`; if TC39 ever gives `expr catch …` a meaning, that meaning wins (ESX wins), and this proposal changes or is withdrawn.
 
@@ -109,12 +115,21 @@ In an expression position baseline would hoist the `try` into statements before 
 - **`.:` after a number.** `{ 1.: 'C:\temp' }` is standard code today: the key `1.` and a string holding a tab. A raw `.:` would silently lose its meaning after a numeric key, for the same reason that `1.=2` reads `1.` then `=` (`docs/GRAMMAR.md` §5.2).
 - **Moving `~=`.** `~=` is built and published as raw assignment (`docs/GRAMMAR.md` §6.4); repurposing it would change the meaning of programs that use it.
 
+**A `try` expression** (offered 2026-12-27): `const e = try !!WScript.StdIn try false;`, `try` before the first alternative and between the others. It reads as "try this, then try that", and it is free today (measured 2026-12-27: `var e = try a try false;` is refused by Node and by baseline). `catch` stays the spelling unless this one is chosen instead, for these reasons:
+
+- **TC39's `try` operator.** `proposal-try-operator` spells a prefix `try expr`, which turns the expression into a result object. A `try` expression here would take the same word in the same place with another meaning; if TC39 adopts its operator, that meaning wins (ESX wins), and every `try … try …` changes. A postfix `catch` sits where TC39's form never does.
+- **The start of a statement.** There `try` is the `try` statement, so a `try` expression could not begin one: `try a try b;` would be written `(try a try b);`.
+- **A value that cannot fail.** `try false` tries something that cannot throw; `catch false` reads as what happens when the left side does.
+
 ## Decisions
 
-- **The spelling, 2026-12-27:** the `catch` operator (question 1 of the first draft; asked which spelling, the user answered "`catch` operator, concur"). `~=`, `.=` and the planned `~:` keep their meanings as far as this proposal goes. [Raw string literals](raw-strings.md) and [pipe assignment](pipe-assign.md), drafted the same day, would replace `~=` and `.=` for reasons of their own.
+All decided 2026-12-27; implementation is deferred.
+
+1. **The spelling:** the `catch` operator (asked which spelling, the user answered "`catch` operator, concur"). The form as first put, and the `try` expression offered later, are under Alternatives considered. [Raw string literals](raw-strings.md), decided the same day, replace `~=`'s raw strings; [`~=` as catch assignment](catch-assign.md) drafts a new use for it.
+2. **What fails:** a throw only, of anything ("only `throw` as failure: yes"). A value that is an `Error` is a value.
+3. **When every alternative throws:** the last error goes on, thrown out of the expression and so out of the assignment it is in, not given as the value ("last error as value: no; throw from assignment"). A chain that must give a value ends with one that cannot throw, as `null ?? void 0 ?? 123` ends with a value that is not nullish.
+4. **Seeing the error:** no form for it ("no; a standard `try....catch` block already does that, or the user can just wrap the expression").
 
 ## Open questions
 
-1. **Throws only, or `Error` values too?** This draft recommends throws only, as written above.
-2. **When every alternative throws:** does the last error go on, as written above, or is it the expression's value (`valueOrError`, as first put)? A value never throws, which suits probes; the error going on keeps a final fallback honest. This draft recommends the error going on, with a last alternative that cannot throw (`catch null`) when a value is wanted.
-3. **Seeing the error:** should a fallback be able to take it, and how is that spelled? `f() catch (error) => recover(error)` reads well, but would make an arrow after `catch` mean something other than a function value, as it does everywhere else.
+None.

@@ -1,6 +1,6 @@
 # Proposal: raw string literals
 
-**Status:** draft. **Kind:** syntax, one of baseline's own forms: `@"…"` and `@'…'`, which would replace `~=` (`docs/GRAMMAR.md` §6.4) and [`~:` and raw initializers](raw-property.md).
+**Status:** planning (phase 0). **Kind:** syntax, one of baseline's own forms: `@"…"` and `@'…'`, in place of `~=`'s raw strings (`docs/GRAMMAR.md` §6.4) and [`~:` and raw initializers](raw-property.md).
 
 ## Summary
 
@@ -12,13 +12,13 @@ const folders = { programFiles: @'C:\Program Files\' };
 fso.FolderExists(@"C:\Users\Public");
 ```
 
-It would replace `~=` and `~:`, which each give a raw string in one position.
+It replaces `~=` and `~:`, which each give a raw string in one position.
 
 ## Motivation
 
 Windows paths, registry keys and regular expression sources are full of backslashes. In an ordinary string every one is written twice, and a forgotten one is a different character (`'C:\temp'` holds a tab).
 
-`~=` makes the string raw on the right of an assignment only (`folder ~= 'C:\temp\'`). [`~:` and raw initializers](raw-property.md), decided but not built, would add object literals, declarations and class fields: four positions and two punctuators. Every other place a path is written still doubles its backslashes: an argument (`fso.FolderExists('C:\\temp')`), a comparison (`path === 'C:\\Windows'`), a `case`, an array element, a return value, a default parameter, a concatenation (`'C:\\Users\\' + name`). In Windows Script Host code these are most of the places.
+`~=` makes the string raw on the right of an assignment only (`folder ~= 'C:\temp\'`). [`~:` and raw initializers](raw-property.md), decided first and never built, would have added object literals, declarations and class fields: four positions and two punctuators. Every other place a path is written still doubles its backslashes: an argument (`fso.FolderExists('C:\\temp')`), a comparison (`path === 'C:\\Windows'`), a `case`, an array element, a return value, a default parameter, a concatenation (`'C:\\Users\\' + name`). In Windows Script Host code these are most of the places.
 
 A literal is the unit the language already has for "a string written here". Making the literal raw covers every position at once, with one rule to learn.
 
@@ -99,19 +99,19 @@ This is what baseline would emit. The lexer reads the literal raw; nothing after
 
 Each is an early `SyntaxError`:
 
-- **No line terminator inside**, as in `~=`'s literal (question 3).
+- **No line terminator inside**, as in `~=`'s literal (decision 3).
 - **Not a directive.** The directive prologue holds ordinary string literals only, and a raw literal ends it: `@"use strict"` and `@"use module"` are expression statements, never a directive or one of baseline's flags.
-- **Under `"ban proposals"`**, with the other additions, under a feature tag of its own, `raw-string`, which would replace `raw-assign` (`docs/GRAMMAR.md` §9).
+- **Under `"ban proposals"`**, with the other additions, under a feature tag of its own, `raw-string`. `raw-assign` (`docs/GRAMMAR.md` §9) goes when `~=`'s raw strings do.
 
 ## What `~=` and `~:` become
 
-- **`~=`** is built and published (`docs/GRAMMAR.md` §6.4). `path ~= "C:\x"` is `path = @"C:\x"`. This draft recommends keeping `~=` for one published version, with a warning that names the new spelling, then refusing it (question 2). Nothing in this repository uses it outside its own fixtures and documentation.
-- **[`~:` and raw initializers](raw-property.md)** are decided but not built. They would be withdrawn: `{ temp ~: 'C:\temp\' }` is `{ temp: @'C:\temp\' }`, and `const temp ~= 'C:\temp\'` is `const temp = @'C:\temp\'`.
-- **[`final`](final.md)'s raw forms** would need no grammar of their own: `const f ~= final "C:\Users\"` is `const f = final @"C:\Users\"`, an ordinary `final` before an ordinary literal.
+- **`~=`** is built and published (`docs/GRAMMAR.md` §6.4). `path ~= "C:\x"` is `path = @"C:\x"`. `~=` with a raw literal stays for one published version, with a warning that names the new spelling, and then gives raw strings no more (decision 2): it is refused, or takes the new use drafted in [`~=` as catch assignment](catch-assign.md). Nothing in this repository uses it outside its own fixtures and documentation.
+- **[`~:` and raw initializers](raw-property.md)**, decided but never built, are not planned now: `{ temp ~: 'C:\temp\' }` is `{ temp: @'C:\temp\' }`, and `const temp ~= 'C:\temp\'` is `const temp = @'C:\temp\'`.
+- **[`final`](final.md)'s raw forms** need no grammar of their own: `const f ~= final "C:\Users\"` is `const f = final @"C:\Users\"`, an ordinary `final` before an ordinary literal. `final.md` says so.
 
 ## Known issues
 
-- **`@` also starts a decorator.** The two never meet: a decorator never takes a string, so the character after `@` decides which one it is. `@ "x"`, with a space, is not a raw literal, and stays a `SyntaxError`. If TC39 ever lets a decorator begin with a string, that meaning wins (ESX wins), and this proposal changes.
+- **`@` also starts a decorator.** The two never meet: a decorator is `@` followed by a name or by `(` (`docs/GRAMMAR.md` §6.6), never by a string, so the character after `@` decides which one it is. Next to a decorator, a string follows a name, `(` or `)`, never the `@` itself: measured 2026-12-27, baseline parses `@dec "m"() {}`, `@dec"m"() {}`, `@dec("x") m() {}` and `@(dec)"m"() {}` in a class body, and refuses `@"m"() {}` and `@ "m"() {}`. None of the four changes, and a raw literal can even be a decorator's argument (`@dec(@'C:\temp\')`). `@ "x"`, with a space, stays a `SyntaxError`. If TC39 ever lets a decorator begin with a string, that meaning wins (ESX wins), and this proposal changes.
 - **Reading it.** `@` means "raw" only directly before a quote. It is C#'s spelling for the same thing, which Windows developers know from .NET.
 - **No escapes at all.** A raw literal cannot hold a line break or a character written as an escape. Those values need an ordinary string, or one joined to it.
 - **Other spellings considered:**
@@ -122,11 +122,13 @@ Each is an early `SyntaxError`:
 
 ## Decisions
 
-None yet.
+Decided 2026-12-27, the user concurring with the draft "as long as it doesn't collide with decorators" (it does not: see Known issues); implementation is deferred.
+
+1. **`@"…"` in place of `~=` and `~:`**, and [`~:` and raw initializers](raw-property.md) not planned now.
+2. **`~=`'s raw strings retire** after one published version that warns. What `~=` becomes then was asked the same day ("`~=` → new function?"), and is drafted in [`~=` as catch assignment](catch-assign.md).
+3. **Line breaks:** refused, as `~=` refuses them. A multi-line form can be added later without changing any literal that parses.
+4. **Doubled quotes:** two quotes of the literal's own kind stand for one, as in C#.
 
 ## Open questions
 
-1. **`@"…"` in place of `~=` and `~:`?** This draft recommends it, withdrawing [`~:` and raw initializers](raw-property.md).
-2. **`~=`'s retirement:** a warning for one published version and then a `SyntaxError`, or a `SyntaxError` at once? This draft recommends the warning first.
-3. **Line breaks:** refused, as written above and as `~=` refuses them, or kept as written (as C#'s verbatim strings do), with CR LF read as LF, as a template reads it? This draft recommends refusing them for now; a multi-line form can be added later without changing any literal that parses.
-4. **Doubled quotes:** two quotes as one, as written above, or no way to write the literal's own quote, as with `~=`? This draft recommends doubling.
+None.
