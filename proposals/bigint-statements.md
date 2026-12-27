@@ -10,7 +10,7 @@
 const b ~= 24n + 45n;       // 69n
 ```
 
-On the right of `~=`, in a declaration, an assignment or a class field, the operators follow the spec for BigInts: `+`, `-`, `*`, `/`, `%`, `**`, the shifts and bitwise operators, unary `-` and `~`, `++` and `--`, the comparisons, and the tests of conditions, where `0n` is false. So do the operators of a function written there, wherever it is called. Everywhere else, baseline's operators stay JScript's own, a BigInt operand throws a `TypeError`, as now (`docs/CONTRACT.md` D5), and a BigInt literal beside such an operator is refused when compiling. In a standard engine, `~=` would simply be `=`: the signal changes no result, it only tells baseline where to compile operators that can take BigInts.
+On the right of `~=`, in a declaration, an assignment or a class field, the operators follow the spec for BigInts: `+`, `-`, `*`, `/`, `%`, `**`, the shifts and bitwise operators, unary `-` and `~`, `++` and `--`, the comparisons, and the tests of conditions, where `0n` is false. So do the operators of a function written there, wherever it is called. Everywhere else, baseline's operators stay JScript's own, a BigInt operand throws a `TypeError`, as now (`docs/CONTRACT.md` D5), and a BigInt literal beside such an operator draws a warning when compiling. In a standard engine, `~=` would simply be `=`: the signal changes no result, it only tells baseline where to compile operators that can take BigInts.
 
 ## Motivation
 
@@ -89,7 +89,7 @@ class Disk {
     static LIMIT ~= 2n ** 64n - 1n;
 }
 
-const bad = total * 2n;                                  // SyntaxError: BigInt arithmetic outside ~=
+const bad = total * 2n;                                  // a warning when compiling; a TypeError when it runs
 ```
 
 ## Vanilla equivalent
@@ -113,8 +113,11 @@ var ticks = bl$.bitOr(bl$.shiftLeft(BigInt(high), bl$.bigint("32")), BigInt(low)
 Each is an early `SyntaxError`:
 
 - **Not a lone string literal.** `x ~= "…"` was `~=`'s raw string: once that retires, it is refused, with a message naming `x = @"…"` (see below).
-- **No BigInt literal beside an operator outside `~=`** (decision 3). Where the operators are JScript's own, a BigInt literal, negated or not, as an operand of an arithmetic, bitwise or shift operator, a comparison (`<`, `<=`, `>`, `>=`, `==`, `!=`), unary `-` or `~` (other than the literal's own minus), `++`, `--` or a compound assignment always throws (D5), so it is refused when compiling: `total * 2n`, `x < 10n`, `n -= 1n`. The message names `~=`; under `"ban proposals"`, which refuses `~=`, the error stays, and says that BigInt arithmetic is not supported. Not refused: `+`, which joins a BigInt to a string (`'total ' + 10n`); `===` and `!==`, which compare BigInts by value; and the logical operators, which do not throw (though `0n` is true there, D5).
 - **Under `"ban proposals"`**, with the other additions, under a feature tag of its own, `bigint-statements`.
+
+## Warnings
+
+- **A BigInt literal beside an operator outside `~=`** (decision 3). Where the operators are JScript's own, a BigInt literal, negated or not, as an operand of an arithmetic, bitwise or shift operator, a comparison (`<`, `<=`, `>`, `>=`, `==`, `!=`), unary `-` or `~` (other than the literal's own minus), `++`, `--` or a compound assignment always throws when it runs (D5): `total * 2n`, `x < 10n`, `n -= 1n`. The compiler warns at each one, naming `~=`; under `"ban proposals"`, which refuses `~=`, the warning stays, and says that BigInt arithmetic is not supported. The file still compiles, and the line still throws if it runs. No warning for `+`, which joins a BigInt to a string (`'total ' + 10n`); `===` and `!==`, which compare BigInts by value; or the logical operators, which do not throw (though `0n` is true there, D5).
 
 ## The switch from raw strings
 
@@ -122,8 +125,7 @@ Today `~=` takes only a raw string literal. Under this proposal, a right side th
 
 ## Known issues
 
-- **Only where marked.** A BigInt made with `~=` is an ordinary BigInt after it: `const c = b * a` on the next line throws, as D5 says. Every statement that does BigInt math needs the signal. The compiler refuses the cases it can see, a BigInt literal beside an operator (decision 3), but not one whose operands are both names: `b * a` throws only when it runs.
-- **Refused even where it would not run.** A line such as `x * 2n` that the program never reaches compiled before, and threw only if reached; now the file does not compile. That is the point of an error over a warning, and the fix is the same `~=`.
+- **Only where marked.** A BigInt made with `~=` is an ordinary BigInt after it: `const c = b * a` on the next line throws, as D5 says. Every statement that does BigInt math needs the signal. The compiler warns at the cases it can see, a BigInt literal beside an operator (decision 3), but not at one whose operands are both names: `b * a` says nothing until it throws.
 - **Conditions outside.** `if(total)` outside `~=` treats `0n` as true (D5), and `total != 0n` there throws. `total !== 0n` works everywhere, since `===` and `!==` compare BigInts by value; or `const any ~= total != 0n`.
 - **Speed.** Every operator on the right of `~=` is a call, Numbers' too: a statement is best kept to its BigInt math.
 - **The runtime's part.** The runtime keeps a BigInt as its decimal digits, with conversions to other radices and the modular reduction of `asIntN` and `asUintN`, but no arithmetic. This proposal adds addition, subtraction, multiplication, division with remainder, exponentiation, the shifts and the bitwise operators (on two's complement, as `asIntN` works now) and comparison, once, in the runtime both engines share, so `baseline.eval` gives the same results.
@@ -144,7 +146,7 @@ Decided 2026-12-27, as the user's idea ("It can be a `BigInt` statement signal, 
 
 1. **Where:** declarations, assignments and class fields ("class fields too").
 2. **Nested functions:** covered ("Inherited scope: yes"): a function written on the right of `~=` takes BigInts in its operators wherever it is called.
-3. **A BigInt literal beside an operator outside `~=`:** an early error ("Error"), as listed under Restrictions.
+3. **A BigInt literal beside an operator outside `~=`:** a warning, as listed under Warnings. The user first chose an error ("Error"), then the same day "Change to warn": a file with such a line still compiles, as it does today.
 
 ## Open questions
 
