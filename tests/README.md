@@ -68,6 +68,10 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 
 `tools/binary-check.js` compares the runtime's binary data with Node's: every binary16 bit pattern, random binary32 and binary64 patterns and values, 64-bit BigInt patterns and the integer types at their edges, in both byte orders and with both store layouts (`baseline.packedBytes`): `node tests/tools/binary-check.js` (about a minute and a half).
 
+`tools/bigint-check.js` compares the operators that take BigInts on the right of `~=` (`baseline.math*`, `baseline.truthy`; `GRAMMAR.md` §6.8) with Node's BigInt arithmetic: random values of every size and sign, the edges of the runtime's 10^7 limbs and powers of two, through every binary, relational, shift, unary and update operator, BigInts against Numbers and strings both ways round, the spec's errors, and Numbers alone: `node tests/tools/bigint-check.js` (about half a minute; `node tests/tools/bigint-check.js 10000` for more rounds).
+
+The fixtures' output is what they log: `harness/wsh-host.js` drops the compiler's warnings (`CONTRACT.md` §3), which `28-raw-assign` and the BigInt fixtures give.
+
 `tools/math-check.js` compares the Math functions the runtime installs with Node's: the exact cases bit for bit, exact powers and cubes, and random inputs of every magnitude within 3 ulps, with `round`, `max` and `min`, which the runtime repairs, held to Node's exactly: `node tests/tools/math-check.js`.
 
 `tools/stress-bench.js` times the `stress` fixtures under cscript: compiling each one, running what was compiled, and running it under `baseline.eval`, as the best of several rounds, and how long `baseline.js` takes to load: `cscript //nologo tests\tools\stress-bench.js` (about a minute; `--repeat=N`, `--filter=TEXT`, `--group=NAME` for another group, `--baseline=PATH` to time another build). Each round runs in a process of its own, since `baseline.eval` keeps one global environment, where a second run of a top-level `const` would be a redeclaration. It counts each run's `log()` calls rather than checking them: `run.js` does that.

@@ -1,6 +1,6 @@
 # Proposal: `~=` for BigInt arithmetic
 
-**Status:** draft. **Kind:** syntax, one of baseline's own forms, and the runtime's BigInt arithmetic: a new use for `~=` once [raw string literals](raw-strings.md) retire its raw strings.
+**Status:** built (2026-12-27): `docs/GRAMMAR.md` §6.8 describes it, `docs/CONTRACT.md` D5 its reach, and `docs/PROOF.md` R-BIGINT-2 its lowering; the fixtures are `42-bigint-statements` and the `bigint-*` errors, and `tests/tools/bigint-check.js` checks the arithmetic against Node's. **Kind:** syntax, one of baseline's own forms, and the runtime's BigInt arithmetic: a new use for `~=` once [raw string literals](raw-strings.md) retire its raw strings.
 
 ## Summary
 
@@ -117,7 +117,7 @@ Each is an early `SyntaxError`:
 
 ## Warnings
 
-- **A BigInt literal beside an operator outside `~=`** (decision 3). Where the operators are JScript's own, a BigInt literal, negated or not, as an operand of an arithmetic, bitwise or shift operator, a comparison (`<`, `<=`, `>`, `>=`, `==`, `!=`), unary `-` or `~` (other than the literal's own minus), `++`, `--` or a compound assignment always throws when it runs (D5): `total * 2n`, `x < 10n`, `n -= 1n`. The compiler warns at each one, naming `~=`; under `"ban proposals"`, which refuses `~=`, the warning stays, and says that BigInt arithmetic is not supported. The file still compiles, and the line still throws if it runs. No warning for `+`, which joins a BigInt to a string (`'total ' + 10n`); `===` and `!==`, which compare BigInts by value; or the logical operators, which do not throw (though `0n` is true there, D5).
+- **A BigInt literal beside an operator outside `~=`** (decision 3). Where the operators are JScript's own, a BigInt literal, negated or not, as an operand of an arithmetic, bitwise or shift operator, a comparison (`<`, `<=`, `>`, `>=`, `==`, `!=`), unary `-` or `~` (other than the literal's own minus), `++`, `--` or a compound assignment always throws when it runs (D5): `total * 2n`, `x < 10n`, `n -= 1n`. The compiler warns at each one, naming `~=`; under `"ban proposals"`, which refuses `~=`, the warning stays, and says that BigInt arithmetic is not supported. The file still compiles, and the line still throws if it runs. No warning for `+`, which joins a BigInt to a string (`'total ' + 10n`); `===` and `!==`, which compare BigInts by value; or the logical operators, which do not throw (though `0n` is true there, D5). Nor, as built, for unary `+` and `>>>`: the spec refuses them for a BigInt everywhere, `~=` included, so naming `~=` would mislead.
 
 ## The switch from raw strings
 
@@ -149,5 +149,9 @@ Decided 2026-12-27, as the user's idea ("It can be a `BigInt` statement signal, 
 3. **A BigInt literal beside an operator outside `~=`:** a warning, as listed under Warnings. The user first chose an error ("Error"), then the same day "Change to warn": a file with such a line still compiles, as it does today.
 
 ## Open questions
+
+None. The one left when it was built, an expression form, was left for later: "Looks good, go ahead with build" (2026-12-27), on this draft's recommendation of none.
+
+## Set aside
 
 1. **An expression form,** for arguments and `return`? Asked, the user wondered whether a BigInt literal would do (`f(123n)`). A literal needs no signal: `f(123n)` works today, since only BigInt operators are unsupported. What a form would add is operators inside an expression, `f(a * 2n)` or `return total / 2n`, and `~(…)` is already the bitwise `~`, so it would need a spelling of its own. With decision 2, a function written after `~=` carries BigInt math into any expression (`big.half(total)`), and a `~=` declaration before the call covers the rest (`const twice ~= a * 2n; f(twice)`). This draft recommends no expression form for now.

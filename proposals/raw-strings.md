@@ -1,6 +1,6 @@
 # Proposal: raw string literals
 
-**Status:** planning (phase 0). **Kind:** syntax, one of baseline's own forms: `@"…"` and `@'…'`, in place of `~=`'s raw strings (`docs/GRAMMAR.md` §6.4) and [`~:` and raw initializers](raw-property.md).
+**Status:** built (2026-12-27): `docs/GRAMMAR.md` §5.6 describes it, and §6.4 `~=`'s raw strings, now deprecated; the fixtures are `40-raw-strings` and the `raw-string-*` errors. **Kind:** syntax, one of baseline's own forms: `@"…"` and `@'…'`, in place of `~=`'s raw strings (`docs/GRAMMAR.md` §6.4) and [`~:` and raw initializers](raw-property.md).
 
 ## Summary
 

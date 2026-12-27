@@ -121,6 +121,11 @@ var xscriptOptions = readOptions()
     , interactive  = WScript.Interactive
     , runFailed    = false;
 
+// The compiler's warnings (baseline.warn) go to the standard error, as an
+// uncaught error does; under //B, which shows neither, they are dropped.
+if(!interactive)
+    baseline.warn = function() {};
+
 /**
  * Writes a line to the standard output stream,
  * or as a message box under wscript, which has none.

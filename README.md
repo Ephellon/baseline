@@ -210,7 +210,7 @@ A file beside your script is written `./name`, as in `import`; `../`, a full pat
 
 | Thing | What happens |
 |---|---|
-| BigInt arithmetic | `10n + 5n`, `10n * 5n` and `10n < 5n` throw a `TypeError`. BigInt values (`-10n` too), `BigInt()`, `===`, `!==`, `toString`, joining to a string (`'total ' + 10n`) and the BigInt methods work. `0n` counts as true in an `if`, so test `n === 0n` instead. |
+| BigInt arithmetic | `10n + 5n`, `10n * 5n` and `10n < 5n` throw a `TypeError`, unless the statement uses `~=` in place of `=` (`const total ~= 10n * 5n`, an extra below), and baseline warns of the ones it can see. BigInt values (`-10n` too), `BigInt()`, `===`, `!==`, `toString`, joining to a string (`'total ' + 10n`) and the BigInt methods work. `0n` counts as true in an `if`, so test `n === 0n` instead. |
 | `console` | missing unless the `console` folder is next to `run.js` |
 | `fetch` | missing unless the `fetch` folder is next to `run.js`; there it reads files, web pages and `data:` URLs, without `Blob` or `FormData` |
 | `crypto`, `atob`, `btoa` | missing unless the `crypto` folder is next to `run.js`; there they work, without `crypto.subtle`, and the random values are Windows' random GUIDs ([docs/CRYPTO.md](docs/CRYPTO.md)) |
@@ -227,14 +227,16 @@ A file beside your script is written `./name`, as in `import`; `../`, a full pat
 
 **Extras**, which are not standard JavaScript.
 
-> No other tool runs these, so code that uses them runs only with baseline. The pipe and decorators are TC39 proposals, which may become standard; the other three are baseline's own. A file that starts with `"ban proposals";` refuses all five.
+> No other tool runs these, so code that uses them runs only with baseline. The pipe and decorators are TC39 proposals, which may become standard; the other five are baseline's own. A file that starts with `"ban proposals";` refuses all seven.
 
 | Extra | Example | Means |
 |---|---|---|
 | Pipe (proposal) | `value \|> f(%) \|> g(%, 2)` | `g(f(value), 2)`; `%` is the value so far |
 | Decorators (proposal) | `@logged method() {}` | the current TC39 proposal |
 | `.=` (baseline) | `name .= trim()` | `name = name.trim()` |
-| `~=` (baseline) | `path ~= "C:\Temp\new"` | assign a raw string: backslashes stay as typed |
+| Raw strings (baseline) | `@"C:\Temp\new"` | a string whose backslashes stay as typed; `""` inside is one quote |
+| `catch` (baseline) | `JSON.parse(text) catch null` | the left side's value, or the right side's when the left side throws |
+| `~=` (baseline) | `const total ~= price * 3n` | `=`, with BigInt arithmetic working on its right; `~=` before a string is the old raw string, which still works but warns |
 | Base-36 numbers (baseline) | `0_zz` | 1295 |
 
 ## When something goes wrong
@@ -386,10 +388,11 @@ baseline.drain();
 
 | Call | Does |
 |---|---|
-| `baseline(source, options)` | Compiles modern JavaScript, with the extras, to ES3. Returns a String of the compiled code, which also carries `.output` (the same text), `.precompiled` (true when `source` was already compiled; it is returned unchanged), `.flags`, `.features`, `.abstractSyntaxTree` and `.transformingTook` (milliseconds). |
+| `baseline(source, options)` | Compiles modern JavaScript, with the extras, to ES3. Returns a String of the compiled code, which also carries `.output` (the same text), `.precompiled` (true when `source` was already compiled; it is returned unchanged), `.flags`, `.features`, `.warnings` (the compiler's, each `{ message, line, column, path }`), `.abstractSyntaxTree` and `.transformingTook` (milliseconds). |
 | `baseline.eval(source, options)` | Runs modern JavaScript without compiling it to text, and returns the value of its last statement. With `use: ['module']` and top-level `await`, it returns a promise. Its timers and promise callbacks wait for `baseline.drain()`, unless you pass `drain: true`. |
 | `baseline.importModule(path)` | Loads a module file with its imports, runs it once, and returns its exports. A compiled file runs natively. Read an export from plain JScript with `baseline.get(exports, "name")`, not `exports.name`. |
 | `baseline.loader(path)` | Reads a file as UTF-8. Imports read through it; replace it to load files your own way. |
+| `baseline.warn(warning)` | Shows a warning the compiler gives (`~=` with a raw string; BigInt arithmetic outside `~=`) on cscript's standard error. Replace it to show warnings your own way, or to drop them. |
 | `baseline.drain()` | Runs every waiting promise callback and timer, until none are left. |
 | `baseline.wait(promise)` | Runs callbacks and timers until the promise settles, then returns its value (or throws its reason). |
 | `baseline.globalEval(code)` | Runs plain ES3 code at global scope. |

@@ -1,6 +1,6 @@
 # Proposal: fallbacks for expressions that throw
 
-**Status:** planning (phase 0). **Kind:** syntax, one of baseline's own forms: a `catch` operator.
+**Status:** built (2026-12-27): `docs/GRAMMAR.md` §6.7 describes it, and `docs/PROOF.md` R-CATCH-1 its lowering; the fixtures are `41-catch-expressions` and the `catch-*` errors. **Kind:** syntax, one of baseline's own forms: a `catch` operator.
 
 ## Summary
 

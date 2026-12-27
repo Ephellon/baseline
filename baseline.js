@@ -724,6 +724,11 @@
         if(code === 47 /* '/' */ && regexAllowed)
             return this.readRegex(cursor);
 
+        // A raw string literal: '@' with a quote right after it (GRAMMAR.md §5.6),
+        // which no decorator has.
+        if(code === 64 /* '@' */ && (source.charCodeAt(start + 1) === 34 /* '"' */ || source.charCodeAt(start + 1) === 39 /* "'" */))
+            return this.readAtString(cursor, source.charCodeAt(start + 1));
+
         return this.readPunctuator(cursor);
     };
 
@@ -1225,6 +1230,52 @@
         token.octal        = octal;
         token.endLine      = cursor.line;
         token.endLineStart = cursor.lineStart;
+
+        return token;
+    };
+
+    /**
+     * A raw string literal, `@"…"` or `@'…'` (GRAMMAR.md §5.6): every character up
+     * to the closing quote is kept as written, backslashes included, and two quotes
+     * of its own kind stand for one. No line terminator may come inside.
+     *
+     * @param {object} cursor
+     * @param {number} quote
+     * @returns {object}
+     */
+    Lexer.prototype.readAtString = function(cursor /*:object*/, quote /*:number*/) /*:object*/ {
+        var source = this.source
+            , start  = cursor.pos
+            , pos    = start + 2
+            , chunk  = pos
+            , value  = ''
+            , token;
+
+        raw: while(true) {
+            if(pos >= this.length || isLineBreak(source.charCodeAt(pos)))
+                this.fail("Unterminated raw string", start);
+
+            if(source.charCodeAt(pos) === quote) {
+                if(source.charCodeAt(pos + 1) !== quote)
+                    break raw;
+
+                value += source.slice(chunk, pos + 1);
+                pos   += 2;
+                chunk  = pos;
+
+                continue raw;
+            }
+
+            ++pos;
+        }
+
+        value += source.slice(chunk, pos);
+
+        token = this.make('string', value, start, pos + 1, cursor);
+        token.raw       = source.slice(start, pos + 1);
+        token.quote     = source.charAt(start + 1);
+        token.octal     = false;
+        token.rawString = true;
 
         return token;
     };
@@ -2329,15 +2380,15 @@
     // "ban proposals" the additions' tags (the proposals baseline supports and its
     // own forms), and "ban bloat" the tags whose lowering rewrites a whole function
     // body or class.
-    var FEATURE_TAGS = wordSet('accessors keyword-properties trailing-commas let-const arrows classes templates destructuring defaults rest spread object-shorthand for-of generators modules binary-octal unicode-escapes regex-es2015 exponent async object-spread regex-es2018 optional-catch optional-chaining nullish bigint logical-assignment numeric-separators class-fields top-level-await regex-es2022 regex-es2024 regex-es2025 import-attributes pipeline using base36 radix-fractions dot-assign raw-assign throw-expressions decorators')
-        , PROPOSAL_TAGS = wordSet('pipeline using base36 radix-fractions dot-assign raw-assign throw-expressions decorators')
+    var FEATURE_TAGS = wordSet('accessors keyword-properties trailing-commas let-const arrows classes templates destructuring defaults rest spread object-shorthand for-of generators modules binary-octal unicode-escapes regex-es2015 exponent async object-spread regex-es2018 optional-catch optional-chaining nullish bigint logical-assignment numeric-separators class-fields top-level-await regex-es2022 regex-es2024 regex-es2025 import-attributes pipeline using base36 radix-fractions dot-assign raw-assign raw-string catch-expressions bigint-statements throw-expressions decorators')
+        , PROPOSAL_TAGS = wordSet('pipeline using base36 radix-fractions dot-assign raw-assign raw-string catch-expressions bigint-statements throw-expressions decorators')
         , BLOAT_TAGS    = wordSet('generators async decorators');
 
     // What may not follow a throw expression's operand (proposal-throw-expressions
     // ThrowExpressionInvalidPunctuator, plus the keyword operators in and
-    // instanceof, which its README also forbids): such an expression is written
-    // in parentheses.
-    var THROW_INVALID_AFTER = wordSet(', < > <= >= == != === !== + - * / % ** << >> >>> & | ^ && || ?? = += -= *= /= %= **= <<= >>= >>>= &= |= ^= &&= ||= ??= ? in instanceof');
+    // instanceof, which its README also forbids, and the catch operator, GRAMMAR.md
+    // §6.7): such an expression is written in parentheses.
+    var THROW_INVALID_AFTER = wordSet(', < > <= >= == != === !== + - * / % ** << >> >>> & | ^ && || ?? = += -= *= /= %= **= <<= >>= >>>= &= |= ^= &&= ||= ??= ? in instanceof catch');
 
     // Flag names and the directive word each accepts (CONTRACT.md §4).
     var FLAG_WORDS = { 'strict': 'use', 'module': 'use', 'es3': 'use', 'proposals': 'both', 'bloat': 'ban', 'nanish': 'use', 'assists': 'ban', 'globals': 'use', 'eval': 'ban', 'headers': 'ban' };
@@ -2352,6 +2403,12 @@
     };
 
     var ASSIGNMENT_OPERATORS = wordSet('= += -= *= /= %= **= <<= >>= >>>= &= |= ^= &&= ||= ??=');
+
+    // R-BIGINT-2 (GRAMMAR.md §6.8): the nodes that take BigInts on the right of
+    // `~=`, and the binary operators that throw for a BigInt anywhere else
+    // (CONTRACT.md D5).
+    var BIGINT_OPERATIONS = wordSet('BinaryExpression UnaryExpression UpdateExpression AssignmentExpression LogicalExpression ConditionalExpression IfStatement WhileStatement DoWhileStatement ForStatement')
+        , BIGINT_THROWING = wordSet('- * / % ** << >> & | ^ < > <= >= == !=');
 
     // ---- 4c. Parser ----
 
@@ -2388,6 +2445,8 @@
         this.exported  = {};
         this.depth     = 0;
         this.blockLevel = 0;
+        this.warnings  = [];
+        this.bigintDepth = 0;
         this.applyBans();
     }
 
@@ -2511,6 +2570,17 @@
     };
 
     /**
+     * Notes a compile-time warning at a token or node; parse() reports it through
+     * `baseline.warn` (CONTRACT.md §3).
+     *
+     * @param {string} message
+     * @param {object} at
+     */
+    Parser.prototype.warn = function(message /*:string*/, at /*:object*/) /*:void*/ {
+        this.warnings.push({ message: message, line: at.line, column: at.column });
+    };
+
+    /**
      * Raises a SyntaxError naming the unexpected token.
      *
      * @param {object} token
@@ -2556,7 +2626,95 @@
         node.type = type;
         node.end  = this.prev.end;
 
+        // R-BIGINT-2: an operator or a test on the right of `~=` takes BigInts
+        // (GRAMMAR.md §6.8); anywhere else, a BigInt literal beside an operator
+        // always throws, and is warned of.
+        if(this.bigintDepth > 0) {
+            if(own(BIGINT_OPERATIONS, type))
+                node.bigint = true;
+        } else if(type === 'BinaryExpression' || type === 'UnaryExpression' || type === 'AssignmentExpression') {
+            this.checkBigintLiteral(node);
+        }
+
         return node;
+    };
+
+    /**
+     * Warns of a BigInt literal beside an operator that throws for it, outside
+     * `~=` (GRAMMAR.md §6.8, CONTRACT.md D5). `+` is left alone, since it joins a
+     * BigInt to a string, and so are `===`, `!==` and the logical operators, which
+     * work; and so are unary `+` and `>>>`, which the spec refuses for a BigInt
+     * everywhere, `~=` included.
+     *
+     * @param {object} node
+     */
+    Parser.prototype.checkBigintLiteral = function(node /*:object*/) /*:void*/ {
+        var operand = null;
+
+        if(node.type === 'BinaryExpression' && own(BIGINT_THROWING, node.operator))
+            operand = isBigintOperand(node.left) ? node.left : isBigintOperand(node.right) ? node.right : null;
+        else if(node.type === 'UnaryExpression' && (node.operator === '~' || (node.operator === '-' && node.argument.type !== 'BigIntLiteral')) && isBigintOperand(node.argument))
+            operand = node.argument;
+        else if(node.type === 'AssignmentExpression' && own(BIGINT_THROWING, node.operator.slice(0, -1)) && isBigintOperand(node.right))
+            operand = node.right;
+
+        if(operand == null)
+            return;
+
+        this.warn(own(this.bans, 'bigint-statements')
+            ? "BigInt arithmetic is not supported (CONTRACT.md D5): this throws when it runs"
+            : "BigInt arithmetic outside '~=' throws when it runs (CONTRACT.md D5): write the statement with '~=' in place of '='", operand);
+    };
+
+    /**
+     * A BigInt literal, or one negated in place (`-10n`, R-BIGINT-1).
+     *
+     * @param {object} node
+     * @returns {boolean}
+     */
+    function isBigintOperand(node /*:object*/) /*:boolean*/ {
+        return node.type === 'BigIntLiteral' || (node.type === 'UnaryExpression' && node.operator === '-' && node.argument.type === 'BigIntLiteral');
+    }
+
+    /**
+     * Whether a quote follows a token, after any white space and comments: after
+     * `~=`, the raw string it still takes (GRAMMAR.md §6.4).
+     *
+     * @param {object} token
+     * @returns {boolean}
+     */
+    Parser.prototype.quoteAfter = function(token /*:object*/) /*:boolean*/ {
+        var cursor = { pos: token.end, line: token.endLine, lineStart: token.endLineStart, nl: false }
+            , code;
+
+        this.lexer.skipTrivia(cursor);
+        code = this.source.charCodeAt(cursor.pos);
+
+        return code === 34 /* '"' */ || code === 39 /* "'" */;
+    };
+
+    /**
+     * The value after `~=` in a declaration, an assignment or a class field
+     * (GRAMMAR.md §6.8): an AssignmentExpression whose operators and tests,
+     * nested functions' included, take BigInts. A string literal alone there would
+     * read as `~=`'s raw string, and is refused.
+     *
+     * @param {boolean} noIn
+     * @param {object} operator - the `~=` token
+     * @returns {object}
+     */
+    Parser.prototype.parseBigintValue = function(noIn /*:boolean*/, operator /*:object*/) /*:object*/ {
+        var value;
+
+        this.feature('bigint-statements', operator);
+        ++this.bigintDepth;
+        value = this.parseAssign(noIn);
+        --this.bigintDepth;
+
+        if(value.type === 'StringLiteral' && !value.parenthesized)
+            this.fail("A string alone after '~=' is not a raw string here: write '= @\"...\"', a raw string literal", value);
+
+        return value;
     };
 
     /**
@@ -2839,6 +2997,7 @@
         node.strict     = this.fn.strict;
         node.flags      = this.flags;
         node.features   = this.features;
+        node.warnings   = this.warnings;
         node.comments   = this.lexer.comments;
         node.start      = 0;
         node.line       = 1;
@@ -2868,7 +3027,8 @@
             token     = this.token(true);
             statement = this.parseStatementListItem(isProgram);
 
-            if(prologue && statement.type === 'ExpressionStatement' && statement.expression.type === 'StringLiteral' && !statement.expression.parenthesized && this.isDirectiveStatement(statement)) {
+            // A raw string literal is never a directive, and ends the prologue.
+            if(prologue && statement.type === 'ExpressionStatement' && statement.expression.type === 'StringLiteral' && !statement.expression.parenthesized && !statement.expression.rawString && this.isDirectiveStatement(statement)) {
                 statement.directive = statement.expression.raw.slice(1, -1);
                 directives.push(statement);
                 this.directive(statement, directives, isProgram);
@@ -2999,7 +3159,7 @@
     Parser.prototype.checkMisplacedFlag = function(statement /*:object*/) /*:void*/ {
         var words;
 
-        if(statement.type !== 'ExpressionStatement' || statement.expression.type !== 'StringLiteral' || statement.expression.parenthesized)
+        if(statement.type !== 'ExpressionStatement' || statement.expression.type !== 'StringLiteral' || statement.expression.parenthesized || statement.expression.rawString)
             return;
 
         words = nativeExec.call(/^(use|ban) ([a-z][a-z0-9-]*)$/, statement.expression.raw.slice(1, -1));
@@ -3354,6 +3514,8 @@
 
             if(this.eat('=')) {
                 declarator.init = this.parseAssign(inFor);
+            } else if(this.is('~=')) {
+                declarator.init = this.parseBigintValue(inFor, this.advance());
             } else if(!inFor) {
                 if(kind === 'const' || kind === 'using' || kind === 'await using')
                     this.fail("Missing initializer in " + kind + " declaration", id);
@@ -3970,8 +4132,12 @@
 
         operator = this.peek();
 
-        if(operator.type === 'punct' && own(ASSIGNMENT_OPERATORS, operator.value)) {
-            if(operator.value === '=') {
+        // `target ~= value` (GRAMMAR.md §6.8) is `=` with BigInt operators on its
+        // right; a quote right after `~=` is still its raw string (§6.4).
+        var signal = operator.type === 'punct' && operator.value === '~=' && !this.quoteAfter(operator);
+
+        if(signal || (operator.type === 'punct' && own(ASSIGNMENT_OPERATORS, operator.value))) {
+            if(signal || operator.value === '=') {
                 left = this.toAssignable(left, false, true);
 
                 // The text was a pattern, so its cover-grammar positions were fine.
@@ -3995,9 +4161,9 @@
 
             this.advance();
             node = this.beginAt(left);
-            node.operator = operator.value;
+            node.operator = signal ? '=' : operator.value;
             node.left     = left;
-            node.right    = this.parseAssign(noIn);
+            node.right    = signal ? this.parseBigintValue(noIn, operator) : this.parseAssign(noIn);
 
             return this.finish(node, 'AssignmentExpression');
         }
@@ -4103,6 +4269,7 @@
             , token, literal;
 
         this.feature('raw-assign', operator);
+        this.warn("'~=' with a raw string is deprecated, and will be refused: write '= @\"...\"', a raw string literal", operator);
         this.checkSimpleTarget(left);
         this.advance();
 
@@ -4186,6 +4353,9 @@
         if(test.type === 'ArrowFunctionExpression' && !test.parenthesized)
             return test;
 
+        if(this.isName('catch'))
+            test = this.parseCatch(test, noIn);
+
         if(!this.is('?'))
             return test;
 
@@ -4197,6 +4367,32 @@
         node.alternate  = this.parseAssign(noIn);
 
         return this.finish(node, 'ConditionalExpression');
+    };
+
+    /**
+     * `expression catch fallback` (GRAMMAR.md §6.7): between `??` and `? :`, and
+     * right-associative, so a chain is a fallback that has a fallback of its own.
+     * No statement begins with `catch`, and a try statement's catch clause follows
+     * a block, so an expression followed by `catch` is never anything else.
+     *
+     * @param {object} expression
+     * @param {boolean} noIn
+     * @returns {object}
+     */
+    Parser.prototype.parseCatch = function(expression /*:object*/, noIn /*:boolean*/) /*:object*/ {
+        var node = this.beginAt(expression);
+
+        this.feature('catch-expressions', this.advance());
+        node.expression = expression;
+        node.fallback   = this.parseBinary(noIn, null);
+
+        if(node.fallback.type === 'ArrowFunctionExpression' && !node.fallback.parenthesized)
+            this.fail("An arrow function after 'catch' must be parenthesized", node.fallback);
+
+        if(this.isName('catch'))
+            node.fallback = this.parseCatch(node.fallback, noIn);
+
+        return this.finish(node, 'CatchExpression');
     };
 
     /**
@@ -4925,6 +5121,11 @@
         node.value = token.value;
         node.raw   = token.raw;
         node.octal = token.octal;
+
+        if(token.rawString) {
+            this.feature('raw-string', token);
+            node.rawString = true;
+        }
 
         return this.finish(node, 'StringLiteral');
     };
@@ -6330,6 +6531,12 @@
                     this.enterFunction('field', false, false);
                     node.value = this.parseAssign(false);
                     this.exitFunction();
+                } else if(this.is('~=')) {
+                    var signal = this.advance();
+
+                    this.enterFunction('field', false, false);
+                    node.value = this.parseBigintValue(false, signal);
+                    this.exitFunction();
                 }
 
                 this.semicolon();
@@ -6411,6 +6618,12 @@
         if(this.eat('=')) {
             this.enterFunction('field', false, false);
             node.value = this.parseAssign(false);
+            this.exitFunction();
+        } else if(this.is('~=')) {
+            var signal = this.advance();
+
+            this.enterFunction('field', false, false);
+            node.value = this.parseBigintValue(false, signal);
             this.exitFunction();
         }
 
@@ -6871,7 +7084,25 @@
      * @returns {object} the Program node
      */
     function parse(source /*:string*/, options /*:object*/) /*:object*/ {
-        return internally(parseText, source, options);
+        var program = internally(parseText, source, options);
+
+        reportWarnings(program.warnings, options.path);
+
+        return program;
+    }
+
+    /**
+     * Hands each of a program's warnings, with the file it came from, to
+     * `baseline.warn`, which a host can replace (CONTRACT.md §3).
+     *
+     * @param {Array} warnings
+     * @param {?string} path
+     */
+    function reportWarnings(warnings /*:Array*/, path /*:?string*/) /*:void*/ {
+        for(var index = 0; index < warnings.length; ++index) {
+            warnings[index].path = path == null ? null : path;
+            baseline.warn(warnings[index]);
+        }
     }
 
     function parseText(source /*:string*/, options /*:object*/) /*:object*/ {
@@ -7021,6 +7252,7 @@
         , 'LogicalExpression': ['left', 'right']
         , 'AssignmentExpression': ['left', 'right']
         , 'ConditionalExpression': ['test', 'consequent', 'alternate']
+        , 'CatchExpression': ['expression', 'fallback']
         , 'CallExpression': ['callee', 'arguments']
         , 'OptionalCallExpression': ['callee', 'arguments']
         , 'NewExpression': ['callee', 'arguments']
@@ -9208,7 +9440,7 @@
             } break;
 
             case 'IfStatement': {
-                out.push(esIf(this.expression(node.test, true), this.substatement(node.consequent), node.alternate != null ? this.substatement(node.alternate) : null, node))
+                out.push(esIf(this.condition(node, node.test), this.substatement(node.consequent), node.alternate != null ? this.substatement(node.alternate) : null, node))
             } break;
 
             case 'LabeledStatement': {
@@ -9229,7 +9461,7 @@
 
             case 'WhileStatement': {
                 out.push(this.labeled(node, this.loop(node, function(self) {
-                    return place({ type: 'WhileStatement', test: self.expression(node.test, true), body: self.loopBody(node.body, node) }, node);
+                    return place({ type: 'WhileStatement', test: self.condition(node, node.test), body: self.loopBody(node.body, node) }, node);
                 })))
             } break;
 
@@ -9237,7 +9469,7 @@
                 out.push(this.labeled(node, this.loop(node, function(self) {
                     var body = self.loopBody(node.body, node);
 
-                    return place({ type: 'DoWhileStatement', body: body, test: self.expression(node.test, true) }, node);
+                    return place({ type: 'DoWhileStatement', body: body, test: self.condition(node, node.test) }, node);
                 })))
             } break;
 
@@ -9686,7 +9918,7 @@
         out.push(this.labeled(node, place({
             type: 'ForStatement'
             , init: init
-            , test: node.test != null ? this.expression(node.test, true) : null
+            , test: node.test != null ? this.condition(node, node.test) : null
             , update: update
             , body: this.loopBody(node.body, node)
         }, node)));
@@ -10974,8 +11206,12 @@
                 return this.logical(node)
             } break;
 
+            case 'CatchExpression': {
+                return this.catchExpression(node)
+            } break;
+
             case 'ConditionalExpression': {
-                return esConditional(this.expression(node.test, true), this.expression(node.consequent, used), this.expression(node.alternate, used))
+                return esConditional(this.condition(node, node.test), this.expression(node.consequent, used), this.expression(node.alternate, used))
             } break;
 
             case 'AssignmentExpression': {
@@ -11725,6 +11961,13 @@
         if(node.operator === '-' && argument.type === 'BigIntLiteral')
             return this.call('bigint', [esString(negatedDigits(argument.value))]);
 
+        // R-BIGINT-2: on the right of `~=`, the runtime's operators.
+        if(node.bigint && (node.operator === '-' || node.operator === '+' || node.operator === '~'))
+            return this.call(node.operator === '-' ? 'mathNegate' : node.operator === '+' ? 'mathPlus' : 'mathNot', [this.expression(argument, true)]);
+
+        if(node.bigint && node.operator === '!')
+            return esUnary('!', this.call('truthy', [this.expression(argument, true)]));
+
         if(node.operator === '-' || node.operator === '+' || node.operator === '~')
             return esUnary(node.operator, this.convertedOperand(argument, this.expression(argument, true), 'number'));
 
@@ -11753,12 +11996,22 @@
         var argument = node.argument
             , delta    = node.operator === '++' ? '+' : '-'
             , old      = this.temp()
+            , self     = this
             , result, parts, target, key;
+
+        // The old value as a number, and the new one from it: on the right of
+        // `~=`, through ToNumeric, so a BigInt steps by 1n (R-BIGINT-2).
+        var oldValue = function(read /*:object*/) /*:object*/ {
+                return node.bigint ? self.call('mathNumeric', [read]) : esUnary('+', self.convertedOperand(argument, read, 'number'));
+            }
+            , newValue = function() /*:object*/ {
+                return node.bigint ? self.call('mathStep', [esId(old), esBoolean(delta === '+')]) : esBinary(delta, esId(old), esNumber(1));
+            };
 
         if(argument.type === 'Identifier') {
             result = esSequence([
-                esAssign(esId(old), esUnary('+', this.convertedOperand(argument, this.reference(argument), 'number')))
-                , this.storeName(argument, esBinary(delta, esId(old), esNumber(1)), false)
+                esAssign(esId(old), oldValue(this.reference(argument)))
+                , this.storeName(argument, newValue(), false)
                 , node.prefix ? null : esId(old)
             ]);
             this.release(1);
@@ -11776,14 +12029,14 @@
         if(parts == null) {
             this.release(3);
 
-            return this.assignment({ type: 'AssignmentExpression', operator: node.operator === '++' ? '+=' : '-=', left: argument, right: { type: 'NumericLiteral', value: 1, raw: '1' }, prefixUpdate: node.prefix }, used);
+            return this.assignment({ type: 'AssignmentExpression', operator: node.operator === '++' ? '+=' : '-=', left: argument, right: { type: 'NumericLiteral', value: 1, raw: '1' }, prefixUpdate: node.prefix, bigint: node.bigint }, used);
         }
 
         result = esSequence([
             esAssign(esId(target), parts.object)
             , esAssign(esId(key), parts.computed ? parts.key : esString(parts.key))
-            , esAssign(esId(old), esUnary('+', this.convertedOperand(argument, this.memberRead(esId(target), esId(key), true), 'number')))
-            , this.memberWrite({ type: 'MemberExpression', object: { type: 'LoweredValue', value: esId(target) }, property: { type: 'LoweredValue', value: esId(key) }, computed: true }, esBinary(delta, esId(old), esNumber(1)), !node.prefix ? false : used)
+            , esAssign(esId(old), oldValue(this.memberRead(esId(target), esId(key), true)))
+            , this.memberWrite({ type: 'MemberExpression', object: { type: 'LoweredValue', value: esId(target) }, property: { type: 'LoweredValue', value: esId(key) }, computed: true }, newValue(), !node.prefix ? false : used)
             , node.prefix ? null : esId(old)
         ]);
         this.release(3);
@@ -11791,16 +12044,42 @@
         return result;
     };
 
+    // R-BIGINT-2: the runtime's operator for each operator on the right of `~=`
+    // (GRAMMAR.md §6.8), which takes BigInts as the spec does.
+    var MATH_OPERATORS = {
+        '+': 'mathAdd', '-': 'mathSubtract', '*': 'mathMultiply', '/': 'mathDivide', '%': 'mathRemainder', '**': 'mathExponent'
+        , '<<': 'mathShiftLeft', '>>': 'mathShiftRight', '>>>': 'mathShiftRightUnsigned', '&': 'mathAnd', '|': 'mathOr', '^': 'mathXor'
+        , '<': 'mathLess', '>': 'mathGreater', '<=': 'mathLessEqual', '>=': 'mathGreaterEqual', '==': 'mathEqual', '!=': 'mathNotEqual'
+    };
+
+    /**
+     * A test, lowered: on the right of `~=` (R-BIGINT-2), through ToBoolean, where
+     * 0n is false (runtime.truthy).
+     *
+     * @param {object} owner - the statement or expression the test belongs to
+     * @param {object} test
+     * @returns {object}
+     */
+    Lowerer.prototype.condition = function(owner /*:object*/, test /*:object*/) /*:object*/ {
+        var value = this.expression(test, true);
+
+        return owner.bigint ? this.call('truthy', [value]) : value;
+    };
+
     /**
      * R-BINARY-1: ES3 operators stay; `**` uses the captured Math.pow (the same
      * Number::exponentiate, §6.1.6.1.3); `|>` binds its topic (R-PIPE-1);
-     * `#x in o` is a private brand check.
+     * `#x in o` is a private brand check. On the right of `~=`, each arithmetic,
+     * bitwise, shift and relational operator is the runtime's (R-BIGINT-2).
      *
      * @param {object} node
      * @returns {object}
      */
     Lowerer.prototype.binary = function(node /*:object*/) /*:object*/ {
         var savedTopic, topic, result;
+
+        if(node.bigint && own(MATH_OPERATORS, node.operator))
+            return this.call(MATH_OPERATORS[node.operator], [this.expression(node.left, true), this.expression(node.right, true)]);
 
         if(node.operator === '**')
             return this.call('pow', [this.expression(node.left, true), this.expression(node.right, true)]);
@@ -11853,6 +12132,50 @@
     };
 
     /**
+     * R-CATCH-1 (GRAMMAR.md §6.7): `a catch b` is `bl$.attempt(function() { return
+     * a }, function() { return b })`, which calls the first and, when it throws, the
+     * second. The alternatives are lowered where they stand, so their names, temps
+     * and `super` are the code's around them; only `this` and `arguments` would
+     * change inside the functions, so they are passed in, as the coroutine pass
+     * passes them (replaceThis). In a coroutine, an alternative that waits stays a
+     * CatchExpression, for the state machine to make a try region of (Emitter).
+     *
+     * @param {object} node
+     * @returns {object}
+     */
+    Lowerer.prototype.catchExpression = function(node /*:object*/) /*:object*/ {
+        var expression = this.expression(node.expression, true)
+            , fallback   = this.expression(node.fallback, true)
+            , self       = this.prefix + 'self'
+            , args       = this.prefix + 'args'
+            , found      = {}
+            , params     = []
+            , passed;
+
+        if(containsYield(expression) || containsYield(fallback))
+            return { type: 'CatchExpression', expression: expression, fallback: fallback };
+
+        expression = replaceThis(expression, self, args, found);
+        fallback   = replaceThis(fallback, self, args, found);
+
+        if(found.self || found.args)
+            params.push(esId(self));
+
+        if(found.args)
+            params.push(esId(args));
+
+        passed = [esFunction(params, [esReturn(expression)]), esFunction(params.slice(), [esReturn(fallback)])];
+
+        if(found.self || found.args)
+            passed.push({ type: 'ThisExpression' });
+
+        if(found.args)
+            passed.push(esId('arguments'));
+
+        return this.call('attempt', passed);
+    };
+
+    /**
      * R-LOGIC-1: && and || stay; `a ?? b` is `(t = a) != null ? t : b`, short-
      * circuit like the spec (§13.13.1). With "use nanish", NaN counts too.
      *
@@ -11861,6 +12184,15 @@
      */
     Lowerer.prototype.logical = function(node /*:object*/) /*:object*/ {
         var temp, result, test;
+
+        // R-BIGINT-2: on the right of `~=`, `a && b` is `truthy(t = a) ? b : t`,
+        // since 0n is false.
+        if(node.bigint && node.operator !== '??') {
+            temp = this.temp();
+            test = this.call('truthy', [esAssign(esId(temp), this.expression(node.left, true))]);
+
+            return node.operator === '&&' ? esConditional(test, this.expression(node.right, true), esId(temp)) : esConditional(test, esId(temp), this.expression(node.right, true));
+        }
 
         if(node.operator !== '??')
             return esBinary(node.operator, this.expression(node.left, true), this.expression(node.right, true));
@@ -12002,6 +12334,10 @@
 
             var current = esAssign(esId(temp), read);
 
+            // R-BIGINT-2: on the right of `~=`, 0n is false.
+            if(node.bigint && operator !== '??=')
+                current = this.call('truthy', [current]);
+
             if(operator === '&&=')
                 result = esConditional(current, write(this, this.namedValue(node.right, left)), esId(temp));
             else if(operator === '||=')
@@ -12016,7 +12352,13 @@
 
             var combined;
 
-            if(binaryOp === '**') {
+            // R-BIGINT-2: on the right of `~=`, the runtime's operator; ++ and --
+            // on a super or private target step the old value by 1 or 1n.
+            if(node.bigint && node.prefixUpdate != null) {
+                combined = this.call('mathStep', [esAssign(esId(temp), this.call('mathNumeric', [read])), esBoolean(binaryOp === '+')]);
+            } else if(node.bigint && own(MATH_OPERATORS, binaryOp)) {
+                combined = this.call(MATH_OPERATORS[binaryOp], [esAssign(esId(temp), read), this.expression(node.right, true)]);
+            } else if(binaryOp === '**') {
                 combined = this.call('pow', [esAssign(esId(temp), read), this.expression(node.right, true)]);
             } else if(node.prefixUpdate != null) {
                 // R-UPDATE-1: ++ and -- on a super or private target convert the
@@ -12037,7 +12379,7 @@
             result = write(this, combined);
 
             if(node.prefixUpdate === false)
-                result = esSequence([result, esBinary(binaryOp === '+' ? '-' : '+', esUnary('+', esId(temp)), esNumber(0))]);
+                result = esSequence([result, node.bigint ? esId(temp) : esBinary(binaryOp === '+' ? '-' : '+', esUnary('+', esId(temp)), esNumber(0))]);
 
             this.release(1);
         }
@@ -16547,7 +16889,7 @@
         if(frame.state === 1) {
             frame.state = 2;
 
-            if(machine.value) {
+            if(isTrue(node, machine.value)) {
                 machine.push(node.consequent, frame.env);
 
                 return null;
@@ -16675,7 +17017,7 @@
             }
 
             if(frame.state === 2) {
-                if(!machine.value) {
+                if(!isTrue(node, machine.value)) {
                     machine.complete(new Completion('normal', frame.V, null));
 
                     return null;
@@ -16738,7 +17080,7 @@
                     return null;
             }
 
-            if(!machine.value) {
+            if(!isTrue(node, machine.value)) {
                 machine.complete(new Completion('normal', frame.V, null));
 
                 return null;
@@ -16821,7 +17163,7 @@
             }
 
             if(frame.state === 3) {
-                if(!machine.value)
+                if(!isTrue(node, machine.value))
                     return finishScope(machine, frame, new Completion('normal', frame.V, null));
 
                 frame.state = 4;
@@ -17528,7 +17870,7 @@
         var flags = this.flags;
 
         return runtime.importModule(specifier, function(source /*:string*/, record /*:object*/) /*:void*/ {
-            var program = parse(source, { module: true, use: flags.use, ban: flags.ban })
+            var program = parse(source, { module: true, use: flags.use, ban: flags.ban, path: record.path })
                 , interpreter, outcome;
 
             analyze(program, source);
@@ -17927,7 +18269,7 @@
         if(frame.state === 1) {
             frame.state = 2;
 
-            if(!evaluate(machine, machine.value ? node.consequent : node.alternate, frame.env))
+            if(!evaluate(machine, isTrue(node, machine.value) ? node.consequent : node.alternate, frame.env))
                 return null;
         }
 
@@ -17952,7 +18294,7 @@
         if(frame.state === 1) {
             left = machine.value;
 
-            if(node.operator === '&&' ? !left : node.operator === '||' ? !!left : !(left == null || (this.flags.use.nanish && left !== left))) {
+            if(node.operator === '&&' ? !isTrue(node, left) : node.operator === '||' ? isTrue(node, left) : !(left == null || (this.flags.use.nanish && left !== left))) {
                 machine.yieldValue(left);
 
                 return null;
@@ -17968,6 +18310,49 @@
 
         return null;
     };
+
+    // GRAMMAR.md §6.7: a throw while the left side runs is caught (catchAbrupt), and
+    // the fallback's value is the expression's.
+    INTERPRETER_STEPS.CatchExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        if(frame.state === 0) {
+            frame.state   = 1;
+            frame.handler = catchAbrupt;
+
+            if(!evaluate(machine, frame.node.expression, frame.env))
+                return null;
+        }
+
+        frame.handler = null;
+        machine.yieldValue(machine.value);
+
+        return null;
+    };
+
+    /**
+     * A pending completion reaches a catch operator: a throw from its left side
+     * evaluates the fallback instead, and anything else (a coroutine's return)
+     * goes on.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
+    function catchAbrupt(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        frame.handler = null;
+
+        if(machine.pending.type !== 'throw')
+            return null;
+
+        machine.pending = null;
+        frame.state     = 2;
+
+        if(!evaluate(machine, frame.node.fallback, frame.env))
+            return null;
+
+        machine.yieldValue(machine.value);
+
+        return null;
+    }
 
     // TC39 proposal (throw expressions): the operand's value is thrown as it is.
     INTERPRETER_STEPS.ThrowExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
@@ -18007,6 +18392,14 @@
         }
 
         value = machine.value;
+
+        // R-BIGINT-2: on the right of `~=`, the runtime's operators, as compiled
+        // code calls them.
+        if(node.bigint && node.operator !== 'void') {
+            machine.yieldValue(node.operator === '-' ? runtime.mathNegate(value) : node.operator === '+' ? runtime.mathPlus(value) : node.operator === '~' ? runtime.mathNot(value) : !runtime.truthy(value));
+
+            return null;
+        }
 
         if(node.operator === '-' || node.operator === '+' || node.operator === '~')
             value = operandValue(value, 'number');
@@ -18171,16 +18564,17 @@
             runtime.invalidTarget();
         }
 
+        // On the right of `~=`, ToNumeric, so a BigInt steps by 1n (R-BIGINT-2).
         if(argument.type === 'Identifier') {
-            old = +operandValue(env.lookup(argument.name), 'number');
-            value = node.operator === '++' ? old + 1 : old - 1;
+            old = node.bigint ? runtime.mathNumeric(env.lookup(argument.name)) : +operandValue(env.lookup(argument.name), 'number');
+            value = node.bigint ? runtime.mathStep(old, node.operator === '++') : node.operator === '++' ? old + 1 : old - 1;
             env.assign(argument.name, value, env.strict);
         } else {
             if(!memberReference(machine, frame, argument))
                 return null;
 
-            old = +operandValue(this.getMember(env, frame.object, frame.key), 'number');
-            value = node.operator === '++' ? old + 1 : old - 1;
+            old = node.bigint ? runtime.mathNumeric(this.getMember(env, frame.object, frame.key)) : +operandValue(this.getMember(env, frame.object, frame.key), 'number');
+            value = node.bigint ? runtime.mathStep(old, node.operator === '++') : node.operator === '++' ? old + 1 : old - 1;
             this.putMember(env, frame.object, frame.key, value);
         }
 
@@ -18243,7 +18637,11 @@
                 return null;
         }
 
-        machine.yieldValue(this.binaryOperation(node.operator, frame.left, machine.value));
+        // R-BIGINT-2: on the right of `~=`, the runtime's operators.
+        if(node.bigint && own(MATH_OPERATORS, node.operator))
+            machine.yieldValue(runtime[MATH_OPERATORS[node.operator]](frame.left, machine.value));
+        else
+            machine.yieldValue(this.binaryOperation(node.operator, frame.left, machine.value));
 
         return null;
     };
@@ -18366,6 +18764,31 @@
         throw internalError("unknown binary operator " + operator);
     };
 
+    /**
+     * A compound assignment's operator: on the right of `~=`, the runtime's
+     * (R-BIGINT-2); elsewhere, binaryOperation.
+     *
+     * @param {object} node
+     * @param {string} operator
+     * @param {*} left
+     * @param {*} right
+     * @returns {*}
+     */
+    Interpreter.prototype.compoundOperation = function(node /*:object*/, operator /*:string*/, left /*:any*/, right /*:any*/) /*:any*/ {
+        return node.bigint && own(MATH_OPERATORS, operator) ? runtime[MATH_OPERATORS[operator]](left, right) : this.binaryOperation(operator, left, right);
+    };
+
+    /**
+     * ToBoolean of a test: on the right of `~=`, 0n is false (R-BIGINT-2).
+     *
+     * @param {object} node - the statement or expression the test belongs to
+     * @param {*} value
+     * @returns {boolean}
+     */
+    function isTrue(node /*:object*/, value /*:any*/) /*:boolean*/ {
+        return node.bigint ? runtime.truthy(value) : !!value;
+    }
+
     Interpreter.prototype.instanceOf = function(value /*:any*/, target /*:any*/) /*:boolean*/ {
         return runtime.instanceOf(value, target);
     };
@@ -18438,7 +18861,7 @@
                 if(operator !== '=') {
                     frame.old = runtime.hostRead(frame.target);
 
-                    if((operator === '&&=' && !frame.old) || (operator === '||=' && frame.old) || (operator === '??=' && frame.old != null)) {
+                    if((operator === '&&=' && !isTrue(node, frame.old)) || (operator === '||=' && isTrue(node, frame.old)) || (operator === '??=' && frame.old != null)) {
                         machine.yieldValue(frame.old);
 
                         return null;
@@ -18452,7 +18875,7 @@
             value = machine.value;
 
             if(operator !== '=' && operator !== '&&=' && operator !== '||=' && operator !== '??=')
-                value = this.binaryOperation(operator.slice(0, -1), frame.old, value);
+                value = this.compoundOperation(node, operator.slice(0, -1), frame.old, value);
 
             machine.yieldValue(runtime.hostPut(frame.target, value));
 
@@ -18472,7 +18895,7 @@
                 old = left.type === 'Identifier' ? env.lookup(left.name) : this.getMember(env, frame.object, frame.key);
                 frame.old = old;
 
-                if((operator === '&&=' && !old) || (operator === '||=' && old) || (operator === '??=' && old != null)) {
+                if((operator === '&&=' && !isTrue(node, old)) || (operator === '||=' && isTrue(node, old)) || (operator === '??=' && old != null)) {
                     machine.yieldValue(old);
 
                     return null;
@@ -18499,7 +18922,7 @@
         frame.dotReady = false;
 
         if(operator !== '=' && operator !== '.=' && operator !== '&&=' && operator !== '||=' && operator !== '??=')
-            value = this.binaryOperation(operator.slice(0, -1), frame.old, value);
+            value = this.compoundOperation(node, operator.slice(0, -1), frame.old, value);
 
         if(left.type === 'Identifier')
             env.assign(left.name, value, env.strict);
@@ -20535,6 +20958,16 @@
         throw value;
     };
 
+    // R-CATCH-1 (baseline): `a catch b`, its alternatives as functions of the
+    // `this` and `arguments` of the code around them.
+    runtime.attempt = function(expression /*:function*/, fallback /*:function*/, self /*:any*/, args /*:any*/) /*:any*/ {
+        try {
+            return expression(self, args);
+        } catch(error) {
+            return fallback(self, args);
+        }
+    };
+
     runtime.setGlobal = function(name /*:string*/, value /*:any*/) /*:any*/ {
         if(!(name in global))
             throw new ReferenceError(name + " is not defined");
@@ -22286,6 +22719,24 @@
                         return layerGet(from, name);
                     }, null, true);
                 })(key);
+    };
+
+    /**
+     * Shows a warning the compiler gives (CONTRACT.md §3): on the standard error of
+     * cscript, where there is one, and nowhere otherwise. A script can replace
+     * `baseline.warn` to show warnings its own way; baseline() also returns its
+     * warnings, as `.warnings`.
+     *
+     * @param {object} warning - `{ message, line, column, path }`, `path` null when the caller gave none
+     */
+    runtime.warn = function(warning /*:object*/) /*:void*/ {
+        var text = "Warning: " + warning.message + " (" + (warning.path != null ? warning.path + ", " : "") + "line " + warning.line + ", column " + warning.column + ")";
+
+        try {
+            WScript.StdErr.WriteLine(text);
+        } catch(noStream) {
+            /* INTENTIONALLY LEFT BLANK: wscript, or a host without WScript, has no standard error */
+        }
     };
 
     /**
@@ -24468,6 +24919,721 @@
     install(BigIntFunction, 'asUintN', function(bits /*:any*/, value /*:any*/) /*:BigIntValue*/ {
         return bigintModulo(bits, value, false);
     });
+
+    // -- Numeric operators on the right of `~=` (GRAMMAR.md §6.8, R-BIGINT-2) --
+    // The spec's operators for every operand, BigInts included (CONTRACT.md D5
+    // keeps them out of every other operator). A BigInt's magnitude is worked as
+    // little-endian base-10^7 limbs (LIMB): a product of two limbs, plus a carry,
+    // stays below 2^53, so each step is exact.
+
+    var BIGINT_MIX = "Cannot mix BigInt and other types, use explicit conversions";
+
+    /**
+     * A non-negative decimal digit string as limbs, seven digits to a limb.
+     *
+     * @param {string} digits
+     * @returns {Array}
+     */
+    function natFromDecimal(digits /*:string*/) /*:Array*/ {
+        var limbs = [];
+
+        for(var end = digits.length; end > 0; end -= 7)
+            limbs.push(NativeNumber(digits.slice(Math.max(0, end - 7), end)));
+
+        return natTrim(limbs);
+    }
+
+    // Drops the zero limbs at the top, keeping one.
+    function natTrim(limbs /*:Array*/) /*:Array*/ {
+        var length = limbs.length;
+
+        while(length > 1 && limbs[length - 1] === 0)
+            --length;
+
+        limbs.length = length;
+
+        return limbs;
+    }
+
+    // -1, 0 or 1, as a's magnitude is below, at or above b's.
+    function natCompare(a /*:Array*/, b /*:Array*/) /*:number*/ {
+        if(a.length !== b.length)
+            return a.length < b.length ? -1 : 1;
+
+        for(var index = a.length - 1; index >= 0; --index)
+            if(a[index] !== b[index])
+                return a[index] < b[index] ? -1 : 1;
+
+        return 0;
+    }
+
+    function natAdd(a /*:Array*/, b /*:Array*/) /*:Array*/ {
+        var out    = []
+            , carry  = 0
+            , length = Math.max(a.length, b.length)
+            , sum;
+
+        for(var index = 0; index < length; ++index) {
+            sum   = (index < a.length ? a[index] : 0) + (index < b.length ? b[index] : 0) + carry;
+            carry = sum >= LIMB ? 1 : 0;
+            out.push(carry ? sum - LIMB : sum);
+        }
+
+        if(carry)
+            out.push(carry);
+
+        return out;
+    }
+
+    // a - b, for a at least b.
+    function natSubtract(a /*:Array*/, b /*:Array*/) /*:Array*/ {
+        var out    = []
+            , borrow = 0
+            , difference;
+
+        for(var index = 0; index < a.length; ++index) {
+            difference = a[index] - (index < b.length ? b[index] : 0) - borrow;
+            borrow     = difference < 0 ? 1 : 0;
+            out.push(borrow ? difference + LIMB : difference);
+        }
+
+        return natTrim(out);
+    }
+
+    function natMultiply(a /*:Array*/, b /*:Array*/) /*:Array*/ {
+        var out = []
+            , index, inner, carry, value;
+
+        for(index = 0; index < a.length + b.length; ++index)
+            out.push(0);
+
+        rows: for(index = 0; index < a.length; ++index) {
+            if(a[index] === 0)
+                continue rows;
+
+            carry = 0;
+
+            for(inner = 0; inner < b.length; ++inner) {
+                value = out[index + inner] + a[index] * b[inner] + carry;
+                carry = Math.floor(value / LIMB);
+                out[index + inner] = value - carry * LIMB;
+            }
+
+            out[index + b.length] += carry;
+        } // :rows
+
+        return natTrim(out);
+    }
+
+    // a times a factor below LIMB; the result keeps a's length when the top limb does not carry.
+    function natMultiplySmall(a /*:Array*/, factor /*:number*/) /*:Array*/ {
+        var out   = []
+            , carry = 0
+            , value;
+
+        for(var index = 0; index < a.length; ++index) {
+            value = a[index] * factor + carry;
+            carry = Math.floor(value / LIMB);
+            out.push(value - carry * LIMB);
+        }
+
+        if(carry)
+            out.push(carry);
+
+        return out;
+    }
+
+    // { quotient, remainder } of a by a divisor below LIMB.
+    function natDivideSmall(a /*:Array*/, divisor /*:number*/) /*:object*/ {
+        var quotient  = []
+            , remainder = 0
+            , value;
+
+        for(var index = a.length - 1; index >= 0; --index) {
+            value           = remainder * LIMB + a[index];
+            quotient[index] = Math.floor(value / divisor);
+            remainder       = value - quotient[index] * divisor;
+        }
+
+        return { quotient: natTrim(quotient), remainder: remainder };
+    }
+
+    /**
+     * { quotient, remainder } of two magnitudes, b not zero: Knuth's algorithm D
+     * (The Art of Computer Programming, vol. 2, §4.3.1) in base LIMB.
+     *
+     * @param {Array} a
+     * @param {Array} b
+     * @returns {object}
+     */
+    function natDivide(a /*:Array*/, b /*:Array*/) /*:object*/ {
+        var n = b.length
+            , quotient = []
+            , scale, u, v, j, top, estimate, rest, carry, borrow, index, product, value, small;
+
+        if(natCompare(a, b) < 0)
+            return { quotient: [0], remainder: a.slice(0) };
+
+        if(n === 1) {
+            small = natDivideSmall(a, b[0]);
+
+            return { quotient: small.quotient, remainder: [small.remainder] };
+        }
+
+        // D1: scaled so that the divisor's top limb is at least LIMB / 2, which
+        // keeps each estimate at most two above the true digit.
+        scale = Math.floor(LIMB / (b[n - 1] + 1));
+        u     = natMultiplySmall(a, scale);
+        v     = natMultiplySmall(b, scale);
+
+        while(u.length < a.length + 1)
+            u.push(0);
+
+        digits: for(j = a.length - n; j >= 0; --j) {
+            // D3: the estimate from the top two limbs, corrected by the next one.
+            top      = u[j + n] * LIMB + u[j + n - 1];
+            estimate = Math.floor(top / v[n - 1]);
+            rest     = top - estimate * v[n - 1];
+
+            correcting: while(estimate >= LIMB || estimate * v[n - 2] > rest * LIMB + u[j + n - 2]) {
+                --estimate;
+                rest += v[n - 1];
+
+                if(rest >= LIMB)
+                    break correcting;
+            } // :correcting
+
+            // D4: subtract the estimate times the divisor.
+            carry  = 0;
+            borrow = 0;
+
+            for(index = 0; index < n; ++index) {
+                product = estimate * v[index] + carry;
+                carry   = Math.floor(product / LIMB);
+                value   = u[index + j] - (product - carry * LIMB) - borrow;
+                borrow  = value < 0 ? 1 : 0;
+                u[index + j] = borrow ? value + LIMB : value;
+            }
+
+            value    = u[j + n] - carry - borrow;
+            borrow   = value < 0 ? 1 : 0;
+            u[j + n] = borrow ? value + LIMB : value;
+
+            // D6: one too many: add the divisor back.
+            if(borrow) {
+                --estimate;
+                carry = 0;
+
+                for(index = 0; index < n; ++index) {
+                    value = u[index + j] + v[index] + carry;
+                    carry = value >= LIMB ? 1 : 0;
+                    u[index + j] = carry ? value - LIMB : value;
+                }
+
+                u[j + n] = (u[j + n] + carry) % LIMB;
+            }
+
+            quotient[j] = estimate;
+        } // :digits
+
+        // D8: the remainder is the low limbs, scaled back.
+        return { quotient: natTrim(quotient), remainder: natDivideSmall(natTrim(u.slice(0, n)), scale).quotient };
+    }
+
+    // a^exponent, for a Number exponent.
+    function natPower(base /*:Array*/, exponent /*:number*/) /*:Array*/ {
+        var result = [1];
+
+        squaring: while(exponent > 0) {
+            if(exponent % 2 === 1)
+                result = natMultiply(result, base);
+
+            exponent = Math.floor(exponent / 2);
+
+            if(exponent > 0)
+                base = natMultiply(base, base);
+        } // :squaring
+
+        return result;
+    }
+
+    // A BigInt as { negative, limbs }.
+    function bigParts(value /*:BigIntValue*/) /*:object*/ {
+        var digits   = value.digits
+            , negative = digits.charAt(0) === '-';
+
+        return { negative: negative, limbs: natFromDecimal(negative ? digits.slice(1) : digits) };
+    }
+
+    // The interned BigInt with a sign and a magnitude.
+    function bigFromParts(negative /*:boolean*/, limbs /*:Array*/) /*:BigIntValue*/ {
+        var digits = natToDecimal(natTrim(limbs));
+
+        return runtime.bigint(negative && digits !== '0' ? '-' + digits : digits);
+    }
+
+    // A BigInt's magnitude as a Number, for a shift or an exponent, refusing one
+    // that would make more than MAX_BIGINT_BITS bits.
+    function bigCount(value /*:BigIntValue*/, bits /*:number*/) /*:number*/ {
+        var digits = value.digits.charAt(0) === '-' ? value.digits.slice(1) : value.digits;
+
+        if(digits.length > 15 || NativeNumber(digits) * bits > MAX_BIGINT_BITS)
+            throw new RangeError("Maximum BigInt size exceeded");
+
+        return NativeNumber(digits);
+    }
+
+    // The number of bits in a magnitude, from its top: at least 1.
+    function bigBitLength(value /*:BigIntValue*/) /*:number*/ {
+        var binary = bigToRadix(value.digits, 2);
+
+        return binary.charAt(0) === '-' ? binary.length - 1 : binary.length;
+    }
+
+    // -1, 0 or 1, the order of two BigInts.
+    function bigCompare(x /*:BigIntValue*/, y /*:BigIntValue*/) /*:number*/ {
+        var a, b, order;
+
+        if(x === y)
+            return 0;
+
+        a = bigParts(x);
+        b = bigParts(y);
+
+        if(a.negative !== b.negative)
+            return a.negative ? -1 : 1;
+
+        order = natCompare(a.limbs, b.limbs);
+
+        return a.negative ? -order : order;
+    }
+
+    // -1, 0 or 1, the order of a BigInt and a Number, or NaN beside NaN (§7.2.13
+    // step 4, which compares the mathematical values).
+    function bigCompareNumber(n /*:BigIntValue*/, x /*:number*/) /*:number*/ {
+        var floor, order;
+
+        if(x !== x)
+            return NaN;
+
+        if(x === Infinity || x === -Infinity)
+            return x > 0 ? -1 : 1;
+
+        floor = Math.floor(x);
+        order = bigCompare(n, BigIntFunction(floor));
+
+        return order !== 0 || floor === x ? order : -1;
+    }
+
+    // A value's two's complement in `width` bits, from its binary digits.
+    function bigTwos(binary /*:string*/, width /*:number*/) /*:string*/ {
+        var negative = binary.charAt(0) === '-'
+            , digits   = negative ? binary.slice(1) : binary
+            , padded   = new Array(width - digits.length + 1).join('0') + digits;
+
+        return negative ? twosComplement(padded) : padded;
+    }
+
+    /**
+     * BigInt::bitwiseAND, bitwiseOR and bitwiseXOR (§6.1.6.2.18-20): bit by bit on
+     * two's complement, wide enough for both values and a sign bit.
+     *
+     * @param {BigIntValue} x
+     * @param {BigIntValue} y
+     * @param {string} operator - '&', '|' or '^'
+     * @returns {BigIntValue}
+     */
+    function bigBitwise(x /*:BigIntValue*/, y /*:BigIntValue*/, operator /*:string*/) /*:BigIntValue*/ {
+        var left  = bigToRadix(x.digits, 2)
+            , right = bigToRadix(y.digits, 2)
+            , width = Math.max(left.length, right.length) + 1
+            , a     = bigTwos(left, width)
+            , b     = bigTwos(right, width)
+            , bits  = []
+            , index, one, other, negative, magnitude;
+
+        for(index = 0; index < width; ++index) {
+            one   = a.charAt(index) === '1';
+            other = b.charAt(index) === '1';
+            bits.push((operator === '&' ? one && other : operator === '|' ? one || other : one !== other) ? '1' : '0');
+        }
+
+        bits      = bits.join('');
+        negative  = bits.charAt(0) === '1';
+        magnitude = negative ? twosComplement(bits) : bits;
+
+        return bigFromParts(negative, natFromDigits(magnitude, 2));
+    }
+
+    /**
+     * BigInt::leftShift (§6.1.6.2.9): x times 2^y, or for a negative y, x divided
+     * by 2^-y rounding down, which is also signedRightShift.
+     *
+     * @param {BigIntValue} x
+     * @param {BigIntValue} y
+     * @returns {BigIntValue}
+     */
+    function bigShift(x /*:BigIntValue*/, y /*:BigIntValue*/) /*:BigIntValue*/ {
+        var value = bigParts(x)
+            , right = y.digits.charAt(0) === '-'
+            , amount, power, division;
+
+        if(x.digits === '0' || y.digits === '0')
+            return x;
+
+        if(!right)
+            return bigFromParts(value.negative, natMultiply(value.limbs, natPower([2], bigCount(y, 1))));
+
+        // A shift past every bit leaves 0, or -1 for a negative value.
+        if(y.digits.length - 1 > 15 || NativeNumber(y.digits.slice(1)) >= bigBitLength(x))
+            return runtime.bigint(value.negative ? '-1' : '0');
+
+        amount   = NativeNumber(y.digits.slice(1));
+        power    = natPower([2], amount);
+        division = natDivide(value.limbs, power);
+
+        // Rounding down: a negative value with a remainder goes one further.
+        if(value.negative && natCompare(division.remainder, [0]) !== 0)
+            return bigFromParts(true, natAdd(division.quotient, [1]));
+
+        return bigFromParts(value.negative, division.quotient);
+    }
+
+    /**
+     * A binary operator on two BigInts (§6.1.6.2), or the TypeError for a BigInt
+     * beside anything else (§13.15.3 step 5).
+     *
+     * @param {string} operator
+     * @param {*} x
+     * @param {*} y
+     * @returns {BigIntValue}
+     */
+    function bigBinary(operator /*:string*/, x /*:any*/, y /*:any*/) /*:BigIntValue*/ {
+        var a, b, order, division;
+
+        if(!(x instanceof BigIntValue) || !(y instanceof BigIntValue))
+            throw new TypeError(BIGINT_MIX);
+
+        switch(operator) {
+            case '-':
+                y = bigFromParts(y.digits.charAt(0) !== '-', bigParts(y).limbs);
+
+            /* falls through: x - y is x + (-y) */
+            case '+': {
+                a = bigParts(x);
+                b = bigParts(y);
+
+                if(a.negative === b.negative)
+                    return bigFromParts(a.negative, natAdd(a.limbs, b.limbs));
+
+                order = natCompare(a.limbs, b.limbs);
+
+                return order === 0
+                    ? runtime.bigint('0')
+                    : order > 0 ? bigFromParts(a.negative, natSubtract(a.limbs, b.limbs)) : bigFromParts(b.negative, natSubtract(b.limbs, a.limbs));
+            }
+
+            case '*': {
+                a = bigParts(x);
+                b = bigParts(y);
+
+                return bigFromParts(a.negative !== b.negative, natMultiply(a.limbs, b.limbs));
+            }
+
+            case '/':
+            case '%': {
+                if(y.digits === '0')
+                    throw new RangeError("Division by zero");
+
+                a        = bigParts(x);
+                b        = bigParts(y);
+                division = natDivide(a.limbs, b.limbs);
+
+                // The quotient truncates toward zero; the remainder takes the
+                // dividend's sign (§6.1.6.2.5-6).
+                return operator === '/' ? bigFromParts(a.negative !== b.negative, division.quotient) : bigFromParts(a.negative, division.remainder);
+            }
+
+            case '**': {
+                if(y.digits.charAt(0) === '-')
+                    throw new RangeError("Exponent must be non-negative");
+
+                if(y.digits === '0')
+                    return runtime.bigint('1');
+
+                a = bigParts(x);
+
+                // 0, 1 and -1 keep their size under any exponent.
+                if(x.digits === '0' || x.digits === '1')
+                    return x;
+
+                if(x.digits === '-1')
+                    return runtime.bigint(nativeTest.call(/[13579]$/, y.digits) ? '-1' : '1');
+
+                return bigFromParts(a.negative && nativeTest.call(/[13579]$/, y.digits), natPower(a.limbs, bigCount(y, bigBitLength(x))));
+            }
+
+            case '<<':
+                return bigShift(x, y);
+
+            case '>>':
+                return bigShift(x, bigFromParts(y.digits.charAt(0) !== '-', bigParts(y).limbs));
+
+            case '>>>':
+                throw new TypeError("BigInts have no unsigned right shift, use >> instead");
+
+            default:
+                return bigBitwise(x, y, operator);
+        } // :switch operator
+    }
+
+    /**
+     * ToNumeric (§7.1.3): a BigInt stays one; anything else becomes a Number.
+     *
+     * @param {*} value
+     * @returns {number|BigIntValue}
+     */
+    runtime.mathNumeric = function(value /*:any*/) /*:any*/ {
+        var primitive;
+
+        if(typeof value === 'number')
+            return value;
+
+        primitive = runtime.toPrimitive(value, 'number');
+
+        return primitive instanceof BigIntValue ? primitive : toNumber(primitive);
+    };
+
+    /**
+     * `+` on the right of `~=` (§13.15.3): as runtime.add, with two BigInts added.
+     *
+     * @param {*} a
+     * @param {*} b
+     * @returns {*}
+     */
+    runtime.mathAdd = function(a /*:any*/, b /*:any*/) /*:any*/ {
+        var left, right;
+
+        if(typeof a === 'number' && typeof b === 'number')
+            return a + b;
+
+        left  = runtime.toPrimitive(a);
+        right = runtime.toPrimitive(b);
+
+        if(typeof left === 'string' || typeof right === 'string')
+            return addString(left) + addString(right);
+
+        if(left instanceof SymbolValue || right instanceof SymbolValue)
+            throw new TypeError("Cannot convert a Symbol value to a number");
+
+        if(left instanceof BigIntValue || right instanceof BigIntValue)
+            return bigBinary('+', left, right);
+
+        return left + right;
+    };
+
+    /**
+     * The other binary arithmetic, shift and bitwise operators on the right of
+     * `~=` (§13.15.3): both operands through ToNumeric, left first; two Numbers
+     * take the operator's own meaning, and two BigInts the BigInt one.
+     *
+     * @param {string} operator
+     * @returns {function}
+     */
+    function mathOperator(operator /*:string*/) /*:function*/ {
+        var native = new NativeFunction('a', 'b', operator === '**' ? 'return 0;' : 'return a ' + operator + ' b;');
+
+        return function(a /*:any*/, b /*:any*/) /*:any*/ {
+            var left  = runtime.mathNumeric(a)
+                , right = runtime.mathNumeric(b);
+
+            if(left instanceof BigIntValue || right instanceof BigIntValue)
+                return bigBinary(operator, left, right);
+
+            return operator === '**' ? runtime.pow(left, right) : native(left, right);
+        };
+    }
+
+    runtime.mathSubtract   = mathOperator('-');
+    runtime.mathMultiply   = mathOperator('*');
+    runtime.mathDivide     = mathOperator('/');
+    runtime.mathRemainder  = mathOperator('%');
+    runtime.mathExponent   = mathOperator('**');
+    runtime.mathShiftLeft  = mathOperator('<<');
+    runtime.mathShiftRight = mathOperator('>>');
+    runtime.mathShiftRightUnsigned = mathOperator('>>>');
+    runtime.mathAnd = mathOperator('&');
+    runtime.mathOr  = mathOperator('|');
+    runtime.mathXor = mathOperator('^');
+
+    // Unary `-` and `~` (§13.5.4-6), and the step of `++` and `--` (§13.4).
+    runtime.mathNegate = function(value /*:any*/) /*:any*/ {
+        var number = runtime.mathNumeric(value);
+
+        return number instanceof BigIntValue ? bigFromParts(number.digits.charAt(0) !== '-', bigParts(number).limbs) : -number;
+    };
+
+    runtime.mathNot = function(value /*:any*/) /*:any*/ {
+        var number = runtime.mathNumeric(value);
+
+        return number instanceof BigIntValue ? bigBinary('-', runtime.mathNegate(number), runtime.bigint('1')) : ~number;
+    };
+
+    runtime.mathStep = function(value /*:any*/, increment /*:boolean*/) /*:any*/ {
+        var number = runtime.mathNumeric(value);
+
+        if(number instanceof BigIntValue)
+            return bigBinary(increment ? '+' : '-', number, runtime.bigint('1'));
+
+        return increment ? number + 1 : number - 1;
+    };
+
+    // Unary `+` (§13.5.4): ToNumber, which a BigInt refuses.
+    runtime.mathPlus = function(value /*:any*/) /*:number*/ {
+        var primitive = runtime.toPrimitive(value, 'number');
+
+        if(primitive instanceof BigIntValue)
+            throw new TypeError("Cannot convert a BigInt value to a number");
+
+        return toNumber(primitive);
+    };
+
+    // StringToBigInt, or null where it would fail (§7.1.14).
+    function bigFromString(text /*:string*/) /*:?BigIntValue*/ {
+        try {
+            return stringToBigInt(text);
+        } catch(error) {
+            return null;
+        }
+    }
+
+    /**
+     * The order of two primitives, at least one a BigInt (§7.2.13 IsLessThan,
+     * steps 3-4): -1, 0, 1, or NaN where the spec's answer is undefined.
+     *
+     * @param {*} x
+     * @param {*} y
+     * @returns {number}
+     */
+    function mathOrder(x /*:any*/, y /*:any*/) /*:number*/ {
+        if(typeof x === 'string')
+            x = bigFromString(x);
+
+        if(typeof y === 'string')
+            y = bigFromString(y);
+
+        if(x === null || y === null)
+            return NaN;
+
+        if(!(x instanceof BigIntValue))
+            return -bigCompareNumber(y, toNumber(x));
+
+        if(!(y instanceof BigIntValue))
+            return bigCompareNumber(x, toNumber(y));
+
+        return bigCompare(x, y);
+    }
+
+    /**
+     * The relational operators on the right of `~=` (§13.10.1): both operands
+     * through ToPrimitive with hint "number", left first; two primitives that are
+     * not BigInts compare as JScript compares them.
+     *
+     * @param {string} operator
+     * @returns {function}
+     */
+    function mathRelation(operator /*:string*/) /*:function*/ {
+        var native = new NativeFunction('a', 'b', 'return a ' + operator + ' b;');
+
+        return function(a /*:any*/, b /*:any*/) /*:boolean*/ {
+            var left  = runtime.toPrimitive(a, 'number')
+                , right = runtime.toPrimitive(b, 'number')
+                , order;
+
+            if(!(left instanceof BigIntValue) && !(right instanceof BigIntValue))
+                return native(left, right);
+
+            if(left instanceof SymbolValue || right instanceof SymbolValue)
+                throw new TypeError("Cannot convert a Symbol value to a number");
+
+            order = mathOrder(left, right);
+
+            return operator === '<' ? order === -1 : operator === '>' ? order === 1 : operator === '<=' ? order === -1 || order === 0 : order === 1 || order === 0;
+        };
+    }
+
+    runtime.mathLess         = mathRelation('<');
+    runtime.mathGreater      = mathRelation('>');
+    runtime.mathLessEqual    = mathRelation('<=');
+    runtime.mathGreaterEqual = mathRelation('>=');
+
+    /**
+     * IsLooselyEqual (§7.2.14) with BigInts: a BigInt equals a Number or a
+     * numeric string of the same mathematical value, and a Boolean as a Number.
+     *
+     * @param {*} x
+     * @param {*} y
+     * @returns {boolean}
+     */
+    runtime.mathEqual = function(x /*:any*/, y /*:any*/) /*:boolean*/ {
+        if(!(x instanceof BigIntValue) && !(y instanceof BigIntValue))
+            return isObject(x) || isObject(y) ? mathEqualObject(x, y) : runtime.looseEqual(x, y);
+
+        if(x instanceof BigIntValue && y instanceof BigIntValue)
+            return x === y;
+
+        if(y instanceof BigIntValue) {
+            var swap = x;
+
+            x = y;
+            y = swap;
+        }
+
+        // x is the BigInt.
+        if(typeof y === 'boolean')
+            y = y ? 1 : 0;
+
+        if(typeof y === 'number')
+            return bigCompareNumber(x, y) === 0;
+
+        if(typeof y === 'string') {
+            y = bigFromString(y);
+
+            return y !== null && x === y;
+        }
+
+        if(isObject(y) && !(y instanceof SymbolValue))
+            return runtime.mathEqual(x, runtime.toPrimitive(y));
+
+        return false;
+    };
+
+    // An object beside a value that is not a BigInt: when its primitive is one,
+    // compared as a BigInt; otherwise as runtime.looseEqual compares.
+    function mathEqualObject(x /*:any*/, y /*:any*/) /*:boolean*/ {
+        if(isObject(x) && isObject(y))
+            return x === y;
+
+        var object = isObject(x) ? x : y
+            , other  = object === x ? y : x
+            , primitive;
+
+        if(other == null)
+            return false;
+
+        primitive = runtime.toPrimitive(object);
+
+        return primitive instanceof BigIntValue ? runtime.mathEqual(primitive, other) : runtime.looseEqual(primitive, other);
+    }
+
+    runtime.mathNotEqual = function(x /*:any*/, y /*:any*/) /*:boolean*/ {
+        return !runtime.mathEqual(x, y);
+    };
+
+    // ToBoolean (§7.1.2), where 0n is false.
+    runtime.truthy = function(value /*:any*/) /*:boolean*/ {
+        return value instanceof BigIntValue ? value.digits !== '0' : !!value;
+    };
 
     /**
      * The exact decimal digits of an integral Number above 2^53.
@@ -36175,7 +37341,7 @@
         flags  = readOptions(options, false);
 
         if(isPrecompiled(source))
-            return result(source, { input: source, precompiled: true, startedTransform: started, stoppedTransform: new NativeDate, transformingTook: 0 });
+            return result(source, { input: source, precompiled: true, warnings: [], startedTransform: started, stoppedTransform: new NativeDate, transformingTook: 0 });
 
         try {
             return compileSource(source, flags, started);
@@ -36196,7 +37362,7 @@
     function compileSource(source /*:string*/, flags /*:object*/, started /*:Date*/) /*:String*/ {
         var program, analysis, lowered, output, header, useFlags;
 
-        program  = parse(source, { module: !!flags.use.module, use: flags.use, ban: flags.ban });
+        program  = parse(source, { module: !!flags.use.module, use: flags.use, ban: flags.ban, path: flags.path });
         useFlags = mergeFlags(flags, program.flags);
         useFlags.path         = flags.path;
         useFlags.output       = flags.output;
@@ -36232,6 +37398,7 @@
             , abstractSyntaxTree: program
             , transformedSyntaxTree: lowered
             , features: program.features
+            , warnings: program.warnings
             , flags: useFlags
             , startedTransform: started
             , stoppedTransform: new NativeDate
@@ -36477,7 +37644,7 @@
 
         // An input error names the file the source came from (errorIn).
         try {
-            program  = parse(source, { module: !!flags.use.module, use: flags.use, ban: flags.ban });
+            program  = parse(source, { module: !!flags.use.module, use: flags.use, ban: flags.ban, path: flags.path });
             useFlags = mergeFlags(flags, program.flags);
 
             if(useFlags.ban['eval'])
@@ -37105,6 +38272,28 @@
                     this.jumpUnless(esUnary('!', esId(temp)), after);
 
                 this.emit(esStatement(esAssign(esId(temp), this.expression(node.right, false))));
+                this.mark(after);
+
+                return esId(temp);
+            } break;
+
+            case 'CatchExpression': {
+                // R-CATCH-1: the left side in a try region, as tryStatement makes
+                // one, whose handler takes the fallback's value instead.
+                var tryLoc   = this.loc()
+                    , catchLoc = this.loc();
+
+                after = this.loc();
+                temp  = this.temp();
+                this.entries.push({ tryLoc: tryLoc, catchLoc: catchLoc, finallyLoc: null, afterLoc: after });
+                this.mark(tryLoc);
+                this.emit(esStatement(esAssign(this.ctxMember('prev'), this.locValue(tryLoc))));
+                this.emit(esStatement(esAssign(esId(temp), this.expression(node.expression, false))));
+                this.jump(after);
+                this.mark(catchLoc);
+                this.emit(esStatement(esAssign(this.ctxMember('prev'), this.locValue(catchLoc))));
+                this.emit(esStatement(esCall(this.ctxMember('caught'), [this.locValue(tryLoc)])));
+                this.emit(esStatement(esAssign(esId(temp), this.expression(node.fallback, false))));
                 this.mark(after);
 
                 return esId(temp);
