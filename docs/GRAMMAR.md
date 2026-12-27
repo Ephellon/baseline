@@ -40,7 +40,7 @@ Flags are ordinary `Directive`s (ECMA-262 §11.2.1 *Directive Prologues*), so a 
 - A directive is a **flag** when its raw text is `use NAME` or `ban NAME`, where `NAME` matches `[a-z][a-z0-9-]*`. As with `"use strict"`, a directive written with an escape sequence or a line continuation is never a flag.
 - Flags are read only from the **file's** directive prologue. Inside a function body, only `"use strict"` keeps its spec meaning, and a directive naming a known flag is a `SyntaxError`.
 - A string statement naming a known flag **after** the prologue is a `SyntaxError` ("flags must come before the first statement"), because it would otherwise be a silent no-op. `"use strict"` and strings with unknown names stay ordinary statements there, as in standard code.
-- In the file's prologue, an unknown `NAME`, the wrong word for a name (`"ban strict"`), or the same name both used and banned is a `SyntaxError`. The directives `"use asm"`, `"use client"` and `"use server"` belong to other tools and are left alone.
+- In the file's prologue, the wrong word for a flag's name (`"ban strict"`) or the same name both used and banned is a `SyntaxError`. A `NAME` that is not a flag's (`"use house-style"`, `"use client"`) makes an ordinary directive that sets nothing, as in standard code and Node, since another tool may read its own directives. So a misspelled flag (`"ban evl"`) is not caught.
 - The full list of flag names, and how flags combine with caller options, is in `CONTRACT.md`.
 
 ---
@@ -265,7 +265,7 @@ The parser implements every *Static Semantics: Early Errors* clause of the pinne
 | `yield` / `await` in the wrong context | `await x` in a non-async function in a Module | §15.5.1, §15.8.1 |
 | Class rules | two constructors, `super()` outside a derived constructor, duplicate private names, `#x` undeclared | §15.7.1 |
 | Regular-expression pattern errors | `/(?<a>.)\k<b>/`, `/[z-a]/` | §22.2.1.1 |
-| The additions (§5–§6) | pipe topic rules, `using` placement, numeric-literal forms, `.=` / `~=` targets and right sides, misplaced or unknown flags | §4, §5.3, §6 above |
+| The additions (§5–§6) | pipe topic rules, `using` placement, numeric-literal forms, `.=` / `~=` targets and right sides, misplaced flags and a flag's wrong word | §4, §5.3, §6 above |
 
 Automatic semicolon insertion follows §12.10 exactly, including every `[no LineTerminator here]` restriction (`return`, `throw`, postfix `++`/`--`, `=>`, `async`, `yield`, `using`).
 

@@ -2342,8 +2342,6 @@
     // Flag names and the directive word each accepts (CONTRACT.md §4).
     var FLAG_WORDS = { 'strict': 'use', 'module': 'use', 'es3': 'use', 'proposals': 'both', 'bloat': 'ban', 'nanish': 'use', 'assists': 'ban', 'globals': 'use', 'eval': 'ban', 'headers': 'ban' };
 
-    var FOREIGN_DIRECTIVES = { 'use asm': true, 'use client': true, 'use server': true };
-
     // Binary operator precedence. '??' shares the level of '||'; mixing the two
     // without parentheses is an early error checked where each node is built.
     var BINARY_PRECEDENCE = {
@@ -2906,8 +2904,9 @@
     /**
      * Applies one prologue directive: "use strict" switches modes (and rejects
      * octal escapes in the directives before it, §11.2.1); at the top of a Program,
-     * "use NAME" / "ban NAME" set flags; in a function, flag-shaped directives
-     * other than "use strict" and foreign ones are errors.
+     * "use NAME" / "ban NAME" with a flag's name set that flag; in a function, a
+     * directive naming a flag is an error. Any other directive is left alone, as
+     * in standard code: another tool may read its own (GRAMMAR.md §4).
      *
      * @param {object} statement
      * @param {Array} directives
@@ -2934,18 +2933,11 @@
             return;
         }
 
-        if(words == null || own(FOREIGN_DIRECTIVES, text))
+        if(words == null || !own(FLAG_WORDS, words[2]))
             return;
 
-        if(!isProgram) {
-            if(own(FLAG_WORDS, words[2]))
-                this.fail("Flags belong at the top of the file, not in a function (https://github.com/Ephellon/baseline/blob/master/docs/GRAMMAR.md#4-flag-directives)", statement);
-
-            return;
-        }
-
-        if(!own(FLAG_WORDS, words[2]))
-            this.fail("Unknown flag \"" + text + "\"", statement);
+        if(!isProgram)
+            this.fail("Flags belong at the top of the file, not in a function (https://github.com/Ephellon/baseline/blob/master/docs/GRAMMAR.md#4-flag-directives)", statement);
 
         if(FLAG_WORDS[words[2]] !== 'both' && FLAG_WORDS[words[2]] !== words[1])
             this.fail("\"" + text + "\" is not a flag; did you mean \"" + FLAG_WORDS[words[2]] + " " + words[2] + "\"?", statement);
