@@ -5,7 +5,8 @@ Windows Script Host has no `fetch`. The `fetch/` folder is one: the `fetch()` me
 ## Using it
 
 - **With `xscript` or `run.js`:** do nothing. A file that uses `fetch`, `Headers`, `Request`, `Response` or `ReadableStream` gets them, as it gets the console.
-- **Faster start:** compile the folder once with `xscript //C fetch`, and again after updating `baseline.js`. xscript then uses `fetch\dist`.
+- **It needs the `encoding` folder beside it,** whose UTF-8 encoder and decoder it uses ([ENCODING.md](ENCODING.md)); loading `fetch` installs `TextEncoder` and `TextDecoder` too.
+- **Faster start:** compile the folder once with `xscript //C fetch`, and again after updating `baseline.js`. That compiles the `encoding` module it imports too, and xscript then uses `fetch\dist` and `encoding\dist`.
 - **From your own module:** `import "./fetch/fetch.esx.js";` (the path relative to your file). Importing it installs each of the five names on the global object when there is none.
 
 ```js

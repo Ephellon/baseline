@@ -47,7 +47,7 @@ Compiled, encoding 18000 characters (23000 bytes of UTF-8) takes about 0.25 s, a
 
 - **Not here:** `TextDecoderStream` and `TextEncoderStream` (§7.5, §7.6), which need `TransformStream`.
 - **Attributes (D27):** baseline does not enforce `writable` or `configurable`.
-- **The `fetch` folder** keeps its own UTF-8 encoder and decoder, so that it works without this folder beside it. Compiled copies can import another folder's modules now (README, "Making scripts start faster"), so it could move onto this one, at the cost of needing both folders.
+- **For other modules:** `utf8Encode(text)` and `utf8Decode(bytes)`, exported beside the two classes, are the standard's "UTF-8 encode" and "UTF-8 decode" hooks for other standards (§6), over arrays of byte values: what a string's bytes are after the USVString conversion, and the text of some bytes with a leading byte order mark dropped. The `fetch` folder uses them, so it needs this folder beside it.
 
 ## Tests
 

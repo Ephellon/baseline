@@ -142,7 +142,7 @@ function unitsText(units /*:number[]*/, start /*:number*/) /*:string*/ {
  * @param {number} room - the most bytes to write
  * @returns {{ bytes: number[], read: number }} the bytes, and the code units of `text` they encode
  */
-function utf8Encode(text /*:string*/, room /*:number*/) /*:object*/ {
+function encodeUtf8(text /*:string*/, room /*:number*/) /*:object*/ {
     const bytes = [];
 
     let read = 0;
@@ -398,6 +398,34 @@ function newDecoder(name /*:string*/) /*:object*/ {
 }
 
 /**
+ * The Encoding Standard's "UTF-8 encode" hook for other standards (§6): a string's
+ * UTF-8 bytes, after Web IDL's USVString conversion, which makes each lone surrogate
+ * U+FFFD. fetch uses it for bodies and for percent-encoding.
+ *
+ * @param {string} text
+ * @returns {number[]}
+ */
+export function utf8Encode(text /*:string*/) /*:number[]*/ {
+    return encodeUtf8(text, Infinity).bytes;
+}
+
+/**
+ * The Encoding Standard's "UTF-8 decode" hook for other standards (§6): a leading
+ * byte order mark is dropped, and each byte that cannot start or go on a character
+ * becomes U+FFFD. fetch uses it for bodies and for percent-decoding.
+ *
+ * @param {number[]} bytes
+ * @returns {string}
+ */
+export function utf8Decode(bytes /*:number[]*/) /*:string*/ {
+    const units = [];
+
+    decodeUtf8(newDecoder('UTF-8'), bytes, units, false, true);
+
+    return unitsText(units, units.length > 0 && units[0] === BOM ? 1 : 0);
+}
+
+/**
  * TextDecoder (§7.2): decodes bytes into a string, by one encoding.
  */
 export class TextDecoder {
@@ -524,7 +552,7 @@ export class TextEncoder {
             throw new TypeError("TextEncoder.encode: Illegal invocation");
 
         const text   = domString(input)
-            , bytes  = utf8Encode(text, Infinity).bytes
+            , bytes  = encodeUtf8(text, Infinity).bytes
             , result = new Uint8Array(bytes.length);
 
         result.set(bytes);
@@ -552,7 +580,7 @@ export class TextEncoder {
         if(TYPED_ARRAY_NAME.call(destination) !== 'Uint8Array')
             throw new TypeError("TextEncoder.encodeInto: parameter 2 is not of type 'Uint8Array'.");
 
-        const { bytes, read } = utf8Encode(text, destination.length);
+        const { bytes, read } = encodeUtf8(text, destination.length);
 
         destination.set(bytes);
 

@@ -22,6 +22,7 @@
 // so blob() and formData() reject.
 
 import { ReadableStream, closedStream, disturbed, readAll, teeStream } from './streams.esx.js';
+import { utf8Decode, utf8Encode } from '../encoding/encoding.esx.js';
 
 // HTTP_WHITESPACE (HTTP tab or space, and the newline bytes) is stripped from both
 // ends of a header value when it is normalized.
@@ -128,132 +129,6 @@ function byteString(value /*:any*/) /*:string*/ {
     } // :check
 
     return text;
-}
-
-/**
- * The Encoding standard's UTF-8 encode, after WebIDL's USVString conversion, which replaces each
- * lone surrogate with U+FFFD.
- *
- * @param {string} text
- * @returns {number[]} the bytes
- */
-function utf8Encode(text /*:string*/) /*:number[]*/ {
-    const bytes = [];
-
-    encode: for(let index = 0; index < text.length; ++index) {
-        let code = text.charCodeAt(index);
-
-        if(true
-            && code >= 0xD800
-            && code <= 0xDBFF /* lead surrogates */
-            && index + 1 < text.length
-        ) {
-            const next = text.charCodeAt(index + 1);
-
-            if(next >= 0xDC00 && next <= 0xDFFF /* trail surrogates */) {
-                code = 0x10000 + ((code - 0xD800) << 10) + (next - 0xDC00);
-                ++index;
-            }
-        }
-
-        if(code >= 0xD800 && code <= 0xDFFF /* lone surrogates */)
-            code = 0xFFFD /* <REPLACEMENT CHARACTER> */;
-
-        if(code < 0x80)
-            bytes.push(code);
-        else if(code < 0x800)
-            bytes.push(0xC0 | code >> 6, 0x80 | code & 0x3F);
-        else if(code < 0x10000)
-            bytes.push(0xE0 | code >> 12, 0x80 | code >> 6 & 0x3F, 0x80 | code & 0x3F);
-        else
-            bytes.push(0xF0 | code >> 18, 0x80 | code >> 12 & 0x3F, 0x80 | code >> 6 & 0x3F, 0x80 | code & 0x3F);
-    } // :encode
-
-    return bytes;
-}
-
-/**
- * The Encoding standard's UTF-8 decode: a leading byte order mark is dropped, and each byte that
- * cannot start or continue a character becomes U+FFFD.
- *
- * @param {number[]} bytes - bytes, in an array or a Uint8Array
- * @returns {string}
- */
-function utf8Decode(bytes /*:number[]*/) /*:string*/ {
-    const parts = [];
-
-    let index = bytes.length >= 3 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF ? 3 : 0
-        , run = []
-        , code = 0, needed = 0, seen = 0, lower = 0x80, upper = 0xBF;
-
-    // emit adds one code point, flushing the run of UTF-16 units every few thousand.
-    const emit = (point) => {
-        if(point < 0x10000) {
-            run.push(point)
-        } else {
-            point -= 0x10000;
-            run.push(0xD800 + (point >> 10), 0xDC00 + (point & 0x3FF));
-        }
-
-        if(run.length >= 4096) {
-            parts.push(String.fromCharCode.apply(null, run));
-            run = [];
-        }
-    };
-
-    decode: for(; index < bytes.length; ++index) {
-        const byte = bytes[index];
-
-        if(needed === 0) {
-            if(byte <= 0x7F) {
-                emit(byte)
-            } else if(byte >= 0xC2 && byte <= 0xDF) {
-                needed = 1;
-                code = byte & 0x1F;
-            } else if(byte >= 0xE0 && byte <= 0xEF) {
-                lower = byte === 0xE0 ? 0xA0 : 0x80;
-                upper = byte === 0xED ? 0x9F : 0xBF;
-                needed = 2;
-                code = byte & 0xF;
-            } else if(byte >= 0xF0 && byte <= 0xF4) {
-                lower = byte === 0xF0 ? 0x90 : 0x80;
-                upper = byte === 0xF4 ? 0x8F : 0xBF;
-                needed = 3;
-                code = byte & 0x7;
-            } else {
-                emit(0xFFFD /* <REPLACEMENT CHARACTER> */)
-            }
-
-            continue decode;
-        }
-
-        if(byte < lower || byte > upper) {
-            // The byte is read again, as the start of what follows.
-            code = needed = seen = 0;
-            lower = 0x80;
-            upper = 0xBF;
-            emit(0xFFFD /* <REPLACEMENT CHARACTER> */);
-            --index;
-
-            continue decode;
-        }
-
-        lower = 0x80;
-        upper = 0xBF;
-        code = code << 6 | byte & 0x3F;
-
-        if(++seen === needed) {
-            emit(code);
-            code = needed = seen = 0;
-        }
-    } // :decode
-
-    if(needed !== 0)
-        emit(0xFFFD /* <REPLACEMENT CHARACTER> */);
-
-    parts.push(String.fromCharCode.apply(null, run));
-
-    return parts.join('');
 }
 
 /**
@@ -427,27 +302,45 @@ function percentDecode(text /*:string*/) /*:string*/ {
 }
 
 /**
- * The bytes a percent-encoded string stands for: each %XX is its byte, and each other
- * character its UTF-8 bytes.
+ * The bytes a percent-encoded string stands for (the URL Standard's percent-decode of a
+ * string): the string's UTF-8, with each %XX in it then made the byte it names.
  *
  * @param {string} text
  * @returns {number[]}
  */
 function percentBytes(text /*:string*/) /*:number[]*/ {
-    const bytes = [];
+    const input = utf8Encode(text)
+        , bytes = [];
 
-    scan: for(let index = 0; index < text.length; ++index) {
-        if(text.charAt(index) === '%' && /^[0-9A-Fa-f]{2}$/.test(text.substr(index + 1, 2))) {
-            bytes.push(parseInt(text.substr(index + 1, 2), 16));
+    scan: for(let index = 0; index < input.length; ++index) {
+        const byte = input[index];
+
+        if(true
+            && byte === 0x25 /* '%' */
+            && index + 2 < input.length
+            && isHexDigit(input[index + 1])
+            && isHexDigit(input[index + 2])
+        ) {
+            bytes.push(parseInt(String.fromCharCode(input[index + 1], input[index + 2]), 16));
             index += 2;
 
             continue scan;
         }
 
-        bytes.push.apply(bytes, utf8Encode(text.charAt(index)));
+        bytes.push(byte);
     } // :scan
 
     return bytes;
+}
+
+/**
+ * Whether a byte is an ASCII hex digit: 0 to 9, A to F or a to f.
+ *
+ * @param {number} byte
+ * @returns {boolean}
+ */
+function isHexDigit(byte /*:number*/) /*:boolean*/ {
+    return byte >= 0x30 && byte <= 0x39 /* 0 to 9 */ || byte >= 0x41 && byte <= 0x46 /* A to F */ || byte >= 0x61 && byte <= 0x66 /* a to f */;
 }
 
 /**

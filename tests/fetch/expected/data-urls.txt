@@ -5,6 +5,7 @@
 "data:application/json;base64, eyJhIjox fQ==" 200 application/json "{\"a\":1}"
 "data:text/plain,a#fragment" 200 text/plain "a"
 "data:,a%FFb%C0%80c%ED%A0%80d%E2%98" 200 text/plain;charset=US-ASCII "a\ufffdb\ufffd\ufffdc\ufffd\ufffd\ufffdd\ufffd"
+"data:,a\u00e9\ud83d\ude00b%41" 200 text/plain;charset=US-ASCII "a\u00e9\ud83d\ude00bA"
 "data:text/plain;base64,a" TypeError fetch failed
 "data:no comma" TypeError fetch failed
 bytes 0,1,254,255
