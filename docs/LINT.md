@@ -60,7 +60,7 @@ Phase 2, layout:
 | L-VAR-1 | a `var` that gives values where it first gives them, in any block, with any bare names beside them; one that gives no value at the top of its function or in a `for` header. Several in comma-first form: each name with a value on a line of its own, the names without values after them, sharing the last line if they like. The file's own top level, the program's or its wrapper function's, keeps its declarations by the code they serve (Variable Declarations) |
 | L-SWITCH-1 | each `case` body in braces, closed by `} break;`, or by another jump out of the case on the brace's line (`} return;`); a body that ends with a jump needs none, and so does one that falls through on purpose, with a comment saying so (`/* falls through */`) (Case Structure) |
 | L-BRACES-1 | the branches of an `if` chain braced alike; a braced block of one statement, in an `if` chain or a case, leaves off its semicolon (Sibling Block Consistency) |
-| L-CHAIN-1 | the condition of an `if`, `while` or `do` with three or more `||` or `&&` operands in the broken form, led by `false` or `true` (Conditionals) |
+| L-CHAIN-1 | the condition of an `if`, `while` or `do` with three or more `\|\|` or `&&` operands in the broken form, led by `false` or `true` (Conditionals) |
 | L-TERNARY-1 | a ternary that breaks leads its lines with `?` and `:` (Ternaries) |
 | L-INDENT-1 | four spaces, no tabs (Indentation & Layout) |
 
