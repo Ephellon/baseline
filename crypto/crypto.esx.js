@@ -12,11 +12,11 @@
 //
 // The random bytes come from Windows: each Scriptlet.TypeLib object made makes a new
 // version 4 GUID (RFC 4122 §4.4), whose 122 bits other than its version and variant
-// are random. Each GUID gives 15 whole bytes, from 30 of its hex digits, and bytes not
-// handed out yet wait in a pool for the next call. That is about a millisecond for
-// each 15 bytes. Microsoft describes these GUIDs as unique, not as a cryptographic
-// generator's output, which the standard asks for; they were chosen for their speed
-// (docs/CRYPTO.md has the sources measured).
+// are random. Each GUID gives 15 whole bytes, from 30 of its hex digits, and digits
+// not handed out yet wait in a pool for the next call. That is about 0.6 ms for each
+// 15 bytes, most of it making the object. Microsoft describes these GUIDs as unique,
+// not as a cryptographic generator's output, which the standard asks for; they were
+// chosen for their speed (docs/CRYPTO.md has the sources measured).
 
 import './base64.esx.js';
 import { DOMException, QuotaExceededError } from './exceptions.esx.js';
@@ -31,13 +31,8 @@ const QUOTA = 65536;
 // undefined for anything else.
 const TYPED_ARRAY_NAME = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Int8Array.prototype), Symbol.toStringTag).get;
 
-// RANDOM_DIGITS is where a GUID's random hex digits are in its text,
-// {XXXXXXXX-XXXX-4XXX-VXXX-XXXXXXXXXXXX}: all but the dashes, braces, the version
-// digit 4, and V, whose top two bits are the variant's.
-const RANDOM_DIGITS = [[1, 9], [10, 14], [16, 19], [21, 24], [25, 37]];
-
-// The bytes made and not yet handed out.
-const pool = [];
+// The random hex digits made and not yet handed out, two for each byte.
+let pool = '';
 
 // Makes the one crypto object; anything else is an illegal constructor.
 const MAKING = Symbol('making the crypto object');
@@ -46,31 +41,37 @@ const MAKING = Symbol('making the crypto object');
 const CRYPTOS = new WeakSet();
 
 /**
- * Random bytes, from Windows' GUIDs (see the top of this file).
+ * Random bytes, as two upper-case hex digits each, from Windows' GUIDs (see the top
+ * of this file). A GUID reads {XXXXXXXX-XXXX-4XXX-VXXX-XXXXXXXXXXXX}: its random
+ * digits are all but the braces, the dashes, the version digit 4, and V, whose top
+ * two bits are the variant's.
  *
- * @param {number} count
- * @returns {number[]}
- */
-function randomBytes(count /*:number*/) /*:number[]*/ {
-    filling: while(pool.length < count) {
-        const guid   = new ActiveXObject("Scriptlet.TypeLib").Guid
-            , digits = RANDOM_DIGITS.map(([start, end]) => guid.slice(start, end)).join('');
-
-        bytes: for(let index = 0; index < digits.length; index += 2)
-            pool.push(parseInt(digits.slice(index, index + 2), 16));
-    } // :filling
-
-    return pool.splice(0, count);
-}
-
-/**
- * Two lower-case hex digits for each byte (§10.1.2's "generate a random UUID" step 5).
- *
- * @param {number[]} bytes
+ * @param {number} count - how many bytes
  * @returns {string}
  */
-function hex(bytes /*:number[]*/) /*:string*/ {
-    return bytes.map((byte) => (byte < 16 ? '0' : '') + byte.toString(16)).join('');
+function randomHex(count /*:number*/) /*:string*/ {
+    const wanted = count * 2;
+
+    if(pool.length < wanted) {
+        const parts = [pool];
+
+        let made = pool.length;
+
+        filling: while(made < wanted) {
+            const guid = new ActiveXObject("Scriptlet.TypeLib").Guid;
+
+            parts.push(guid.slice(1, 9), guid.slice(10, 14), guid.slice(16, 19), guid.slice(21, 24), guid.slice(25, 37));
+            made += 30;
+        } // :filling
+
+        pool = parts.join('');
+    }
+
+    const digits = pool.slice(0, wanted);
+
+    pool = pool.slice(wanted);
+
+    return digits;
 }
 
 /**
@@ -118,7 +119,7 @@ export class Crypto {
             throw new QuotaExceededError("Crypto.getRandomValues: the array's " + byteLength + " bytes are more than the " + QUOTA + " allowed.", { quota: QUOTA, requested: byteLength });
 
         // Steps 4 to 7.
-        new Uint8Array(array.buffer, array.byteOffset, byteLength).set(randomBytes(byteLength));
+        new Uint8Array(array.buffer, array.byteOffset, byteLength).setFromHex(randomHex(byteLength));
 
         return array;
     }
@@ -133,13 +134,14 @@ export class Crypto {
         if(!CRYPTOS.has(this))
             throw new TypeError("Crypto.randomUUID: Illegal invocation");
 
-        const bytes = randomBytes(16);
+        // Step 5 writes lower-case hex digits.
+        const digits = randomHex(16).toLowerCase();
 
-        // Steps 3 and 4: the version, 0100, and the variant, 10.
-        bytes[6] = bytes[6] & 0x0F | 0x40;
-        bytes[8] = bytes[8] & 0x3F | 0x80;
+        // Steps 3 and 4: the version, 0100, is the 7th byte's top four bits; the
+        // variant, 10, is the 9th byte's top two.
+        const variant = '89ab'.charAt(parseInt(digits.charAt(16), 16) & 3);
 
-        return [hex(bytes.slice(0, 4)), hex(bytes.slice(4, 6)), hex(bytes.slice(6, 8)), hex(bytes.slice(8, 10)), hex(bytes.slice(10, 16))].join('-');
+        return digits.slice(0, 8) + '-' + digits.slice(8, 12) + '-4' + digits.slice(13, 16) + '-' + variant + digits.slice(17, 20) + '-' + digits.slice(20, 32);
     }
 }
 

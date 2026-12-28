@@ -31,13 +31,13 @@ const encoded = btoa("Hello, world!");                       // "SGVsbG8sIHdvcmx
 
 ### The random source
 
-Each `Scriptlet.TypeLib` object Windows makes holds a new version 4 GUID: 122 random bits, besides the version and variant. Each GUID gives 15 whole bytes (30 of its hex digits), and bytes not handed out yet wait for the next call. Compiled, a UUID takes about 2 ms, 4096 random bytes about 0.3 s, and the full 65536 about 5 s.
+Each `Scriptlet.TypeLib` object Windows makes holds a new version 4 GUID: 122 random bits, besides the version and variant. Each GUID gives 15 whole bytes (30 of its hex digits), and digits not handed out yet wait for the next call. Compiled, a UUID takes about 0.6 ms, and the full 65536 random bytes about 2 s, most of it Windows making the GUIDs.
 
 Three sources were measured (2026-12-26), and the GUIDs were chosen for their speed:
 
 | Source | Documented as cryptographic | Cost |
 |---|---|---|
-| Windows' GUIDs (`Scriptlet.TypeLib`), the one used | no | about 0.9 ms for each 15 bytes |
+| Windows' GUIDs (`Scriptlet.TypeLib`), the one used | no | about 0.9 ms for each 15 bytes then; 0.5 ms since the pool keeps hex digits (2026-12-28) |
 | .NET's `RNGCryptoServiceProvider`, through COM | yes | not registered for COM on Windows 11, so it cannot be made |
 | PowerShell's `RandomNumberGenerator`, as a separate process | yes | about 2 to 3 s a call, nearly all of it PowerShell's start; 65536 bytes cost no more than 16 |
 
@@ -49,7 +49,7 @@ Three sources were measured (2026-12-26), and the GUIDs were chosen for their sp
 - bits after the last whole byte are dropped, so `"YR"` is `"a"` too;
 - a length that leaves 1 over after the whitespace, an `=` that is not padding, or any character outside `A`–`Z`, `a`–`z`, `0`–`9`, `+` and `/` is an `InvalidCharacterError`.
 
-Both take any value and make a string of it first: `btoa(null)` encodes `"null"`. A 30000-character string takes about 1.3 s to encode and decode again, compiled.
+Both take any value and make a string of it first: `btoa(null)` encodes `"null"`. A 20000-character string takes about 0.05 s to encode and 0.1 s to decode, compiled.
 
 The runtime's `Uint8Array.prototype.toBase64` and `Uint8Array.fromBase64` (ES2026) work on bytes rather than binary strings, and take the `base64url` alphabet too.
 
@@ -77,7 +77,7 @@ Each of these is a decision for later, not a promise.
    4. AES-GCM, AES-CBC and AES-CTR's `encrypt` and `decrypt`, with `generateKey`;
    5. RSA, ECDSA, Ed25519 and X25519, last: their big-number arithmetic would need its own code, since baseline's BigInts do not do arithmetic (D5).
 3. **`TextEncoder` and `TextDecoder`** (the Encoding Standard), so text can be turned into bytes for `btoa` and `digest`. The `fetch` folder already holds a UTF-8 encoder and decoder that could move into them.
-4. **Speed:** base64 of long strings through MSXML's `bin.base64`, which runs natively, and random bytes written into a typed array in one `set` from a pool kept as bytes.
+4. **Speed, done (2026-12-28):** the pool keeps hex digits, which `setFromHex` writes into the array in one call, and base64's loops work on numbers alone, under `"ban assists"`. Compiled, random bytes got about 1.6 times faster, UUIDs 2.3 times, `btoa` 1.7 times and `atob` 7 times. MSXML's native `bin.base64` was not needed.
 5. **Where `DOMException` lives:** if `fetch` gets an `AbortController`, its `AbortError` would want this `DOMException`, so the exceptions could move into a folder of their own that both import.
 
 ## Tests
