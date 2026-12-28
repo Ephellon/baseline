@@ -1,41 +1,28 @@
 # Proposal: JSONL
 
-**Status:** planning (phase 0). **Kind:** library: a module shipped beside baseline in `jsonl/`, as the console is in `console/`. No new syntax.
+**Status:** planning: decided, not built yet. **Kind:** a library: a module shipped beside baseline in `jsonl/`, as the console is in `console/`. No new syntax.
 
 ## Summary
 
-Helpers for JSON Lines (<https://jsonlines.org>): one JSON value per line, UTF-8, `"\n"` between lines. They parse and write such text, and read a file line by line, so a log of any size is never held whole.
+JSON Lines (<https://jsonlines.org>) keeps a list of records in a text file, one JSON value on each line:
+
+```
+{"when":"2026-12-24T10:00:00Z","what":"started"}
+{"when":"2026-12-24T10:05:12Z","what":"error","message":"disk full"}
+```
+
+This proposal is a small library for such files: it reads them and writes them, and reads a file one line at a time, so a log of any size is never held in memory whole. The files are UTF-8, the usual encoding for text, with a line feed between lines.
 
 ## Motivation
 
 JSON Lines is how logs, exports and data dumps are usually kept: each record is one line, so a file can be appended to without rewriting it, read as far as it is needed, and recovered past a damaged line. With `JSON` alone, a script splits and joins lines itself, and has to deal with what is easy to get wrong:
 
 - carriage returns from files written on Windows;
-- a byte order mark at the start;
+- a byte order mark at the start, the invisible character some editors put first in a UTF-8 file;
 - blank lines, especially the one after the last record;
 - which line a parse error is on;
 - reading a large file without loading it all;
-- appending as UTF-8. The FileSystemObject writes text in the ANSI code page, and ADODB.Stream can only rewrite a whole file, with a byte order mark.
-
-## Interface
-
-```javascript
-import JSONL from './jsonl/jsonl.esx.js';
-
-JSONL.parse(text, reviver)            // → an array of values
-JSONL.stringify(values, replacer)     // values: any iterable → text, one line each, ending in "\n"
-JSONL.read(path, reviver)             // → a generator of the file's values, read a line at a time
-JSONL.append(path, value, replacer)   // adds one line, making the file if it is missing
-JSONL.write(path, values, replacer)   // writes a whole file
-```
-
-The functions are also named exports (`import { read } from …`). Importing the module also installs a global `JSONL` where none exists, as importing the console installs `console`.
-
-## Meaning
-
-- **Reading** (`parse`, `read`): a leading byte order mark is skipped. A line's trailing `"\r"` is dropped. Blank lines, including whitespace-only ones, are skipped. Every other line must be one JSON value, parsed with `JSON.parse` and the reviver. An error is a `SyntaxError` that names the line: `line 3: …` for `parse`, and the path and line for `read`.
-- **Writing** (`stringify`, `append`, `write`): each value is written with `JSON.stringify` and the replacer, followed by `"\n"`, never `"\r\n"`. A value with no JSON form (`undefined`, a function, a Symbol) is a `TypeError`, since a line must hold a value.
-- **Files:** `write`, which rewrites the whole file anyway, writes UTF-8 with no byte order mark. `append` adds its line without reading the file, through a stream that writes the ANSI code page, so it writes every character outside ASCII as a `\u` escape, which JSON reads back as the same character. ASCII is the same bytes in UTF-8, so a file `write` made and `append` added to is still UTF-8 with no byte order mark.
+- appending as UTF-8. The FileSystemObject, Windows's object for files, writes text in the ANSI code page (Windows's older encoding, one byte a character, for one alphabet), and ADODB.Stream, which can write UTF-8, can only rewrite a whole file, with a byte order mark.
 
 ## Examples
 
@@ -54,6 +41,28 @@ for(const event of JSONL.read('C:\\logs\\events.jsonl'))
 const rows = JSONL.parse('{"id":1}\r\n{"id":2}\r\n');   // [{ id: 1 }, { id: 2 }]
 JSONL.stringify(rows);                                  // '{"id":1}\n{"id":2}\n'
 ```
+
+## Interface
+
+```javascript
+import JSONL from './jsonl/jsonl.esx.js';
+
+JSONL.parse(text, reviver)            // → an array of values
+JSONL.stringify(values, replacer)     // values: any iterable → text, one line each, ending in "\n"
+JSONL.read(path, reviver)             // → a generator of the file's values, read a line at a time
+JSONL.append(path, value, replacer)   // adds one line, making the file if it is missing
+JSONL.write(path, values, replacer)   // writes a whole file
+```
+
+A `reviver` and a `replacer` are what `JSON.parse` and `JSON.stringify` take: optional functions that change each value as it is read or written. A generator hands out values one at a time, as a `for…of` loop asks for them.
+
+The functions are also named exports (`import { read } from …`). Importing the module also installs a global `JSONL` where none exists, as importing the console installs `console`.
+
+## Meaning
+
+- **Reading** (`parse`, `read`): a leading byte order mark is skipped. A line's trailing `"\r"` is dropped. Blank lines, including whitespace-only ones, are skipped. Every other line must be one JSON value, parsed with `JSON.parse` and the reviver. An error is a `SyntaxError` that names the line: `line 3: …` for `parse`, and the path and line for `read`.
+- **Writing** (`stringify`, `append`, `write`): each value is written with `JSON.stringify` and the replacer, followed by `"\n"`, never `"\r\n"`. A value with no JSON form (`undefined`, a function, a Symbol) is a `TypeError`, since a line must hold a value.
+- **Files:** `write`, which rewrites the whole file anyway, writes UTF-8 with no byte order mark. `append` adds its line without reading the file, through a stream that writes the ANSI code page, so it writes every character outside ASCII as a `\u` escape, which JSON reads back as the same character. ASCII is the same bytes in UTF-8, so a file `write` made and `append` added to is still UTF-8 with no byte order mark.
 
 ## Vanilla equivalent
 
@@ -210,7 +219,7 @@ export default JSONL;
 
 ## Decisions
 
-Decided 2026-12-24; implementation is deferred.
+Decided 2026-12-24; nothing is built yet.
 
 - **Where it lives:** a `jsonl/` folder beside `console/`.
 - **A global:** yes. Importing the module installs `JSONL` where none exists, as the console does.

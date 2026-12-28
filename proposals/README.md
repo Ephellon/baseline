@@ -1,10 +1,12 @@
 # Proposals
 
-Forms that baseline might add to the language it accepts, one self-contained file each. Nothing here is implemented. A proposal becomes part of baseline only when it is built: then its grammar moves into `docs/GRAMMAR.md` §5–§6 as one of the additions, its meaning and any deviation into `docs/CONTRACT.md`, its lowering rule into `docs/PROOF.md`, and it gets fixtures. Until then, every form in this folder is a `SyntaxError`.
+Ideas for new things baseline could let you write, one file each. A proposal describes a form, what it would do, and what it would be compiled to, so it can be discussed before anyone builds it. Most of them are not built; the table says which are. Until a proposal is built, writing its form is a `SyntaxError`, as it is in standard JavaScript.
 
-This folder holds baseline's own ideas only. TC39 proposals that baseline supports are described in `docs/GRAMMAR.md`; one that baseline might support later belongs in an issue, not here.
+When one is built, it moves into the main documents: its grammar into `docs/GRAMMAR.md` §5–§6, as one of baseline's additions, what it means and any way it differs from the standard into `docs/CONTRACT.md`, and how it is compiled into `docs/PROOF.md`. It also gets fixtures, the test programs in `tests/fixtures/`.
 
-| Proposal | Kind | Status |
+This folder holds baseline's own ideas only. Proposals from TC39, the committee that decides what JavaScript becomes, are described in `docs/GRAMMAR.md` when baseline supports them; one that baseline might support later belongs in an issue, not here.
+
+| Proposal | What it is | Status |
 |---|---|---|
 | [`enum` loops](enum-loops.md) | a helper, then syntax: `for (const file of enum files)` | planning, in three phases |
 | [`enum` declarations](enum.md) | syntax: `enum Direction { Up, Down }` | planning |
@@ -13,46 +15,63 @@ This folder holds baseline's own ideas only. TC39 proposals that baseline suppor
 | [JSONL](jsonl.md) | library: JSON Lines helpers | planning |
 | [`final`](final.md) | syntax: `this.x = final x`, and the `"ban stowaways"` flag | planning |
 | [Fallbacks for expressions that throw](try-fallback.md) | syntax: `const hasStdIn = !!WScript.StdIn catch false` | built |
-| [Raw string literals](raw-strings.md) | syntax: `const temp = @'C:\temp\'`, in place of `~=` and `~:` | built |
-| [`~=` for BigInt arithmetic](bigint-statements.md) | syntax: `const b ~= 24n + 45n`, the spec's operators in one statement | built |
+| [Raw string literals](raw-strings.md) | syntax: `const temp = @'C:\temp\'` | built |
+| [`~=` for BigInt arithmetic](bigint-statements.md) | syntax: `const b ~= 24n + 45n`, the standard's arithmetic in one statement | built |
 | [`abstract`](abstract.md) | syntax: `abstract class Animal {}` | deferred |
-| [`~=` as catch assignment](catch-assign.md) | syntax: `theme ~= readTheme(path)`, keeping `theme` when it throws; `~:` with it | deferred |
+| [`~=` as catch assignment](catch-assign.md) | syntax: `theme ~= readTheme(path)`, keeping `theme` when it throws | deferred |
 | [`protected`](protected.md) | syntax: `protected function log() {}` | deferred |
-| [`~:` and raw initializers](raw-property.md) | notes: `{ temp ~: 'C:\temp\' }`, replaced by raw string literals | not planned |
-| [Pipe assignment](pipe-assign.md) | notes: `path \|>= normalize(%)`, in place of `.=`, which stays | not planned |
+| [`~:` and raw initializers](raw-property.md) | notes: `{ temp ~: 'C:\temp\' }` | not planned |
+| [Pipe assignment](pipe-assign.md) | notes: `path \|>= normalize(%)` | not planned |
 | [`synchronized`](synchronized.md) | notes only | not planned |
 | [`transient`](transient.md) | notes only | not planned |
 | [`volatile`](volatile.md) | notes only | not planned |
 
-A proposal moves through these statuses:
+What each status means:
 
-- **draft:** written, with its open questions listed;
-- **planning** (phase 0): its open questions are decided, and the decisions are recorded in the file, but nothing is built. A proposal built in steps names its phases;
+- **draft:** written, with questions still open;
+- **planning:** every question is answered, and the answers are written in the file, but nothing is built yet. A proposal built in steps names its phases;
 - **building:** a phase is being built;
 - **built:** it is part of baseline, and its file says where it is documented now;
-- **deferred:** written down and set aside; its open questions wait until it is picked up;
+- **deferred:** written down and set aside; its open questions wait until someone picks it up;
 - **not planned:** notes, kept so the idea is not lost.
 
 Where several words describe one declaration, `protected` comes first, then `native` or `abstract`, then the declaration's own words (`async`, `static`, `get`, `set`): `protected native async function* log() {}`.
 
+## The words these files use
+
+- **JavaScript, ECMAScript, the spec.** JavaScript's official name is ECMAScript, and the document that defines it is ECMA-262, "the spec". Its sections are cited as `§13.15.2`; baseline cites the 2025 edition (ES2025).
+- **JScript, Windows Script Host, cscript.** JScript is the JavaScript engine built into Windows, from the late 1990s: it knows ES3, the 1999 edition, and little after it. Windows Script Host runs JScript files; `cscript` is its console program.
+- **ES3, ESX.** ES3 is the language JScript runs. ESX is what baseline reads: standard JavaScript as of ES2025, plus baseline's additions, such as the pipe (`|>`) and the forms in this folder once they are built.
+- **Compile, lower.** baseline compiles ESX to ES3 that JScript can run. "Lowers to" means "is compiled to": each new form becomes older code that does the same thing.
+- **The vanilla equivalent.** The same program written in plain JavaScript, or plain JScript, without the new form: what a script has to write today, and about what baseline would compile the form to.
+- **COM, ActiveX.** The way Windows programs offer their objects to scripts: `new ActiveXObject('Scripting.FileSystemObject')` gives an object for the files on disk. A COM collection, such as a folder's files, is a list of such objects; it is not a JavaScript array.
+- **A `SyntaxError`, an early error.** A `SyntaxError` is the error for code that is not valid JavaScript. An early error is one found before the program starts, when it is read, so no line of it runs.
+- **A binding.** A name together with the value it holds: `const x = 1` makes the binding `x`.
+- **A property, a descriptor.** A property is a name on an object, as `x` is in `point.x`. Its descriptor says what it holds and whether it can be changed, deleted or listed.
+- **Iterable, iterator.** An iterable is something `for…of` can walk, such as an array; it hands out an iterator, which gives the items one at a time.
+- **A reserved word, a contextual word.** A reserved word, such as `enum`, can never be a variable's name. A contextual word, such as `async`, is a keyword only in some places and an ordinary name everywhere else.
+- **A flag.** A directive at the top of a file, such as `"use strict"` or `"ban assists"`, that changes how baseline reads the file (`docs/CONTRACT.md` §4).
+- **The grammar.** A Syntax section writes the form in the spec's notation: `ForInOfStatement :` is followed by the ways to write one, a name in italics in the spec (here, a name like `UnaryExpression`) stands for any piece of that kind, and `[In, Yield, Await]` are details the spec tracks, which a reader can skip.
+
 ## What a proposal contains
 
-Each file has the same sections, so they can be compared:
+Each file has the same sections, so they can be compared. The plain parts come first; the exact rules follow them.
 
-- **Summary:** what it is, in a sentence or two.
+- **Summary:** what it is, in plain words, with an example.
 - **Motivation:** the problem it solves, and what people write today.
-- **Syntax** and **Meaning:** the form, and what it does, in spec terms where it can be.
 - **Examples.**
+- **Syntax** and **Meaning:** the exact form, and exactly what it does, in the spec's terms where it can be.
 - **Vanilla equivalent:** the same program in plain JavaScript, or in plain JScript where the form is about Windows Script Host. This is what baseline would compile the form to, near enough to run.
 - **Restrictions:** what the form refuses, as early errors where possible.
 - **Known issues:** what is wrong with it, or could go wrong, including collisions with TC39's plans.
-- **Decisions:** the open questions that have been answered, each with its answer and date. The rest of the file is written to agree with them.
+- **Decisions:** the questions that have been answered, each with its answer and date. The rest of the file is written to agree with them.
 - **Open questions:** what still has to be decided before it is built.
+- **History:** how the proposal got here: the forms first put, the alternatives not taken, and what it replaced. It comes last, since the rest of the file says where things stand now.
 
 ## Rules every proposal keeps
 
 - **No existing program changes meaning.** A new keyword is either a reserved word in a position where it is a `SyntaxError` today (`enum`), or a contextual word in a position no valid program uses, such as `native` followed by `function` on the same line (as `async` is).
 - **The output stays ES3**, as everything baseline emits does (`docs/GRAMMAR.md` §10).
-- **Both engines agree.** `baseline.eval` must give the same result as compiled code.
-- **ESX wins.** If TC39 standardizes a form that collides with one of these, the standard's meaning is what baseline accepts, and the proposal changes or is withdrawn.
+- **Both engines agree.** baseline runs a program two ways, compiled or interpreted by `baseline.eval`, and both must give the same result.
+- **ESX wins.** If TC39 makes a form standard that collides with one of these, the standard's meaning is what baseline accepts, and the proposal changes or is withdrawn.
 - **`"ban proposals"` bans them**, once built, with the other additions.

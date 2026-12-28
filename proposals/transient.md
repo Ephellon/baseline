@@ -4,11 +4,13 @@
 
 ## Summary
 
-`const transient safeGlobal = globalThis;` would mean "this value can always be serialized": converting it to JSON never fails on a cycle, which is replaced, and never stops on a value JSON cannot hold. "Forced serializable", or forced non-circularity.
+To serialize a value is to turn it into text, such as JSON, so it can be saved or printed. `const transient safeGlobal = globalThis;` would mean "this value can always be serialized": converting it to JSON never fails on a cycle, which is replaced, and never stops on a value JSON cannot hold. "Forced serializable", or forced non-circularity.
+
+A cycle is an object that leads back to itself, through its properties: a parent whose child points back to the parent.
 
 ## Motivation
 
-`JSON.stringify` throws a `TypeError` on the first cycle it meets, and most real objects have one: a parent that lists its children, each of which points back to it; a node of a doubly linked list; Node's global object, whose `global` names itself. Logging or saving such an object today needs a replacer written by hand, every time.
+`JSON.stringify` throws a `TypeError` on the first cycle it meets, and most real objects have one: a parent that lists its children, each of which points back to it; a node of a doubly linked list; Node's global object, whose `global` names itself. Logging or saving such an object today needs a replacer, a function given to `JSON.stringify` to change what it writes, written by hand, every time.
 
 ## Examples
 
@@ -60,13 +62,13 @@ Only a cycle is replaced: an object reached twice by different paths (a diamond,
 
 If it were built:
 
-- on `const` only (`const transient name = value;`), with no line break between `transient` and the name, since `transient` is an ordinary identifier in ESX and in JScript (`const transient = 1;` declares a constant named `transient` today);
-- one of two meanings, chosen once: the binding holds a cycle-free copy made at the declaration (the vanilla above), or it holds the object itself, marked, and `JSON.stringify` treats a marked object as the vanilla replacer does.
+- on `const` only (`const transient name = value;`), with no line break between `transient` and the name, since `transient` is an ordinary name in ESX and in JScript (`const transient = 1;` declares a constant named `transient` today);
+- one of two meanings, chosen once: the constant holds a cycle-free copy made at the declaration (the vanilla above), or it holds the object itself, marked, and `JSON.stringify` treats a marked object as the vanilla replacer does.
 
 ## Known issues
 
 - **Java means the opposite.** In Java, a `transient` field is one that serialization *leaves out*. Readers from Java would take `const transient x` to mean "never serialize x", the reverse of what is proposed. That alone argues for another word, if this is ever built.
-- **A copy goes stale.** If the binding holds a copy, it does not follow changes to the original. If it holds the original, marked, the mark has to survive being passed around, and it is invisible to code that receives the object.
+- **A copy goes stale.** If the constant holds a copy, it does not follow changes to the original. If it holds the original, marked, the mark has to survive being passed around, and it is invisible to code that receives the object.
 - **Host objects.** Serializing `globalThis` under Windows Script Host reaches COM objects and JScript's own globals, whose reads can throw or return host values that JSON cannot express. Forced serializable would have to skip them too, and say so.
 - **Lost information.** `"[Circular]"` cannot be told apart from a real string `"[Circular]"`, and the copy cannot be turned back into the original graph.
 

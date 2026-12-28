@@ -1,17 +1,17 @@
 # Proposal: `~=` as catch assignment
 
-**Status:** deferred, with `~:` (2026-12-27). **Kind:** syntax, one of baseline's own forms: a new use for `~=` once [raw string literals](raw-strings.md) retire its raw strings.
-
-**See also:** [`~=` for BigInt arithmetic](bigint-statements.md), a draft of the same day that would take `~=` for another use; this one would then need another spelling.
+**Status:** deferred, with `~:` (2026-12-27): written down and set aside. `~=` itself has since become [`~=` for BigInt arithmetic](bigint-statements.md), so this form needs another spelling when it is picked up. **Kind:** syntax, one of baseline's own forms.
 
 ## Summary
 
-`x ~= f()` is `x = f()`, except that when `f()` throws, `x` keeps its value and the error is dropped. It is the [`catch` operator](try-fallback.md)'s compound assignment, as `??=` is `??`'s: `x ~= f()` does what `x = f() catch x` does, with the target written once.
+Sometimes a value should be updated only if the update works: read a setting from a file, and keep the old one if the file is missing or bad. This form writes that in one statement:
 
 ```javascript
 let theme = 'default';
 theme ~= readTheme(path);       // still 'default' when the file is missing or bad
 ```
+
+`x ~= f()` is `x = f()`, except that when `f()` throws, `x` keeps its value and the error is dropped. It is the [`catch` operator](try-fallback.md)'s compound assignment, as `??=` is `??`'s: `x ~= f()` does what `x = f() catch x` does, with the target written once. (`~=` is the spelling as drafted; see the status.)
 
 ## Motivation
 
@@ -23,27 +23,7 @@ try {
 } catch {}
 ```
 
-With the `catch` operator it is one line, but the target is written twice, and a member target's object and key are evaluated twice: `settings.port = Number(shell.RegRead(…)) catch settings.port`. As `x ??= y` saves writing `x = x ?? y`, `x ~= y` saves `x = y catch x`.
-
-It is also near `~=`'s first proposed use, a declaration that eats a throw (under Alternatives considered in [the `catch` operator](try-fallback.md)): the operator took the general form, and this is its assignment.
-
-## Syntax
-
-```
-AssignmentExpression[In, Yield, Await] :
-    …
-    LeftHandSideExpression[?Yield, ?Await] ~= AssignmentExpression[?In, ?Yield, ?Await]
-```
-
-`~=` is the punctuator it is today (`docs/GRAMMAR.md` §5.2); only what may follow it changes, from a raw string literal to any expression.
-
-## Meaning
-
-`target ~= value` evaluates the target reference, then the value.
-
-- If the value completes normally, it is stored in the target, and it is the expression's value.
-- If evaluating the value throws, of anything (the `catch` operator's decision 2), nothing is stored, the error is dropped, and the expression's value is the target's value, read then. `??=` likewise writes only when it must.
-- Only the value's evaluation is caught. A throw from storing it (a setter, a read-only property in strict code) goes on, as it does for `=`.
+With the `catch` operator it is one line, but the target is written twice, and a property target's object and key are worked out twice: `settings.port = Number(shell.RegRead(…)) catch settings.port`. As `x ??= y` saves writing `x = x ?? y`, `x ~= y` saves `x = y catch x`.
 
 ## Examples
 
@@ -57,6 +37,24 @@ this.#size ~= files.GetFile(path).Size;
 let lines = [];
 lines ~= readAllLines(log) |> %.filter(Boolean);
 ```
+
+## Syntax
+
+```
+AssignmentExpression[In, Yield, Await] :
+    …
+    LeftHandSideExpression[?Yield, ?Await] ~= AssignmentExpression[?In, ?Yield, ?Await]
+```
+
+`~=` is one token (`docs/GRAMMAR.md` §5.2), and any expression may follow it.
+
+## Meaning
+
+`target ~= value` finds the target, then works out the value.
+
+- If the value is worked out without a throw, it is stored in the target, and it is the expression's value.
+- If working out the value throws, of anything (the `catch` operator's decision 2), nothing is stored, the error is dropped, and the expression's value is the target's value, read then. `??=` likewise writes only when it must.
+- Only the value's own throw is caught. A throw from storing it (a setter, a read-only property in strict code) goes on, as it does for `=`.
 
 ## Vanilla equivalent
 
@@ -85,33 +83,31 @@ The store stays outside the `try`, so only the value's throw is caught.
 
 ## Restrictions
 
-Each is an early `SyntaxError`:
+Each is an early `SyntaxError`, found before the script runs:
 
-- **A simple target.** An identifier or a member expression, not a pattern or an optional chain, as for the compound assignments.
+- **A simple target.** A name or a property, not a destructuring pattern or an optional chain, as for the compound assignments.
 - **Under `"ban proposals"`**, with the `catch` operator, under one feature tag.
-
-## The switch from raw strings
-
-Today `~=` takes a raw string literal: `path ~= "C:\temp"` stores `C:\temp`. A line written for that meaning, left as it is, would compile under this one with an ordinary string, whose `\t` is a tab: a change with no error. So the switch comes in two steps:
-
-1. **A version in which `~=` with a raw literal warns** and still works ([raw string literals](raw-strings.md), decision 2), naming the new spelling, `path = @"C:\temp"`.
-2. **Then this meaning.** It too warns when its right side is a string literal holding a backslash, the one shape in which a line written for the old meaning changes without an error.
 
 ## Known issues
 
+- **The spelling is taken.** `~=` marks BigInt arithmetic now ([`~=` for BigInt arithmetic](bigint-statements.md), built 2026-12-27), so this form cannot use it.
 - **It reads as "about".** `~` suggests "approximately", not "if it works"; in Lua and MATLAB, `~=` is "not equal". In ESX `!=` has that meaning already, and the shape of a compound assignment, an operator before `=`, says that it assigns. A reader new to it still has to learn it.
 - **The fallback is not written down.** As with the `catch` operator, a dropped error hides why the update failed, and here the fallback, the old value, does not appear at all.
-- **Other uses considered for `~=`:**
-  - **None**, leaving it unused once its raw strings go: the safest, and the punctuator stays free for a better idea.
-  - **"Not equal"**, as in Lua and MATLAB: `!=` exists.
-  - **A pattern test**, `name ~= /^COM\d$/` for `/^COM\d$/.test(name)`: it would look like an assignment and assign nothing, and `.test` reads well already.
 - **TC39.** No TC39 proposal uses `~=`. If one does, its meaning wins (ESX wins).
 
 ## Decisions
 
-- **Deferred, 2026-12-27:** asked whether `~=` should take this meaning, the user answered "no one is using this, shelve", and "`~:` follows": `~:` is set aside with it. Until this is picked up, `~=` has no use once its raw strings retire, and is refused. The questions below wait until then.
+- **Deferred, 2026-12-27:** asked whether `~=` should take this meaning, the user answered "no one is using this, shelve", and "`~:` follows": `~:` is set aside with it. The questions below wait until it is picked up.
 
 ## Open questions
 
-1. **Give `~=` this meaning** (asked "`~=` → new function?", 2026-12-27)? This draft recommends it, over leaving `~=` unused.
-2. **The switch:** the two steps above, or a version that refuses `~=` in between, which leaves no warning to miss but takes one version longer?
+1. **A spelling.** `~=` was taken for BigInt arithmetic the same day, so this form needs another one.
+
+## History
+
+- **Where it came from.** It is near `~=`'s first proposed use in [the `catch` operator](try-fallback.md)'s history, a declaration that eats a throw: the operator took the general form, and this was drafted as its assignment.
+- **The spelling, as drafted.** When this was drafted, `~=` gave raw strings (`path ~= "C:\temp"`), and [raw string literals](raw-strings.md) were about to retire them. The draft asked whether `~=` should take this meaning next ("`~=` → new function?", 2026-12-27), and planned the switch in two steps: first a version in which `~=` with a raw string warns and still works, naming the new spelling, `path = @"C:\temp"`; then this meaning, itself warning when its right side is a string literal holding a backslash, the one shape in which a line written for the old meaning would change without an error. It was deferred, and `~=` went to [BigInt arithmetic](bigint-statements.md) instead.
+- **Other uses considered for `~=`:**
+  - **None**, leaving it unused once its raw strings went: the safest, and the punctuator stays free for a better idea.
+  - **"Not equal"**, as in Lua and MATLAB: `!=` exists.
+  - **A pattern test**, `name ~= /^COM\d$/` for `/^COM\d$/.test(name)`: it would look like an assignment and assign nothing, and `.test` reads well already.

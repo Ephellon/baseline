@@ -1,39 +1,26 @@
 # Proposal: `protected`
 
-**Status:** deferred. **Kind:** syntax, one of baseline's own forms.
+**Status:** deferred: written down and set aside. **Kind:** syntax, one of baseline's own forms.
 
 ## Summary
 
-`protected` keeps a class, a function or a method from being replaced or passed around: its name cannot be assigned to, and the value cannot be copied anywhere else. It goes before every other word that describes the declaration: `protected native async function* log(...messages) { … }`, `protected abstract class Animal { … }`.
+`protected` keeps a class, a function or a method from being replaced or passed around: its name can never be assigned something else, and the value cannot be copied anywhere else.
+
+```javascript
+protected function log(...messages) { … }
+
+log('started');      // fine
+log = () => {};      // SyntaxError: log is protected
+const write = log;   // SyntaxError: log cannot be copied
+```
+
+It goes before every other word that describes the declaration: `protected native async function* log(...messages) { … }`, `protected abstract class Animal { … }`.
 
 ## Motivation
 
-- **Swapped functions.** A function that other code relies on, such as a logger, a check, or a polyfill's entry point, is a plain binding, and any later line can assign over it (`log = () => {}`), on purpose or by a typo.
+- **Swapped functions.** A function that other code relies on, such as a logger, a check, or a polyfill's starting point, is a plain variable, and any later line can assign over it (`log = () => {}`), on purpose or by a typo.
 - **Detached methods.** `const speak = animal.speak; speak()` loses `this`, one of the commonest mistakes in JavaScript. Refusing the copy refuses the mistake.
-- **Replaced classes.** A class declaration's name is a mutable binding, so `class Animal {}` followed by `Animal = Other` is valid, and every later `new Animal()` builds something else.
-
-## Syntax
-
-```
-FunctionDeclaration :
-    protected [no LineTerminator here] … function BindingIdentifier ( FormalParameters ) { FunctionBody }
-
-ClassDeclaration :
-    protected [no LineTerminator here] … class BindingIdentifier ClassTail
-
-MethodDefinition :
-    protected [no LineTerminator here] …   (any method, getter or setter, in a class body or an object literal)
-```
-
-Here `…` stands for the other words the declaration may have, in their usual order. `protected` comes before all of them, [`native`](native.md) and [`abstract`](abstract.md) included.
-
-`protected` is a reserved word in strict code (ES2025 §12.7.2), so there it cannot be read any other way. In sloppy code, and in JScript in all code (measured 2026-12-24), it is an identifier, and it is a keyword only in these positions, with no line break after it, as `async` is: `protected function f() {}` on one line is a `SyntaxError` today. In a class body, `protected` on a line of its own stays a field named `protected`.
-
-## Meaning
-
-- **No assignment to the name.** A protected function's or class's binding is constant, as a `const` is: assigning to it is an early `SyntaxError` where the compiler sees it, and a TypeError at run time. It stays hoisted as the declaration it is.
-- **No writes to a protected method.** The method's property is non-writable and non-configurable, so `this.log = other`, `Logger.prototype.log = other` and `delete` fail: early `SyntaxError`s where the compiler sees them (a write through `this` in the class, or through the class's name), TypeErrors in strict code at run time.
-- **No copies.** The value is used only where it is used up: called (`log(…)`, `this.log(…)`); for a class, also built with `new`, extended, tested with `instanceof`, and read for its static members. Storing it anywhere else is an early `SyntaxError`: assigning it to a variable or a property, passing it as an argument, returning or yielding it, spreading it, or putting it in an array or object literal. A method is copied by reading it without calling it: `const speak = animal.speak` is refused, `animal.speak()` is not.
+- **Replaced classes.** A class declaration's name can be assigned, so `class Animal {}` followed by `Animal = Other` is valid, and every later `new Animal()` builds something else.
 
 ## Examples
 
@@ -59,9 +46,32 @@ const speak = snake.speak;      // SyntaxError: speak is protected, and cannot b
 Animal = class {};              // SyntaxError: Animal is protected
 ```
 
+## Syntax
+
+```
+FunctionDeclaration :
+    protected [no LineTerminator here] … function BindingIdentifier ( FormalParameters ) { FunctionBody }
+
+ClassDeclaration :
+    protected [no LineTerminator here] … class BindingIdentifier ClassTail
+
+MethodDefinition :
+    protected [no LineTerminator here] …   (any method, getter or setter, in a class body or an object literal)
+```
+
+Here `…` stands for the other words the declaration may have, in their usual order, and `[no LineTerminator here]` means they follow on the same line. `protected` comes before all of them, [`native`](native.md) and [`abstract`](abstract.md) included.
+
+`protected` is a reserved word in strict code (ES2025 §12.7.2), so there it cannot be read any other way. In sloppy code (code without `"use strict"`), and in JScript in all code (measured 2026-12-24), it is an ordinary name, and it is a keyword only in these positions, with no line break after it, as `async` is: `protected function f() {}` on one line is a `SyntaxError` today. In a class body, `protected` on a line of its own stays a field named `protected`.
+
+## Meaning
+
+- **No assignment to the name.** A protected function's or class's name is constant, as a `const` is: assigning to it is an early `SyntaxError` where the compiler sees it, and a TypeError while the script runs. It is still hoisted, made available from the top of its scope, as the declaration it is.
+- **No writes to a protected method.** The method's property cannot be written or deleted, so `this.log = other`, `Logger.prototype.log = other` and `delete` fail: early `SyntaxError`s where the compiler sees them (a write through `this` in the class, or through the class's name), TypeErrors in strict code while it runs.
+- **No copies.** The value is used only where it is used up: called (`log(…)`, `this.log(…)`); for a class, also built with `new`, extended, tested with `instanceof`, and read for its static members. Storing it anywhere else is an early `SyntaxError`: assigning it to a variable or a property, passing it as an argument, returning or yielding it, spreading it, or putting it in an array or object literal. A method is copied by reading it without calling it: `const speak = animal.speak` is refused, `animal.speak()` is not.
+
 ## Vanilla equivalent
 
-The run-time half is a constant binding and a locked property; the copies are refused only when compiling, so they have no equivalent:
+The half that works while the script runs is a constant name and a locked property; the copies are refused only when compiling, so they have no equivalent:
 
 ```javascript
 // A protected class: a constant binding.
@@ -85,7 +95,7 @@ Object.defineProperty(globalThis, 'log', { writable: false, configurable: false 
 
 ## Restrictions
 
-Each is an early `SyntaxError`:
+Each is an early `SyntaxError`, found before the script runs:
 
 - **`protected` comes first**, before `native`, `abstract`, `async`, `static`, `get` and `set`.
 - **Declarations and methods only.** Not on arrow functions, function expressions or class expressions, whose values are copies from the start: they are stored wherever they are written.
@@ -96,7 +106,7 @@ Each is an early `SyntaxError`:
 - **The word.** In TypeScript, Java and C#, `protected` means that only the class and its subclasses may use a member. This proposal means something else, constant and uncopyable, and readers from those languages will expect the other. [`native`](native.md) was chosen over `protected` for the same reason.
 - **Copies are everywhere.** A callback is a copy (`items.forEach(log)`), and so is an event handler (`button.onclick = handler`), a method passed to `.then`, and a class handed to a factory. Refusing every one makes a protected function awkward to use; allowing some makes the promise weaker (see the open questions).
 - **Unseen code.** The compiler sees one file. Another script, `eval`, a computed name (`globalThis['log'] = …`) and an importing module that was compiled alone are out of its reach.
-- **Not enforced at run time under baseline.** Non-writable and non-configurable properties are not enforced (`docs/CONTRACT.md` D27), so the locks in the vanilla above do nothing under JScript, and only the compile-time checks hold.
+- **Not enforced while running under baseline.** Locked properties are not enforced (`docs/CONTRACT.md` D27), so the locks in the vanilla above do nothing under JScript, and only the checks made when compiling hold.
 
 ## Open questions
 
@@ -104,5 +114,5 @@ The proposal is deferred; these are for when it is picked up.
 
 - **Callbacks.** Is passing a protected function as an argument a copy? Refusing it keeps the promise and costs most uses; allowing it opens every function that receives one.
 - **`call`, `apply` and `bind`.** `log.call(other, …)` reads the function without calling it directly. Is that a use or a copy? `bind` makes a new function, which is a copy in all but name.
-- **Modules.** Should an imported protected binding stay protected in the importing module? That needs the exporting module's declarations when compiling the importer.
+- **Modules.** Should an imported protected name stay protected in the importing module? That needs the exporting module's declarations when compiling the importer.
 - **Static members.** Does `protected` on a class also lock its static methods, or only its name?

@@ -1,59 +1,28 @@
 # Proposal: `enum` declarations
 
-**Status:** planning (phase 0). **Kind:** syntax, one of baseline's own forms: TC39's enum proposal, with automatic numbering added.
+**Status:** planning: decided, not built yet. **Kind:** syntax, one of baseline's own forms: TC39's enum proposal, with automatic numbering added.
 
 ## Summary
 
-`enum Direction { Up, Down, Left, Right }` declares a constant object of named, constant values. It lowers to a `const` holding a frozen object with a null prototype, which iterates over its `[name, value]` entries, as TC39's proposed enums do.
+An enum is a named set of constant values, such as the directions a player can move or the levels of a log:
+
+```javascript
+enum Direction { Up, Down, Left, Right }
+
+move(Direction.Left);
+```
+
+Members given no value are numbered from 0, so `Direction.Left` is 2. The enum is an object whose members can never change, and a loop over it gives each member's name and value. baseline would compile it to a `const` holding such an object, as TC39's proposed enums are.
 
 ## Motivation
 
-A script that names its states, levels or codes writes a frozen object by hand today, and nothing checks the values it holds:
+A script that names its states, levels or codes writes a frozen object by hand today (one whose members cannot be changed), and nothing checks the values it holds:
 
 ```javascript
 const LogLevel = Object.freeze({ Error: 'ERROR', Warn: 'WARN', Info: 'INFO' });
 ```
 
-A declaration says what it is, numbers the members it is not given values for, and lets the compiler refuse a mistake (a mixed kind, a typo'd member) before the script runs.
-
-## Syntax
-
-```
-Declaration :
-    …
-    EnumDeclaration
-
-EnumDeclaration :
-    enum BindingIdentifier { EnumMemberList? }
-
-EnumMemberList :
-    EnumMember
-    EnumMemberList , EnumMember ,?
-
-EnumMember :
-    IdentifierName
-    IdentifierName = EnumValue
-```
-
-An `EnumValue` is one of:
-
-- **a string**: one string literal, with no template, concatenation or method call, or the name of an earlier string member;
-- **a number**: numeric literals, `NaN` and `Infinity`, and the names of earlier number members, combined with unary `-` and `+`, the arithmetic and bitwise operators, and parentheses (`1 << 4`, `-1`, `2 ** 10`, `Read | Write`); no BigInt, and no method call;
-- **a boolean**: `true` or `false`, or the name of an earlier boolean member.
-
-A member with no value is a number: its position, counting from 0.
-
-`enum` is a reserved word in all code (ES2025 §12.7.2), so `enum Name {` is a `SyntaxError` today, and no program that parses changes meaning. `export enum Name { … }` exports it.
-
-## Meaning
-
-`enum E { … }` declares a block-scoped constant `E`, in its temporal dead zone until the declaration runs. Its value is an object shaped as TC39's proposal shapes one:
-
-- **a null prototype**, so `E.toString` is not a member;
-- **its members as own properties**, in the order written, non-writable and non-configurable, and the object not extensible (frozen). Member names are identifiers, never array indices, so `Object.keys` and `for…in` give them in that order;
-- **iterable over its entries**: `for (const [name, value] of E)` gives `[name, value]` pairs in the order written.
-
-Each value is worked out when compiling. A name inside a value is an earlier member of the same enum (`ReadWrite = Read | Write`), never a variable, so every value is a constant.
+A declaration says what it is, numbers the members it is not given values for, and lets the compiler refuse a mistake (values of mixed kinds, a misspelled member) before the script runs.
 
 ## Examples
 
@@ -98,6 +67,45 @@ for(const [name, level] of LogLevel)
 Direction.Upp;                      // SyntaxError when compiling: Direction has no member Upp
 ```
 
+## Syntax
+
+```
+Declaration :
+    …
+    EnumDeclaration
+
+EnumDeclaration :
+    enum BindingIdentifier { EnumMemberList? }
+
+EnumMemberList :
+    EnumMember
+    EnumMemberList , EnumMember ,?
+
+EnumMember :
+    IdentifierName
+    IdentifierName = EnumValue
+```
+
+An `EnumValue` is one of:
+
+- **a string**: one string literal, with no template, concatenation or method call, or the name of an earlier string member;
+- **a number**: numeric literals, `NaN` and `Infinity`, and the names of earlier number members, combined with unary `-` and `+`, the arithmetic and bitwise operators, and parentheses (`1 << 4`, `-1`, `2 ** 10`, `Read | Write`); no BigInt, and no method call;
+- **a boolean**: `true` or `false`, or the name of an earlier boolean member.
+
+A member with no value is a number: its position, counting from 0.
+
+`enum` is a reserved word in all code (ES2025 §12.7.2), so `enum Name {` is a `SyntaxError` today, and no program that runs today changes meaning. `export enum Name { … }` exports it.
+
+## Meaning
+
+`enum E { … }` declares a constant `E`, scoped to its block as `const` is, and like a `const`, it cannot be read before the declaration runs (its "temporal dead zone"). Its value is an object shaped as TC39's proposal shapes one:
+
+- **no prototype** (a null prototype), so the object has only its members: `E.toString` is not one;
+- **its members as its own properties**, in the order written, none of which can be changed or deleted, and no property can be added (the object is frozen). Member names are identifiers, never array indices, so `Object.keys` and `for…in` give them in that order;
+- **a loop over its entries**: `for (const [name, value] of E)` gives `[name, value]` pairs in the order written.
+
+Each value is worked out when compiling. A name inside a value is an earlier member of the same enum (`ReadWrite = Read | Write`), never a variable, so every value is a constant.
+
 ## Vanilla equivalent
 
 ```javascript
@@ -128,17 +136,17 @@ const LogLevel = enumOf({ __proto__: null, Error: "ERROR", Warn: "WARN", Info: "
 const Flag = enumOf({ __proto__: null, Read: 1, Write: 2, Execute: 4, ReadWrite: 3 });
 ```
 
-Every value is computed when compiling, so `1 << 1` is written out as `2`, and `Read | Write` as `3`. baseline would emit the helper once, in its runtime, rather than in each file.
+Every value is computed when compiling, so `1 << 1` is written out as `2`, and `Read | Write` as `3`. baseline would put the helper in its runtime once, rather than in each file.
 
 ## Restrictions
 
-Each is an early `SyntaxError`:
+Each is an early `SyntaxError`, found before the script runs:
 
 - **One kind per enum.** All strings, all booleans, or all numbers, where members with no value count as numbers. `enum Mixed { A = 1, B = "b" }` is refused.
 - **No unvalued member after a valued one.** Once a member has a value, every member after it needs one: `enum E { A, B, C, D = 500, E }` is refused at `E`. Members with no value come first, numbered from 0.
 - **Constant values only.** No template literals, no concatenation (`"a" + "b"`), no calls (`"x".toUpperCase()`, `Math.max(1, 2)`), no BigInt (`1n`), and no variable. The names allowed are `NaN`, `Infinity`, and the members declared earlier in the same enum; a later member, or the member itself, is refused.
 - **Unique names.** A member name used twice is refused.
-- **Unknown members.** A read of a member the enum does not declare, by name, through the enum's own binding (`Direction.Upp`), is refused. A read through anything else (`const d = Direction; d.Upp`) cannot be checked, and gives `undefined`.
+- **Unknown members.** A read of a member the enum does not declare, by name, through the enum's own name (`Direction.Upp`), is refused. A read through anything else (`const d = Direction; d.Upp`) cannot be checked, and gives `undefined`.
 - **A declaration only.** `enum` is not an expression here: `const E = enum { A }` is refused. (An `enum` expression is a different form, from [`enum` loops](enum-loops.md) phase 3.)
 
 `NaN` is allowed but discouraged: see the known issues.
@@ -157,8 +165,8 @@ Each is an early `SyntaxError`:
   | iteration | `for (const [key, value] of E)`, in the order written | the same |
   | reverse mapping (`E[0]` is `"Up"`) | none | none |
 
-- **A null prototype, under baseline.** Native lookup still finds Object.prototype's members on an object with a null prototype (`docs/CONTRACT.md` D14): `'toString' in Direction` is true under baseline, where the spec gives false. `Object.keys`, `for…in` and JSON see only the members.
-- **Freezing is not enforced.** Under baseline, `Object.freeze` records the level, so `Object.isFrozen(Direction)` is true, but writes still succeed and each member's descriptor still says writable and configurable (`docs/CONTRACT.md` D27; measured 2026-12-24 with the vanilla above, in both modes). So `Direction.Up = 9` changes the member at run time. The compiler can refuse a write through the enum's own name (`Direction.Up = 9`), but not one through an alias (`const d = Direction; d.Up = 9`).
+- **A null prototype, under baseline.** JScript still finds Object.prototype's members on an object with a null prototype (`docs/CONTRACT.md` D14): `'toString' in Direction` is true under baseline, where the spec gives false. `Object.keys`, `for…in` and JSON see only the members.
+- **Freezing is not enforced.** Under baseline, `Object.freeze` records that the object is frozen, so `Object.isFrozen(Direction)` is true, but writes still succeed, and each member's descriptor still says it can be changed (`docs/CONTRACT.md` D27; measured 2026-12-24 with the vanilla above, in both modes). So `Direction.Up = 9` changes the member while the script runs. The compiler can refuse a write through the enum's own name (`Direction.Up = 9`), but not one through another name for it (`const d = Direction; d.Up = 9`).
 - **`NaN` never matches.** It is why `NaN` is discouraged. `x === Direction.INVALID` would always be false if `INVALID` were `NaN`, even when `x` is `Direction.INVALID`, because NaN equals nothing, and a `switch` could not reach a `case Direction.INVALID:` either. Use a number that cannot be a real value, such as `-1`, or test with `Number.isNaN(x)` or `Object.is(x, Direction.INVALID)`.
 - **TypeScript habits.** TypeScript numbers a member after a valued one (`D = 500, E` makes E 501) and maps numbers back to names (`Direction[0]`). This proposal does neither, so code copied from TypeScript can fail to compile, or read undefined.
 
@@ -178,15 +186,15 @@ Direction.INVALID_DIRECTION; // === Direction.default
 
 It is deferred, and the preference is never to build it:
 
-- **Cost.** Every read of the enum would have to go through a `Proxy` (or the runtime's equivalent, `docs/CONTRACT.md` D34), where a frozen object is read natively.
+- **Cost.** Every read of the enum would have to go through a `Proxy` (or the runtime's equivalent, `docs/CONTRACT.md` D34), where a frozen object is read directly by JScript.
 - **It hides mistakes.** A typo (`Direction.Upp`) reads a value instead of failing, and the wrong value spreads through code that was otherwise right.
-- **The check at compile time does better.** The restriction on unknown members refuses `Direction.Upp` before the script runs, and costs nothing at run time.
+- **The check when compiling does better.** The restriction on unknown members refuses `Direction.Upp` before the script runs, and costs nothing while it runs.
 
 ## Decisions
 
-Decided 2026-12-24; implementation is deferred.
+Decided 2026-12-24; nothing is built yet.
 
-- **TC39's shape or this one:** TC39's shape (a null prototype, frozen members, iteration of entries), with automatic numbering kept. The value kinds stay this proposal's: one kind per enum, of strings, numbers or booleans.
+- **The object's shape:** TC39's (a null prototype, frozen members, a loop over the entries), with automatic numbering kept. The value kinds stay this proposal's: one kind per enum, of strings, numbers or booleans.
 - **References to earlier members:** allowed.
 - **Unknown members by name:** an early error.
 - **`NaN`:** the examples use `-1`; `NaN` stays allowed, and is discouraged.
@@ -194,3 +202,7 @@ Decided 2026-12-24; implementation is deferred.
 ## Open questions
 
 None.
+
+## History
+
+The first draft (2026-12-24) had an object shape of its own. The decisions of the same day took TC39's shape for the object and its iteration, and kept this proposal's automatic numbering and value kinds.

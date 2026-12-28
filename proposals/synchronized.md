@@ -4,7 +4,11 @@
 
 ## Summary
 
-In Java, a `synchronized` method runs for one thread at a time. JScript has one thread, so that meaning has nothing to guard, except where code waits: an `async` function gives way at every `await`, and two calls can interleave. Read that way, `synchronized` would make calls of a function wait their turn. Read the other way it suggests, it is about one object standing for another, as `Proxy` and `Reflect` do: everything done to it is done, in step, to something else.
+Two ideas for one word borrowed from Java; neither is planned.
+
+In Java, a program can do several things at once, each in a thread of its own, and a `synchronized` method runs for one thread at a time. JScript has one thread, so that meaning has nothing to guard, except where code waits: an `async` function pauses at every `await`, and two calls of it can take turns in the middle, each half done. Read that way, `synchronized` would make calls of a function wait their turn: one finishes before the next begins.
+
+Read the other way the word suggests, it is about one object standing for another, as `Proxy` and `Reflect` do: everything done to it is done, in step, to something else.
 
 ## Motivation
 
@@ -70,7 +74,7 @@ const view = new Proxy(settings, {
 If it were built:
 
 - only on `async` functions and methods, since a synchronous one cannot be interleaved;
-- `synchronized` before everything else (`synchronized async function`), on the same line, as `native` is in [`native` functions](native.md), since `synchronized` is an ordinary identifier in ESX and in JScript.
+- `synchronized` before everything else (`synchronized async function`), on the same line, as `native` is in [`native` functions](native.md), since `synchronized` is an ordinary name in ESX and in JScript.
 
 ## Known issues
 
