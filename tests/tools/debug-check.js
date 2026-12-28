@@ -2,8 +2,10 @@
 // Checks the interpreter's debug core (baseline.debug, baseline.js section 8m)
 // with scripted controllers: where a program stops and why, stepping in, over
 // and out, breakpoints (one stop per line, conditions, paths without case),
-// `debugger;`, stops at throws (once for a value rethrown out of a call), a
-// pause asked for from poll(), the call stack, scopes, evaluation in a frame,
+// `debugger;`, stops at throws (once for a value rethrown out of a call; every
+// one, or only those nothing catches, through promises and awaits too), a
+// pause asked for from poll(), the call stack (generator and async frames by
+// name), scopes, evaluation in a frame,
 // imported modules, eval code, and detaching. A program started without a
 // debugger attached never stops.
 //
@@ -80,10 +82,16 @@ function session(source, options) {
         debug.setBreakpoint(path, line, condition);
 
     if(options.exceptions)
-        debug.pauseOnExceptions(true);
+        debug.pauseOnExceptions(options.exceptions);
 
     try {
-        log.push('= ' + String(baseline.eval(source, Object.assign({ path: options.path || 'C:\\test\\main.js' }, options.eval || {}))));
+        const value = baseline.eval(source, Object.assign({ path: options.path || 'C:\\test\\main.js' }, options.eval || {}));
+
+        // Promise jobs, and with them each await's resumption, run here.
+        if(options.drain)
+            baseline.drain();
+
+        log.push('= ' + String(value));
     } catch(error) {
         log.push('! ' + (error && error.message !== undefined ? error.message : String(error)));
     } finally {
@@ -243,6 +251,77 @@ check('stops at throws', session([
     exceptions: true,
     look: (event, log) => log.push('  ' + (event.exception && event.exception.message !== undefined ? event.exception.message : event.exception))
 }), ['exception fail@2 < (script)@5', '  inner', 'exception (script)@6', '  7', '= inner,7']);
+
+// The thrown value and whether nothing will catch it, as a line of the log.
+const thrown = (event, log) => log.push('  ' + (event.exception && event.exception.message !== undefined ? event.exception.message : event.exception) + (event.uncaught ? ', uncaught' : ', caught'));
+
+const THROWS = [
+    'function fail() { throw new Error("inner"); }',                        // 1
+    'let seen = [];',                                                       // 2
+    'try { fail(); } catch(error) { seen.push(error.message); }',           // 3
+    'seen.push(fail() catch "fallback");',                                  // 4
+    'try { try { fail(); } finally { seen.push("finally"); } } catch(error) {}', // 5
+    'fail();'                                                               // 6
+].join('\n');
+
+// Every exception, each marked caught or not: a try statement's catch and a
+// catch operator catch; a finally alone does not, but the try around it does.
+check('stops at every throw, and says which nothing catches', session(THROWS, {
+    exceptions: 'all',
+    look: thrown
+}), ['exception fail@1 < (script)@3', '  inner, caught', 'exception fail@1 < (script)@4', '  inner, caught', 'exception fail@1 < (script)@5', '  inner, caught', 'exception fail@1 < (script)@6', '  inner, uncaught', '! inner']);
+
+check('stops at uncaught throws only', session(THROWS, {
+    exceptions: 'uncaught',
+    look: thrown
+}), ['exception fail@1 < (script)@6', '  inner, uncaught', '! inner']);
+
+// Promises: a throw an awaiting caller catches, before its first await or
+// after it, is caught; so is one a .catch() handles, down a then() without
+// one; a rejection nothing handles, from an async body, a then() handler or an
+// executor, is not.
+check('uncaught throws through promises and awaits', session([
+    'let result = [];',                                                     // 1
+    'async function early() { throw new Error("early"); }',                // 2
+    'async function late() { await null; throw new Error("late"); }',      // 3
+    'async function main() {',                                             // 4
+    '    try { await early(); } catch(error) { result.push(error.message); }', // 5
+    '    try { await late(); } catch(error) { result.push(error.message); }',  // 6
+    '}',                                                                    // 7
+    'async function bare() { await null; throw new Error("bare"); }',      // 8
+    'main();',                                                              // 9
+    'bare().catch(() => result.push("handled"));',                          // 10
+    'Promise.resolve().then(() => { throw new Error("then"); }).then(() => {}).catch(() => result.push("chained"));', // 11
+    'Promise.resolve().then(() => { throw new Error("lost"); });',          // 12
+    'new Promise(() => { throw new Error("executor"); });',                 // 13
+    'result;'                                                               // 14
+].join('\n'), {
+    exceptions: 'uncaught',
+    drain: true,
+    look: thrown
+}), ['exception (anonymous)@13 < (script)@13', '  executor, uncaught', 'exception (anonymous)@12', '  lost, uncaught', '= early,handled,late,chained']);
+
+// The call stack names a generator's body resumed by next(), and an async
+// function's code after an await, by their functions; stepping over next()
+// does not stop inside the generator.
+check('generator and async frames by name', session([
+    'function* count() {',                                                  // 1
+    '    yield 1;',                                                         // 2
+    '    yield 2;',                                                         // 3
+    '}',                                                                    // 4
+    'const it = count();',                                                  // 5
+    'it.next();',                                                           // 6
+    'it.next();',                                                           // 7
+    'async function work() {',                                              // 8
+    '    await null;',                                                      // 9
+    '    return 5;',                                                        // 10
+    '}',                                                                    // 11
+    'work();'                                                               // 12
+].join('\n'), {
+    breakpoints: [['C:\\test\\main.js', 6], ['C:\\test\\main.js', 3], ['C:\\test\\main.js', 10]],
+    actions: ['over'],
+    drain: true
+}), ['breakpoint (script)@6', 'step (script)@7', 'breakpoint count@3 < (script)@7', 'breakpoint work@10', '= [object Promise]']);
 
 check('a pause asked for from poll()', (() => {
     let polls = 0;

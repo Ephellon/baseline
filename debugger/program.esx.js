@@ -7,7 +7,7 @@
 //
 // The messages it sends:
 //   hello   { path, source }              before the program starts
-//   paused  { reason, exception, frames, scopes, scripts }
+//   paused  { reason, exception, uncaught, frames, scopes, scripts }
 //   resumed { action }
 //   reply   { id, result } or { id, error }
 //   ended   { value } or { error }
@@ -18,7 +18,7 @@
 //                                         getter { handle, name }, evaluate { frame,
 //                                         code }, source { path }, scripts {}
 //   setBreakpoint { path, line, condition }, clearBreakpoint { path, line },
-//   exceptions { on }, pause, detach
+//   exceptions { mode }, pause, detach    mode: 'none', 'uncaught' or 'all'
 //
 // A value is sent as { type, description } (and the text itself for a string),
 // with a handle for an object or function, which properties and getter take
@@ -265,6 +265,7 @@ class ProgramSide {
             type: 'paused'
             , reason: event.reason
             , exception: event.reason === 'exception' ? remote(event.exception, this.#handles) : null
+            , uncaught: event.uncaught === true
             , frames: event.frames
             , scopes: scopesOf(event, 0, this.#handles)
             , scripts: baseline.debug.scripts().map((script) => script.path)
@@ -339,7 +340,7 @@ class ProgramSide {
             } break;
 
             case 'exceptions': {
-                baseline.debug.pauseOnExceptions(!!message.on);
+                baseline.debug.pauseOnExceptions(message.mode);
             } break;
 
             case 'pause': {
@@ -488,7 +489,7 @@ export function debugFile(path /*:string*/, folder /*:string*/, options /*:?obje
     for(const point of start.breakpoints || [])
         baseline.debug.setBreakpoint(point.path, point.line, point.condition || null);
 
-    baseline.debug.pauseOnExceptions(!!start.exceptions);
+    baseline.debug.pauseOnExceptions(start.exceptions);
 
     let value;
 

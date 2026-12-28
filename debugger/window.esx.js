@@ -1,7 +1,8 @@
 // window.esx.js
 // The inspector window's loop: keys come from standard input, one name a line,
 // as keys.ps1 writes them (and `tick` ten times a second, `size WxH` when the
-// window changes), the program side's messages from the session's folder, and
+// window changes, `terminal` once when a terminal such as Windows Terminal hosts
+// it and keeps F11 for itself), the program side's messages from the session's folder, and
 // the inspector (inspector.esx.js) is drawn on the console's alternate screen,
 // only the lines that changed. A line `wait:MS` pauses the loop, for scripted
 // keys. It ends on Ctrl+Q, or when the keys end, and then gives the screen back.
@@ -93,6 +94,9 @@ export function runWindow(folder /*:string*/, options /*:?object*/ = undefined) 
 
             if(line === 'tick') {
                 read();
+            } else if(line === 'terminal') {
+                inspector.terminal = true;
+                dirty = true;
             } else if(size !== null) {
                 inspector.width = Number(size[1]);
                 inspector.height = Number(size[2]);

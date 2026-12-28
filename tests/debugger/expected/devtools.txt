@@ -1,4 +1,4 @@
-sent {"type":"start","breakpoints":[],"exceptions":false}
+sent {"type":"start","breakpoints":[],"exceptions":"none"}
 sent {"type":"setBreakpoint","path":"C:\\test\\shop.js","line":6}
 sent {"type":"clearBreakpoint","path":"C:\\test\\shop.js","line":6}
 --- a breakpoint disabled ---
@@ -201,7 +201,7 @@ sent {"type":"clearBreakpoint","path":"C:\\test\\shop.js","line":16}
 │  Ctrl+Alt+B                        a breakpoint with a condition, typed in the Console           │
 │  Ctrl+Shift+B                      enable or disable the breakpoint on the line                  │
 │  Ctrl+F8                           deactivate every breakpoint, or activate them again           │
-│  Ctrl+E                            stop at exceptions, every one, or not                         │
+│  Ctrl+E                            stop at exceptions: uncaught ones, all, or none, in turn      │
 │Call Stack and Console                                                                            │
 │  Ctrl+. / Ctrl+,                   the next call frame (its caller), or the previous one         │
 │  Escape / Ctrl+`                   to the Console and back                                       │

@@ -1,0 +1,91 @@
+--- stopped, in Windows Terminal ---
+ ⏸ Paused on an uncaught exception at shop.js:11   F8 go/pause  F10 over  F9 into  Shift+F11 out  Ct
+┏ shop.js ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓┌ Watch ───────────────────────────────┐
+┃  1  // A program for tests/debugger: a call with a loop, ┃│+ Enter adds an expression            │
+┃  2  const shop = { name: 'corner', items: [{ name: 'tea',┃└──────────────────────────────────────┘
+┃  3  function total(list) {                               ┃┌ Call Stack ──────────────────────────┐
+┃  4      let sum = 0;                                     ┃│▶ (module)  shop.js:11                │
+┃  5      for(const item of list)                          ┃│                                      │
+┃  6          sum += item.price;                           ┃│                                      │
+┃  7      return sum;                                      ┃└──────────────────────────────────────┘
+┃  8  }                                                    ┃┌ Scope ───────────────────────────────┐
+┃  9  const bill = total(shop.items);                      ┃│▼ Global                              │
+┃ 10  try {                                                ┃│                                      │
+┃ 11▶     JSON.parse('{ broken');                          ┃│                                      │
+┃ 12  } catch(error) {                                     ┃│                                      │
+┃ 13      shop.error = error.message;                      ┃│                                      │
+┃ 14  }                                                    ┃│                                      │
+┃ 15  bill * 2;                                            ┃│                                      │
+┃                                                          ┃│                                      │
+┃                                                          ┃│                                      │
+┃                                                          ┃│                                      │
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛└──────────────────────────────────────┘
+┌ Console ─────────────────────────────────────────────────────────────────────────────────────────┐
+│Uncaught exception: SyntaxError: JSON.parse: expected a string key at position 2                  │
+│>                                                                                                 │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+--- the help ---
+ ⏸ Paused on an uncaught exception at shop.js:11   F8 go/pause  F10 over  F9 into  Shift+F11 out  Ct
+┌ Keys: DevTools' shortcuts (lines 1-25 of 29; Up, Down for more) ─────────────────────────────────┐
+│Stepping                                                                                          │
+│  F8 / Ctrl+\                       resume, or pause while the program runs                       │
+│  F10 / Ctrl+'                      step over: the next statement here, past any call             │
+│  F11 / Ctrl+; / F9                 step into: the next statement, inside a call too              │
+│  Shift+F11 / Ctrl+Shift+;          step out: on in the caller, once this function returns        │
+│Sources and breakpoints                                                                           │
+│  Ctrl+G                            go to a line in Sources, by its number                        │
+│  Ctrl+B                            set or clear a breakpoint on the line marked in Sources       │
+│  Ctrl+Alt+B                        a breakpoint with a condition, typed in the Console           │
+│  Ctrl+Shift+B                      enable or disable the breakpoint on the line                  │
+│  Ctrl+F8                           deactivate every breakpoint, or activate them again           │
+│  Ctrl+E                            stop at exceptions: uncaught ones, all, or none, in turn      │
+│Call Stack and Console                                                                            │
+│  Ctrl+. / Ctrl+,                   the next call frame (its caller), or the previous one         │
+│  Escape / Ctrl+`                   to the Console and back                                       │
+│  Enter                             in the Console: evaluate the line in the selected frame       │
+│  Up / Down                         in the Console: recall what you typed before                  │
+│  Ctrl+L                            clear the Console                                             │
+│Panes and the window                                                                              │
+│  Tab / Shift+Tab                   the next pane, or the one before                              │
+│  Up Down PageUp PageDown Home End  move in the pane                                              │
+│  Left / Right                      Sources: the other scripts; Scope: fold and unfold            │
+│  Enter                             Scope: unfold, or call a getter; Watch: add or edit           │
+│  Delete                            Watch: remove the expression                                  │
+│  F1 / ?                            this help: Up and Down scroll it, any other key closes it     │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+--- the help's end ---
+ ⏸ Paused on an uncaught exception at shop.js:11   F8 go/pause  F10 over  F9 into  Shift+F11 out  Ct
+┌ Keys: DevTools' shortcuts (lines 5-29 of 29; Up, Down for more) ─────────────────────────────────┐
+│  Shift+F11 / Ctrl+Shift+;          step out: on in the caller, once this function returns        │
+│Sources and breakpoints                                                                           │
+│  Ctrl+G                            go to a line in Sources, by its number                        │
+│  Ctrl+B                            set or clear a breakpoint on the line marked in Sources       │
+│  Ctrl+Alt+B                        a breakpoint with a condition, typed in the Console           │
+│  Ctrl+Shift+B                      enable or disable the breakpoint on the line                  │
+│  Ctrl+F8                           deactivate every breakpoint, or activate them again           │
+│  Ctrl+E                            stop at exceptions: uncaught ones, all, or none, in turn      │
+│Call Stack and Console                                                                            │
+│  Ctrl+. / Ctrl+,                   the next call frame (its caller), or the previous one         │
+│  Escape / Ctrl+`                   to the Console and back                                       │
+│  Enter                             in the Console: evaluate the line in the selected frame       │
+│  Up / Down                         in the Console: recall what you typed before                  │
+│  Ctrl+L                            clear the Console                                             │
+│Panes and the window                                                                              │
+│  Tab / Shift+Tab                   the next pane, or the one before                              │
+│  Up Down PageUp PageDown Home End  move in the pane                                              │
+│  Left / Right                      Sources: the other scripts; Scope: fold and unfold            │
+│  Enter                             Scope: unfold, or call a getter; Watch: add or edit           │
+│  Delete                            Watch: remove the expression                                  │
+│  F1 / ?                            this help: Up and Down scroll it, any other key closes it     │
+│  Ctrl+Q                            close the debugger; the program continues without it          │
+│                                                                                                  │
+│  In Windows Terminal, F11 and Ctrl+, are its own keys (full screen, settings):                   │
+│  use the keys beside them, or unbind them in its settings.                                       │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+sent {"type":"start","breakpoints":[],"exceptions":"none"}
+sent {"type":"request","id":1,"method":"properties","params":{"handle":1}}
+sent {"type":"detach"}
+done true

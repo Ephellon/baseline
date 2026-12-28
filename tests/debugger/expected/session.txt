@@ -27,7 +27,7 @@
 │                                                                                                  │
 │                                                                                                  │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
-sent {"type":"start","breakpoints":[],"exceptions":false}
+sent {"type":"start","breakpoints":[],"exceptions":"none"}
 sent {"type":"setBreakpoint","path":"C:\\test\\shop.js","line":6}
 --- the stop before the first statement ---
  ⏸ Paused before the first statement at shop.js:2   F8 go/pause  F10 over  F11 into  Shift+F11 out
@@ -72,7 +72,7 @@ sent {"type":"setBreakpoint","path":"C:\\test\\shop.js","line":6}
 │  Ctrl+Alt+B                        a breakpoint with a condition, typed in the Console           │
 │  Ctrl+Shift+B                      enable or disable the breakpoint on the line                  │
 │  Ctrl+F8                           deactivate every breakpoint, or activate them again           │
-│  Ctrl+E                            stop at exceptions, every one, or not                         │
+│  Ctrl+E                            stop at exceptions: uncaught ones, all, or none, in turn      │
 │Call Stack and Console                                                                            │
 │  Ctrl+. / Ctrl+,                   the next call frame (its caller), or the previous one         │
 │  Escape / Ctrl+`                   to the Console and back                                       │
@@ -211,7 +211,7 @@ sent {"type":"request","id":5,"method":"properties","params":{"handle":0}}
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
 sent {"type":"request","id":6,"method":"evaluate","params":{"frame":0,"code":"item.price + 1"}}
 --- the Console ---
- ⏸ Paused on a breakpoint at shop.js:6 · stops at exceptions   F8 go/pause  F10 over  F11 into  Shif
+ ⏸ Paused on a breakpoint at shop.js:6 · stops at uncaught exceptions   F8 go/pause  F10 over  F11 i
 ┌ shop.js ─────────────────────────────────────────────────┐┌ Watch ───────────────────────────────┐
 │  1  // A program for tests/debugger: a call with a loop, ││sum * 2: 0                            │
 │  2  const shop = { name: 'corner', items: [{ name: 'tea',││+ Enter adds an expression            │
@@ -235,12 +235,41 @@ sent {"type":"request","id":6,"method":"evaluate","params":{"frame":0,"code":"it
 ┏ Console ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
 ┃> item.price + 1                                                                                  ┃
 ┃4                                                                                                 ┃
-┃The program stops at every exception.                                                             ┃
+┃The program stops at exceptions nothing catches.                                                  ┃
 ┃>                                                                                                 ┃
 ┃                                                                                                  ┃
 ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+--- every exception ---
+ ⏸ Paused on a breakpoint at shop.js:6 · stops at every exception   F8 go/pause  F10 over  F11 into
+┌ shop.js ─────────────────────────────────────────────────┐┌ Watch ───────────────────────────────┐
+│  1  // A program for tests/debugger: a call with a loop, ││sum * 2: 0                            │
+│  2  const shop = { name: 'corner', items: [{ name: 'tea',││+ Enter adds an expression            │
+│  3  function total(list) {                               │└──────────────────────────────────────┘
+│  4      let sum = 0;                                     │┌ Call Stack ──────────────────────────┐
+│  5      for(const item of list)                          ││▶ total  shop.js:6                    │
+│● 6▶         sum += item.price;                           ││  (module)  shop.js:9                 │
+│  7      return sum;                                      ││                                      │
+│  8  }                                                    │└──────────────────────────────────────┘
+│  9  const bill = total(shop.items);                      │┌ Scope ───────────────────────────────┐
+│ 10  try {                                                ││▼ Block                               │
+│ 11      JSON.parse('{ broken');                          ││  ▼ item: { name: "tea", price: 3 }   │
+│ 12  } catch(error) {                                     ││      name: "tea"                     │
+│ 13      shop.error = error.message;                      ││      price: 3                        │
+│ 14  }                                                    ││    ▶ [[Prototype]]: Object           │
+│ 15  bill * 2;                                            ││▼ Local                               │
+│                                                          ││    this: undefined                   │
+│                                                          ││  ▶ list: Array(2) [[Object], [Object]│
+│                                                          ││    sum: 0                            │
+└──────────────────────────────────────────────────────────┘└──────────────────────────────────────┘
+┏ Console ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃> item.price + 1                                                                                  ┃
+┃4                                                                                                 ┃
+┃The program stops at exceptions nothing catches.                                                  ┃
+┃The program stops at every exception, caught or not.                                              ┃
+┃>                                                                                                 ┃
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 --- the end ---
- ■ The program is over (Ctrl+Q closes) · stops at exceptions   F8 go/pause  F10 over  F11 into  Shif
+ ■ The program is over (Ctrl+Q closes) · stops at every exception   F8 go/pause  F10 over  F11 into
 ┌ shop.js ─────────────────────────────────────────────────┐┌ Watch ───────────────────────────────┐
 │  1  // A program for tests/debugger: a call with a loop, ││sum * 2: (not stopped)                │
 │  2  const shop = { name: 'corner', items: [{ name: 'tea',││+ Enter adds an expression            │
@@ -262,7 +291,7 @@ sent {"type":"request","id":6,"method":"evaluate","params":{"frame":0,"code":"it
 │                                                          ││                                      │
 └──────────────────────────────────────────────────────────┘└──────────────────────────────────────┘
 ┏ Console ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃The program stops at every exception.                                                             ┃
+┃The program stops at every exception, caught or not.                                              ┃
 ┃> n                                                                                               ┃
 ┃The program is running; code runs while it is stopped (F8 pauses it).                             ┃
 ┃The program ended: 16                                                                             ┃
@@ -272,6 +301,7 @@ sent {"type":"request","id":7,"method":"scopes","params":{"frame":0}}
 sent {"type":"request","id":8,"method":"scopes","params":{"frame":1}}
 sent {"type":"request","id":9,"method":"properties","params":{"handle":0}}
 sent {"type":"request","id":10,"method":"evaluate","params":{"frame":0,"code":"sum * 2"}}
-sent {"type":"exceptions","on":true}
+sent {"type":"exceptions","mode":"uncaught"}
+sent {"type":"exceptions","mode":"all"}
 sent {"type":"over"}
 done true

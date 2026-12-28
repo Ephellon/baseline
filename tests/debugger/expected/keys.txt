@@ -1,4 +1,4 @@
-sent {"type":"start","breakpoints":[],"exceptions":false}
+sent {"type":"start","breakpoints":[],"exceptions":"none"}
 sent {"type":"setBreakpoint","path":"C:\\test\\loop.js","line":4,"condition":"n > 100"}
 sent {"type":"setBreakpoint","path":"C:\\test\\loop.js","line":3}
 sent {"type":"clearBreakpoint","path":"C:\\test\\loop.js","line":3}

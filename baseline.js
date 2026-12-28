@@ -15157,13 +15157,33 @@
      * an iterator result to pass on as it is (yield*, §15.5.5), and a return
      * whose value was already awaited (§15.6.2 for async generators).
      *
+     * Under a debugger, `name` is the function's, and each resume the body makes
+     * outside the call that made it (a generator's next(), an async function
+     * going on after an await) has a record of that name on the call stack;
+     * `inCall` says the first resume runs inside that call, which has its own.
+     *
      * @param {Machine} machine
+     * @param {?string} name
+     * @param {?boolean} inCall
      */
-    function MachineCoroutine(machine /*:Machine*/) {
+    function MachineCoroutine(machine /*:Machine*/, name /*:?string*/, inCall /*:?boolean*/) {
         this.machine = machine;
+        this.name    = name == null ? null : name;
+        this.inCall  = inCall === true;
     }
 
     MachineCoroutine.prototype.resume = function(kind /*:?string*/, value /*:any*/) /*:object*/ {
+        var self = this;
+
+        if(this.inCall)
+            this.inCall = false;
+        else if(this.name != null && debugging != null)
+            return debugRecord(this.machine.interpreter, this.name, function() { return self.advance(kind, value); }, [], this.machine);
+
+        return this.advance(kind, value);
+    };
+
+    MachineCoroutine.prototype.advance = function(kind /*:?string*/, value /*:any*/) /*:object*/ {
         var outcome = kind == null ? this.machine.run() : this.machine.resume(kind, value);
 
         if(outcome instanceof Completion) {
@@ -15836,7 +15856,8 @@
      * @returns {*}
      */
     Interpreter.prototype.invoke = function(code /*:FunctionCode*/, fn /*:function*/, self /*:any*/, args /*:Array*/, newTarget /*:any*/) /*:any*/ {
-        var env, machine, frame, outcome, value, proto;
+        var name = null
+            , env, machine, frame, outcome, value, proto;
 
         if(code.classConstructor && newTarget === void null)
             throw new TypeError("Class constructor " + code.name + " cannot be invoked without 'new'");
@@ -15855,8 +15876,14 @@
         frame.args = args;
         env.owner  = frame;
 
+        // A debugger names a coroutine's frame when its body resumes later.
+        if(debugging != null && this.debugged === true) {
+            debugMachine(this, machine);
+            name = debugName(fn, code);
+        }
+
         if(code.coroutine === 'async')
-            return asyncRun(new MachineCoroutine(machine));
+            return asyncRun(new MachineCoroutine(machine, name, true));
 
         outcome = machine.run();
 
@@ -15867,9 +15894,9 @@
             proto = layerGet(fn, 'prototype');
 
             if(code.coroutine === 'generator')
-                return newGenerator(proto instanceof Object ? proto : GeneratorPrototype, new MachineCoroutine(machine));
+                return newGenerator(proto instanceof Object ? proto : GeneratorPrototype, new MachineCoroutine(machine, name, false));
 
-            return newAsyncGenerator(proto instanceof Object ? proto : AsyncGeneratorPrototype, new MachineCoroutine(machine));
+            return newAsyncGenerator(proto instanceof Object ? proto : AsyncGeneratorPrototype, new MachineCoroutine(machine, name, false));
         }
 
         value = outcome.type === 'return' ? outcome.value : void null;
@@ -17966,6 +17993,9 @@
         frame          = machine.pushStep(programStep, program, env);
         env.owner      = frame;
         this.machine   = machine;
+
+        if(debugging != null && this.debugged === true)
+            debugMachine(this, machine);
 
         return machine.run();
     };
@@ -20299,8 +20329,11 @@
      * DebugState
      * An attached controller and what it asked for: the breakpoints (by lower-cased
      * path and line, each with its condition or ''), how to step (`mode`, from the
-     * call depth `depth`), a stop wanted at the next statement (`request`), whether
-     * to stop at every throw, the call records, and the scripts seen.
+     * call depth `depth`), a stop wanted at the next statement (`request`), which
+     * throws to stop at ('none', 'uncaught' or 'all'), the call records, and the
+     * scripts seen. `boundary` is a promise that native code is about to make
+     * an interpreted call for, which takes what escapes the call (an executor's
+     * or a reaction's); the call's record keeps it.
      *
      * @param {object} controller - { paused(event): action, poll?() }
      */
@@ -20310,12 +20343,13 @@
         this.mode        = null;
         this.depth       = 0;
         this.request     = null;
-        this.exceptions  = false;
+        this.exceptions  = 'none';
         this.stack       = [];
         this.scripts     = [];
         this.count       = 0;
         this.busy        = false;
         this.thrown      = EMPTY;
+        this.boundary    = null;
     }
 
     /**
@@ -20388,19 +20422,41 @@
         return debugRecord(this, this.program.sourceType === 'module' ? '(module)' : '(script)', Interpreter.prototype.runProgram, []);
     }
 
-    function debugRecord(interpreter /*:Interpreter*/, name /*:string*/, run /*:function*/, args /*:any*/) /*:any*/ {
+    /**
+     * debugRecord / debugMachine
+     * A call record while `run` runs: its name, interpreter, the statement it is
+     * at (`frame`), the Machine running its body (set by debugMachine once the
+     * call makes it, or given), and the promise a throw escaping it rejects
+     * (`promise`, the state's boundary).
+     *
+     * @param {Interpreter} interpreter
+     * @param {string} name
+     * @param {function} run
+     * @param {*} args
+     * @param {?Machine} machine
+     * @returns {*}
+     */
+    function debugRecord(interpreter /*:Interpreter*/, name /*:string*/, run /*:function*/, args /*:any*/, machine /*:?Machine*/) /*:any*/ {
         var state = debugging;
 
         if(state == null)
             return run.apply(interpreter, args);
 
-        state.stack.push({ name: name, interpreter: interpreter, frame: null });
+        state.stack.push({ name: name, interpreter: interpreter, frame: null, machine: machine || null, promise: state.boundary });
+        state.boundary = null;
 
         try {
             return run.apply(interpreter, args);
         } finally {
             state.stack.pop();
         }
+    }
+
+    function debugMachine(interpreter /*:Interpreter*/, machine /*:Machine*/) /*:void*/ {
+        var top = debugging.stack.length ? debugging.stack[debugging.stack.length - 1] : null;
+
+        if(top !== null && top.interpreter === interpreter && top.machine === null)
+            top.machine = machine;
     }
 
     /**
@@ -20457,28 +20513,116 @@
     /**
      * debugThrow
      * A throw in a debugging interpreter, before it unwinds: a stop there when
-     * the controller asked to stop at exceptions. A value rethrown on its way out
-     * of a call is the same throw, and stops once.
+     * the controller asked to stop at every exception, or at uncaught ones and
+     * nothing will catch this one (debugCaught). A value rethrown on its way out
+     * of a call is the same throw, and is judged and stops once.
      *
      * @param {Machine} machine
      * @param {*} error
      */
     function debugThrow(machine /*:Machine*/, error /*:any*/) /*:void*/ {
         var state = debugging
-            , frame;
+            , frame, uncaught;
 
-        if(state == null || state.busy || !state.exceptions || state.thrown === error)
+        if(state == null || state.busy || state.exceptions === 'none' || state.thrown === error)
             return;
 
         state.thrown = error;
         frame = statementOf(machine);
 
-        if(frame != null) {
-            if(state.stack.length && state.stack[state.stack.length - 1].interpreter === machine.interpreter)
-                state.stack[state.stack.length - 1].frame = frame;
+        if(frame == null)
+            return;
 
-            debugPause(state, 'exception', machine.interpreter, frame, error);
+        uncaught = !debugCaught(state, machine);
+
+        if(state.exceptions === 'uncaught' && !uncaught)
+            return;
+
+        if(state.stack.length && state.stack[state.stack.length - 1].interpreter === machine.interpreter)
+            state.stack[state.stack.length - 1].frame = frame;
+
+        debugPause(state, 'exception', machine.interpreter, frame, error, uncaught);
+    }
+
+    /**
+     * debugCaught
+     * Whether a throw will be caught, judged where it is thrown, as DevTools
+     * judges it: by a try statement's catch or a catch operator in the machine
+     * that threw or in any call below it on the stack; or, where a promise
+     * takes the throw (an async function's, or the one a native executor or
+     * reaction call settles), by what that promise's reactions do with a
+     * rejection (debugPromiseCatches). Native code between two calls is taken
+     * not to catch.
+     *
+     * @param {DebugState} state
+     * @param {Machine} machine
+     * @returns {boolean}
+     */
+    function debugCaught(state /*:DebugState*/, machine /*:Machine*/) /*:boolean*/ {
+        var record, index;
+
+        if(debugMachineCatches(machine) || (machine.debugPromise != null && debugPromiseCatches(machine.debugPromise, 0)))
+            return true;
+
+        for(index = state.stack.length - 1; index >= 0; --index) {
+            record = state.stack[index];
+
+            if(record.machine != null && record.machine !== machine && (debugMachineCatches(record.machine) || (record.machine.debugPromise != null && debugPromiseCatches(record.machine.debugPromise, 0))))
+                return true;
+
+            if(record.promise != null && debugPromiseCatches(record.promise, 0))
+                return true;
         }
+
+        return false;
+    }
+
+    /**
+     * debugMachineCatches / debugPromiseCatches
+     * Whether a machine's frames hold a catch for a throw (a try block with a
+     * catch clause, running, or the left side of a catch operator); and whether
+     * a pending promise's rejection is handled: by a handler of the program's,
+     * or, for an await (its handler marked `debugAwaiter`), by the awaiting
+     * body's frames or its own promise; a reaction without a handler passes
+     * the rejection to the promise it derives.
+     *
+     * @param {Machine} machine
+     * @returns {boolean}
+     */
+    function debugMachineCatches(machine /*:Machine*/) /*:boolean*/ {
+        var frame;
+
+        for(var index = machine.stack.length - 1; index >= 0; --index) {
+            frame = machine.stack[index];
+
+            if((frame.handler === tryAbrupt && frame.state === 1 && frame.node.handler != null) || frame.handler === catchAbrupt)
+                return true;
+        }
+
+        return false;
+    }
+
+    function debugPromiseCatches(promise /*:object*/, depth /*:number*/) /*:boolean*/ {
+        var reactions = promise['\x01bl\x01reactions']
+            , reaction, awaiter;
+
+        if(reactions == null || depth > 32)
+            return false;
+
+        for(var index = 0; index < reactions.length; ++index) {
+            reaction = reactions[index];
+
+            if(typeof reaction.onRejected === 'function') {
+                awaiter = reaction.onRejected.debugAwaiter;
+
+                if(awaiter == null || debugMachineCatches(awaiter) || (awaiter.debugPromise != null && debugPromiseCatches(awaiter.debugPromise, depth + 1)))
+                    return true;
+            } else if(reaction.capability != null && debugPromiseCatches(reaction.capability.promise, depth + 1)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -20595,8 +20739,8 @@
         }
     }
 
-    function debugPause(state /*:DebugState*/, reason /*:string*/, interpreter /*:Interpreter*/, frame /*:object*/, exception /*:any*/) /*:void*/ {
-        var event = new PauseEvent(state, reason, interpreter, frame, exception)
+    function debugPause(state /*:DebugState*/, reason /*:string*/, interpreter /*:Interpreter*/, frame /*:object*/, exception /*:any*/, uncaught /*:?boolean*/) /*:void*/ {
+        var event = new PauseEvent(state, reason, interpreter, frame, exception, uncaught === true)
             , action;
 
         state.request = null;
@@ -20610,7 +20754,8 @@
      * PauseEvent
      * Where the program stopped and why, for the controller's paused(): `reason`
      * (entry, pause, breakpoint, debugger, step, exception), `exception` (the
-     * value thrown, for an exception), and `frames`, innermost first, each
+     * value thrown, for an exception), `uncaught` (for an exception, that
+     * nothing will catch it, debugCaught), and `frames`, innermost first, each
      * { name, path, line, column }. scopes(), evaluate() and source() take a
      * frame's index; they work only while the program is stopped.
      *
@@ -20619,8 +20764,9 @@
      * @param {Interpreter} interpreter
      * @param {object} frame
      * @param {*} exception
+     * @param {boolean} uncaught
      */
-    function PauseEvent(state /*:DebugState*/, reason /*:string*/, interpreter /*:Interpreter*/, frame /*:object*/, exception /*:any*/) {
+    function PauseEvent(state /*:DebugState*/, reason /*:string*/, interpreter /*:Interpreter*/, frame /*:object*/, exception /*:any*/, uncaught /*:boolean*/) {
         var internal = []
             , top      = state.stack.length ? state.stack[state.stack.length - 1] : null
             , inside   = top !== null && top.interpreter === interpreter
@@ -20641,6 +20787,7 @@
 
         this.reason    = reason;
         this.exception = exception;
+        this.uncaught  = reason === 'exception' && uncaught;
         this.frames    = [];
 
         for(index = 0; index < internal.length; ++index)
@@ -20796,9 +20943,10 @@
             if(debugging != null && debugging.request == null)
                 debugging.request = 'pause';
         }
-        , pauseOnExceptions: function(on /*:boolean*/) /*:void*/ {
+        // 'all' (or true), 'uncaught', or 'none' (or false): which throws stop.
+        , pauseOnExceptions: function(mode /*:any*/) /*:void*/ {
             if(debugging != null)
-                debugging.exceptions = !!on;
+                debugging.exceptions = mode === true || mode === 'all' ? 'all' : mode === 'uncaught' ? 'uncaught' : 'none';
         }
         , scripts: function() /*:Array*/ {
             return debugging != null ? debugging.scripts.slice(0) : [];
@@ -31627,7 +31775,7 @@
      * @param {function} executor
      */
     var PromiseFunction = function(executor /*:function*/) {
-        var resolving;
+        var resolving, debug, outer;
 
         if(!(this instanceof PromiseFunction))
             throw new TypeError("Promise constructor cannot be invoked without 'new'");
@@ -31640,11 +31788,20 @@
         hide(this, '\x01bl\x01state');
         resolving = createResolvingFunctions(this);
 
+        // A debugger's boundary: a throw escaping the executor rejects this promise.
+        if((debug = debugging) != null) {
+            outer = debug.boundary;
+            debug.boundary = this;
+        }
+
         try {
             executor(resolving.resolve, resolving.reject);
         } catch(error) {
             resolving.reject(error);
         }
+
+        if(debug != null)
+            debug.boundary = outer;
     };
 
     /**
@@ -31764,6 +31921,7 @@
     function queueReaction(reaction /*:object*/, state /*:string*/, value /*:any*/) /*:void*/ {
         enqueueJob(function() {
             var handler = state === 'fulfilled' ? reaction.onFulfilled : reaction.onRejected
+                , debug   = debugging
                 , result;
 
             if(typeof handler !== 'function') {
@@ -31773,14 +31931,24 @@
                 return;
             }
 
+            // A debugger's boundary: a throw escaping the handler rejects the derived promise.
+            if(debug != null)
+                debug.boundary = reaction.capability != null ? reaction.capability.promise : null;
+
             try {
                 result = handler(value);
             } catch(error) {
+                if(debug != null)
+                    debug.boundary = null;
+
                 if(reaction.capability != null)
                     reaction.capability.reject(error);
 
                 return;
             }
+
+            if(debug != null)
+                debug.boundary = null;
 
             if(reaction.capability != null)
                 reaction.capability.resolve(result);
@@ -32563,6 +32731,10 @@
     function asyncRun(coroutine /*:object*/, first /*:?object*/) /*:object*/ {
         var capability = newCapability();
 
+        // A debugger asks where a throw in an interpreted body goes (debugCaught).
+        if(debugging != null && coroutine.machine != null)
+            coroutine.machine.debugPromise = capability.promise;
+
         /**
          * advance / reached
          * Resumes the body; acts on where it stopped.
@@ -32585,17 +32757,25 @@
         }
 
         function reached(outcome /*:object*/) /*:void*/ {
+            var rejected;
+
             if(outcome.kind === 'return') {
                 capability.resolve(outcome.value);
 
                 return;
             }
 
+            rejected = function(reason) {
+                advance('throw', reason);
+            };
+
+            // An await's rejection handler: to a debugger, the body that awaits.
+            if(debugging != null && coroutine.machine != null)
+                rejected.debugAwaiter = coroutine.machine;
+
             performThen(promiseResolve(outcome.value), function(result) {
                 advance('next', result);
-            }, function(reason) {
-                advance('throw', reason);
-            }, null);
+            }, rejected, null);
         }
 
         if(first != null)
@@ -38301,7 +38481,7 @@
             outcome     = interpreter.runProgram();
 
             if(!(outcome instanceof Completion))
-                value = asyncRun(new MachineCoroutine(interpreter.machine), { kind: outcome.suspend, value: outcome.value });
+                value = asyncRun(new MachineCoroutine(interpreter.machine, interpreter.debugged === true ? '(module)' : null, false), { kind: outcome.suspend, value: outcome.value });
             else if(outcome.type === 'throw')
                 throw outcome.value;
             else

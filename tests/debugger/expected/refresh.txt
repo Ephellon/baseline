@@ -1,4 +1,4 @@
-sent {"type":"start","breakpoints":[],"exceptions":false}
+sent {"type":"start","breakpoints":[],"exceptions":"none"}
 sent {"type":"request","id":1,"method":"evaluate","params":{"frame":0,"code":"sum * 2"}}
 sent {"type":"request","id":2,"method":"properties","params":{"handle":0}}
 --- a watch, and an object unfolded ---

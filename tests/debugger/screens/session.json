@@ -86,6 +86,8 @@
         { "message": { "type": "reply", "id": 6, "result": { "thrown": false, "value": { "type": "number", "description": "4" } } } },
         { "key": "Ctrl+E" },
         { "screen": "the Console" },
+        { "key": "Ctrl+E" },
+        { "screen": "every exception" },
         { "key": "F10" },
         { "message": { "type": "resumed", "action": "over" } },
         { "type": "n" },

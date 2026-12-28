@@ -19,7 +19,7 @@ for(const step of scenario.steps)
     if(step.message !== undefined && step.message.sourceFile !== undefined)
         step.message.source = baseline.loader(files.BuildPath(files.GetParentFolderName(path), step.message.sourceFile)).replace(/\r\n/g, '\n');
 
-const inspector = new Inspector({ send: (message) => sent.push(message), width: 100, height: 28, colors: scenario.colors === true });
+const inspector = new Inspector({ send: (message) => sent.push(message), width: 100, height: 28, colors: scenario.colors === true, terminal: scenario.terminal === true });
 const out = [];
 
 for(const step of scenario.steps) {

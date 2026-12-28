@@ -1,0 +1,24 @@
+{
+    "about": "In a Windows Terminal window: the top line names F9 for step into, since the terminal keeps F11 for full screen, and the help shows F11 and Ctrl+, dimmed with a note. A stop on an exception nothing catches says so.",
+    "terminal": true,
+    "steps": [
+        { "message": { "type": "hello", "path": "C:\\test\\shop.js", "sourceFile": "../fixtures/shop.js" } },
+        { "message": { "type": "paused", "reason": "exception", "uncaught": true,
+            "exception": { "type": "object", "handle": 0, "description": "SyntaxError: JSON.parse: expected a string key at position 2" },
+            "frames": [
+                { "name": "(module)", "path": "C:\\test\\shop.js", "line": 11, "column": 5 }
+            ],
+            "scopes": [
+                { "kind": "global", "name": "", "object": { "type": "object", "handle": 1, "description": "Object [global]" } }
+            ],
+            "scripts": ["C:\\test\\shop.js"] } },
+        { "screen": "stopped, in Windows Terminal" },
+        { "key": "F1" },
+        { "screen": "the help" },
+        { "key": "Down" }, { "key": "Down" }, { "key": "Down" }, { "key": "Down" }, { "key": "Down" },
+        { "key": "Down" }, { "key": "Down" }, { "key": "Down" }, { "key": "Down" }, { "key": "Down" },
+        { "screen": "the help's end" },
+        { "key": "Escape" },
+        { "key": "Ctrl+Q" }
+    ]
+}

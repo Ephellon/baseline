@@ -29,8 +29,8 @@
 ␛[2m│␛[0m  ␛[1;93mCtrl+Alt+B␛[0m                        a breakpoint with a ␛[1;96mco␛[0m␛[2m│␛[0m
 ␛[2m│␛[0m  ␛[1;93mCtrl+Shift+B␛[0m                      ␛[1;96menable␛[0m or ␛[1;96mdisable␛[0m the ␛[0m␛[2m│␛[0m
 ␛[2m│␛[0m  ␛[1;93mCtrl+F8␛[0m                           ␛[1;96mdeactivate␛[0m every break␛[0m␛[2m│␛[0m
-␛[2m│␛[0m  ␛[1;93mCtrl+E␛[0m                            ␛[1;96mstop at exceptions␛[0m, ev␛[0m␛[2m│␛[0m
+␛[2m│␛[0m  ␛[1;93mCtrl+E␛[0m                            ␛[1;96mstop at exceptions␛[0m: un␛[0m␛[2m│␛[0m
 ␛[2m│␛[0m␛[1;4mCall Stack and Console␛[0m                                    ␛[2m│␛[0m
 ␛[2m└──────────────────────────────────────────────────────────┘␛[0m
-sent {"type":"start","breakpoints":[],"exceptions":false}
+sent {"type":"start","breakpoints":[],"exceptions":"none"}
 done false

@@ -27,24 +27,42 @@ function Send([string] $line) {
 # does a console when the registry's VirtualTerminalLevel is 1; otherwise this
 # console is asked to (ENABLE_VIRTUAL_TERMINAL_PROCESSING on its screen), which
 # the inspector, writing to the same screen, then has too.
+#
+# A terminal that hosts the console, as Windows Terminal does for the windows
+# Windows hands it (which have no WT_SESSION), keeps keys such as F11 for
+# itself; such a console's window is a stand-in of class PseudoConsoleWindow.
+# The inspector is told with a line `terminal`, so it names the keys that reach it.
 $level = (Get-ItemProperty -Path HKCU:\Console -Name VirtualTerminalLevel -ErrorAction SilentlyContinue).VirtualTerminalLevel
+$hosted = [bool]$env:WT_SESSION
 
-if(-not $env:WT_SESSION -and $level -ne 1) {
+if(-not $hosted) {
     try {
         Add-Type -Namespace BaselineDebugger -Name Screen -MemberDefinition @'
 [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr CreateFile(string name, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
 [DllImport("kernel32.dll", SetLastError = true)] public static extern bool GetConsoleMode(IntPtr handle, out uint mode);
 [DllImport("kernel32.dll", SetLastError = true)] public static extern bool SetConsoleMode(IntPtr handle, uint mode);
+[DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int size);
 '@
-        $screen = [BaselineDebugger.Screen]::CreateFile('CONOUT$', [uint32]3221225472, [uint32]3, [IntPtr]::Zero, [uint32]3, [uint32]0, [IntPtr]::Zero)
-        $mode = [uint32]0
+        $class = New-Object System.Text.StringBuilder 64
+        $null = [BaselineDebugger.Screen]::GetClassName([BaselineDebugger.Screen]::GetConsoleWindow(), $class, 64)
+        $hosted = $class.ToString() -eq 'PseudoConsoleWindow'
 
-        if([BaselineDebugger.Screen]::GetConsoleMode($screen, [ref]$mode)) {
-            $null = [BaselineDebugger.Screen]::SetConsoleMode($screen, $mode -bor 4)
+        if($level -ne 1) {
+            $screen = [BaselineDebugger.Screen]::CreateFile('CONOUT$', [uint32]3221225472, [uint32]3, [IntPtr]::Zero, [uint32]3, [uint32]0, [IntPtr]::Zero)
+            $mode = [uint32]0
+
+            if([BaselineDebugger.Screen]::GetConsoleMode($screen, [ref]$mode)) {
+                $null = [BaselineDebugger.Screen]::SetConsoleMode($screen, $mode -bor 4)
+            }
         }
     } catch {
         # Left as it is: the inspector's colors and layout will show as text.
     }
+}
+
+if($hosted) {
+    Send 'terminal'
 }
 
 # Key names, as the inspector takes them.

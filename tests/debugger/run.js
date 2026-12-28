@@ -150,7 +150,7 @@ const SCENARIOS = [
         const hello = await channel.next('hello');
 
         log.push(`hello ${path.basename(hello.path)}, ${hello.source.split('\n').length} lines`);
-        channel.send({ type: 'start', breakpoints: [{ path: hello.path, line: 6 }], exceptions: false });
+        channel.send({ type: 'start', breakpoints: [{ path: hello.path, line: 6 }], exceptions: 'none' });
 
         log.push(stop(await channel.next('paused')));
         channel.send({ type: 'continue' });
@@ -192,7 +192,7 @@ const SCENARIOS = [
         log.push('resumed ' + (await channel.next('resumed')).action);
         log.push(stop(await channel.next('paused')));
 
-        channel.send({ type: 'exceptions', on: true });
+        channel.send({ type: 'exceptions', mode: 'all' });
         channel.send({ type: 'continue' });
         await channel.next('resumed');
 

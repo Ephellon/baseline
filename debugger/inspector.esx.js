@@ -47,7 +47,7 @@ const HELP = [
     , [['Ctrl+Alt+B'], 'a breakpoint with a *condition*, typed in the Console']
     , [['Ctrl+Shift+B'], '*enable* or *disable* the breakpoint on the line']
     , [['Ctrl+F8'], '*deactivate* every breakpoint, or activate them again']
-    , [['Ctrl+E'], '*stop at exceptions*, every one, or not']
+    , [['Ctrl+E'], '*stop at exceptions*: uncaught ones, all, or none, in turn']
     , 'Call Stack and Console'
     , [['Ctrl+.', 'Ctrl+,'], 'the *next* call frame (its caller), or the *previous* one']
     , [['Escape', 'Ctrl+`'], 'to the *Console* and back']
@@ -66,6 +66,11 @@ const HELP = [
 
 // The keys the top line names.
 const HINT = [['F8', 'go/pause'], ['F10', 'over'], ['F11', 'into'], ['Shift+F11', 'out'], ['Ctrl+B', 'breakpoint'], ['F1', 'help']];
+
+// The keys Windows Terminal keeps for itself by default (full screen, its
+// settings): in a window a terminal hosts (keys.ps1 says so) the top line names
+// F9 for step into, and the help shows these dimmed, with a note.
+const TERMINAL_KEYS = new Set(['F11', 'Ctrl+,']);
 
 // The pane borders: light, and heavy for the pane with focus, which is drawn in
 // the colors of the rainbow too.
@@ -197,6 +202,7 @@ export class Inspector {
         this.#colors = options.colors !== false;
         this.width   = options.width || 120;
         this.height  = options.height || 30;
+        this.terminal = options.terminal === true;
         this.state   = 'waiting';
         this.main    = null;
         this.paused  = null;
@@ -206,7 +212,7 @@ export class Inspector {
         this.members = new Map();
         this.breakpoints = new Map();
         this.active  = true;
-        this.exceptions = false;
+        this.exceptions = 'none';
         this.watches = [];
         this.log     = [];
         this.history = [];
@@ -248,7 +254,7 @@ export class Inspector {
                 this.open    = new Set(message.scopes.map((scope, index) => opensFirst(scope, index) ? '0:' + index : null).filter((key) => key !== null));
 
                 if(message.reason === 'exception' && message.exception)
-                    this.say('error', 'Exception: ' + message.exception.description);
+                    this.say('error', (message.uncaught ? 'Uncaught exception: ' : 'Exception: ') + message.exception.description);
 
                 this.showFrame(0);
                 this.evaluateWatches();
@@ -406,7 +412,7 @@ export class Inspector {
     key(name /*:string*/) /*:void*/ {
         if(this.help) {
             const rows = this.layout().height - 3
-                , last = Math.max(0, HELP.length - rows)
+                , last = Math.max(0, this.helpLines().length - rows)
                 , top = Math.min(this.helpTop, last);
 
             switch(name) {
@@ -466,12 +472,14 @@ export class Inspector {
                 this.activateBreakpoints(!this.active);
             } return;
 
+            // In turn, from none: uncaught ones (DevTools' "Pause on uncaught
+            // exceptions"), then every one ("and caught ones" too).
             case 'exceptions': {
-                this.exceptions = !this.exceptions;
-                this.say('info', this.exceptions ? 'The program stops at every exception.' : 'The program no longer stops at exceptions.');
+                this.exceptions = { none: 'uncaught', uncaught: 'all', all: 'none' }[this.exceptions];
+                this.say('info', { uncaught: 'The program stops at exceptions nothing catches.', all: 'The program stops at every exception, caught or not.', none: 'The program no longer stops at exceptions.' }[this.exceptions]);
 
                 if(this.live())
-                    this.#send({ type: 'exceptions', on: this.exceptions });
+                    this.#send({ type: 'exceptions', mode: this.exceptions });
             } return;
 
             case 'nextFrame':
@@ -1136,12 +1144,12 @@ export class Inspector {
             waiting: 'Waiting for the program'
             , starting: 'Starting'
             , running: 'Running'
-            , paused: 'Paused ' + (this.paused !== null ? REASONS[this.paused.reason] || this.paused.reason : '') + where
+            , paused: 'Paused ' + (this.paused !== null ? (this.paused.uncaught ? 'on an uncaught exception' : REASONS[this.paused.reason] || this.paused.reason) : '') + where
             , ended: 'The program is over (Ctrl+Q closes)'
         }[this.state] || this.state;
 
-        const notes = (this.quiet ? ' · busy, or waiting for its own input' : '') + (this.exceptions ? ' · stops at exceptions' : '') + (this.active ? '' : ' · breakpoints off');
-        const hint = HINT.map(([key, word]) => this.paint(key, STYLE.key) + ' ' + this.paint(word, STYLE.hint)).join('  ');
+        const notes = (this.quiet ? ' · busy, or waiting for its own input' : '') + { none: '', uncaught: ' · stops at uncaught exceptions', all: ' · stops at every exception' }[this.exceptions] + (this.active ? '' : ' · breakpoints off');
+        const hint = HINT.map(([key, word]) => this.paint(this.terminal && key === 'F11' ? 'F9' : key, STYLE.key) + ' ' + this.paint(word, STYLE.hint)).join('  ');
 
         return this.paint(' ' + (this.state === 'paused' ? '⏸ ' : this.state === 'running' ? '▶ ' : '■ ') + state + notes, STYLE.status) + '   ' + hint;
     }
@@ -1155,14 +1163,20 @@ export class Inspector {
         const named = (keys) => keys.join(' / ')
             , width = Math.max(...HELP.filter((entry) => typeof entry !== 'string').map(([keys]) => named(keys).length)) + 2;
 
-        return HELP.map((entry) => {
+        const lines = HELP.map((entry) => {
             if(typeof entry === 'string')
                 return this.paint(entry, STYLE.heading);
 
             const [keys, text] = entry;
 
-            return '  ' + keys.map((key) => this.paint(key, STYLE.key)).join(this.paint(' / ', STYLE.hint)) + ' '.repeat(width - named(keys).length) + text.replace(/\*([^*]+)\*/g, (all, word) => this.paint(word, STYLE.keyword));
+            return '  ' + keys.map((key) => this.paint(key, this.terminal && TERMINAL_KEYS.has(key) ? STYLE.hint : STYLE.key)).join(this.paint(' / ', STYLE.hint)) + ' '.repeat(width - named(keys).length) + text.replace(/\*([^*]+)\*/g, (all, word) => this.paint(word, STYLE.keyword));
         });
+
+        if(this.terminal)
+            lines.push('', '  ' + this.paint('In Windows Terminal, F11 and Ctrl+, are its own keys (full screen, settings):', STYLE.hint)
+                , '  ' + this.paint('use the keys beside them, or unbind them in its settings.', STYLE.hint));
+
+        return lines;
     }
 
     /*
