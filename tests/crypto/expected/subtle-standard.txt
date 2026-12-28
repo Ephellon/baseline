@@ -6,9 +6,11 @@ a long s in SHA-1 -> NotSupportedError
 a bad name and bad data -> TypeError
 digest called on another object -> TypeError
 rejected, not thrown: true
-encrypt with AES-GCM -> NotSupportedError
-decrypt with AES-CBC -> NotSupportedError
-wrapKey with AES-KW -> NotSupportedError
-unwrapKey with AES-KW -> NotSupportedError
-import an AES key -> NotSupportedError
+a wrapped jwk: {"alg":"HS256","ext":true,"k":"AQEBAQEBAQEBAQEBAQEBAQ","key_ops":["sign"],"kty":"oct"}
+unwrap JSON that is not -> SyntaxError
+unwrap a jwk without kty -> DataError
+unwrap a jwk -> 128
+AES-KW of a 64-bit key -> OperationError
+AES-KW of a 40-bit key -> OperationError
+AES members: name,length
 order: a promise callback, digest

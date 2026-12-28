@@ -1,0 +1,73 @@
+FIPS 197, AES-128 -> 69c4e0d86a7b0430d8cdb78070b4c55a
+FIPS 197, AES-192 -> dda97ca4864cdfe06eaf70a0ec0d7191
+FIPS 197, AES-256 -> 8ea2b7ca516745bfeafc49904b496089
+SP 800-38A CBC: 7649abac8119b246cee98e9b12e9197d5086cb9b507219ee95db113a917678b273bed6b8e3c1743b7116e69e222295163ff1caa1681fac09120eca307586e1a7 and a block of padding: 80
+CBC decrypted -> true
+SP 800-38A CTR -> 874d6191b620e3261bef6864990db6ce9806f66b7970fdff8617187bb9fffdff5ae4df3edbd5d35e5b4f09020db03eab1e031dda2fbe03d1792170a0f3009cee
+CTR decrypted -> true
+CTR of 5 bytes -> ed8edc779d
+CTR wraps within 4 bits -> 688412675f6fc11e39c4ed0a2aa11d08ec8cdf7398607cb0f2d21675ea9ea1e4e0c71f2e3ccaec91a85af9d25cb9030a
+GCM case 2 -> 0388dace60b6a392f328c2b971b2fe78ab6e47d42cec13bdf53a67b21257bddf
+GCM case 3 -> 42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091473f59854d5c2af327cd64a62cf35abd2ba6fab4
+GCM case 4 -> 42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e0915bc94fbc3221a5db94fae95ae7121a47
+GCM case 6 -> 8ce24998625615b603a033aca13fb894be9112a5c3a211a8ba262a3cca7e2ca701e4a9a4fba43c90ccdcb281d48c7c6fd62875d2aca417034c34aee5619cc5aefffe0bfa462af43c1699d050
+GCM with a 96-bit tag -> 42831ec2217774244b7221b784d0d49ce3aa212f23ceb2f6aaf24fcd706f8bfb
+GCM of nothing -> 3247184b3c4f69a44dbcd22887bbb418
+GCM decrypted -> true
+GCM with a changed byte -> OperationError
+GCM without its additional data -> OperationError
+GCM shorter than its tag -> OperationError
+GCM with a 100-bit tag -> OperationError
+GCM with a 256-bit tag -> TypeError
+GCM without an iv -> TypeError
+CBC with a 15-byte iv -> OperationError
+CBC of 17 bytes -> OperationError
+CBC of nothing -> OperationError
+CBC with the wrong key -> OperationError
+CTR with a 15-byte counter -> OperationError
+CTR of length 0 -> OperationError
+CTR of length 129 -> OperationError
+CTR without a length -> TypeError
+a CBC key for GCM -> InvalidAccessError
+a key without encrypt -> InvalidAccessError
+AES-KW to encrypt -> NotSupportedError
+generated AES-CTR: {"length":192,"name":"AES-CTR"} ["encrypt"] 24 bytes A192CTR 32
+generated AES-CBC: {"length":192,"name":"AES-CBC"} ["encrypt"] 24 bytes A192CBC 32
+generated AES-GCM: {"length":192,"name":"AES-GCM"} ["encrypt"] 24 bytes A192GCM 32
+generated AES-KW: {"length":192,"name":"AES-KW"} ["wrapKey"] 24 bytes A192KW 32
+two generated keys differ: true
+generate 100 bits -> OperationError
+generate without a length -> TypeError
+generate for sign -> SyntaxError
+generate AES-KW for encrypt -> SyntaxError
+generate with no usages -> SyntaxError
+import 20 bytes -> DataError
+import with no usages -> SyntaxError
+import as spki -> NotSupportedError
+exported jwk: {"alg":"A128GCM","ext":true,"k":"_v_pkoZlcxxtao-UZzCDCA","key_ops":["encrypt","decrypt","wrapKey","unwrapKey"],"kty":"oct"}
+the jwk imported back -> feffe9928665731c6d6a8f9467308308
+the jwk for AES-CBC -> DataError
+a jwk whose use is "sig" -> DataError
+a jwk of 20 bytes -> DataError
+a key not extractable -> InvalidAccessError
+RFC 3394 4.1 -> 1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5
+RFC 3394 4.3 -> 64e8c3f9ce0f5ba263e9777905818a2a93c8191e7d6e8ae7
+RFC 3394 4.6 -> 28c9f404c4b810f4cbccb35cfb87f8263f5786e2d80ed326cbc7f0e71a99f43bfb988b9b7a02dd21
+unwrapped -> {"length":128,"name":"AES-GCM"}
+unwrapped bytes -> 00112233445566778899aabbccddeeff
+unwrapped with a changed byte -> OperationError
+unwrapped with another key -> OperationError
+unwrapped with no usages -> SyntaxError
+wrap a key not extractable -> InvalidAccessError
+wrap with a key not for wrapKey -> InvalidAccessError
+wrap with HMAC -> NotSupportedError
+wrap a PBKDF2 key -> NotSupportedError
+an HMAC key wrapped by AES-GCM: 887bc4b280f18609a31ac28450f4aff797192b304efda7bd28f30d676b39f2f1705e022e0c9ea7b90976e3f74284db68
+and unwrapped -> 0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20
+as a jwk and back -> {"hash":{"name":"SHA-256"},"length":256,"name":"HMAC"}
+by AES-CBC and back -> 0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20
+unwrapped as an AES-GCM key of 32 bytes -> {"length":256,"name":"AES-GCM"}
+derived AES-GCM key -> 7fc2cb5ce8098f5b48134288f24f32743309cf86d6a0cc3f0a0dd3f236efaf62
+derived AES-KW key -> 85c5cba2f8b16ceffdbfe9048074746a
+derived at 100 bits -> OperationError
+derived without a length -> TypeError

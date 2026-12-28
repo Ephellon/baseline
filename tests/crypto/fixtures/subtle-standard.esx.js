@@ -1,7 +1,7 @@
 // @wsh-only
 // crypto.subtle where Node differs from the Web Cryptography API: HMAC keys whose
 // length is not a whole number of bytes, a JWK's data that is bytes, the order of a
-// dictionary's members, ASCII case-insensitive names, and the algorithms not here.
+// dictionary's members, ASCII case-insensitive names, and wrapped JWKs.
 
 const subtle = crypto.subtle;
 
@@ -44,12 +44,27 @@ async function main() {
     await attempt('digest called on another object', () => SubtleCrypto.prototype.digest.call({}, 'SHA-1', new Uint8Array(0)));
     console.log('rejected, not thrown:', SubtleCrypto.prototype.digest.call({}, 'SHA-1', new Uint8Array(0)).catch(() => null) instanceof Promise);
 
-    // No algorithm here encrypts or wraps keys yet.
-    await attempt('encrypt with AES-GCM', () => subtle.encrypt({ name: 'AES-GCM', iv: new Uint8Array(12) }, key, new Uint8Array(4)));
-    await attempt('decrypt with AES-CBC', () => subtle.decrypt({ name: 'AES-CBC', iv: new Uint8Array(16) }, key, new Uint8Array(16)));
-    await attempt('wrapKey with AES-KW', () => subtle.wrapKey('raw', key, key, 'AES-KW'));
-    await attempt('unwrapKey with AES-KW', () => subtle.unwrapKey('raw', new Uint8Array(24), key, 'AES-KW', { name: 'HMAC', hash: 'SHA-256' }, true, ['sign']));
-    await attempt('import an AES key', () => subtle.importKey('raw', new Uint8Array(16), 'AES-GCM', true, ['encrypt']));
+    // §14.3.11: a JWK is wrapped as its JSON, in UTF-8, its members in Web IDL's order.
+    const wrapping = await subtle.importKey('raw', new Uint8Array(16).fill(2), 'AES-GCM', false, ['wrapKey', 'decrypt'])
+        , iv       = new Uint8Array(12)
+        , sealed   = await subtle.wrapKey('jwk', key, wrapping, { name: 'AES-GCM', iv });
+
+    console.log('a wrapped jwk:', String.fromCharCode(...new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv }, wrapping, sealed))));
+
+    // §14.3.12's "parse a JWK": JSON.parse's SyntaxError, and a DataError without "kty".
+    const unwrapping = await subtle.importKey('raw', new Uint8Array(16).fill(2), 'AES-CBC', false, ['encrypt', 'unwrapKey'])
+        , text       = (json) => subtle.encrypt({ name: 'AES-CBC', iv: new Uint8Array(16) }, unwrapping, new Uint8Array(Array.from(json, (character) => character.charCodeAt(0))));
+
+    await attempt('unwrap JSON that is not', async () => subtle.unwrapKey('jwk', await text('{"kty":'), unwrapping, { name: 'AES-CBC', iv: new Uint8Array(16) }, 'AES-GCM', true, ['encrypt']));
+    await attempt('unwrap a jwk without kty', async () => subtle.unwrapKey('jwk', await text('{"k":"AAAAAAAAAAAAAAAAAAAAAA"}'), unwrapping, { name: 'AES-CBC', iv: new Uint8Array(16) }, 'AES-GCM', true, ['encrypt']));
+    await attempt('unwrap a jwk', async () => (await subtle.unwrapKey('jwk', await text('{"kty":"oct","k":"AAAAAAAAAAAAAAAAAAAAAA"}'), unwrapping, { name: 'AES-CBC', iv: new Uint8Array(16) }, 'AES-GCM', true, ['encrypt'])).algorithm.length);
+
+    // RFC 3394 wraps at least two 64-bit blocks.
+    const kw = await subtle.importKey('raw', new Uint8Array(16), 'AES-KW', false, ['wrapKey']);
+
+    await attempt('AES-KW of a 64-bit key', async () => subtle.wrapKey('raw', await subtle.importKey('raw', new Uint8Array(8), { name: 'HMAC', hash: 'SHA-1' }, true, ['sign']), kw, 'AES-KW'));
+    await attempt('AES-KW of a 40-bit key', async () => subtle.wrapKey('raw', await subtle.importKey('raw', new Uint8Array(5), { name: 'HMAC', hash: 'SHA-1' }, true, ['sign']), kw, 'AES-KW'));
+    console.log('AES members:', Object.keys((await subtle.generateKey({ name: 'AES-CTR', length: 128 }, true, ['encrypt'])).algorithm).join(','));
 
     // The rest of an operation runs in a task of its own, after the promise callbacks
     // already waiting.

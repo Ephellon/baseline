@@ -3,7 +3,7 @@
 Windows Script Host has no `crypto`, `atob` or `btoa`. The `crypto/` folder has them, written in ESX and run through baseline:
 
 - `crypto.getRandomValues()` and `crypto.randomUUID()`, from the W3C Web Cryptography API Level 2 (Editor's Draft, 21 December 2026), §10;
-- `crypto.subtle`, the same standard's SubtleCrypto (§14), with keys (`CryptoKey`, §13): hashes (SHA-1, SHA-256, SHA-384, SHA-512), HMAC, PBKDF2 and HKDF, but no encryption yet ([crypto.subtle](#cryptosubtle));
+- `crypto.subtle`, the same standard's SubtleCrypto (§14), with keys (`CryptoKey`, §13): AES encryption (AES-CTR, AES-CBC, AES-GCM) and key wrapping (AES-KW), hashes (SHA-1, SHA-256, SHA-384, SHA-512), HMAC, PBKDF2 and HKDF, but no public-key algorithms yet ([crypto.subtle](#cryptosubtle));
 - `btoa()` and `atob()`, the Base64 utility methods of the WHATWG HTML Living Standard (Last Updated 21 December 2026), §8.3;
 - `DOMException`, and `QuotaExceededError`, which derives from it, from the WHATWG Web IDL Living Standard (Last Updated 21 December 2026), §4.4 and §2.8.3. These are what the others throw.
 
@@ -43,27 +43,37 @@ Three sources were measured (2026-12-26), and the GUIDs were chosen for their sp
 
 ## crypto.subtle
 
-`crypto.subtle` hashes data, signs and checks it with a secret key, and turns a password or other secret into keys. Every method returns a promise, which settles in a task of its own after the call. A mistake in the arguments rejects the promise, as the standard says, rather than throwing.
+`crypto.subtle` encrypts and decrypts data with a secret key, hashes it, signs and checks it, turns a password or other secret into keys, and wraps one key with another. Every method returns a promise, which settles in a task of its own after the call. A mistake in the arguments rejects the promise, as the standard says, rather than throwing.
 
 | Algorithm | What it does | Methods |
 |---|---|---|
+| `AES-GCM` | encryption that also detects any change to the data (NIST SP 800-38D); the usual choice | `encrypt`, `decrypt` |
+| `AES-CBC`, `AES-CTR` | encryption alone, in blocks or as a stream (NIST SP 800-38A) | `encrypt`, `decrypt` |
+| `AES-KW` | one key wrapped with another (RFC 3394) | `wrapKey`, `unwrapKey` |
 | `SHA-1`, `SHA-256`, `SHA-384`, `SHA-512` | a fingerprint of some bytes (FIPS 180-4) | `digest` |
-| `HMAC` | a signature made and checked with one secret key (RFC 2104) | `sign`, `verify`, `generateKey`, `importKey` and `exportKey` (`raw` or `jwk`) |
-| `PBKDF2` | a key from a password, slow on purpose (RFC 8018) | `importKey` (`raw`), `deriveBits`, `deriveKey` |
-| `HKDF` | keys from a secret that is already random (RFC 5869) | `importKey` (`raw`), `deriveBits`, `deriveKey` |
+| `HMAC` | a signature made and checked with one secret key (RFC 2104) | `sign`, `verify` |
+| `PBKDF2` | a key from a password, slow on purpose (RFC 8018) | `deriveBits`, `deriveKey` |
+| `HKDF` | keys from a secret that is already random (RFC 5869) | `deriveBits`, `deriveKey` |
+
+AES and HMAC keys are made with `generateKey`, and taken in and given out with `importKey` and `exportKey`, as raw bytes or a JSON Web Key (`"jwk"`); an AES key is 128, 192 or 256 bits. PBKDF2 and HKDF keys come only from `importKey`, as raw bytes. AES-GCM, AES-CBC and AES-CTR wrap and unwrap keys too, by encrypting what `exportKey` gives.
 
 ```js
 const encoder = new TextEncoder();
-const key = await crypto.subtle.importKey("raw", encoder.encode("a secret"), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
-const signature = await crypto.subtle.sign("HMAC", key, encoder.encode("a message"));
-const genuine = await crypto.subtle.verify("HMAC", key, signature, encoder.encode("a message"));   // true
+const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+const iv = crypto.getRandomValues(new Uint8Array(12));                 // new for each message
+const sealed = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, encoder.encode("a message"));
+const opened = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, sealed);   // an OperationError if sealed was changed
+
+const secret = await crypto.subtle.importKey("raw", encoder.encode("a secret"), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+const signature = await crypto.subtle.sign("HMAC", secret, encoder.encode("a message"));
+const genuine = await crypto.subtle.verify("HMAC", secret, signature, encoder.encode("a message"));   // true
 ```
 
-- **Keys** are `CryptoKey` objects, with `type` (`"secret"` for all of these), `extractable`, `algorithm` and `usages`. A key does only what its usages allow (`"sign"`, `"deriveBits"` and so on), and `exportKey` gives only an extractable key's bytes. PBKDF2 and HKDF keys are never extractable. `generateKey` makes an HMAC key from the [random source](#the-random-source).
-- **Errors** are the standard's: `NotSupportedError` for an algorithm or format not here, `SyntaxError` for usages the key cannot have, `InvalidAccessError` for a key used for something its usages or algorithm do not allow, `DataError` for key data that does not fit, `OperationError` for a length the algorithm cannot give, and `TypeError` for arguments of the wrong type.
-- **Not here yet:** AES (`encrypt`, `decrypt`), AES-KW (`wrapKey`, `unwrapKey`), RSA, ECDSA, ECDH, Ed25519 and X25519. Their methods reject with a `NotSupportedError` ([What could come next](#what-could-come-next)).
+- **Keys** are `CryptoKey` objects, with `type` (`"secret"` for all of these), `extractable`, `algorithm` and `usages`. A key does only what its usages allow (`"encrypt"`, `"sign"`, `"deriveBits"` and so on), and `exportKey` and `wrapKey` give only an extractable key's bytes. PBKDF2 and HKDF keys are never extractable. `generateKey` makes its keys from the [random source](#the-random-source).
+- **Errors** are the standard's: `NotSupportedError` for an algorithm or format not here, `SyntaxError` for usages the key cannot have, `InvalidAccessError` for a key used for something its usages or algorithm do not allow, `DataError` for key data that does not fit, `OperationError` for parameters the algorithm cannot take (an IV of the wrong length, say) and for data that does not decrypt (a changed AES-GCM message, AES-CBC padding that is wrong, an AES-KW key that does not unwrap), and `TypeError` for arguments of the wrong type.
+- **Not here yet:** RSA, ECDSA, ECDH, Ed25519 and X25519, and the `spki` and `pkcs8` formats their keys use. Their methods reject with a `NotSupportedError` ([What could come next](#what-could-come-next)).
 
-**Speed.** The hashes are written in ESX, since .NET's cannot be reached through COM here. Compiled, SHA-256 of 100 KB takes about 2 s, an HMAC of a short message about 4 ms, and PBKDF2 about 1 s for each 1000 iterations. A password hashed with the hundreds of thousands of iterations guides recommend today takes minutes.
+**Speed.** The algorithms are written in ESX, since .NET's cannot be reached through COM here. Compiled, encrypting 100 KB takes about 3 s with AES-CBC or AES-CTR and 4 s with AES-GCM, SHA-256 of 100 KB about 2 s, an HMAC of a short message about 4 ms, wrapping a key with AES-KW about 5 ms, and PBKDF2 about 1 s for each 1000 iterations. A password hashed with the hundreds of thousands of iterations guides recommend today takes minutes.
 
 ## Base64
 
@@ -93,7 +103,9 @@ The runtime's `Uint8Array.prototype.toBase64` and `Uint8Array.fromBase64` (ES202
   - it has no `QuotaExceededError` interface yet: it throws a DOMException of that name;
   - it lists a key's `algorithm` and an exported JWK's members in an order of its own, where Web IDL lists the base dictionary's members first and each dictionary's by name: `name`, `hash`, `length`, and `alg`, `ext`, `k`, `key_ops`, `kty`;
   - it refuses an HMAC key `length` that is not a whole number of bytes, which Level 2 allows: 255 bits of a 32-byte key keep the first 255 bits;
-  - it rejects `jwk` key data given as bytes with a `DataError`, where the standard says `TypeError`.
+  - it rejects `jwk` key data given as bytes with a `DataError`, where the standard says `TypeError`;
+  - so a key wrapped as a `jwk` holds JSON whose members come in Node's order there, and in Web IDL's here: both unwrap the same.
+- **AES-KW** wraps at least two 64-bit blocks, as RFC 3394 defines it; a key of 8 bytes or less is an `OperationError`, where the standard's own check asks only for whole 64-bit blocks.
 
 ## What could come next
 
@@ -104,7 +116,7 @@ Each of these is a decision for later, not a promise.
    1. `digest`, for SHA-1, SHA-256, SHA-384 and SHA-512, in ESX, since .NET's hashes cannot be reached through COM here: **done (2026-12-28)**;
    2. `importKey` and `exportKey` for raw keys, with HMAC's `sign` and `verify`: **done (2026-12-28)**, with `jwk` keys and `generateKey` too;
    3. `deriveBits` and `deriveKey`, for PBKDF2 and HKDF: **done (2026-12-28)**;
-   4. AES-GCM, AES-CBC and AES-CTR's `encrypt` and `decrypt`, with `generateKey`, next, and AES-KW's `wrapKey` and `unwrapKey` with them;
+   4. AES-GCM, AES-CBC and AES-CTR's `encrypt` and `decrypt`, with `generateKey`, and AES-KW's `wrapKey` and `unwrapKey` with them: **done (2026-12-28)**;
    5. RSA, ECDSA, Ed25519 and X25519, last: their big-number arithmetic would need its own code, since baseline's BigInts do not do arithmetic (D5).
 3. **`TextEncoder` and `TextDecoder`, done (2026-12-28):** the `encoding` folder ([ENCODING.md](ENCODING.md)), so text can be turned into bytes for `btoa` and `digest`. The `fetch` folder keeps its own UTF-8 encoder and decoder until a compiled folder can import another's.
 4. **Speed, done (2026-12-28):** the pool keeps hex digits, which `setFromHex` writes into the array in one call, and base64's loops work on numbers alone, under `"ban assists"`. Compiled, random bytes got about 1.6 times faster, UUIDs 2.3 times, `btoa` 1.7 times and `atob` 7 times. MSXML's native `bin.base64` was not needed.
@@ -112,4 +124,4 @@ Each of these is a decision for later, not a promise.
 
 ## Tests
 
-`node tests\crypto\run.js [--record] [--compiled] [NAME …]` runs each fixture in `tests/crypto/fixtures/` under Node, whose own `atob`, `btoa`, `crypto` and `DOMException` are the reference, and under `xscript`, and compares the output with `expected/NAME.txt`. `--compiled` compiles the folder first, so xscript uses `crypto\dist`; otherwise a `crypto\dist` is set aside for the run. Where xscript must differ, its run has its own `expected/NAME.wsh.txt`: so far only the constants' attributes (D27). `types.esx.js` checks `QuotaExceededError` and Web IDL's `TypeError`, where Node differs, so it runs under xscript only. `subtle.esx.js` checks `crypto.subtle` against FIPS 180-4's examples and the test vectors of RFC 4231 (HMAC), RFC 6070 and RFC 7914 (PBKDF2) and RFC 5869 (HKDF), printing objects with their keys sorted; `subtle-standard.esx.js`, under xscript only, checks where Node differs from the standard. The hashes, HMAC, PBKDF2 and HKDF were also checked against Node's own `crypto` at every message length around the block sizes (640 comparisons).
+`node tests\crypto\run.js [--record] [--compiled] [NAME …]` runs each fixture in `tests/crypto/fixtures/` under Node, whose own `atob`, `btoa`, `crypto` and `DOMException` are the reference, and under `xscript`, and compares the output with `expected/NAME.txt`. `--compiled` compiles the folder first, so xscript uses `crypto\dist`; otherwise a `crypto\dist` is set aside for the run. Where xscript must differ, its run has its own `expected/NAME.wsh.txt`: so far only the constants' attributes (D27). `types.esx.js` checks `QuotaExceededError` and Web IDL's `TypeError`, where Node differs, so it runs under xscript only. `subtle.esx.js` checks `crypto.subtle` against FIPS 180-4's examples and the test vectors of RFC 4231 (HMAC), RFC 6070 and RFC 7914 (PBKDF2) and RFC 5869 (HKDF), printing objects with their keys sorted; `aes.esx.js` checks the AES algorithms against FIPS 197's examples, NIST SP 800-38A's and the GCM specification's test vectors and RFC 3394's, with their keys, wrapping and errors; `subtle-standard.esx.js`, under xscript only, checks where Node differs from the standard. The hashes, HMAC, PBKDF2 and HKDF were also checked against Node's own `crypto` at every message length around the block sizes (640 comparisons), and the AES modes with each key size, at lengths around the block size, GCM with IVs of 1, 12, 16 and 60 bytes and three tag lengths (1090 comparisons).

@@ -1,17 +1,18 @@
 // subtle.esx.js
 // The SubtleCrypto and CryptoKey interfaces of the W3C Web Cryptography API Level 2
 // (Editor's Draft, 21 December 2026, https://w3c.github.io/webcrypto/, §13 and §14),
-// for Windows Script Host, with the algorithms SHA (§32), HMAC (§31), HKDF (§33) and
-// PBKDF2 (§34). hashing.esx.js does their arithmetic.
+// for Windows Script Host, with the algorithms AES-CTR (§27), AES-CBC (§28), AES-GCM
+// (§29), AES-KW (§30), HMAC (§31), SHA (§32), HKDF (§33) and PBKDF2 (§34).
+// hashing.esx.js and aes.esx.js do their arithmetic.
 //
 // Every method returns a promise. Its arguments are converted and its algorithm
 // normalized (§18.4.4) at once, and an error there rejects the promise; the rest
 // runs in a task of its own, as the standard's "in parallel" steps would, and settles
-// the promise there. No algorithm here encrypts or wraps keys yet, so encrypt,
-// decrypt, wrapKey and unwrapKey reject with a NotSupportedError.
+// the promise there.
 
 import { DOMException } from './exceptions.esx.js';
 import { HASHES, digest, hmacKey, hmac, pbkdf2, hkdf } from './hashing.esx.js';
+import { expandKey, cbcEncrypt, cbcDecrypt, ctr, gcmEncrypt, gcmDecrypt, kwWrap, kwUnwrap } from './aes.esx.js';
 import { randomHex } from './random.esx.js';
 
 // The recognized key usage values (§13.2's KeyUsage), in the order a key's usages
@@ -28,6 +29,14 @@ const HMAC_IMPORT_PARAMS  = [['hash', 'hash', true], ['length', 'unsigned long',
 const HMAC_KEY_GEN_PARAMS = HMAC_IMPORT_PARAMS;
 const HKDF_PARAMS         = [['hash', 'hash', true], ['info', 'buffer', true], ['salt', 'buffer', true]];
 const PBKDF2_PARAMS       = [['hash', 'hash', true], ['iterations', 'unsigned long', true], ['salt', 'buffer', true]];
+const AES_CTR_PARAMS      = [['counter', 'buffer', true], ['length', 'octet', true]];
+const AES_CBC_PARAMS      = [['iv', 'buffer', true]];
+const AES_GCM_PARAMS      = [['additionalData', 'buffer', false], ['iv', 'buffer', true], ['tagLength', 'octet', false]];
+const AES_KEY_GEN_PARAMS  = [['length', 'unsigned short', true]];
+const AES_DERIVED_PARAMS  = AES_KEY_GEN_PARAMS;
+
+// The AES algorithms, which share their keys' operations (§27.7.3 to §27.7.6).
+const AES_NAMES = ['AES-CTR', 'AES-CBC', 'AES-GCM', 'AES-KW'];
 
 // supportedAlgorithms (§18.4.2): for each operation, its algorithms by name, with the
 // dictionary each one's parameters convert to.
@@ -35,19 +44,36 @@ const SUPPORTED = {
     'digest':           { 'SHA-1': ALGORITHM, 'SHA-256': ALGORITHM, 'SHA-384': ALGORITHM, 'SHA-512': ALGORITHM }
     , 'sign':           { 'HMAC': ALGORITHM }
     , 'verify':         { 'HMAC': ALGORITHM }
-    , 'generateKey':    { 'HMAC': HMAC_KEY_GEN_PARAMS }
-    , 'importKey':      { 'HMAC': HMAC_IMPORT_PARAMS, 'HKDF': ALGORITHM, 'PBKDF2': ALGORITHM }
-    , 'exportKey':      { 'HMAC': ALGORITHM }
+    , 'encrypt':        { 'AES-CTR': AES_CTR_PARAMS, 'AES-CBC': AES_CBC_PARAMS, 'AES-GCM': AES_GCM_PARAMS }
+    , 'decrypt':        { 'AES-CTR': AES_CTR_PARAMS, 'AES-CBC': AES_CBC_PARAMS, 'AES-GCM': AES_GCM_PARAMS }
+    , 'wrapKey':        { 'AES-KW': ALGORITHM }
+    , 'unwrapKey':      { 'AES-KW': ALGORITHM }
+    , 'generateKey':    { 'HMAC': HMAC_KEY_GEN_PARAMS, 'AES-CTR': AES_KEY_GEN_PARAMS, 'AES-CBC': AES_KEY_GEN_PARAMS, 'AES-GCM': AES_KEY_GEN_PARAMS, 'AES-KW': AES_KEY_GEN_PARAMS }
+    , 'importKey':      { 'HMAC': HMAC_IMPORT_PARAMS, 'HKDF': ALGORITHM, 'PBKDF2': ALGORITHM, 'AES-CTR': ALGORITHM, 'AES-CBC': ALGORITHM, 'AES-GCM': ALGORITHM, 'AES-KW': ALGORITHM }
+    , 'exportKey':      { 'HMAC': ALGORITHM, 'AES-CTR': ALGORITHM, 'AES-CBC': ALGORITHM, 'AES-GCM': ALGORITHM, 'AES-KW': ALGORITHM }
     , 'deriveBits':     { 'HKDF': HKDF_PARAMS, 'PBKDF2': PBKDF2_PARAMS }
-    , 'get key length': { 'HMAC': HMAC_IMPORT_PARAMS, 'HKDF': ALGORITHM, 'PBKDF2': ALGORITHM }
-    , 'encrypt':        {}
-    , 'decrypt':        {}
-    , 'wrapKey':        {}
-    , 'unwrapKey':      {}
+    , 'get key length': { 'HMAC': HMAC_IMPORT_PARAMS, 'HKDF': ALGORITHM, 'PBKDF2': ALGORITHM, 'AES-CTR': AES_DERIVED_PARAMS, 'AES-CBC': AES_DERIVED_PARAMS, 'AES-GCM': AES_DERIVED_PARAMS, 'AES-KW': AES_DERIVED_PARAMS }
 };
 
-// The usages each kind of key takes (§31.6.4, §33.4.2, §34.4.2).
-const KEY_USAGES = { 'HMAC': ['sign', 'verify'], 'HKDF': ['deriveKey', 'deriveBits'], 'PBKDF2': ['deriveKey', 'deriveBits'] };
+// The usages each kind of key takes (§27.7.4, §30.3.4, §31.6.4, §33.4.2, §34.4.2).
+const KEY_USAGES = {
+    'HMAC':      ['sign', 'verify']
+    , 'HKDF':    ['deriveKey', 'deriveBits']
+    , 'PBKDF2':  ['deriveKey', 'deriveBits']
+    , 'AES-CTR': ['encrypt', 'decrypt', 'wrapKey', 'unwrapKey']
+    , 'AES-CBC': ['encrypt', 'decrypt', 'wrapKey', 'unwrapKey']
+    , 'AES-GCM': ['encrypt', 'decrypt', 'wrapKey', 'unwrapKey']
+    , 'AES-KW':  ['wrapKey', 'unwrapKey']
+};
+
+// The JWK "alg" of an AES key, after its length: "A128" then this (§27.7.4).
+const AES_JWK_ALGS = { 'AES-CTR': 'CTR', 'AES-CBC': 'CBC', 'AES-GCM': 'GCM', 'AES-KW': 'KW' };
+
+// The largest value of each Web IDL integer type the dictionaries use.
+const INTEGER_LIMITS = { 'octet': 0xFF, 'unsigned short': 0xFFFF, 'unsigned long': 0xFFFFFFFF };
+
+// The tag lengths AES-GCM takes, in bits (§29.4.1).
+const GCM_TAG_LENGTHS = [32, 64, 96, 104, 112, 120, 128];
 
 // The JWK "alg" of an HMAC key, by its hash (§31.6.4).
 const HMAC_JWK_ALGS = { 'SHA-1': 'HS1', 'SHA-256': 'HS256', 'SHA-384': 'HS384', 'SHA-512': 'HS512' };
@@ -312,7 +338,7 @@ function normalize(operation /*:string*/, algorithm /*:any*/) /*:object*/ {
         else if(type === 'buffer')
             normalized[member] = bufferSource(value, name + "'s " + member);
         else
-            normalized[member] = enforceRange(value, 0xFFFFFFFF, name + "'s " + member);
+            normalized[member] = enforceRange(value, INTEGER_LIMITS[type], name + "'s " + member);
     } // :members
 
     // Then each BufferSource is copied, and each hash normalized.
@@ -327,6 +353,136 @@ function normalize(operation /*:string*/, algorithm /*:any*/) /*:object*/ {
     } // :copying
 
     return normalized;
+}
+
+/**
+ * wrapKey's and unwrapKey's normalizing (§14.3.11 step 2, §14.3.12 step 2): for the
+ * first operation, or when that fails, for the second.
+ *
+ * @param {string} first  - "wrapKey" or "unwrapKey"
+ * @param {string} second - "encrypt" or "decrypt"
+ * @param {*} algorithm   - an AlgorithmIdentifier, converted
+ * @returns {object}
+ */
+function normalizeEither(first /*:string*/, second /*:string*/, algorithm /*:any*/) /*:object*/ {
+    try {
+        return normalize(first, algorithm);
+    } catch(error) {
+        return normalize(second, algorithm);
+    }
+}
+
+/**
+ * A string's UTF-8 bytes, for a wrapped JWK's JSON, whose JSON.stringify leaves no
+ * lone surrogate.
+ *
+ * @param {string} text
+ * @returns {number[]}
+ */
+function utf8Encode(text /*:string*/) /*:number[]*/ {
+    const bytes = [];
+
+    characters: for(let index = 0; index < text.length; ++index) {
+        let code = text.charCodeAt(index);
+
+        if(true
+            && code >= 0xD800
+            && code <= 0xDBFF /* lead surrogates */
+            && index + 1 < text.length
+        ) {
+            code = 0x10000 + (code - 0xD800 << 10) + (text.charCodeAt(index + 1) - 0xDC00);
+            ++index;
+        }
+
+        if(code < 0x80)
+            bytes.push(code);
+        else if(code < 0x800)
+            bytes.push(0xC0 | code >> 6, 0x80 | code & 0x3F);
+        else if(code < 0x10000)
+            bytes.push(0xE0 | code >> 12, 0x80 | code >> 6 & 0x3F, 0x80 | code & 0x3F);
+        else
+            bytes.push(0xF0 | code >> 18, 0x80 | code >> 12 & 0x3F, 0x80 | code >> 6 & 0x3F, 0x80 | code & 0x3F);
+    } // :characters
+
+    return bytes;
+}
+
+/**
+ * Bytes read as UTF-8 (the Encoding Standard's decoder, §8.1.1): each byte that cannot
+ * start or go on a character is U+FFFD, and a byte that breaks a sequence off starts
+ * what follows.
+ *
+ * @param {number[]} bytes
+ * @returns {string}
+ */
+function utf8Decode(bytes /*:number[]*/) /*:string*/ {
+    const units = [];
+
+    let code     = 0
+        , needed = 0
+        , seen   = 0
+        , lower  = 0x80
+        , upper  = 0xBF;
+
+    bytes: for(let index = 0; index < bytes.length; ++index) {
+        const byte = bytes[index];
+
+        if(needed === 0) {
+            needed = byte >= 0xC2 && byte <= 0xDF ? 1 : byte >= 0xE0 && byte <= 0xEF ? 2 : byte >= 0xF0 && byte <= 0xF4 ? 3 : 0;
+            lower  = byte === 0xE0 ? 0xA0 : byte === 0xF0 ? 0x90 : 0x80;
+            upper  = byte === 0xED ? 0x9F : byte === 0xF4 ? 0x8F : 0xBF;
+            code   = byte & [0xFF, 0x1F, 0xF, 0x7][needed];
+
+            if(needed === 0)
+                units.push(byte <= 0x7F ? byte : 0xFFFD /* <REPLACEMENT CHARACTER> */);
+
+            continue bytes;
+        }
+
+        if(byte < lower || byte > upper) {
+            code = needed = seen = 0;
+            units.push(0xFFFD /* <REPLACEMENT CHARACTER> */);
+            --index;
+
+            continue bytes;
+        }
+
+        lower = 0x80;
+        upper = 0xBF;
+        code  = code << 6 | byte & 0x3F;
+
+        if(++seen !== needed)
+            continue bytes;
+
+        if(code < 0x10000)
+            units.push(code);
+        else
+            units.push(0xD800 + (code - 0x10000 >> 10), 0xDC00 + (code - 0x10000 & 0x3FF));
+
+        code = needed = seen = 0;
+    } // :bytes
+
+    if(needed !== 0)
+        units.push(0xFFFD /* <REPLACEMENT CHARACTER> */);
+
+    return String.fromCharCode.apply(null, units);
+}
+
+/**
+ * Parsing a JWK (§14.3.12's "parse a JWK"): bytes read as UTF-8, then JSON.parse, which
+ * throws its SyntaxError, then the JsonWebKey conversion; one without "kty" is a
+ * DataError.
+ *
+ * @param {number[]} bytes
+ * @returns {object}
+ */
+function parseJwk(bytes /*:number[]*/) /*:object*/ {
+    const jwk = jsonWebKey(JSON.parse(utf8Decode(bytes)));
+
+    if(jwk.kty === void null)
+        throw new DOMException("The JWK has no \"kty\".", 'DataError');
+
+    return jwk;
 }
 
 /**
@@ -635,7 +791,195 @@ const ALGORITHMS = {
         , importKey: (algorithm, format, data, extractable, usages) => importSecret('PBKDF2', format, data, extractable, usages)
         , keyLength: () => null
     }
+    , 'AES-CTR': {
+        // Encrypt and decrypt are the same (§27.7.1, §27.7.2).
+        encrypt: (algorithm, key, data) => aesCtr(algorithm, key, data)
+        , decrypt: (algorithm, key, data) => aesCtr(algorithm, key, data)
+    }
+    , 'AES-CBC': {
+        encrypt: (algorithm, key, data) => {
+            if(algorithm.iv.length !== 16)
+                throw new DOMException("The iv must be 16 bytes.", 'OperationError');
+
+            return cbcEncrypt(expandKey(key.handle), algorithm.iv, data);
+        }
+
+        , decrypt: (algorithm, key, data) => {
+            if(algorithm.iv.length !== 16)
+                throw new DOMException("The iv must be 16 bytes.", 'OperationError');
+
+            if(data.length === 0 || data.length % 16 !== 0)
+                throw new DOMException("The data must be whole blocks of 16 bytes.", 'OperationError');
+
+            const plain = cbcDecrypt(expandKey(key.handle), algorithm.iv, data);
+
+            if(plain === null)
+                throw new DOMException("The data's padding is not valid.", 'OperationError');
+
+            return plain;
+        }
+    }
+    , 'AES-GCM': {
+        encrypt: (algorithm, key, data) => gcmEncrypt(expandKey(key.handle), algorithm.iv, algorithm.additionalData === void null ? [] : algorithm.additionalData, data, gcmTagLength(algorithm))
+
+        , decrypt: (algorithm, key, data) => {
+            const tagLength = gcmTagLength(algorithm);
+
+            if(data.length * 8 < tagLength)
+                throw new DOMException("The data is shorter than the tag.", 'OperationError');
+
+            const plain = gcmDecrypt(expandKey(key.handle), algorithm.iv, algorithm.additionalData === void null ? [] : algorithm.additionalData, data, tagLength);
+
+            if(plain === null)
+                throw new DOMException("The data is not authentic.", 'OperationError');
+
+            return plain;
+        }
+    }
+    , 'AES-KW': {
+        // RFC 3394 wraps two 64-bit blocks or more.
+        wrapKey: (algorithm, key, data) => {
+            if(data.length % 8 !== 0 || data.length < 16)
+                throw new DOMException("AES-KW wraps whole 64-bit blocks, at least two.", 'OperationError');
+
+            return kwWrap(expandKey(key.handle), data);
+        }
+
+        , unwrapKey: (algorithm, key, data) => {
+            const plain = data.length % 8 === 0 && data.length >= 24 ? kwUnwrap(expandKey(key.handle), data) : null;
+
+            if(plain === null)
+                throw new DOMException("The wrapped key is not authentic.", 'OperationError');
+
+            return plain;
+        }
+    }
 };
+
+// Each AES algorithm's key operations.
+keys: for(const name of AES_NAMES)
+    Object.assign(ALGORITHMS[name], aesKeyOperations(name));
+
+/**
+ * AES-CTR's encrypt and decrypt (§27.7.1): a counter block of 16 bytes, and a counter
+ * of 1 to 128 bits.
+ *
+ * @param {object} algorithm - normalized
+ * @param {object} key       - the key's slots
+ * @param {number[]} data
+ * @returns {number[]}
+ */
+function aesCtr(algorithm /*:object*/, key /*:object*/, data /*:number[]*/) /*:number[]*/ {
+    if(algorithm.counter.length !== 16)
+        throw new DOMException("The counter must be 16 bytes.", 'OperationError');
+
+    if(algorithm.length === 0 || algorithm.length > 128)
+        throw new DOMException("The counter's length must be 1 to 128 bits.", 'OperationError');
+
+    return ctr(expandKey(key.handle), algorithm.counter, algorithm.length, data);
+}
+
+/**
+ * AES-GCM's tag length (§29.4.1): 128 bits when left out, or one of GCM_TAG_LENGTHS.
+ *
+ * @param {object} algorithm - normalized
+ * @returns {number}
+ */
+function gcmTagLength(algorithm /*:object*/) /*:number*/ {
+    if(algorithm.tagLength === void null)
+        return 128;
+
+    if(!GCM_TAG_LENGTHS.includes(algorithm.tagLength))
+        throw new DOMException("The tag length must be 32, 64, 96, 104, 112, 120 or 128.", 'OperationError');
+
+    return algorithm.tagLength;
+}
+
+/**
+ * Whether a length in bits is an AES key's: 128, 192 or 256.
+ *
+ * @param {number} bits
+ * @returns {boolean}
+ */
+function isAesLength(bits /*:number*/) /*:boolean*/ {
+    return bits === 128 || bits === 192 || bits === 256;
+}
+
+/**
+ * The key operations an AES algorithm has (§27.7.3 to §27.7.6, and their copies in
+ * §28.4, §29.4 and §30.3): keys of 128, 192 or 256 bits, generated, imported and
+ * exported as raw bytes or a JWK whose "alg" gives the length and the mode, A128GCM
+ * for example.
+ *
+ * @param {string} name - one of AES_NAMES
+ * @returns {object}
+ */
+function aesKeyOperations(name /*:string*/) /*:object*/ {
+    const jwkAlg = (bits) => 'A' + bits + AES_JWK_ALGS[name];
+
+    return {
+        generateKey: (algorithm, extractable, usages) => {
+            checkUsages(usages, name);
+
+            if(!isAesLength(algorithm.length))
+                throw new DOMException("An AES key is 128, 192 or 256 bits.", 'OperationError');
+
+            const key = newKey('secret', { name, length: algorithm.length }, hexBytes(randomHex(algorithm.length / 8).toLowerCase()));
+
+            KEYS.get(key).extractable = extractable;
+            KEYS.get(key).usages      = normalizedUsages(usages);
+
+            return key;
+        }
+
+        , importKey: (algorithm, format, data, extractable, usages) => {
+            checkUsages(usages, name);
+
+            let bytes = null;
+
+            if(format === 'raw') {
+                bytes = data;
+
+                if(!isAesLength(bytes.length * 8))
+                    throw new DOMException("An AES key is 128, 192 or 256 bits.", 'DataError');
+            } else if(format === 'jwk') {
+                if(data.kty !== 'oct')
+                    throw new DOMException("The JWK's \"kty\" is not \"oct\".", 'DataError');
+
+                bytes = jwkOctets(data.k);
+
+                if(!isAesLength(bytes.length * 8))
+                    throw new DOMException("An AES key is 128, 192 or 256 bits.", 'DataError');
+
+                if(data.alg !== void null && data.alg !== jwkAlg(bytes.length * 8))
+                    throw new DOMException("The JWK's \"alg\" is not " + jwkAlg(bytes.length * 8) + ".", 'DataError');
+
+                checkJwk(data, 'enc', extractable, usages);
+            } else {
+                throw new DOMException("An AES key cannot be imported as " + format + ".", 'NotSupportedError')
+            }
+
+            return newKey('secret', { name, length: bytes.length * 8 }, bytes);
+        }
+
+        , exportKey: (format, key) => {
+            if(format === 'raw')
+                return key.handle.slice();
+
+            if(format !== 'jwk')
+                throw new DOMException("An AES key cannot be exported as " + format + ".", 'NotSupportedError');
+
+            return { alg: jwkAlg(key.algorithm.length), ext: key.extractable, k: new Uint8Array(key.handle).toBase64({ alphabet: 'base64url', omitPadding: true }), key_ops: key.usages.slice(), kty: 'oct' };
+        }
+
+        , keyLength: (algorithm) => {
+            if(!isAesLength(algorithm.length))
+                throw new DOMException("An AES key is 128, 192 or 256 bits.", 'OperationError');
+
+            return algorithm.length;
+        }
+    };
+}
 
 /**
  * HKDF's and PBKDF2's import key (§33.4.2, §34.4.2): raw bytes only, for deriving,
@@ -798,42 +1142,51 @@ export class SubtleCrypto {
     }
 
     /**
-     * encrypt (§14.3.1): no algorithm here encrypts, so a NotSupportedError.
+     * encrypt (§14.3.1): data enciphered.
      *
-     * @returns {Promise}
+     * @param {*} algorithm - { name: "AES-GCM", iv, additionalData, tagLength },
+     *     { name: "AES-CBC", iv } or { name: "AES-CTR", counter, length }
+     * @param {CryptoKey} key
+     * @param {*} data      - a BufferSource
+     * @returns {Promise} an ArrayBuffer
      */
     encrypt(algorithm /*:any*/, key /*:any*/, data /*:any*/) /*:Promise*/ {
         const count = arguments.length;
 
         return operation(() => {
             checkCall(this, count, 3, 'encrypt');
-            const identifier = algorithmIdentifier(algorithm);
 
-            cryptoKey(key, "SubtleCrypto.encrypt: parameter 2");
-            bufferSource(data, "SubtleCrypto.encrypt: parameter 3");
-            normalize('encrypt', identifier);
+            const identifier = algorithmIdentifier(algorithm)
+                , base       = cryptoKey(key, "SubtleCrypto.encrypt: parameter 2")
+                , source     = bufferSource(data, "SubtleCrypto.encrypt: parameter 3")
+                , normalized = normalize('encrypt', identifier)
+                , bytes      = copyBytes(source);
 
-            return () => null;
+            return () => arrayBuffer(ALGORITHMS[normalized.name].encrypt(normalized, useKey(normalized, base, 'encrypt'), bytes));
         });
     }
 
     /**
-     * decrypt (§14.3.2): no algorithm here decrypts, so a NotSupportedError.
+     * decrypt (§14.3.2): data deciphered, and for AES-GCM checked.
      *
-     * @returns {Promise}
+     * @param {*} algorithm - as for encrypt
+     * @param {CryptoKey} key
+     * @param {*} data      - a BufferSource
+     * @returns {Promise} an ArrayBuffer
      */
     decrypt(algorithm /*:any*/, key /*:any*/, data /*:any*/) /*:Promise*/ {
         const count = arguments.length;
 
         return operation(() => {
             checkCall(this, count, 3, 'decrypt');
-            const identifier = algorithmIdentifier(algorithm);
 
-            cryptoKey(key, "SubtleCrypto.decrypt: parameter 2");
-            bufferSource(data, "SubtleCrypto.decrypt: parameter 3");
-            normalize('decrypt', identifier);
+            const identifier = algorithmIdentifier(algorithm)
+                , base       = cryptoKey(key, "SubtleCrypto.decrypt: parameter 2")
+                , source     = bufferSource(data, "SubtleCrypto.decrypt: parameter 3")
+                , normalized = normalize('decrypt', identifier)
+                , bytes      = copyBytes(source);
 
-            return () => null;
+            return () => arrayBuffer(ALGORITHMS[normalized.name].decrypt(normalized, useKey(normalized, base, 'decrypt'), bytes));
         });
     }
 
@@ -1069,61 +1422,83 @@ export class SubtleCrypto {
     }
 
     /**
-     * wrapKey (§14.3.11): no algorithm here wraps keys, so a NotSupportedError.
+     * wrapKey (§14.3.11): a key exported, then enciphered with another, by AES-KW, or
+     * by an algorithm that encrypts.
      *
-     * @returns {Promise}
+     * @param {string} format   - "raw" or "jwk", as for exportKey
+     * @param {CryptoKey} key   - the key to wrap, extractable
+     * @param {CryptoKey} wrappingKey
+     * @param {*} wrapAlgorithm - "AES-KW", or encrypt's parameters
+     * @returns {Promise} an ArrayBuffer
      */
     wrapKey(format /*:any*/, key /*:any*/, wrappingKey /*:any*/, wrapAlgorithm /*:any*/) /*:Promise*/ {
         const count = arguments.length;
 
         return operation(() => {
             checkCall(this, count, 4, 'wrapKey');
-            enumeration(format, FORMATS, "SubtleCrypto.wrapKey: parameter 1");
-            cryptoKey(key, "SubtleCrypto.wrapKey: parameter 2");
-            cryptoKey(wrappingKey, "SubtleCrypto.wrapKey: parameter 3");
 
-            // The algorithm may wrap, or else encrypt.
-            const identifier = algorithmIdentifier(wrapAlgorithm);
+            const kind       = enumeration(format, FORMATS, "SubtleCrypto.wrapKey: parameter 1")
+                , wrapped    = cryptoKey(key, "SubtleCrypto.wrapKey: parameter 2")
+                , wrapping   = cryptoKey(wrappingKey, "SubtleCrypto.wrapKey: parameter 3")
+                , normalized = normalizeEither('wrapKey', 'encrypt', algorithmIdentifier(wrapAlgorithm));
 
-            try {
-                normalize('wrapKey', identifier);
-            } catch(error) {
-                normalize('encrypt', identifier);
-            }
+            return () => {
+                const slots      = useKey(normalized, wrapping, 'wrapKey')
+                    , exported   = KEYS.get(wrapped)
+                    , operations = ALGORITHMS[normalized.name];
 
-            return () => null;
+                if(!(exported.algorithm.name in SUPPORTED.exportKey))
+                    throw new DOMException(exported.algorithm.name + " keys cannot be exported.", 'NotSupportedError');
+
+                if(!exported.extractable)
+                    throw new DOMException("The key is not extractable.", 'InvalidAccessError');
+
+                const material = ALGORITHMS[exported.algorithm.name].exportKey(kind, exported)
+                    , bytes    = kind === 'jwk' ? utf8Encode(JSON.stringify(material)) : material;
+
+                return arrayBuffer(operations.wrapKey !== void null ? operations.wrapKey(normalized, slots, bytes) : operations.encrypt(normalized, slots, bytes));
+            };
         });
     }
 
     /**
-     * unwrapKey (§14.3.12): no algorithm here unwraps keys, so a NotSupportedError.
+     * unwrapKey (§14.3.12): a key deciphered with another, by AES-KW or an algorithm
+     * that decrypts, then imported.
      *
-     * @returns {Promise}
+     * @param {string} format           - "raw" or "jwk", as for importKey
+     * @param {*} wrappedKey            - a BufferSource
+     * @param {CryptoKey} unwrappingKey
+     * @param {*} unwrapAlgorithm       - "AES-KW", or decrypt's parameters
+     * @param {*} unwrappedKeyAlgorithm - the key's algorithm, as for importKey
+     * @param {boolean} extractable
+     * @param {string[]} keyUsages
+     * @returns {Promise} a CryptoKey
      */
     unwrapKey(format /*:any*/, wrappedKey /*:any*/, unwrappingKey /*:any*/, unwrapAlgorithm /*:any*/, unwrappedKeyAlgorithm /*:any*/, extractable /*:any*/, keyUsages /*:any*/) /*:Promise*/ {
         const count = arguments.length;
 
         return operation(() => {
             checkCall(this, count, 7, 'unwrapKey');
-            enumeration(format, FORMATS, "SubtleCrypto.unwrapKey: parameter 1");
-            bufferSource(wrappedKey, "SubtleCrypto.unwrapKey: parameter 2");
-            cryptoKey(unwrappingKey, "SubtleCrypto.unwrapKey: parameter 3");
 
-            const identifier = algorithmIdentifier(unwrapAlgorithm)
-                , unwrapped  = algorithmIdentifier(unwrappedKeyAlgorithm);
+            const kind       = enumeration(format, FORMATS, "SubtleCrypto.unwrapKey: parameter 1")
+                , source     = bufferSource(wrappedKey, "SubtleCrypto.unwrapKey: parameter 2")
+                , unwrapping = cryptoKey(unwrappingKey, "SubtleCrypto.unwrapKey: parameter 3")
+                , identifier = algorithmIdentifier(unwrapAlgorithm)
+                , unwrapped  = algorithmIdentifier(unwrappedKeyAlgorithm)
+                , exporting  = Boolean(extractable)
+                , usages     = usageSequence(keyUsages, "SubtleCrypto.unwrapKey: parameter 7")
+                , normalized = normalizeEither('unwrapKey', 'decrypt', identifier)
+                , importing  = normalize('importKey', unwrapped)
+                , bytes      = copyBytes(source);
 
-            usageSequence(keyUsages, "SubtleCrypto.unwrapKey: parameter 7");
+            return () => {
+                const slots      = useKey(normalized, unwrapping, 'unwrapKey')
+                    , operations = ALGORITHMS[normalized.name]
+                    , plain      = operations.unwrapKey !== void null ? operations.unwrapKey(normalized, slots, bytes) : operations.decrypt(normalized, slots, bytes)
+                    , data       = kind === 'jwk' ? parseJwk(plain) : plain;
 
-            // The algorithm may unwrap, or else decrypt.
-            try {
-                normalize('unwrapKey', identifier);
-            } catch(error) {
-                normalize('decrypt', identifier);
-            }
-
-            normalize('importKey', unwrapped);
-
-            return () => null;
+                return finishKey(ALGORITHMS[importing.name].importKey(importing, kind, data, exporting, usages), exporting, usages);
+            };
         });
     }
 }
