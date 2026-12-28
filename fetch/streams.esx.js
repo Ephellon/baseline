@@ -18,9 +18,9 @@ const READERS = new WeakMap();
  * @returns {object}
  */
 function streamSlots(stream /*:any*/, where /*:string*/) /*:object*/ {
-    const slots = stream !== null && typeof stream === 'object' ? STREAMS.get(stream) : undefined;
+    const slots = stream !== null && typeof stream === 'object' ? STREAMS.get(stream) : void null;
 
-    if(slots === undefined)
+    if(slots === void null)
         throw new TypeError(where + ": Illegal invocation");
 
     return slots;
@@ -36,7 +36,7 @@ function closeStream(slots /*:object*/) /*:void*/ {
 
     if(slots.reader !== null) {
         drain: for(const request of slots.reader.requests.splice(0))
-            request.resolve({ value: undefined, done: true });
+            request.resolve({ value: void null, done: true });
 
         slots.reader.resolveClosed();
     }
@@ -76,7 +76,7 @@ function cancelStream(slots /*:object*/, reason /*:any*/) /*:Promise*/ {
     slots.disturbed = true;
 
     if(slots.state === 'closed')
-        return Promise.resolve(undefined);
+        return Promise.resolve(void null);
 
     if(slots.state === 'errored')
         return Promise.reject(slots.error);
@@ -85,7 +85,7 @@ function cancelStream(slots /*:object*/, reason /*:any*/) /*:Promise*/ {
     closeStream(slots);
 
     try {
-        return Promise.resolve(typeof slots.source.cancel === 'function' ? slots.source.cancel(reason) : undefined).then(() => undefined);
+        return Promise.resolve(typeof slots.source.cancel === 'function' ? slots.source.cancel(reason) : void null).then(() => void null);
     } catch(error) {
         return Promise.reject(error);
     }
@@ -177,17 +177,17 @@ export class ReadableStream {
      * @param {?object} source   - { start(controller), pull(controller), cancel(reason) }
      * @param {?object} strategy - { highWaterMark }, a count of chunks (default 1)
      */
-    constructor(source /*:?object*/ = undefined, strategy /*:?object*/ = undefined) {
-        if(source !== undefined && (source === null || typeof source !== 'object'))
+    constructor(source /*:?object*/ = void null, strategy /*:?object*/ = void null) {
+        if(source !== void null && (source === null || typeof source !== 'object'))
             throw new TypeError("ReadableStream constructor: the underlying source must be an object");
 
-        if(source !== undefined && source.type !== undefined)
+        if(source !== void null && source.type !== void null)
             throw new RangeError("ReadableStream constructor: byte streams are not supported here");
 
         const slots = {
-            state: 'readable', queue: [], reader: null, disturbed: false, error: undefined, closeRequested: false
+            state: 'readable', queue: [], reader: null, disturbed: false, error: void null, closeRequested: false
             , pulling: false, pullAgain: false, started: false, source: source || {}
-            , highWaterMark: strategy && strategy.highWaterMark !== undefined ? Number(strategy.highWaterMark) : 1
+            , highWaterMark: strategy && strategy.highWaterMark !== void null ? Number(strategy.highWaterMark) : 1
         };
 
         if(!(slots.highWaterMark >= 0))
@@ -199,7 +199,7 @@ export class ReadableStream {
         let started;
 
         try {
-            started = Promise.resolve(typeof slots.source.start === 'function' ? slots.source.start(slots.controller) : undefined);
+            started = Promise.resolve(typeof slots.source.start === 'function' ? slots.source.start(slots.controller) : void null);
         } catch(error) {
             // SetUpReadableStreamDefaultController: an error start throws is the constructor's.
             STREAMS.delete(this);
@@ -217,7 +217,7 @@ export class ReadableStream {
         return streamSlots(this, "ReadableStream.locked").reader !== null;
     }
 
-    cancel(reason /*:any*/ = undefined) /*:Promise*/ {
+    cancel(reason /*:any*/ = void null) /*:Promise*/ {
         let slots;
 
         try {
@@ -232,10 +232,10 @@ export class ReadableStream {
         return cancelStream(slots, reason);
     }
 
-    getReader(options /*:?object*/ = undefined) /*:ReadableStreamDefaultReader*/ {
+    getReader(options /*:?object*/ = void null) /*:ReadableStreamDefaultReader*/ {
         streamSlots(this, "ReadableStream.getReader");
 
-        if(options && options.mode !== undefined) {
+        if(options && options.mode !== void null) {
             if(String(options.mode) === 'byob')
                 throw new TypeError("ReadableStream.getReader: BYOB readers are not supported here");
 
@@ -257,7 +257,7 @@ export class ReadableStream {
      *
      * @param {?object} options - { preventCancel }
      */
-    async *values(options /*:?object*/ = undefined) {
+    async *values(options /*:?object*/ = void null) {
         const reader        = this.getReader()
             , preventCancel = !!(options && options.preventCancel);
 
@@ -309,7 +309,7 @@ export class ReadableStreamDefaultReader {
         });
 
         // A closed promise nobody waits on must not be reported as an unhandled rejection.
-        reader.closed.catch(() => undefined);
+        reader.closed.catch(() => void null);
 
         if(slots.state === 'closed')
             reader.resolveClosed();
@@ -323,13 +323,13 @@ export class ReadableStreamDefaultReader {
     get closed() /*:Promise*/ {
         const reader = READERS.get(this);
 
-        return reader === undefined ? Promise.reject(new TypeError("ReadableStreamDefaultReader.closed: Illegal invocation")) : reader.closed;
+        return reader === void null ? Promise.reject(new TypeError("ReadableStreamDefaultReader.closed: Illegal invocation")) : reader.closed;
     }
 
     read() /*:Promise*/ {
         const reader = READERS.get(this);
 
-        if(reader === undefined)
+        if(reader === void null)
             return Promise.reject(new TypeError("ReadableStreamDefaultReader.read: Illegal invocation"));
 
         if(reader.stream === null)
@@ -340,7 +340,7 @@ export class ReadableStreamDefaultReader {
         slots.disturbed = true;
 
         if(slots.state === 'closed')
-            return Promise.resolve({ value: undefined, done: true });
+            return Promise.resolve({ value: void null, done: true });
 
         if(slots.state === 'errored')
             return Promise.reject(slots.error);
@@ -365,7 +365,7 @@ export class ReadableStreamDefaultReader {
     releaseLock() /*:void*/ {
         const reader = READERS.get(this);
 
-        if(reader === undefined)
+        if(reader === void null)
             throw new TypeError("ReadableStreamDefaultReader.releaseLock: Illegal invocation");
 
         if(reader.stream === null)
@@ -380,15 +380,15 @@ export class ReadableStreamDefaultReader {
         // by a rejected one when it had settled.
         reader.rejectClosed(released);
         reader.closed = Promise.reject(released);
-        reader.closed.catch(() => undefined);
+        reader.closed.catch(() => void null);
         reader.stream.reader = null;
         reader.stream = null;
     }
 
-    cancel(reason /*:any*/ = undefined) /*:Promise*/ {
+    cancel(reason /*:any*/ = void null) /*:Promise*/ {
         const reader = READERS.get(this);
 
-        if(reader === undefined || reader.stream === null)
+        if(reader === void null || reader.stream === null)
             return Promise.reject(new TypeError("ReadableStreamDefaultReader.cancel: the reader has been released"));
 
         return cancelStream(reader.stream, reason);

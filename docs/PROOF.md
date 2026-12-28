@@ -667,7 +667,7 @@ In every other case the check is emitted, so the output throws exactly where E2 
 - **Matches** `binaryOperation` and the `LogicalExpression` step.
 
 **R-PROP-6 — proxies at member access** (`proxyChecks`, `runtime.proxyRead` and the others).
-- **Lowered to:** in R-PROP-1, a read that finds undefined on an object tests `t1[bl$P] !== void 0` and then calls `bl$.proxyRead(t1, key)`; R-PROP-3's method read does the same. In R-PROP-2, a write over undefined calls `bl$.proxyWrite(t1, key, value, strict)` instead. `key in object` and `delete object[key]` test the object first and call `bl$.proxyHas` / `bl$.proxyDelete`. `"ban assists"` leaves all four native.
+- **Lowered to:** in R-PROP-1, a read that finds undefined on an object tests `t1[bl$P] !== void null` and then calls `bl$.proxyRead(t1, key)`; R-PROP-3's method read does the same. In R-PROP-2, a write over undefined calls `bl$.proxyWrite(t1, key, value, strict)` instead. `key in object` and `delete object[key]` test the object first and call `bl$.proxyHas` / `bl$.proxyDelete`. `"ban assists"` leaves all four native.
 - **Matches** R1 and R2 for proxies (R19). The hidden record is an own property of every shell, so the test is true of a proxy and of each object that inherits one. On a proxy the native read finds nothing but a marker (for the names Object.prototype would give it, which reaches the trap through R-PROP-1's marker branch) or a forwarding `toString` / `valueOf` (D34). On an object that inherits a proxy, the runtime asks the proxy only when the object holds nothing under the key, which is OrdinaryGet and OrdinarySet reaching the parent's [[Get]] and [[Set]] (§10.1.8.1, §10.1.9.2) with the object as receiver.
 
 **R-PROP-7 — a Symbol's toString** (`namesToString`, `symbolToStringRead`).
@@ -725,7 +725,7 @@ In every other case the check is emitted, so the output throws exactly where E2 
 - **Matches** the interpreter's `getV`, which does the same for those names.
 
 **R-PROP-5 — `this[key]` reads** (`memberRead`, `boxedThis`).
-- **Lowered to:** for a computed read of `this` in a sloppy function, a method, a getter or a setter, R-PROP-1's template with `t2 === void 0 ? bl$.getIndexOf(t1, key) : t2` in place of its last `t2`; `"ban assists"` leaves R-PROP-1's. `getIndexOf` gives the character at a canonical index within a String object's length (StringGetOwnProperty, §10.4.3.5), and undefined for any other key or object.
+- **Lowered to:** for a computed read of `this` in a sloppy function, a method, a getter or a setter, R-PROP-1's template with `t2 === void null ? bl$.getIndexOf(t1, key) : t2` in place of its last `t2`; `"ban assists"` leaves R-PROP-1's. `getIndexOf` gives the character at a canonical index within a String object's length (StringGetOwnProperty, §10.4.3.5), and undefined for any other key or object.
 - **Matches** R1. A read that finds a value, or an accessor, takes R-PROP-1's path. A read that finds undefined gives undefined, unless the object is a String object and the key one of its indices: then the spec's String exotic [[GetOwnProperty]] gives the character, as `layerGet`'s fallback does for the interpreter. The String object JScript boxes a string `this` in holds no index properties, so on it every index read takes this path (D29).
 
 **R-THROW-1 — throw expressions** (proposal; `expression`).

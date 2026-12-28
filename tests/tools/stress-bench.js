@@ -77,7 +77,7 @@ function readOptions() /*:void*/ {
  * The fixture's directives, from its first lines (tests/README.md).
  */
 function directives(code /*:string*/) /*:object*/ {
-    var head = code.split(/\r?\n/).slice(0, 5).join('\n');
+    var head = code.split('\n').slice(0, 5).join('\n');
 
     return {
         skip:     /^\/\/ @(module|expect-error|compile-only)/m.test(head),

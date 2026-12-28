@@ -105,9 +105,9 @@ table: for(let byte = 0; byte < 256; ++byte) {
  * @returns {object}
  */
 function slotsOf(table /*:WeakMap*/, object /*:any*/, where /*:string*/) /*:object*/ {
-    const slots = object !== null && typeof object === 'object' ? table.get(object) : undefined;
+    const slots = object !== null && typeof object === 'object' ? table.get(object) : void null;
 
-    if(slots === undefined)
+    if(slots === void null)
         throw new TypeError(where + ": Illegal invocation");
 
     return slots;
@@ -778,10 +778,10 @@ export class Headers {
     /**
      * @param {*} init - a Headers object, a sequence of [name, value] pairs, or a record
      */
-    constructor(init /*:any*/ = undefined) {
+    constructor(init /*:any*/ = void null) {
         HEADERS.set(this, { list: [], guard: 'none' });
 
-        if(init !== undefined)
+        if(init !== void null)
             fillHeaders(this, init, "Headers constructor");
     }
 
@@ -853,7 +853,7 @@ export class Headers {
         }
     }
 
-    forEach(callback /*:function*/, thisArg /*:any*/ = undefined) /*:void*/ {
+    forEach(callback /*:function*/, thisArg /*:any*/ = void null) /*:void*/ {
         const slots = slotsOf(HEADERS, this, "Headers.forEach");
 
         if(typeof callback !== 'function')
@@ -1151,10 +1151,10 @@ export class Request {
      * @param {*} input  - a URL, a path, or a Request
      * @param {*} init   - a RequestInit
      */
-    constructor(input /*:any*/, init /*:any*/ = undefined) {
+    constructor(input /*:any*/, init /*:any*/ = void null) {
         const where = "Request constructor";
 
-        if(init === null || init === undefined)
+        if(init === null || init === void null)
             init = {};
         else if(typeof init !== 'object' && typeof init !== 'function')
             throw new TypeError(where + ": init must be an object");
@@ -1177,14 +1177,14 @@ export class Request {
             slots.location = location;
         }
 
-        if(init.referrer !== undefined) {
+        if(init.referrer !== void null) {
             const referrer = String(init.referrer);
 
             slots.referrer = referrer === '' ? '' : referrer === 'about:client' ? referrer : locate(referrer).href;
         }
 
         for(const member of ['referrerPolicy', 'mode', 'credentials', 'cache', 'redirect', 'duplex', 'priority'])
-            if(init[member] !== undefined)
+            if(init[member] !== void null)
                 slots[member] = enumValue(member, init[member]);
 
         if(slots.mode === 'navigate')
@@ -1193,13 +1193,13 @@ export class Request {
         if(slots.cache === 'only-if-cached' && slots.mode !== 'same-origin')
             throw new TypeError(where + ": 'only-if-cached' can be set only with 'same-origin' mode");
 
-        if(init.integrity !== undefined)
+        if(init.integrity !== void null)
             slots.integrity = String(init.integrity);
 
-        if(init.keepalive !== undefined)
+        if(init.keepalive !== void null)
             slots.keepalive = !!init.keepalive;
 
-        if(init.method !== undefined) {
+        if(init.method !== void null) {
             const method = byteString(init.method)
                 , upper  = method.toUpperCase();
 
@@ -1213,11 +1213,11 @@ export class Request {
             slots.method = ['DELETE', 'GET', 'HEAD', 'OPTIONS', 'POST', 'PUT'].indexOf(upper) >= 0 ? upper : method;
         }
 
-        if(init.signal !== undefined)
+        if(init.signal !== void null)
             slots.signal = init.signal;
 
         // The headers: the init's, or else a copy of the input's.
-        slots.headers = init.headers !== undefined
+        slots.headers = init.headers !== void null
             ? new Headers(init.headers)
             : headersFrom(source ? HEADERS.get(source.headers).list : [], 'request');
 
@@ -1227,15 +1227,15 @@ export class Request {
             throw new TypeError(where + ": '" + slots.method + "' is unsupported in no-cors mode.");
 
         const inputBody = source ? source.body : null
-            , hasBody   = (init.body !== undefined && init.body !== null) || inputBody !== null;
+            , hasBody   = (init.body !== void null && init.body !== null) || inputBody !== null;
 
         if(hasBody && (slots.method === 'GET' || slots.method === 'HEAD'))
             throw new TypeError(where + ": Request with GET/HEAD method cannot have body.");
 
-        if(init.body !== undefined && init.body !== null) {
+        if(init.body !== void null && init.body !== null) {
             const extracted = extractBody(init.body, where);
 
-            if(extracted.body.stream !== null && init.duplex === undefined)
+            if(extracted.body.stream !== null && init.duplex === void null)
                 throw new TypeError(where + ": RequestInit: duplex option is required when sending a body.");
 
             if(extracted.type !== null && !slots.headers.has('content-type'))
@@ -1403,13 +1403,13 @@ function unsupportedOf(table /*:WeakMap*/, object /*:any*/, what /*:string*/, wh
  * @param {string} where
  */
 function initializeResponse(slots /*:object*/, init /*:any*/, extracted /*:?object*/, where /*:string*/) /*:void*/ {
-    if(init === null || init === undefined)
+    if(init === null || init === void null)
         init = {};
     else if(typeof init !== 'object' && typeof init !== 'function')
         throw new TypeError(where + ": init must be an object");
 
-    const status     = init.status === undefined ? 200 : Number(init.status) & 0xFFFF
-        , statusText = init.statusText === undefined ? '' : byteString(init.statusText);
+    const status     = init.status === void null ? 200 : Number(init.status) & 0xFFFF
+        , statusText = init.statusText === void null ? '' : byteString(init.statusText);
 
     if(status < 200 || status > 599)
         throw new RangeError(where + ": init[\"status\"] must be in the range of 200 to 599, inclusive.");
@@ -1420,7 +1420,7 @@ function initializeResponse(slots /*:object*/, init /*:any*/, extracted /*:?obje
     slots.status = status;
     slots.statusText = statusText;
 
-    if(init.headers !== undefined)
+    if(init.headers !== void null)
         fillHeaders(slots.headers, init.headers, where);
 
     if(extracted !== null) {
@@ -1458,13 +1458,13 @@ export class Response {
      * @param {*} body - what Request's body may be, or null
      * @param {*} init - { status, statusText, headers }
      */
-    constructor(body /*:any*/ = null, init /*:any*/ = undefined) {
+    constructor(body /*:any*/ = null, init /*:any*/ = void null) {
         const slots = {
             type: 'default', location: null, redirected: false, status: 200, statusText: ''
             , headers: headersFrom([], 'response'), body: null
         };
 
-        initializeResponse(slots, init, body === null || body === undefined ? null : extractBody(body, "Response constructor"), "Response constructor");
+        initializeResponse(slots, init, body === null || body === void null ? null : extractBody(body, "Response constructor"), "Response constructor");
         RESPONSES.set(this, slots);
     }
 
@@ -1482,10 +1482,10 @@ export class Response {
         return responseFrom({ status: code, headers: headersFrom([['Location', location.href]], 'immutable') });
     }
 
-    static json(data /*:any*/, init /*:any*/ = undefined) /*:Response*/ {
+    static json(data /*:any*/, init /*:any*/ = void null) /*:Response*/ {
         const text = JSON.stringify(data);
 
-        if(text === undefined)
+        if(text === void null)
             throw new TypeError("Response.json: Value is not JSON serializable");
 
         const slots = { headers: headersFrom([], 'response') };
@@ -1823,7 +1823,7 @@ function httpResponse(request /*:object*/, http /*:object*/) /*:Response*/ {
  * @param {*} init  - a RequestInit
  * @returns {Promise}
  */
-export function fetch(input /*:any*/, init /*:any*/ = undefined) /*:Promise*/ {
+export function fetch(input /*:any*/, init /*:any*/ = void null) /*:Promise*/ {
     return new Promise((resolve, reject) => {
         let request;
 

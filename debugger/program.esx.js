@@ -49,7 +49,7 @@ class Handles {
     add(value /*:any*/) /*:number*/ {
         let handle = this.#numbers.get(value);
 
-        if(handle === undefined) {
+        if(handle === void null) {
             handle = this.#objects.push(value) - 1;
             this.#numbers.set(value, handle);
         }
@@ -111,7 +111,7 @@ function describeFunction(fn /*:function*/) /*:object*/ {
  */
 function prototypeName(proto /*:any*/) /*:?string*/ {
     try {
-        const maker = proto !== null && Object.prototype.hasOwnProperty.call(proto, 'constructor') ? proto.constructor : undefined;
+        const maker = proto !== null && Object.prototype.hasOwnProperty.call(proto, 'constructor') ? proto.constructor : void null;
 
         if(typeof maker !== 'function')
             return null;
@@ -152,7 +152,7 @@ function remote(value /*:any*/, handles /*:Handles*/) /*:object*/ {
  */
 function errorOf(error /*:any*/) /*:object*/ {
     try {
-        return { name: error != null && error.name !== undefined ? String(error.name) : 'Error', message: error != null && error.message !== undefined ? String(error.message) : String(error) };
+        return { name: error != null && error.name !== void null ? String(error.name) : 'Error', message: error != null && error.message !== void null ? String(error.message) : String(error) };
     } catch(failure) {
         return { name: 'Error', message: '(an error that cannot be read)' };
     }
@@ -194,11 +194,11 @@ function properties(object /*:any*/, handles /*:Handles*/) /*:Array*/ {
         const descriptor = Object.getOwnPropertyDescriptor(object, key);
         const name = typeof key === 'symbol' ? key.toString() : key;
 
-        if(descriptor === undefined)
+        if(descriptor === void null)
             continue keys;
 
         if('get' in descriptor || 'set' in descriptor)
-            out.push({ name, getter: descriptor.get !== undefined, setter: descriptor.set !== undefined, enumerable: descriptor.enumerable });
+            out.push({ name, getter: descriptor.get !== void null, setter: descriptor.set !== void null, enumerable: descriptor.enumerable });
         else
             out.push({ name, value: remote(descriptor.value, handles), enumerable: descriptor.enumerable });
     } // :keys
@@ -220,7 +220,7 @@ function properties(object /*:any*/, handles /*:Handles*/) /*:Array*/ {
  * A frame's scopes as the inspector receives them.
  */
 function scopesOf(event /*:object*/, frame /*:number*/, handles /*:Handles*/) /*:Array*/ {
-    return event.scopes(frame).map((scope) => scope.variables === undefined
+    return event.scopes(frame).map((scope) => scope.variables === void null
         ? { kind: scope.kind, name: scope.name, object: remote(scope.object, handles) }
         : { kind: scope.kind, name: scope.name, variables: scope.variables.map((variable) => ({ name: variable.name, uninitialized: variable.uninitialized, value: variable.uninitialized ? { type: 'undefined', description: '<uninitialized>' } : remote(variable.value, handles) })) });
 }
@@ -374,7 +374,7 @@ class ProgramSide {
                 case 'source': {
                     const script = baseline.debug.scripts().find((script) => script.path.toLowerCase() === String(params.path).toLowerCase());
 
-                    if(script === undefined)
+                    if(script === void null)
                         throw new Error('No script ' + params.path);
 
                     result = script.source;
@@ -467,7 +467,7 @@ class ProgramSide {
  *                             silence after which the inspector counts as closed }
  * @returns {*} the program's completion value
  */
-export function debugFile(path /*:string*/, folder /*:string*/, options /*:?object*/ = undefined) /*:any*/ {
+export function debugFile(path /*:string*/, folder /*:string*/, options /*:?object*/ = void null) /*:any*/ {
     const channel = createChannel(folder, 'program');
     const source  = baseline.loader(path);
     const side    = new ProgramSide(channel, options != null && options.stale != null ? options.stale : STALE);

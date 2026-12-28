@@ -186,7 +186,7 @@ export function pieces(source /*:string*/) /*:Array*/ {
             } else if(token.value === '(') {
                 const before = tokens[tokens.length - 1];
 
-                parens.push(before !== undefined && before.type === 'name' && CONTROL.has(before.value));
+                parens.push(before !== void null && before.type === 'name' && CONTROL.has(before.value));
             } else if(token.value === ')') {
                 afterControl = parens.length > 0 && parens.pop();
             }
@@ -234,7 +234,7 @@ export function pieces(source /*:string*/) /*:Array*/ {
  * @returns {boolean}
  */
 function valueMayStart(token /*:?object*/, afterControl /*:boolean*/) /*:boolean*/ {
-    if(token === undefined)
+    if(token === void null)
         return true;
 
     switch(token.type) {
@@ -273,7 +273,7 @@ function piecesOf(tokens /*:Array*/, index /*:number*/, source /*:string*/) /*:A
     const token = tokens[index]
         , before = tokens[index - 1]
         , after  = tokens[index + 1]
-        , is     = (other, type, value) => other !== undefined && other.type === type && (value === undefined || other.value === value);
+        , is     = (other, type, value) => other !== void null && other.type === type && (value === void null || other.value === value);
 
     switch(token.type) {
         case 'string': {
@@ -376,19 +376,19 @@ function nameKind(name /*:string*/, before /*:?object*/, after /*:?object*/, tag
  * @returns {boolean}
  */
 function sometimesKeyword(name /*:string*/, before /*:?object*/, after /*:?object*/, is /*:function*/) /*:boolean*/ {
-    const named = after !== undefined && (after.type === 'name' || after.type === 'private' || after.type === 'string' || is(after, 'punct', '[') || is(after, 'punct', '{') || is(after, 'punct', '*'));
+    const named = after !== void null && (after.type === 'name' || after.type === 'private' || after.type === 'string' || is(after, 'punct', '[') || is(after, 'punct', '{') || is(after, 'punct', '*'));
 
     switch(name) {
         case 'of': {
-            return before !== undefined && (before.type === 'name' || is(before, 'punct', ']') || is(before, 'punct', '}')) && after !== undefined && !is(after, 'punct', ')') && !is(after, 'punct', '=');
+            return before !== void null && (before.type === 'name' || is(before, 'punct', ']') || is(before, 'punct', '}')) && after !== void null && !is(after, 'punct', ')') && !is(after, 'punct', '=');
         } break;
 
         case 'from': {
-            return after !== undefined && after.type === 'string';
+            return after !== void null && after.type === 'string';
         } break;
 
         case 'as': {
-            return before !== undefined && (before.type === 'name' || is(before, 'punct', '*')) && named;
+            return before !== void null && (before.type === 'name' || is(before, 'punct', '*')) && named;
         } break;
 
         default: {
@@ -406,7 +406,7 @@ function sometimesKeyword(name /*:string*/, before /*:?object*/, after /*:?objec
  *                            lineNumbers: number the lines (default false) }
  * @returns {string[]} the lines, each ready to print
  */
-export function highlight(source /*:string*/, options /*:?object*/ = undefined) /*:string[]*/ {
+export function highlight(source /*:string*/, options /*:?object*/ = void null) /*:string[]*/ {
     const colors  = !options || options.colors !== false
         , numbers = !!options && options.lineNumbers === true
         , lines   = []

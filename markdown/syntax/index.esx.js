@@ -66,7 +66,7 @@ export function highlightCode(code /*:any*/, language /*:any*/, colors /*:boolea
     const key        = String(language ?? '').trim().toLowerCase().split(/\s+/)[0]
         , definition = LANGUAGES[key];
 
-    if(definition === undefined)
+    if(definition === void null)
         return String(code ?? '');
 
     if(definition === javascript && typeof baseline !== 'undefined' && baseline.internals)
@@ -74,7 +74,7 @@ export function highlightCode(code /*:any*/, language /*:any*/, colors /*:boolea
 
     let paint = HIGHLIGHTERS.get(definition);
 
-    if(paint === undefined) {
+    if(paint === void null) {
         paint = createHighlighter(definition);
         HIGHLIGHTERS.set(definition, paint);
     }

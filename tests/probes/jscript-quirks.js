@@ -86,15 +86,19 @@ probe('undefined-writable', "undefined", function() {
 
 // ---- Built-ins the runtime must repair ----
 probe('unshift-return', "1", function() {
+    // style: allow H-QUIRK-1 (the probe measures this quirk)
     return [].unshift(9);
 });
 probe('splice-one-arg', "2,3", function() {
+    // style: allow H-QUIRK-1 (the probe measures this quirk)
     return [1, 2, 3].splice(1).join(",");
 });
 probe('split-captures', "a,-,b", function() {
+    // style: allow H-QUIRK-1 (the probe measures this quirk)
     return "a-b".split(/(-)/).join(",");
 });
 probe('split-empty-match', "3", function() {
+    // style: allow H-QUIRK-1 (the probe measures this quirk)
     return "a,,b".split(/,/).length;
 });
 probe('split-string-empty-piece', "3", function() {
@@ -104,6 +108,7 @@ probe('split-string-empty-input', "1", function() {
     return "".split(",").length;
 });
 probe('substr-negative', "c", function() {
+    // style: allow H-QUIRK-1 (the probe measures this quirk)
     return "abc".substr(-1);
 });
 
@@ -140,6 +145,7 @@ probe('function-caller-readonly', "true", function() {
     return f.caller === marker;
 });
 probe('parseInt-leading-zero', "8", function() {
+    // style: allow H-QUIRK-1 (the probe measures this quirk)
     return parseInt("08");
 });
 // Given one argument, Math.max and Math.min return it as it came: a string stays
@@ -287,11 +293,11 @@ probe('typeof-unknown', "function", function() {
 });
 
 // ---- What already exists ----
-probe('has-JSON', "object", function() { return typeof JSON; });
-probe('has-Array.isArray', "function", function() { return typeof Array.isArray; });
+probe('has-JSON', "object", function() { return typeof JSON; }); // style: allow H-ES3-1 (the probe asks whether it exists)
+probe('has-Array.isArray', "function", function() { return typeof Array.isArray; }); // style: allow H-ES3-1 (the probe asks whether it exists)
 probe('has-indexOf', "function", function() { return typeof [].indexOf; });
-probe('has-Date.now', "function", function() { return typeof Date.now; });
-probe('has-defineProperty', "function", function() { return typeof Object.defineProperty; });
+probe('has-Date.now', "function", function() { return typeof Date.now; }); // style: allow H-ES3-1 (the probe asks whether it exists)
+probe('has-defineProperty', "function", function() { return typeof Object.defineProperty; }); // style: allow H-ES3-1 (the probe asks whether it exists)
 
 for(var index = 0; index < results.length; ++index)
     WScript.Echo(results[index]);

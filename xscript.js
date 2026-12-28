@@ -82,7 +82,7 @@ function readOptions() /*:object*/ {
     }
 
     environment = new ActiveXObject("WScript.Shell").Environment("Process");
-    given       = String(environment("XSCRIPT_OPTIONS")).split(/\s+/);
+    given       = String(environment("XSCRIPT_OPTIONS")).match(/\S+/g) || [];
 
     try {
         environment.Remove("XSCRIPT_OPTIONS");
@@ -463,7 +463,7 @@ function compileComponent(entry /*:string*/) /*:string*/ {
         '<package>'
     ];
 
-    for(var index = 0; index < components.length; ++index) {
+    for(index = 0; index < components.length; ++index) {
         collectModules(components[index].file, modules);
         parts.push(componentXml(components[index], name, modules));
     }
@@ -595,7 +595,7 @@ function moduleExports(path /*:?string*/, visited /*:object*/) /*:object*/ {
                     locals['$' + declaration.declarations[each].id.name] = kindOf(declaration.declarations[each].init);
 
         if(statement.type === 'ImportDeclaration')
-            for(var each = 0; each < statement.specifiers.length; ++each) {
+            for(each = 0; each < statement.specifiers.length; ++each) {
                 specifier = statement.specifiers[each];
                 imports['$' + specifier.local.name] = {
                     source: statement.source.value,
@@ -604,7 +604,7 @@ function moduleExports(path /*:?string*/, visited /*:object*/) /*:object*/ {
             }
     }
 
-    for(var index = 0; index < program.body.length; ++index) {
+    for(index = 0; index < program.body.length; ++index) {
         statement = program.body[index];
 
         switch(statement.type) {
@@ -629,7 +629,7 @@ function moduleExports(path /*:?string*/, visited /*:object*/) /*:object*/ {
                     declaration = statement.declaration;
 
                     if(declaration.type === 'VariableDeclaration') {
-                        for(var each = 0; each < declaration.declarations.length; ++each)
+                        for(each = 0; each < declaration.declarations.length; ++each)
                             if(declaration.declarations[each].id.type === 'Identifier')
                                 exported['$' + declaration.declarations[each].id.name] = locals['$' + declaration.declarations[each].id.name];
                             else
@@ -640,7 +640,7 @@ function moduleExports(path /*:?string*/, visited /*:object*/) /*:object*/ {
                 } else {
                     from = statement.source != null ? moduleExports(resolveModule(statement.source.value, path), visited) : null;
 
-                    for(var each = 0; each < statement.specifiers.length; ++each) {
+                    for(each = 0; each < statement.specifiers.length; ++each) {
                         specifier = statement.specifiers[each];
                         exported['$' + exportName(specifier.exported)] = from != null ? from['$' + exportName(specifier.local)] || 'value' : localKind(exportName(specifier.local));
                     }
@@ -725,7 +725,7 @@ function componentXml(component /*:object*/, name /*:string*/, modules /*:object
         'function bl$arguments(args) { for(var list = [], index = 0; index < args.length; ++index) list.push(args[index]); return list; }'
     );
 
-    for(var key in component.members) {
+    for(key in component.members) {
         if(!Object.prototype.hasOwnProperty.call(component.members, key))
             continue;
 
@@ -889,7 +889,7 @@ function debugTarget(path /*:string*/) /*:void*/ {
         try {
             if(fileSystem.FolderExists(session) && !fileSystem.FileExists(session + "\\inspector.alive"))
                 fileSystem.DeleteFolder(session, true);
-        } catch(busy) {
+        } catch(inUse) {
             /* INTENTIONALLY LEFT BLANK */
         }
     }
@@ -1122,7 +1122,7 @@ function runWsf(path /*:string*/) /*:void*/ {
         }
     }
 
-    for(var index = 0; index < job.objects.length; ++index) {
+    for(index = 0; index < job.objects.length; ++index) {
         object = job.objects[index];
 
         if(/^true$/i.test(object.events || ''))
@@ -1140,10 +1140,10 @@ function runWsf(path /*:string*/) /*:void*/ {
         return job.resources['$' + id];
     };
 
-    for(var index = 0; index < sources.length; ++index)
+    for(index = 0; index < sources.length; ++index)
         loadHelpersFor(sources[index].text);
 
-    for(var index = 0; index < sources.length; ++index)
+    for(index = 0; index < sources.length; ++index)
         baseline.eval(sources[index].text, withFormat({ path: sources[index].path }));
 
     baseline.drain();

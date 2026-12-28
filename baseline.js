@@ -6645,7 +6645,7 @@
             node.value = this.parseAssign(false);
             this.exitFunction();
         } else if(this.is('~=')) {
-            var signal = this.advance();
+            signal = this.advance();
 
             this.enterFunction('field', false, false);
             node.value = this.parseBigintValue(false, signal);
@@ -8521,8 +8521,10 @@
         return { type: 'BooleanLiteral', value: value };
     }
 
+    // `void null`, as the style guide writes undefined; the printer shortens it to
+    // `void 0` in minified output (STYLEGUIDE.md, Null & Undefined).
     function esUndefined() /*:object*/ {
-        return { type: 'UnaryExpression', operator: 'void', prefix: true, argument: esNumber(0) };
+        return { type: 'UnaryExpression', operator: 'void', prefix: true, argument: esNull() };
     }
 
     function esNull() /*:object*/ {
@@ -10725,7 +10727,7 @@
      * Lowerer.prototype.proxyChecks / proxyBrand
      * R-PROP-6: whether compiled member access checks for a proxy (unless
      * "ban assists"), and the check itself on a temp holding an object:
-     * `t[bl$P] !== void 0`, true of a proxy and of whatever inherits one.
+     * `t[bl$P] !== void null`, true of a proxy and of whatever inherits one.
      *
      * @returns {boolean}
      */
@@ -10773,7 +10775,7 @@
      * `boxed` (R-PROP-5, a `this[key]` that boxedThis allows), a read that finds
      * undefined asks bl$.getIndexOf; otherwise, one that finds undefined on a
      * proxy asks bl$.proxyRead (R-PROP-6):
-     *       ? ((t2 = t1[key]) instanceof bl$A ? t2.read(t1) : t2 === void 0 ? bl$.getIndexOf(t1, key) : t2)
+     *       ? ((t2 = t1[key]) instanceof bl$A ? t2.read(t1) : t2 === void null ? bl$.getIndexOf(t1, key) : t2)
      *
      * @param {object} object
      * @param {*} key
@@ -11480,7 +11482,7 @@
      */
     Lowerer.prototype.arrayLiteral = function(node /*:object*/) /*:object*/ {
         var elements = []
-            , last     = node.elements.length ? node.elements[node.elements.length - 1] : undefined;
+            , last     = node.elements.length ? node.elements[node.elements.length - 1] : void null;
 
         if(this.hasSpread(node.elements) || last === null)
             return this.spreadArray(node.elements);
@@ -11986,7 +11988,7 @@
 
         if(node.operator === 'delete') {
             if(argument.type === 'MemberExpression' && argument.object.type !== 'Super') {
-                var parts = this.memberParts(argument);
+                parts = this.memberParts(argument);
 
                 if(!this.proxyChecks())
                     return esUnary('delete', esMember(parts.object, parts.computed ? parts.key : parts.key));
@@ -12373,7 +12375,7 @@
 
             // The object and key are evaluated once, before the read and the write
             // (memberPrefix is placed ahead of the whole result below).
-            var memberPrefix = esSequence([esAssign(esId(target), parts.object), esAssign(esId(key), parts.computed ? parts.key : esString(parts.key))]);
+            memberPrefix = esSequence([esAssign(esId(target), parts.object), esAssign(esId(key), parts.computed ? parts.key : esString(parts.key))]);
 
             read  = this.memberRead(esId(target), esId(key), true);
             write = function(self, value) {
@@ -13217,7 +13219,7 @@
      * @returns {Array} its folder and file names, a drive first if it has one
      */
     function pathSteps(path /*:string*/) /*:Array*/ {
-        var pieces = path.split(/[\\\/]+/)
+        var pieces = nativeReplace.call(path, /\\/g, '/').split('/')
             , steps  = [];
 
         for(var index = 0; index < pieces.length; ++index) {
@@ -14603,6 +14605,13 @@
 
                 if(nativeTest.call(/^[a-z]/, node.operator))
                     this.write(' ');
+
+                // Minified, `void null` is the shorter `void 0`: the same value.
+                if(this.format === 'minify' && node.operator === 'void' && node.argument.type === 'NullLiteral') {
+                    this.write('0');
+
+                    break;
+                }
 
                 this.expression(node.argument, PRECEDENCE.UnaryExpression);
             } break;
@@ -16036,7 +16045,7 @@
                 env.owner      = frame;
                 list           = varNamesOf(node.body, []);
 
-                for(var index = 0; index < list.length; ++index)
+                for(index = 0; index < list.length; ++index)
                     if(own(frame.env.values, '$' + list[index].name))
                         env.declare(list[index].name, frame.env.values['$' + list[index].name], false);
 
@@ -21813,7 +21822,7 @@
             return a - b;
         });
 
-        for(var index = 0; index < indices.length; ++index)
+        for(index = 0; index < indices.length; ++index)
             indices[index] = NativeString(indices[index]);
 
         return indices.concat(names);
@@ -23692,10 +23701,10 @@
 
                     return true;
                 }
-            } catch(error) {
+            } catch(thrown) {
                 this.done = true;
 
-                throw error;
+                throw thrown;
             }
 
             this.done = true;
@@ -23882,7 +23891,7 @@
         // A COM object may refuse a name it does not know.
         try {
             method = value[SymbolIterator.key];
-        } catch(error) {
+        } catch(refused) {
             method = void null;
         }
 
@@ -24681,10 +24690,10 @@
 
                     try {
                         helper.inner = getIteratorFlattenable(mapped, false);
-                    } catch(error) {
+                    } catch(thrown) {
                         helper.record.abort();
 
-                        throw error;
+                        throw thrown;
                     }
                 }
 
@@ -25087,7 +25096,7 @@
      * @returns {number}
      */
     function toIndex(value /*:any*/) /*:number*/ {
-        var integer = value === undefined ? 0 : toNumber(value);
+        var integer = value === void null ? 0 : toNumber(value);
 
         integer = integer !== integer ? 0 : integer < 0 ? Math.ceil(integer) : Math.floor(integer);
 
@@ -29857,7 +29866,7 @@
 
             if(own(JSON_ESCAPES, char)) {
                 out += JSON_ESCAPES[char];
-            } else if(char === 'u' && nativeExec.call(JSON_HEX4, hex = text.substr(this.pos, 4)) !== null) {
+            } else if(char === 'u' && nativeExec.call(JSON_HEX4, hex = text.slice(this.pos, this.pos + 4)) !== null) {
                 out += fromCharCode(nativeParseInt(hex, 16));
                 this.pos += 4;
             } else {
@@ -32965,8 +32974,8 @@
             if(outcome.kind === 'delegate') {
                 try {
                     state.delegate = runtime.asyncIterator(outcome.value);
-                } catch(error) {
-                    advance('throw', error);
+                } catch(thrown) {
+                    advance('throw', thrown);
 
                     return;
                 }
@@ -33525,7 +33534,7 @@
             return;
         }
 
-        for(var index = 0; index < mapping.length; ++index)
+        for(index = 0; index < mapping.length; ++index)
             decomposeInto(points, mapping[index], false, tables);
     }
 
@@ -33637,7 +33646,7 @@
             , tables, code, next;
 
         // The form is an optional parameter, so the function's length is 0.
-        form = form === undefined ? 'NFC' : runtime.toString(form);
+        form = form === void null ? 'NFC' : runtime.toString(form);
 
         if(form !== 'NFC' && form !== 'NFD' && form !== 'NFKC' && form !== 'NFKD')
             throw new RangeError("The normalization form should be one of NFC, NFD, NFKC, NFKD.");
@@ -33665,7 +33674,7 @@
         if(form === 'NFC' || form === 'NFKC')
             points = canonicalCompose(points, tables);
 
-        for(var index = 0; index < points.length; ++index)
+        for(index = 0; index < points.length; ++index)
             out += fromCodePoint(points[index]);
 
         return out;
@@ -33772,7 +33781,7 @@
     install(Number.prototype, 'toString', function(radix /*:any*/) /*:string*/ {
         var value = NumberValueOf.call(this);
 
-        radix = radix === undefined ? 10 : toInteger(toNumber(radix));
+        radix = radix === void null ? 10 : toInteger(toNumber(radix));
 
         if(radix < 2 || radix > 36)
             throw new RangeError("toString() radix must be between 2 and 36");
@@ -33970,7 +33979,7 @@
 
         // Without a digit count the digits are the shortest that identify the
         // Number, which JScript's conversion gives.
-        if(fractionDigits === undefined)
+        if(fractionDigits === void null)
             return NumberToExponential.call(value);
 
         if(value < 0) {
@@ -33988,7 +33997,7 @@
             , sign  = ''
             , count, found, power;
 
-        if(precision === undefined)
+        if(precision === void null)
             return NumberToString.call(value);
 
         count = toInteger(toNumber(precision));
@@ -35826,7 +35835,7 @@
             bits = twosComplement(bits);
 
         for(var index = 0; index < 8; ++index)
-            bytes.push(parseInt(bits.substr(56 - index * 8, 8), 2));
+            bytes.push(parseInt(bits.slice(56 - index * 8, 64 - index * 8), 2));
 
         return bytes;
     }

@@ -271,7 +271,7 @@ export class Inspector {
 
                 this.#pending.delete(message.id);
 
-                if(then !== undefined)
+                if(then !== void null)
                     then(message.error ? null : message.result, message.error || null);
             } break;
 
@@ -565,7 +565,7 @@ export class Inspector {
         const key = keyOf(path, line);
         const old = this.breakpoints.get(key);
 
-        if(old !== undefined && condition === null) {
+        if(old !== void null && condition === null) {
             this.breakpoints.delete(key);
 
             if(this.isOn(old))
@@ -587,9 +587,9 @@ export class Inspector {
      * Turns the breakpoint on a line off, keeping it, or on again.
      */
     enableBreakpoint(path /*:string*/, line /*:number*/) /*:void*/ {
-        const point = path ? this.breakpoints.get(keyOf(path, line)) : undefined;
+        const point = path ? this.breakpoints.get(keyOf(path, line)) : void null;
 
-        if(point === undefined) {
+        if(point === void null) {
             this.say('info', 'No breakpoint on line ' + line + ' to enable or disable (Ctrl+B sets one).');
 
             return;
@@ -703,7 +703,7 @@ export class Inspector {
 
             case 'Right':
             case 'Enter': {
-                if(row === undefined)
+                if(row === void null)
                     break;
 
                 if(row.getter) {
@@ -724,7 +724,7 @@ export class Inspector {
             } break;
 
             case 'Left': {
-                if(row === undefined)
+                if(row === void null)
                     break;
 
                 if(row.key !== null && this.open.has(row.key))
@@ -913,7 +913,7 @@ export class Inspector {
                 for(const entry of this.members.get(remote.handle)) {
                     if(entry.getter) {
                         rows.push({ label: entry.name, remote: { type: 'getter', description: '(...)' }, depth: depth + 1, parent: row, key: null, handle: null, getter: true, owner: remote.handle, name: entry.name, member: entry });
-                    } else if(entry.more !== undefined) {
+                    } else if(entry.more !== void null) {
                         rows.push({ label: '…', remote: { type: 'empty', description: entry.more + ' more' }, depth: depth + 1, parent: row, key: null, handle: null });
                     } else {
                         value(entry.name, entry.value, depth + 1, row, entry);
@@ -932,7 +932,7 @@ export class Inspector {
             if(!this.open.has(key))
                 return;
 
-            if(scope.object !== undefined) {
+            if(scope.object !== void null) {
                 if(scope.object.handle != null && !this.members.has(scope.object.handle)) {
                     this.members.set(scope.object.handle, []);
                     this.request('properties', { handle: scope.object.handle }, (members) => {
@@ -941,7 +941,7 @@ export class Inspector {
                 }
 
                 for(const entry of this.members.get(scope.object.handle) || [])
-                    if(!entry.getter && entry.more === undefined && entry.name !== '[[Prototype]]')
+                    if(!entry.getter && entry.more === void null && entry.name !== '[[Prototype]]')
                         value(entry.name, entry.value, 1, row, entry);
 
                 return;
@@ -1007,7 +1007,7 @@ export class Inspector {
             , out     = [shown > inner ? clip(head, width) : head];
 
         for(let index = 0; index < height - 2; ++index)
-            out.push(edge(down, index + 1, 0) + clip(lines[index] !== undefined ? lines[index] : '', inner) + edge(down, index + 1, width - 1));
+            out.push(edge(down, index + 1, 0) + clip(lines[index] !== void null ? lines[index] : '', inner) + edge(down, index + 1, width - 1));
 
         out.push(edge(foot + across.repeat(inner) + end, height - 1, 0));
 
@@ -1065,7 +1065,7 @@ export class Inspector {
 
         for(let number = this.view.top; number < this.view.top + rows && number <= count; ++number) {
             const point = this.breakpoints.get(keyOf(script.path, number));
-            const mark = point === undefined ? ' ' : this.isOn(point) ? this.paint(point.condition ? '◆' : '●', STYLE.breakpoint) : this.paint(point.condition ? '◇' : '○', STYLE.off);
+            const mark = point === void null ? ' ' : this.isOn(point) ? this.paint(point.condition ? '◆' : '●', STYLE.breakpoint) : this.paint(point.condition ? '◇' : '○', STYLE.off);
             const arrow = number === here ? this.paint('▶', STYLE.current) : ' ';
             const label = (number === this.view.line && this.focus === 'sources') ? this.paint(String(number).padStart(digits), STYLE.cursor) : this.paint(String(number).padStart(digits), STYLE.gutter);
             const code = number === here ? this.paint(strip(lines[number - 1]), STYLE.here) : lines[number - 1];

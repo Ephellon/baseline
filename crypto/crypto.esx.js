@@ -77,7 +77,7 @@ function hex(bytes /*:number[]*/) /*:string*/ {
  * Crypto (§10): the global crypto object's interface.
  */
 export class Crypto {
-    constructor(making /*:any*/ = undefined) {
+    constructor(making /*:any*/ = void null) {
         if(making !== MAKING)
             throw new TypeError("Illegal constructor");
 
@@ -152,5 +152,5 @@ defining: for(const name of ['getRandomValues', 'randomUUID'])
 if(typeof globalThis.Crypto !== 'function')
     Object.defineProperty(globalThis, 'Crypto', { value: Crypto, writable: true, enumerable: false, configurable: true });
 
-if(globalThis.crypto === undefined || globalThis.crypto === null)
+if(globalThis.crypto === void null || globalThis.crypto === null)
     Object.defineProperty(globalThis, 'crypto', { value: new Crypto(MAKING), writable: true, enumerable: false, configurable: true });

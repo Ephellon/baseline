@@ -1,23 +1,31 @@
-# The style check (planned)
+# The style check
 
-`STYLEGUIDE.md` is enforced by review today. This is the plan for a style check, `style-check.js` beside the other tools in `tests/tools/`, that reads baseline's own scripts and reports where they leave the guide. Nothing here is built yet.
+`STYLEGUIDE.md` says how baseline's own code is written. `tests/tools/style-check.js` reads that code and reports where it leaves the guide: `node tests/tools/style-check.js`. It is built in phases (below): phases 0 and 1 are done, so the check holds every file to the guide's JScript hazards today, and the layout, comment and naming rules are written and waiting for their phases.
 
 ## What it reads
 
 | Files | Language | Rules |
 |---|---|---|
 | `baseline.js`, `xscript.js`, `run.js`, `compile.js`, `debugger/inspector.js` | hand-written ES3 | all of them |
-| `tests/tools/*.js`, `tests/harness/*.js`, `tests/probes/*.js` | ES3 (cscript) or Node | the layout, naming and hazard rules; the ES3-only rules for the ones cscript runs |
-| the `.esx.js` modules of `console/`, `debugger/`, `fetch/`, `crypto/`, `highlight/` | ESX | the rules that do not depend on ES3: layout, labels, quotes, comments, `void null` |
+| `tests/tools/*.js`, `tests/harness/*.js`, `tests/probes/*.js` | ES3 (cscript), or Node when the file calls `require()` | all of them for the ones cscript runs; the layout, comment and naming rules for the Node ones, since the JScript hazards are no hazard in code JScript never runs |
+| the `.esx.js` modules of `console/`, `crypto/`, `debugger/`, `fetch/`, `highlight/`, `markdown/` | ESX | the rules that do not depend on ES3: layout, labels, quotes, comments, `void null` |
 | `tests/fixtures/**` | ESX, on purpose | none: fixtures write whatever the case needs |
+
+Given paths, files or folders, it reads those instead (`node tests/tools/style-check.js ..\other-project`), so a project built on baseline that keeps this guide can use it: a `.esx.js` file is read as ESX, and any other `.js` file as Node code when it calls `require()` and as ES3 when it does not; `--es3`, `--esx` or `--node` names the language instead.
 
 ## How it works
 
 - **Baseline reads the code.** The check loads `baseline.js` in Node, as the other tools do, and uses its own lexer and parser: every token and node with its line and column, and the comments. No regular expressions over source text, apart from inside comments (Stage Rules: trees, not text).
-- **Rules are a table.** Each has an ID, the guide's section it enforces, a level (`error` or `warning`), and a function from the tree to findings. `--rule=ID` runs one; `--list` prints them.
-- **Output** is one line a finding: `baseline.js:1234:9 S-LABEL-1 a for loop has no label (Labeled Blocks & Loops)`, then a count by rule. Errors make the exit code 1; warnings do not.
-- **Exceptions** are written where they happen: `// style: allow S-QUOTE-1 (the message quotes an apostrophe)` on the line or the line above, and the reason is required. The check counts them, so they stay few.
-- **Fixing:** `--fix` only for edits that cannot change meaning (operator and literal spacing, a trailing comma, indentation by tabs). Everything else is reported, for a person to fix.
+- **Rules are a table.** Each has an ID, its phase, the guide's section it enforces, a level (`error` or `warning`), the languages it reads, and a function from the tree to findings. `--rule=ID` runs one; `--list` prints them all.
+- **Phases.** `--phase=N` runs the rules of phases 1 to N. Without it the check runs the phases the files are clean of, so a finding is always new code; `--phase=4` shows everything still to do.
+- **Output** is one line a finding, `baseline.js:1234:9 L-LABEL-1 a for loop without a label (Labeled Blocks & Loops)`, then a count by rule. Errors make the exit code 1; warnings do not.
+- **Exceptions** are written where they happen, and give their reason: `// style: allow H-QUIRK-1 (the probe measures this quirk)`, after the code on the finding's line, or alone on the line above it. The check counts them, so they stay few. Three rules of its own keep them honest: S-ALLOW-1 (an exception without its reason, an error), S-ALLOW-2 (one that excuses nothing, a warning), and S-PARSE-1 (a file baseline cannot read).
+- **Fixing:** `--fix` makes only the edits that cannot change what the code means, and reports everything else, for a person to fix:
+  - operator and literal spacing, a trailing comma, tabs in the indentation;
+  - `void null` for a bare `undefined`, and for `void 0`;
+  - a second `var` of a name the function already declares (the `var` is dropped, and the value is assigned as before);
+  - the broken form of a long condition (`true && a` is `a`, and `false || a` is `a`);
+  - the semicolon of a braced block's only statement.
 
 ## The rules
 
@@ -28,26 +36,26 @@ Phase 1, the JScript hazards. These find bugs, not looks, so they are errors fro
 | H-UNDEFINED-1 | no bare `undefined`: `void null`, or `void 0` only in minified output (Null & Undefined) | an `Identifier` named `undefined` that is not a property name; `void 0` in source |
 | H-VTAB-1 | no `\v` in a string or regex (String Escapes) | the raw text of string and regex tokens |
 | H-FUNC-1 | no function declaration in a block, no named function expression (Function Declarations) | tree |
-| H-VAR-1 | no name declared twice in one function, `catch` parameters included (Variable Declarations) | baseline's scope analysis |
+| H-VAR-1 | no name declared twice in one function, `catch` parameters included (Variable Declarations) | each function's parameters, `var` names, function names and `catch` parameters, not counting nested functions |
 | H-COMMA-1 | no trailing comma in an array or object literal (Object & Array Literals) | tokens |
 | H-RESERVED-1 | a reserved word as a property name is quoted (Object & Array Literals) | tree |
 | H-QUIRK-1 | `splice` with a count, `parseInt` with a radix, no `substr`, no `split` by a regex, no use of `unshift`'s value (Built-ins) | tree, by method name |
-| H-ES3-1 | ES3 syntax and ES3 built-ins only, in the ES3 files (Language Target, Built-ins) | baseline's feature check with `"use es3"`, and calls of `indexOf`, `forEach`, `map`, `filter`, `trim`, `Object.keys`, `JSON` and the like |
+| H-ES3-1 | ES3 syntax and ES3 built-ins only, in the ES3 files (Language Target, Built-ins) | baseline's feature check with `"use es3"`, and calls of `forEach`, `map`, `filter`, `trim`, `Object.keys`, `JSON` and the like. The built-ins part reads the compiler's code only: `baseline.js`'s Interpreter and Runtime sections implement the built-ins, and may use what the runtime installs |
 
 Phase 2, layout:
 
 | ID | Rule (guide section) |
 |---|---|
-| L-SPACE-1 | one space around binary, compound-assignment and ternary operators; none after a unary one; one after `typeof`, `void`, `delete`, `new` (Operator Spacing) |
+| L-SPACE-1 | one space around binary, compound-assignment and ternary operators (more before an assignment's `=`, to align it); none after a unary one; one after `typeof`, `void`, `delete`, `new` (Operator Spacing) |
 | L-LITERAL-1 | `{ a: 1 }` padded, `[1, 2]` not, `{}` and `[]` empty (Object & Array Literals) |
 | L-STATEMENT-1 | one statement a line (One Statement Per Line) |
-| L-BODY-1 | a one-statement body of `if`, `while` or `for` on its own line (One-liner Statement Bodies) |
-| L-BLANK-1 | a blank line between unrelated blocks, and before a standalone `break` or `continue` (Block Separation, Labeled Blocks & Loops) |
-| L-LABEL-1 | `for` loops and standalone blocks labeled, in `snake_case`; `break` and `continue` name their label (Labeled Blocks & Loops) |
-| L-VAR-1 | `var` at the top of its function or in a `for` header; several in comma-first form (Variable Declarations) |
-| L-SWITCH-1 | each `case` body in braces, closed by `} break;` (Case Structure) |
-| L-BRACES-1 | siblings of an `if` chain braced alike; a braced block of one statement leaves off its semicolon (Sibling Block Consistency) |
-| L-CHAIN-1 | three or more `||` or `&&` conditions in the broken form, led by `false` or `true` (Conditionals) |
+| L-BODY-1 | a one-statement body of `if`, `else`, `while` or `for` on its own line (One-liner Statement Bodies) |
+| L-BLANK-1 | a blank line between an `if`, a `while` loop, a `for` loop and a group of declarations, when two of different kinds meet, and before a standalone `break` or `continue` (Block Separation, Labeled Blocks & Loops) |
+| L-LABEL-1 | `for` loops and standalone blocks labeled, in `snake_case`; `break` and `continue` name their label, but for a `break` out of a switch (Labeled Blocks & Loops) |
+| L-VAR-1 | `var` at the top of its function or in a `for` header; several in comma-first form, one a line. The file's own top level, the program's or its wrapper function's, keeps its declarations by the code they serve (Variable Declarations) |
+| L-SWITCH-1 | each `case` body in braces, closed by `} break;`, unless it ends with a jump (Case Structure) |
+| L-BRACES-1 | the branches of an `if` chain braced alike; a braced block of one statement, in an `if` chain or a case, leaves off its semicolon (Sibling Block Consistency) |
+| L-CHAIN-1 | the condition of an `if`, `while` or `do` with three or more `||` or `&&` operands in the broken form, led by `false` or `true` (Conditionals) |
 | L-TERNARY-1 | a ternary that breaks leads its lines with `?` and `:` (Ternaries) |
 | L-INDENT-1 | four spaces, no tabs (Indentation & Layout) |
 
@@ -55,11 +63,11 @@ Phase 3, comments and names:
 
 | ID | Rule (guide section) |
 |---|---|
-| C-HEADER-1 | every function has a header comment (Function Declarations) |
+| C-HEADER-1 | every function has a header comment: a declaration, a function stored in a variable or by an assignment, a method (Function Declarations). A function passed to a call or returned needs none |
 | C-JSDOC-1 | JSDoc's own tags only; the ` - ` dashes of a block line up; no `@returns` on a `void` function (Documentation Comments) |
 | C-TYPE-1 | `/*:type*/` annotations without spaces (Type Annotation Comments) |
 | C-BLANK-1 | an empty block, body or loop says `/* INTENTIONALLY LEFT BLANK */` (Intentionally Blank Statements) |
-| C-CRUMB-1 | the closing-brace breadcrumb, where its conditions hold (Closing Brace Breadcrumbs) |
+| C-CRUMB-1 | the closing-brace breadcrumb of a labeled statement or a switch, where its conditions hold (Closing Brace Breadcrumbs) |
 | C-CITE-1 | a spec citation reads `// ECMA-262 §N Title` (Spec Citations) |
 | C-CHAR-1 | a number compared with a character code carries its `/* 'x' */` comment (Character Codes) |
 | C-REGEX-1 | a `replace` callback takes every positional parameter, through `$$, $_` (Regex Callbacks) |
@@ -68,19 +76,21 @@ Phase 4, the rules that need judgment, as warnings only:
 
 | ID | Rule (guide section) |
 |---|---|
-| W-QUOTE-1 | single quotes for symbols, double for messages and generated code (String Quote Convention): a `throw`'s message in single quotes, or a one-word symbol in double, is reported |
-| W-NAME-1 | `camelCase` names, `UPPERCASE` constants (Naming Conventions) |
+| W-QUOTE-1 | single quotes for symbols, double for messages and generated code (String Quote Convention): a `throw`'s message in single quotes, or a one-word symbol compared in double, is reported |
+| W-NAME-1 | `camelCase` names, `UPPERCASE` constants, and constructors in `PascalCase` (Naming Conventions) |
 
 ## Phases
 
-0. **The guide first.** Add the `void 0` exception to Null & Undefined (done with this plan), and make the generated output follow it: `esUndefined()` gives `void 0` in every format today; it gives `void null` except under `minify`. That changes every compiled output's text (not its meaning), so it lands with the usual full check and an interleaved timing.
-1. **The tool and the hazard rules** (phase 1 above), run over the files, the findings fixed or excepted, then the check added to the full run.
-2. **Layout**, with `--fix` for spacing and indentation; the fixes go in one commit of their own, apart from any change of meaning.
+0. **The guide first. Done.** Null & Undefined has the `void 0` exception, and the generated output follows it: `esUndefined()` builds `void null`, and the printer writes it `void 0` only under `minify`. That changed every compiled output's text, not its meaning; every suite passed on it, and interleaved timing showed no change.
+1. **The tool and the hazard rules. Done.** The first run found 116 bare `undefined` in the ESX modules and `baseline.js`, 30 names declared twice in one function (most of them a second `for(var index …)`, the rest `catch(error)` twice), and six calls of `substr` or of `split` by a regex. All are fixed; the probes in `tests/probes/jscript-quirks.js` that measure the quirks carry exceptions.
+2. **Layout**, with `--fix` for spacing, chains and semicolons; the fixes go in one commit of their own, apart from any change of meaning.
 3. **Comments and names**, then the warnings.
 
-Each phase ends with the check clean on every file it reads, so a new finding is always new code.
+Each phase ends with the check clean on every file it reads, and `CLEAN_PHASE` in the tool raised to it, so a new finding is always new code. When phase 1 landed, `--phase=4` found, among others, 823 unlabeled loops and blocks (L-LABEL-1), 484 declarations away from the top of their function (L-VAR-1), 539 functions without a header (C-HEADER-1), 319 long conditions (L-CHAIN-1) and 272 brace mismatches (L-BRACES-1).
 
-## Open questions
+## Decisions
 
-- Should the check take any folder, for projects built on baseline that keep this guide? (The rules for ESX modules would serve them as they are.)
-- Which ES3 files are "the ES3 files" for H-ES3-1: is `debugger/inspector.js` one (it is), and are the cscript test tools?
+Both decided 2026-12-27:
+
+1. **Any folder:** yes. With no paths the check reads baseline's own files; given paths, it reads those, with the ESX rules for modules.
+2. **Which files are ES3 for H-ES3-1:** `debugger/inspector.js`, and the test tools that cscript runs, since anything cscript runs is JScript. The Node tools are not.

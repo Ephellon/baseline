@@ -81,9 +81,9 @@ const QUOTAS     = new WeakMap();
  * @returns {object}
  */
 function slotsOf(table /*:WeakMap*/, object /*:any*/, where /*:string*/) /*:object*/ {
-    const slots = object !== null && typeof object === 'object' ? table.get(object) : undefined;
+    const slots = object !== null && typeof object === 'object' ? table.get(object) : void null;
 
-    if(slots === undefined)
+    if(slots === void null)
         throw new TypeError(where + ": Illegal invocation");
 
     return slots;
@@ -180,15 +180,15 @@ export class QuotaExceededError extends DOMException {
      * @param {*} message  - what went wrong; "" when undefined
      * @param {*} options  - a QuotaExceededErrorOptions dictionary: { quota, requested }
      */
-    constructor(message /*:any*/ = '', options /*:any*/ = undefined) {
+    constructor(message /*:any*/ = '', options /*:any*/ = void null) {
         super(message, 'QuotaExceededError');
 
-        if(options !== undefined && options !== null && typeof options !== 'object' && typeof options !== 'function')
+        if(options !== void null && options !== null && typeof options !== 'object' && typeof options !== 'function')
             throw new TypeError("QuotaExceededError: the options are not an object");
 
         const given     = options ?? {}
-            , quota     = given.quota === undefined ? null : finiteDouble(given.quota, "QuotaExceededError: quota")
-            , requested = given.requested === undefined ? null : finiteDouble(given.requested, "QuotaExceededError: requested");
+            , quota     = given.quota === void null ? null : finiteDouble(given.quota, "QuotaExceededError: quota")
+            , requested = given.requested === void null ? null : finiteDouble(given.requested, "QuotaExceededError: requested");
 
         if(quota !== null && quota < 0)
             throw new RangeError("QuotaExceededError: quota is less than 0");

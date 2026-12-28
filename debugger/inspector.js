@@ -165,7 +165,7 @@ try {
 } catch(failure) {
     // The window closes when this ends, so the error waits for Ctrl+Q, which also
     // stops keys.ps1.
-    WScript.StdOut.Write("\u001b[0m\u001b[?25h\u001b[?1049l\r\nThe inspector failed: " + (failure && failure.message !== undefined ? failure.message : failure) + "\r\nPress Ctrl+Q to close this window.");
+    WScript.StdOut.Write("\u001b[0m\u001b[?25h\u001b[?1049l\r\nThe inspector failed: " + (failure && failure.message !== void null ? failure.message : failure) + "\r\nPress Ctrl+Q to close this window.");
 
     while(!WScript.StdIn.AtEndOfStream && WScript.StdIn.ReadLine() !== "Ctrl+Q")
         /* INTENTIONALLY LEFT BLANK */;

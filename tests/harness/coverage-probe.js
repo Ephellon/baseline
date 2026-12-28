@@ -168,13 +168,13 @@ function COVERAGE_names() /*:Array*/ {
         if(COVERAGE_entries[index].object === COVERAGE_global && COVERAGE_label(COVERAGE_entries[index].key) != null)
             give(COVERAGE_entries[index].value, COVERAGE_entries[index].key);
 
-    for(var index = 0; index < COVERAGE_natives.length; ++index)
+    for(index = 0; index < COVERAGE_natives.length; ++index)
         give(COVERAGE_global[COVERAGE_natives[index]], COVERAGE_natives[index]);
 
     while(changed) {
         changed = false;
 
-        for(var index = 0; index < COVERAGE_entries.length; ++index) {
+        for(index = 0; index < COVERAGE_entries.length; ++index) {
             entry = COVERAGE_entries[index];
             owner = nameOf(entry.object);
             label = COVERAGE_label(entry.key);
@@ -186,7 +186,7 @@ function COVERAGE_names() /*:Array*/ {
         if(changed)
             continue;
 
-        for(var index = 0; index < COVERAGE_entries.length; ++index) {
+        for(index = 0; index < COVERAGE_entries.length; ++index) {
             entry = COVERAGE_entries[index];
             tag   = COVERAGE_label(entry.key) === '[Symbol.toStringTag]' ? entry.value : null;
 
@@ -201,7 +201,7 @@ function COVERAGE_names() /*:Array*/ {
 
         // A constructor that no global holds goes by its own name, as the spec
         // writes an intrinsic (%TypedArray%), and its prototype after it.
-        for(var index = 0; index < COVERAGE_entries.length; ++index) {
+        for(index = 0; index < COVERAGE_entries.length; ++index) {
             entry = COVERAGE_entries[index];
 
             if(typeof entry.object === 'function' && nameOf(entry.object) == null && typeof entry.object.name === 'string' && entry.object.name !== '') {
@@ -258,7 +258,7 @@ function COVERAGE_table(path /*:string*/) /*:void*/ {
             if(named[other][0] === entry.object)
                 owner = named[other][1];
 
-        for(var other = 0; other < index && typeof entry.value === 'function'; ++other)
+        for(other = 0; other < index && typeof entry.value === 'function'; ++other)
             if(COVERAGE_entries[other].value === entry.value) {
                 same = other;
                 break;

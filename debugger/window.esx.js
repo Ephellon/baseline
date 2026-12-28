@@ -26,7 +26,7 @@ const ESC = '\x1B';
  * @param {string} folder - the session's folder
  * @param {object} [options] - { width, height: the size before the first `size` line }
  */
-export function runWindow(folder /*:string*/, options /*:?object*/ = undefined) /*:void*/ {
+export function runWindow(folder /*:string*/, options /*:?object*/ = void null) /*:void*/ {
     const channel = createChannel(folder, 'inspector');
     const out = WScript.StdOut;
     const inspector = new Inspector({

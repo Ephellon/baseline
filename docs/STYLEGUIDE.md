@@ -4,7 +4,7 @@ This document outlines the rules and conventions used in `baseline.js`. All cont
 
 Rules are grouped by concern. Where a rule references another, the section name is used rather than a number so cross-references survive reorganization.
 
-Unless a rule says otherwise, it governs the **source** of `baseline.js`. The rules for the code baseline **generates** are collected under **Generated Output**. `CONTRACT.md` defines what "correct" means for both; `GRAMMAR.md` defines the input language. A check that enforces these rules is planned in `LINT.md`.
+Unless a rule says otherwise, it governs the **source** of `baseline.js`. The rules for the code baseline **generates** are collected under **Generated Output**. `CONTRACT.md` defines what "correct" means for both; `GRAMMAR.md` defines the input language. `tests/tools/style-check.js` checks the code against them, in the phases `LINT.md` describes.
 
 ---
 

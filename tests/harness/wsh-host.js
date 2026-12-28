@@ -82,7 +82,7 @@ hostCode = readText(hostFixture);
 // The directives are read before anything is loaded, so the host's own string
 // and regex calls stay JScript's rather than the build's
 // (tests/tools/coverage.js counts the build's calls).
-var hostHead      = hostCode.split(/\r?\n/).slice(0, 5).join('\n')
+var hostHead      = hostCode.split('\n').slice(0, 5).join('\n')
     , hostWrapped = /^\/\/ @wrapped/m.test(hostHead);
 
 // A `// @module` fixture runs as a Module from its own path, so its relative
@@ -124,16 +124,16 @@ if(hostMode === 'eval') {
 } else if(hostModule && hostMode === 'compiled') {
     try {
         baseline.importModule(hostFixture);
-    } catch(hostError) {
-        WScript.Echo('@@uncaught ' + errorName(hostError));
+    } catch(hostImportError) {
+        WScript.Echo('@@uncaught ' + errorName(hostImportError));
         WScript.Quit(0);
     }
 } else {
     try {
         hostResult = hostFormat ? baseline(hostCode, { outputFormat: hostFormat }) : baseline(hostCode);
         hostCode   = hostString(hostResult.output != null ? hostResult.output : hostResult);
-    } catch(hostError) {
-        WScript.Echo('@@compile-error ' + errorName(hostError) + ': ' + ascii(hostError.message || hostError.description || hostError));
+    } catch(hostCompileError) {
+        WScript.Echo('@@compile-error ' + errorName(hostCompileError) + ': ' + ascii(hostCompileError.message || hostCompileError.description || hostCompileError));
         WScript.Quit(0);
     }
 
@@ -145,8 +145,8 @@ if(hostMode === 'eval') {
     // Output JScript cannot parse is a compiler fault, not a runtime error of the program.
     try {
         new hostNativeFunction(hostCode);
-    } catch(hostError) {
-        WScript.Echo('@@parse-error ' + ascii(hostError.message || hostError.description));
+    } catch(hostParseError) {
+        WScript.Echo('@@parse-error ' + ascii(hostParseError.message || hostParseError.description));
         WScript.Quit(0);
     }
 
@@ -163,8 +163,8 @@ if(hostMode === 'eval') {
             (function() { eval(hostCode); })();
         else
             eval(hostCode);
-    } catch(hostError) {
-        WScript.Echo('@@uncaught ' + errorName(hostError));
+    } catch(hostRunError) {
+        WScript.Echo('@@uncaught ' + errorName(hostRunError));
         WScript.Quit(0);
     }
 }

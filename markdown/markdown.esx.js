@@ -122,7 +122,7 @@ function collectReferences(lines /*:Array*/) /*:object*/ {
         const definition = REFERENCE.exec(line);
 
         if(definition) {
-            refs[normalizeLabel(definition[1])] = definition[2] !== undefined ? definition[2] : definition[3];
+            refs[normalizeLabel(definition[1])] = definition[2] !== void null ? definition[2] : definition[3];
             kept.push('');
 
             continue scanning;
@@ -208,7 +208,7 @@ function breakWord(word /*:string*/, width /*:number*/) /*:Array*/ {
  * line are broken by breakWord.
  */
 function wrapLine(text /*:string*/, firstWidth /*:number*/, restWidth /*:number*/) /*:Array*/ {
-    if(restWidth === undefined)
+    if(restWidth === void null)
         restWidth = firstWidth;
 
     const lines = [];
@@ -344,7 +344,7 @@ function inline(ctx /*:object*/, text /*:string*/) /*:string*/ {
     text = text.replace(/!\[([^\]]*)\]\[([^\]]*)\]/g, function($0, $1, $2, $$, $_) {
         const destination = ctx.refs[normalizeLabel($2 || $1)];
 
-        return destination === undefined
+        return destination === void null
             ? $0
             : stash(styled(ctx, '[image: ' + $1 + ($1 ? ' ' : '') + '(' + destination + ')]', '2'));
     });
@@ -359,7 +359,7 @@ function inline(ctx /*:object*/, text /*:string*/) /*:string*/ {
     text = text.replace(/(?<!\x1B)\[([^\]]+)\]\[([^\]]*)\]/g, function($0, $1, $2, $$, $_) {
         const destination = ctx.refs[normalizeLabel($2 || $1)];
 
-        return destination === undefined ? $0 : renderLink(ctx, $1, destination);
+        return destination === void null ? $0 : renderLink(ctx, $1, destination);
     });
     text = text.replace(/<((?:[A-Za-z][A-Za-z0-9+.-]*):\/\/[^>\s]+)>/g, function($0, $1, $$, $_) {
         return stash(styled(ctx, $1, '4;36'));
@@ -370,7 +370,7 @@ function inline(ctx /*:object*/, text /*:string*/) /*:string*/ {
     text = text.replace(/(?<!\x1B)\[([^\]]+)\]/g, function($0, $1, $$, $_) {
         const destination = ctx.refs[normalizeLabel($1)];
 
-        return destination === undefined ? $0 : renderLink(ctx, $1, destination);
+        return destination === void null ? $0 : renderLink(ctx, $1, destination);
     });
 
     // HTML comments and tags go; their text stays. This runs before
@@ -411,7 +411,7 @@ function inline(ctx /*:object*/, text /*:string*/) /*:string*/ {
         text = text.replace(/\uE000(\d+)\uE001/g, function($0, $1, $$, $_) {
             const value = store[Number($1)];
 
-            return value === undefined ? $0 : value;
+            return value === void null ? $0 : value;
         });
     } // :restoring
 
@@ -507,7 +507,7 @@ function renderTable(ctx /*:object*/, header /*:Array*/, rows /*:Array*/, alignm
         const cells = [];
 
         for(let index = 0; index < columns; ++index)
-            cells.push(inline(ctx, row[index] === undefined ? '' : row[index]));
+            cells.push(inline(ctx, row[index] === void null ? '' : row[index]));
 
         return cells;
     });
@@ -552,7 +552,7 @@ function renderTable(ctx /*:object*/, header /*:Array*/, rows /*:Array*/, alignm
 
         for(let line = 0; line < height; ++line) {
             const parts = wrapped.map(function(cell, column) {
-                const padded = padCell(cell[line] === undefined ? '' : cell[line], widths[column], alignments[column]);
+                const padded = padCell(cell[line] === void null ? '' : cell[line], widths[column], alignments[column]);
 
                 return ' ' + (isHeader ? styled(ctx, padded, '1') : padded) + ' ';
             });
@@ -610,7 +610,7 @@ function renderBlocks(lines /*:Array*/, ctx /*:object*/) /*:Array*/ {
             out.push(styled(ctx, ` ${language}`, '2'));
 
         const key = String(language ?? '').trim().toLowerCase().split(/\s+/)[0];
-        const supported = language !== '' && LANGUAGES[key] !== undefined;
+        const supported = language !== '' && LANGUAGES[key] !== void null;
         const highlighted = codeLines.length === 0 ? [] : ctx.colors && ctx.highlight ? highlightCode(codeLines.join('\n'), language, true).split('\n') : codeLines;
 
         // A drawn box around the code: a header and footer rule whose
@@ -923,7 +923,7 @@ function renderWith(source /*:string*/, options /*:object*/) /*:string*/ {
         , highlight: options.highlight !== false
         , refs: Object.create(null)
     };
-    const collected = collectReferences(skipFrontMatter(String(source === null || source === undefined ? '' : source).replace(/\r\n?/g, '\n').split('\n')));
+    const collected = collectReferences(skipFrontMatter(String(source === null || source === void null ? '' : source).replace(/\r\n?/g, '\n').split('\n')));
 
     ctx.refs = collected.refs;
 
@@ -945,13 +945,13 @@ function normalizeOptions(overrides /*:?object*/, width /*:number*/, colors /*:b
     const options = { width, colors, highlight };
 
     if(overrides) {
-        if(overrides.width !== undefined)
+        if(overrides.width !== void null)
             options.width = overrides.width;
 
-        if(overrides.colors !== undefined)
+        if(overrides.colors !== void null)
             options.colors = overrides.colors;
 
-        if(overrides.highlight !== undefined)
+        if(overrides.highlight !== void null)
             options.highlight = overrides.highlight;
     }
 
@@ -1091,7 +1091,7 @@ export function hostSink() /*:object*/ {
     return {
         colors: colorsWanted()
         , get width() {
-            if(width === undefined) {
+            if(width === void null) {
                 const columns = screenWidth();
 
                 width = columns === null ? null : Math.max(10, columns - 1);
@@ -1138,7 +1138,7 @@ export function createMarkdown(sink /*:object*/, options /*:?object*/) /*:object
 
     const namespace = {
         render(source /*:any*/, overrides /*:?object*/) /*:string*/ {
-            const width = overrides != null && overrides.width !== undefined ? overrides.width : settings.width ?? sink.width ?? 96;
+            const width = overrides != null && overrides.width !== void null ? overrides.width : settings.width ?? sink.width ?? 96;
 
             return renderWith(source, normalizeOptions(overrides, width, sink.colors === true, settings.highlight !== false));
         }
