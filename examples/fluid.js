@@ -65,6 +65,13 @@ const WATER_REACH = 1.4;
 // the dot farthest into the empty corner.
 const GLYPHS = Array.from(" ⠃⠘⠛⡄⡇⣿⡿⢠⣿⢸⢿⣤⣷⣾⣿");
 
+// The colors: the walls keep the window's own (grey, as a rule), and the water is
+// bright blue. A point a wall lights is the wall's, even with water on it, and a
+// cell with any water's point is the water's color; so a wall shows in grey on
+// its other side, in the cells that share its points.
+const WALL_COLOR  = '\x1b[39m'
+    , WATER_COLOR = '\x1b[94m';
+
 // The scene when none is given: water held up on the left of a tank, about to
 // fall, with a step on the floor. A bigger scene runs more slowly: each
 // particle costs time every turn.
@@ -303,9 +310,37 @@ const step = () => {
  * the cell up and left of it, centered at (column - 0.5, row * 2 - 1) in the
  * particles' units; a wall lights the point of the place it is in, and water
  * every point within WATER_REACH. Each cell then shows the glyph for its four
- * corner points.
+ * corner points, in the water's color if any is the water's; the color is
+ * written only where it changes.
  */
+
+// Each point: 0 dark, 1 lit by a wall, 3 lit by water (2 is the water's bit).
 const lit = [];
+
+// The points the walls light. Walls never move, so these are found once, and
+// lit after the water, over it.
+const wallPoints = [];
+
+/*
+ * findWallPoints
+ * The points of the walls: each lights the point of the place it is in.
+ */
+const findWallPoints = () => {
+    const width = COLUMNS + 1;
+
+    particles: for(let index = 0; index < x.length; ++index) {
+        const column = x[index] | 0
+            , row    = (y[index] / 2) | 0
+            , point  = (row + 1) * width + column + 1;
+
+        if(!wall[index] || column < 0 || column >= COLUMNS || row < 0 || row >= ROWS - 1)
+            continue particles;
+
+        // A wall's two halves light the same point.
+        if(wallPoints[wallPoints.length - 1] !== point)
+            wallPoints.push(point);
+    } // :particles
+};
 
 const picture = () => {
     const width = COLUMNS + 1;
@@ -318,15 +353,8 @@ const picture = () => {
         const left = x[index]
             , top  = y[index];
 
-        if(wall[index]) {
-            const column = left | 0
-                , row    = (top / 2) | 0;
-
-            if(column >= 0 && column < COLUMNS && row >= 0 && row < ROWS - 1)
-                lit[(row + 1) * width + column + 1] = 1;
-
+        if(wall[index])
             continue particles;
-        }
 
         // The points near enough: the columns and rows around it (| 0 drops the
         // fraction, which may take one more than needed), then the distance.
@@ -354,22 +382,56 @@ const picture = () => {
                 const dx = column - 0.5 - left;
 
                 if(dx * dx + dy * dy <= WATER_REACH * WATER_REACH)
-                    lit[row * width + column] = 1;
+                    lit[row * width + column] = 3;
             }
         }
     } // :particles
 
+    for(let wallPoint = 0; wallPoint < wallPoints.length; ++wallPoint)
+        lit[wallPoints[wallPoint]] = 1;
+
+    // A wall one point thin, with water on both sides of it, shares its points
+    // only with cells that have water too, and would go blue; so the water's
+    // point on its left (or above it) is drawn as the wall's.
+    for(let wallPoint = 0; wallPoint < wallPoints.length; ++wallPoint) {
+        const point = wallPoints[wallPoint];
+
+        if(lit[point - 1] === 3 && lit[point + 1] === 3)
+            lit[point - 1] = 1;
+
+        if(lit[point - width] === 3 && lit[point + width] === 3)
+            lit[point - width] = 1;
+    }
+
+    // The color so far: none, at first, since the last frame's may be either.
+    let color = '';
+
     for(let row = 0; row < ROWS; ++row) {
         for(let column = 0; column < COLUMNS; ++column) {
-            const point = row * width + column;
+            const point   = row * width + column
+                , a       = lit[point]
+                , b       = lit[point + 1]
+                , c       = lit[point + width]
+                , d       = lit[point + width + 1]
+                , corners = (a & 1) | (b & 1) << 1 | (c & 1) << 2 | (d & 1) << 3;
 
-            out += GLYPHS[lit[point] | lit[point + 1] << 1 | lit[point + width] << 2 | lit[point + width + 1] << 3];
+            if(corners !== 0) {
+                const hue = (a | b | c | d) & 2 ? WATER_COLOR : WALL_COLOR;
+
+                if(hue !== color) {
+                    out += hue;
+                    color = hue;
+                }
+            }
+
+            out += GLYPHS[corners];
         }
 
         out += '\n';
     }
 
-    return out;
+    // ESC [0m: the status line, and whatever follows, in the window's colors.
+    return out + '\x1b[0m';
 };
 
 /*
@@ -418,6 +480,7 @@ const status = (frames, elapsed) => {
 };
 
 addScene(scene);
+findWallPoints();
 
 // Clear the window once, then draw each frame over the last, from the top,
 // with the status under it (ESC [K clears the rest of its line).
