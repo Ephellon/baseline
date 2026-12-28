@@ -11,6 +11,10 @@
  *                                     //highlight:lines numbers its lines too
  *     xscript //debugger hello.js     runs it stopping before its first statement, with the
  *                                     inspector in a window of its own (see debugTarget)
+ *     xscript //repl                  reads code from the console an entry at a time, shows
+ *                                     what it compiles to, and runs it (see repl)
+ *     xscript //C //Stats app         compiles, and says how big, how fast and how many
+ *                                     tokens each file was (see compileFile)
  *
  * `xscript //?` lists the switches. run.js and compile.js call this file too,
  * for the commands they have always taken: `cscript //nologo run.js hello.js`
@@ -67,11 +71,11 @@ eval(fileSystem.OpenTextFile(here + "\\baseline.js").ReadAll());
  * The switches this run was given: by run.js or compile.js (`XSCRIPT_ENTRY`),
  * or by xscript.bat (`XSCRIPT_OPTIONS`).
  *
- * @returns {object} `{ compile, component, run, logo, help, highlight, lines, debug }`, each a boolean;
- *     `job`, the job //Job names, and `format`, the output format //O names, or null
+ * @returns {object} `{ compile, component, run, logo, help, highlight, lines, debug, repl, stats }`,
+ *     each a boolean; `job`, the job //Job names, and `format`, the output format //O names, or null
  */
 function readOptions() /*:object*/ {
-    var options = { compile: false, component: false, run: true, logo: false, help: false, job: null, format: null, highlight: false, lines: false, debug: false }
+    var options = { compile: false, component: false, run: true, logo: false, help: false, job: null, format: null, highlight: false, lines: false, debug: false, repl: false, stats: false }
         , environment, given;
 
     if(typeof XSCRIPT_ENTRY == 'string') {
@@ -121,6 +125,12 @@ function readOptions() /*:object*/ {
             } break;
             case '//DEBUGGER': {
                 options.debug = true
+            } break;
+            case '//REPL': {
+                options.repl = true
+            } break;
+            case '//STATS': {
+                options.stats = true
             } break;
             default: {
                 if(/^\/\/JOB:/i.test(given[index]))
@@ -342,6 +352,8 @@ function printUsage() /*:void*/ {
         "    xscript //highlight:lines FILE prints it so, its lines numbered",
         "    xscript //debugger FILE        runs it under the debugger: it stops before its first",
         "                                   statement, and the inspector opens in its own window",
+        "    xscript //repl                 reads code an entry at a time, shows what it compiles",
+        "                                   to, and runs it; .help lists its commands",
         "",
         "Switches, anywhere on the line:",
         "    //B           batch mode: errors and prompts print nothing, and the exit code is 0",
@@ -356,6 +368,7 @@ function printUsage() /*:void*/ {
         "    //O:format    lay compiled code out as minify, beautify or typify",
         "    //R           run the file, the default; with //C, run the compiled copy",
         "    //S           save the other switches given for later runs (in %APPDATA%\\xscript)",
+        "    //Stats       with //C, say each file's size before and after, its time and its tokens",
         "    //T:nn        stop the run after nn seconds",
         "    //U           use Unicode for redirected input and output",
         "    //X           start the script in the debugger",
@@ -379,20 +392,28 @@ function withFormat(options /*:object*/) /*:object*/ {
     return options;
 }
 
+// What //Stats has counted so far, for a folder's total.
+var statsTotal = { files: 0, input: 0, output: 0, ms: 0, tokens: 0 };
+
 /**
  * Compiles one file, as a module, into a folder.
  * The compiled copy keeps the file's name, and is written as UTF-8.
  * Its relative `script:` imports are rebased onto that folder,
  * so they still name the components beside the source.
+ * Under //Stats, a line after it says how big the file was before and after,
+ * how long compiling took, and how many tokens it had.
  *
  * @param {string} path   - the file to compile
  * @param {string} folder - where the compiled copy goes
  * @returns {string} the compiled copy's path
  */
 function compileFile(path /*:string*/, folder /*:string*/) /*:string*/ {
-    var copy   = folder + "\\" + fileSystem.GetFileName(path)
-        , output = baseline(baseline.loader(path), withFormat({ use: ['module'], path: path, output: copy })).output
-        , stream = new ActiveXObject("ADODB.Stream");
+    var copy     = folder + "\\" + fileSystem.GetFileName(path)
+        , source = baseline.loader(path)
+        , result = baseline(source, withFormat({ use: ['module'], path: path, output: copy }))
+        , output = result.output
+        , stream = new ActiveXObject("ADODB.Stream")
+        , tokens;
 
     stream.Type    = 2;
     stream.Charset = "utf-8";
@@ -403,7 +424,150 @@ function compileFile(path /*:string*/, folder /*:string*/) /*:string*/ {
 
     WScript.Echo("compiled " + path);
 
+    if(xscriptOptions.stats) {
+        tokens = countTokens(String(source), result.abstractSyntaxTree);
+        WScript.Echo(statsLine(fileSystem.GetFileName(path), String(source).length, String(output).length, result.transformingTook, tokens));
+        statsTotal.files  += 1;
+        statsTotal.input  += String(source).length;
+        statsTotal.output += String(output).length;
+        statsTotal.ms     += result.transformingTook;
+        statsTotal.tokens += tokens;
+    }
+
     return copy;
+}
+
+/**
+ * One line of //Stats: `main.js: 12.4 KB -> 31.0 KB, 85 ms, 2,340 tokens`.
+ *
+ * @param {string} name
+ * @param {number} input  - the source's length
+ * @param {number} output - the compiled copy's length
+ * @param {number} ms     - how long compiling took
+ * @param {number} tokens
+ * @returns {string}
+ */
+function statsLine(name /*:string*/, input /*:number*/, output /*:number*/, ms /*:number*/, tokens /*:number*/) /*:string*/ {
+    return name + ": " + size(input) + " -> " + size(output) + ", " + ms + " ms, " + grouped(tokens) + " tokens";
+}
+
+/**
+ * A length in characters as a size: bytes below a kilobyte (of 1024), then
+ * kilobytes, then megabytes, to one decimal.
+ *
+ * @param {number} length
+ * @returns {string}
+ */
+function size(length /*:number*/) /*:string*/ {
+    if(length < 1024)
+        return length + " B";
+
+    return length < 1048576 ? (length / 1024).toFixed(1) + " KB" : (length / 1048576).toFixed(1) + " MB";
+}
+
+/**
+ * A whole number with its thousands grouped: 2,340.
+ *
+ * @param {number} number
+ * @returns {string}
+ */
+function grouped(number /*:number*/) /*:string*/ {
+    var text = String(number);
+
+    while(/\d{4}/.test(text))
+        text = text.replace(/(\d)(\d{3})(?!\d)/, '$1,$2');
+
+    return text;
+}
+
+/**
+ * How many tokens a source has, as baseline's lexer reads them, without its
+ * comments and white space. The lexer is told where a regular expression starts
+ * and where a template goes on after a substitution, as the parser would tell it,
+ * from the tree: a RegExpLiteral's start, and each later part of a template, which
+ * starts at the `}` closing the substitution before it.
+ *
+ * @param {string} source
+ * @param {object} program - the source's tree, as baseline() gives it
+ * @returns {number}
+ */
+function countTokens(source /*:string*/, program /*:object*/) /*:number*/ {
+    var regexes   = {}
+        , resumes = {}
+        , stack   = [program]
+        , seen    = {}
+        , count   = 0
+        , node, key, value, lexer, state, token;
+
+    // The tree's nodes, each once: analysis links some of them to others.
+    walking: while(stack.length) {
+        node = stack.pop();
+
+        if(node.type === 'RegExpLiteral')
+            regexes['$' + node.start] = true;
+
+        if(node.type === 'TemplateLiteral')
+            quasis: for(var index = 1; index < node.quasis.length; ++index)
+                resumes['$' + node.quasis[index].start] = true;
+
+        keys: for(key in node) {
+            value = node[key];
+
+            if(false
+                || key === 'comments'
+                || value == null
+                || typeof value !== 'object'
+            )
+                continue keys;
+
+            if(value instanceof Array) {
+                items: for(var item = 0; item < value.length; ++item)
+                    if(true
+                        && value[item] != null
+                        && typeof value[item].type === 'string'
+                        && !seen['$' + value[item].type + value[item].start + ':' + value[item].end]
+                    ) {
+                        seen['$' + value[item].type + value[item].start + ':' + value[item].end] = true;
+                        stack.push(value[item]);
+                    }
+
+                continue keys;
+            }
+
+            if(true
+                && typeof value.type === 'string'
+                && typeof value.start === 'number'
+                && !seen['$' + value.type + value.start + ':' + value.end]
+            ) {
+                seen['$' + value.type + value.start + ':' + value.end] = true;
+                stack.push(value);
+            }
+        } // :keys
+    } // :walking
+
+    lexer = new baseline.internals.Lexer(source, { module: program.sourceType === 'module', proposals: true });
+    state = { pos: 0, line: 1, lineStart: 0 };
+
+    reading: while(true) {
+        token = lexer.next(state, false);
+
+        if(regexes['$' + token.start])
+            token = lexer.next(state, true);
+        else if(true
+            && token.type === 'punct'
+            && token.value === '}'
+            && resumes['$' + token.start]
+        )
+            token = lexer.continueTemplate({ pos: token.start + 1, line: token.line, lineStart: token.endLineStart }, token.start);
+
+        if(token.type === 'eof')
+            break reading;
+
+        ++count;
+        state = { pos: token.end, line: token.endLine, lineStart: token.endLineStart };
+    } // :reading
+
+    return count;
 }
 
 /**
@@ -426,6 +590,9 @@ function compileTarget(target /*:string*/) /*:?string*/ {
     compiling: for(var files = new Enumerator(fileSystem.GetFolder(source).Files); !files.atEnd(); files.moveNext())
         if(/\.js$/i.test(files.item().Name))
             compileFile(files.item().Path, dist);
+
+    if(xscriptOptions.stats && statsTotal.files > 1)
+        WScript.Echo(statsLine(statsTotal.files + " files", statsTotal.input, statsTotal.output, statsTotal.ms, statsTotal.tokens));
 
     return null;
 }
@@ -1281,6 +1448,127 @@ function highlightFile(path /*:string*/, numbered /*:boolean*/) /*:void*/ {
         say(lines[index]);
 }
 
+/**
+ * Reads code from the console an entry at a time (`//repl`), and for each one shows
+ * the ES3 it compiles to, runs it, and prints its value, as the console's inspect
+ * describes it. What an entry declares stays for the ones after it. An entry goes
+ * on over several lines while it is unfinished: an open bracket, template or
+ * comment. `.help` lists the commands; `.exit`, or Ctrl+Z then Enter, ends it.
+ *
+ * For experienced developers:
+ * each entry is compiled with "ban headers", so it has no header or footer, and its
+ * last statement's value is the completion value runtime.globalEval returns, and
+ * with "use globals", so its declarations go on the global object, where the next
+ * entry finds them (globalEval's own function would keep them otherwise). The
+ * runtime's aliases at the top of each compiled entry (`var bl$ = baseline, ...`)
+ * are left out of what is shown. Timers and promise callbacks run after each entry
+ * (baseline.drain). An entry that ends with a declaration prints undefined, as
+ * Node's REPL does; a `let` or `const` may be declared again by a later entry.
+ */
+function repl() /*:void*/ {
+    var colors    = colorsWanted()
+        , dim     = colors ? "\x1b[90m" : ""
+        , plain   = colors ? "\x1b[0m" : ""
+        , showES3 = true
+        , inspect = null
+        , entry   = ''
+        , line, compiled, code, value, body;
+
+    say("baseline " + logoVersion() + ": type modern JavaScript, see the ES3 it compiles to, then its value.");
+    say(".help lists the commands.");
+
+    // The console's inspect describes each value; it is ESX, read once here.
+    if(fileSystem.FileExists(here + "\\console\\inspect.esx.js"))
+        inspect = baseline.get(baseline.importModule(here + "\\console\\" + (fileSystem.FileExists(here + "\\console\\dist\\inspect.esx.js") ? "dist\\" : "") + "inspect.esx.js"), 'inspect');
+
+    entries: while(true) {
+        WScript.StdOut.Write(entry === '' ? "> " : "... ");
+
+        if(WScript.StdIn.AtEndOfStream) {
+            say('');
+
+            break entries;
+        }
+
+        line = WScript.StdIn.ReadLine();
+
+        if(/^\s*\.break\s*$/.test(line)) {
+            entry = '';
+
+            continue entries;
+        }
+
+        if(entry === '' && /^\s*\.\w+/.test(line)) {
+            switch(line.replace(/^\s+|\s+$/g, '')) {
+                case '.exit': {
+                    return
+                }
+                case '.es3': {
+                    showES3 = !showES3;
+                    say(showES3 ? "Each entry's ES3 shows." : "Each entry's ES3 is hidden.");
+                } break;
+                case '.help': {
+                    say([
+                        ".es3     show or hide the ES3 each entry compiles to",
+                        ".break   drop an unfinished entry, to start again",
+                        ".exit    end; so do Ctrl+Z and Enter",
+                        ".help    this"
+                    ].join("\n"))
+                } break;
+                default: {
+                    say("No command " + line.replace(/^\s+|\s+$/g, '') + "; .help lists them.")
+                } break;
+            } // :entries | switch line.replace(/^\s+|\s+$/g, '')
+
+            continue entries;
+        }
+
+        entry = entry === '' ? line : entry + "\n" + line;
+
+        if(/^\s*$/.test(entry)) {
+            entry = '';
+
+            continue entries;
+        }
+
+        try {
+            compiled = baseline(entry, { ban: ['headers'], use: ['globals'] });
+        } catch(compileError) {
+            // An unfinished entry waits for its next line.
+            if(compileError instanceof SyntaxError && /Unexpected end of input|Unterminated (template literal|comment)/.test(compileError.message))
+                continue entries;
+
+            say(compileError instanceof SyntaxError && typeof compileError.line == 'number' ? errorPointer(compileError) : "Uncaught " + compileError.name + ": " + compileError.message);
+            entry = '';
+
+            continue entries;
+        }
+
+        code = String(compiled.output);
+        body = compiled.abstractSyntaxTree.body;
+
+        if(showES3)
+            say(dim + code.replace(/^var (\w*\$+) = baseline(, \1\w+ = [^,;]+)*(, |;\s*)/, function($0, $1, $2, $3, $$, $_) {
+                return $3 === ', ' ? 'var ' : '';
+            }) + plain);
+
+        try {
+            loadHelpersFor(entry);
+            value = baseline.globalEval(code);
+            baseline.drain();
+
+            if(body.length === 0 || body[body.length - 1].type !== 'ExpressionStatement')
+                value = void null;
+
+            say(inspect != null ? inspect(value, { colors: colors }) : String(value));
+        } catch(runError) {
+            say("Uncaught " + (runError != null && runError.name != null ? runError.name + ": " + runError.message : String(runError)));
+        }
+
+        entry = '';
+    } // :entries
+}
+
 // //highlight prints the file and ends the run, whatever other switches came with it.
 if(xscriptOptions.highlight && WScript.Arguments.length > 0) {
     try {
@@ -1295,6 +1583,17 @@ if(xscriptOptions.highlight && WScript.Arguments.length > 0) {
 if(xscriptOptions.logo)
     say(logograph(colorsWanted()) + "\nBaseline Version " + logoVersion() + "\nCreated by Ephellon Grey. All rights reserved.\n");
 
+// //repl reads from the console, and takes no file.
+if(xscriptOptions.repl) {
+    if(WScript.Arguments.length > 0 || /wscript\.exe$/i.test(WScript.FullName)) {
+        reportUncaught(new Error(WScript.Arguments.length > 0 ? "//repl reads code from the console; it takes no file" : "//repl reads code from a console, which wscript has none of"));
+        WScript.Quit(interactive ? 1 : 0);
+    }
+
+    repl();
+    WScript.Quit(0);
+}
+
 if(xscriptOptions.help || WScript.Arguments.length < 1) {
     printUsage();
     WScript.Quit(xscriptOptions.help ? 0 : 1);
@@ -1306,6 +1605,12 @@ var target   = fileSystem.GetAbsolutePathName(WScript.Arguments.Item(0))
 try {
     if(xscriptOptions.debug && xscriptOptions.compile)
         throw new Error("//debugger runs a file as it is; leave out //C");
+
+    if(xscriptOptions.stats && !xscriptOptions.compile)
+        throw new Error("//Stats says how compiling went; add //C");
+
+    if(xscriptOptions.stats && xscriptOptions.component)
+        throw new Error("//Stats counts what //C compiles; //C:wsc makes a component instead");
 
     if(xscriptOptions.compile) {
         if(xscriptOptions.run && fileSystem.FolderExists(target))

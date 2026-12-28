@@ -6,6 +6,7 @@ rem     xscript //C app                compiles every .js file in app, into app\
 rem     xscript //C //R app\main.js    compiles one file, then runs the compiled copy
 rem     xscript //highlight hello.js   prints it with its syntax in color (//highlight:lines numbers it)
 rem     xscript //debugger hello.js    runs it under the debugger, the inspector in a window of its own
+rem     xscript //repl                 reads code an entry at a time, shows its ES3 and runs it
 rem     xscript //?                    lists the switches
 rem
 rem Keep it next to xscript.js and baseline.js. It finds them through its own folder,
@@ -14,7 +15,7 @@ rem lets you type xscript anywhere.
 rem
 rem cscript takes every switch that starts with //, wherever it is on the line, and refuses
 rem one it does not know. So this file sorts them. xscript's own (//C, //R, //S, //H, //Job,
-rem //O, //Logo, //NoLogo, //highlight, //highlight:lines, //debugger, //?) stay here; cscript's (//B, //I, //D, //X, //T:nn, //U) go to cscript;
+rem //O, //Logo, //NoLogo, //highlight, //highlight:lines, //debugger, //repl, //Stats, //?) stay here; cscript's (//B, //I, //D, //X, //T:nn, //U) go to cscript;
 rem xscript.js learns all of them from XSCRIPT_OPTIONS. //E is refused: it would choose the
 rem engine for xscript.js itself. //S saves the switches given with it in
 rem %APPDATA%\xscript\options.txt, and later runs take those first.
@@ -81,6 +82,8 @@ if /i "%OPT%"=="//?" goto own
 if /i "%OPT%"=="//highlight" goto own
 if /i "%OPT%"=="//highlight:lines" goto own
 if /i "%OPT%"=="//debugger" goto own
+if /i "%OPT%"=="//repl" goto own
+if /i "%OPT%"=="//Stats" goto own
 if /i "%OPT:~0,6%"=="//Job:" goto own
 if /i "%OPT:~0,4%"=="//O:" goto own
 if /i "%OPT%"=="//Logo" goto logo

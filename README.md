@@ -198,6 +198,8 @@ A file beside your script is written `./name`, as in `import`; `../`, a full pat
 
 ## Seeing and stepping through your code
 
+**Trying code out:** `xscript //repl` reads code from the console a line at a time. Type `let x = 2`, then `x * 21`, and for each entry it shows the plain JScript the line compiles to, runs it, and prints its value (`42`). What one entry declares stays for the next. An entry goes on over several lines while a bracket, a template or a comment is still open, and `.break` drops it. `.es3` hides or shows the compiled code, `.help` lists the commands, and `.exit` (or Ctrl+Z, then Enter) ends it.
+
 **Seeing your code in color:** `xscript //highlight hello.js` prints `hello.js` with keywords purple, strings green, numbers orange, your names red, classes yellow, functions blue, operators aqua and comments gray, when the `highlight` folder is next to `xscript.js` (without it, the file prints as it is). `xscript //highlight:lines hello.js` numbers the lines down the left side. The colors are at the top of `highlight\highlight.esx.js`, in plain words, to change as you like: change one, save, and run `xscript //highlight highlight\highlight.esx.js` to see it at once. `xscript //C highlight` makes it start faster.
 
 **Stepping through your code:** this needs the `debugger` folder beside `xscript.js`, and runs `.js` source files only: debug the file a compiled copy was made from. `xscript //debugger hello.js` runs `hello.js` interpreted and stops before its first statement, and the inspector opens in a second window: the source with the next line marked, the call stack, each scope's variables, a watch list, and a console that evaluates code where the program stopped. The keys are Chrome DevTools': F8 resumes (or pauses a running program), F10 steps over, F11 into, Shift+F11 out, Ctrl+B sets a breakpoint on the line, Ctrl+G goes to a line, Ctrl+E stops at every exception, F1 lists the rest, and Ctrl+Q closes the inspector and lets the program run on. The program's own output and input stay in the first window. See [docs/DEBUGGER.md](docs/DEBUGGER.md).
@@ -291,6 +293,8 @@ xscript takes switches the way cscript does, anywhere on the line; `xscript //?`
 | `//C` | compile instead of running (see [Making scripts start faster](#making-scripts-start-faster)) |
 | `//highlight` | print the file with its syntax in color, instead of running it; every other switch is ignored. `//highlight:lines` numbers its lines too |
 | `//debugger` | run the file under baseline's debugger, with the inspector in a window of its own |
+| `//repl` | read code from the console an entry at a time, show what it compiles to, and run it (see [Seeing and stepping through your code](#seeing-and-stepping-through-your-code)) |
+| `//Stats` | with `//C`: after each file, how big it was before and after, how long compiling took and how many tokens it had (`main.js: 12.4 KB -> 31.0 KB, 85 ms, 2,340 tokens`), and a total for a folder |
 | `//T:nn` | stop the script after *nn* seconds |
 | `//U` | use Unicode for redirected input and output |
 | `//Logo` | show cscript's banner and baseline's (`{ [base line] }`, in rainbow colors when the window shows colors); `//NoLogo`, the default, hides them |

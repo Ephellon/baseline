@@ -11,6 +11,9 @@
 //   nothing handled;
 // - //highlight and //highlight:lines, with colors and without, and from a copy
 //   of xscript without the highlight folder;
+// - //Stats with //C, and without it; //repl, fed its entries on the standard
+//   input (declarations kept between them, an unfinished entry going on, .es3,
+//   .break, an error), and refusing a file;
 // - that a program the script starts does not inherit XSCRIPT_OPTIONS, and that
 //   run.js and compile.js, which call xscript.js, still work.
 //
@@ -167,14 +170,14 @@ fs.writeFileSync(path.join(folder, 'refused.wsf'), lines(
  * Runs a command in the scratch folder, with the scratch APPDATA, and returns
  * its lines, standard output then standard error, and its exit code.
  */
-function run(command, args, env = {}) {
+function run(command, args, env = {}, input = '') {
     const environment = Object.assign({}, process.env, { APPDATA: appData }, env);
 
     names: for(const name of Object.keys(env))
         if(env[name] == null)
             delete environment[name];
 
-    const result = spawnSync('cmd', ['/c', command, ...args], { cwd: folder, encoding: 'utf8', env: environment, timeout: 60000 });
+    const result = spawnSync('cmd', ['/c', command, ...args], { cwd: folder, encoding: 'utf8', env: environment, timeout: 60000, input });
 
     return { lines: (result.stdout + result.stderr).trim().split(/\r?\n/), status: result.status, text: result.stdout + result.stderr };
 }
@@ -216,6 +219,40 @@ function check(label, args, expected, status = 0, { command = XSCRIPT, has = fal
 }
 
 /*
+ * checkPattern
+ * Runs xscript with the arguments and matches the last line it wrote against a
+ * pattern, and its exit code against the expected one.
+ */
+function checkPattern(label, args, pattern, status = 0) {
+    const result = run(XSCRIPT, args);
+    const got    = result.lines[result.lines.length - 1];
+
+    if(!pattern.test(got) || result.status !== status) {
+        failures++;
+        console.log(`FAIL  ${label}: expected ${pattern} (exit ${status}), got "${got}" (exit ${result.status})`);
+    } else {
+        console.log(`ok    ${label}`)
+    }
+}
+
+/*
+ * checkRepl
+ * Feeds //repl the lines of `input` without colors, and compares what it wrote
+ * after its first line, which names the version, with the expected lines.
+ */
+function checkRepl(label, input, expected) {
+    const result = run(XSCRIPT, ['//repl'], { NO_COLOR: '1', FORCE_COLOR: null }, input.join('\n') + '\n');
+    const got    = result.text.replace(/\r/g, '').replace(/\n+$/, '').split('\n').slice(1).join('\n');
+
+    if(got !== expected.join('\n') || result.status !== 0) {
+        failures++;
+        console.log(`FAIL  ${label} (exit ${result.status}):\n${got}\n----- expected:\n${expected.join('\n')}`);
+    } else {
+        console.log(`ok    ${label}`)
+    }
+}
+
+/*
  * checkFile
  * Checks the first line of a file a run wrote.
  */
@@ -248,6 +285,26 @@ check('compiles a folder with //C', ['//C', 'app'], 'compiled ' + path.join(app,
 check('runs the compiled copy', ['app\\dist\\main.js', 'Ada'], 'hello, Ada');
 check('compiles one file, then runs the copy, with //C //R', ['//C', '//R', 'app\\main.js', 'Kim'], 'hello, Kim');
 check('refuses //C //R for a folder', ['//C', '//R', 'app'], `Uncaught Error: //C //R compiles one file, then runs it; ${app} is a folder`, 1);
+checkPattern('says how compiling went with //C //Stats', ['//C', '//Stats', 'app\\main.js'], /^main\.js: \d+ B -> \d+(\.\d)? (B|KB), \d+ ms, \d+ tokens$/);
+check('refuses //Stats without //C', ['//Stats', 'app\\main.js'], 'Uncaught Error: //Stats says how compiling went; add //C', 1);
+check('refuses a file with //repl', ['//repl', 'app\\main.js'], 'Uncaught Error: //repl reads code from the console; it takes no file', 1);
+checkRepl('runs entries with //repl, keeping what they declare', [
+    'let x = 2', 'x', '.es3', 'x * 21', 'const list = [1,', '2]', 'list.length', 'nope(', '.break', 'missing', '.nothing', '.exit'
+], [
+    '.help lists the commands.',
+    '> bl$.declareGlobals(["x"]); x = bl$.UNINIT;',
+    'x = 2;',
+    'undefined',
+    '> x;',
+    '2',
+    "> Each entry's ES3 is hidden.",
+    '> 42',
+    '> ... undefined',
+    '> 2',
+    "> ... > Uncaught TypeError: 'missing' is undefined",
+    '> No command .nothing; .help lists them.',
+    '> '
+]);
 check('prints its usage', [], USAGE_END, 1);
 check('prints its usage for //?, exit 0', ['//?'], USAGE_END);
 check('needs a target after //C', ['//C'], USAGE_END, 1);
