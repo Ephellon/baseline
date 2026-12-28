@@ -95,7 +95,7 @@ function nodeAccepts(source, module) {
 
             new vm.SourceTextModule(source);
         } else {
-            new vm.Script(source);
+            new vm.Script(source)
         }
 
         return true;
@@ -127,27 +127,27 @@ function judge(label, source, module, expected) {
     }
 
     if(theirs === mine.ok) {
-        agree++;
+        agree++
     } else {
         disagree++;
         console.log(`${theirs ? 'REJECTED' : 'ACCEPTED'}  ${label}${mine.ok ? '' : '  -- ' + mine.message}`);
     }
 }
 
-for(const snippet of SNIPPETS) {
+snippets: for(const snippet of SNIPPETS) {
     if(snippet.startsWith('baseline:')) {
         const [, verdict, ...rest] = snippet.split(':');
         const source = rest.join(':');
 
         judge(JSON.stringify(source), source, false, verdict === 'ok');
     } else if(snippet.startsWith('M:')) {
-        judge('M:' + JSON.stringify(snippet.slice(2)), snippet.slice(2), true, null);
+        judge('M:' + JSON.stringify(snippet.slice(2)), snippet.slice(2), true, null)
     } else {
-        judge(JSON.stringify(snippet), snippet, false, null);
+        judge(JSON.stringify(snippet), snippet, false, null)
     }
 }
 
-for(const file of process.argv.slice(2)) {
+files: for(const file of process.argv.slice(2)) {
     const source = fs.readFileSync(file, 'utf8');
     const mine   = ours(source, false);
 

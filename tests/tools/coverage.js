@@ -47,7 +47,7 @@ const CHECKS = {
     , '%CollectionIteratorPrototype%.next': '`host-check.js`: COM collections (a folder\'s files, a dictionary, a forward-only WMI query) in both modes, which Node has none of'
 };
 
-for(const name of ['cbrt', 'log2', 'log10', 'log1p', 'expm1', 'hypot', 'sinh', 'cosh', 'tanh', 'acosh', 'asinh', 'atanh', 'trunc', 'sign'])
+names: for(const name of ['cbrt', 'log2', 'log10', 'log1p', 'expm1', 'hypot', 'sinh', 'cosh', 'tanh', 'acosh', 'asinh', 'atanh', 'trunc', 'sign'])
     CHECKS['Math.' + name] = '`math-check.js`: the exact cases, and 200 000 random inputs within 3 ulps of Node';
 
 /*
@@ -57,7 +57,7 @@ for(const name of ['cbrt', 'log2', 'log10', 'log1p', 'expm1', 'hypot', 'sinh', '
 function readOptions(argv) {
     const options = { write: '', filter: '', jobs: '4', timeout: '120' };
 
-    for(const argument of argv) {
+    arguments_list: for(const argument of argv) {
         const match = /^--([a-z]+)(?:=(.*))?$/.exec(argument);
 
         if(!match || !(match[1] in options))
@@ -96,17 +96,29 @@ function findSites(source) {
             return;
         }
 
-        if(node === null || typeof node !== 'object' || typeof node.type !== 'string')
+        if(false
+            || node === null
+            || typeof node !== 'object'
+            || typeof node.type !== 'string'
+        )
             return;
 
-        if((node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression') && node.body.start > start && node.body.start < end)
+        if(true
+            && (node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression')
+            && node.body.start > start
+            && node.body.start < end
+        )
             sites.push(node.body.start + 1);
 
         const entry = node.type === 'FunctionDeclaration' ? { name: node.id.name, fn: node }
             : node.type === 'VariableDeclarator' && node.init && node.init.type === 'FunctionExpression' ? { name: node.id.name, fn: node.init }
             : null;
 
-        if(entry && FRONT_END.includes(entry.name) && (entry.fn.start < start || entry.fn.start > end)) {
+        if(true
+            && entry
+            && FRONT_END.includes(entry.name)
+            && (entry.fn.start < start || entry.fn.start > end)
+        ) {
             if(paused[entry.name])
                 throw new Error(`Two functions named ${entry.name} outside the runtime`);
 
@@ -115,22 +127,38 @@ function findSites(source) {
             hooks.push({ offset: entry.fn.body.end - 1, text: '}, this, arguments);' });
         }
 
-        if(node.type === 'CallExpression' && node.callee.name === 'install' && node.arguments.length === 3 && node.arguments[2].type === 'FunctionExpression')
+        if(true
+            && node.type === 'CallExpression'
+            && node.callee.name === 'install'
+            && node.arguments.length === 3
+            && node.arguments[2].type === 'FunctionExpression'
+        )
             owners[node.arguments[2].body.start + 1] = source.slice(node.arguments[0].start, node.arguments[0].end);
 
-        if(node.type === 'FunctionDeclaration' && node.id.name === 'install' && node.start > start && node.start < end) {
+        if(true
+            && node.type === 'FunctionDeclaration'
+            && node.id.name === 'install'
+            && node.start > start
+            && node.start < end
+        ) {
             const [object, key, value] = node.params.map((param) => param.name);
 
             hooks.push({ offset: node.body.start + 1, text: `COVERAGE_install(${object}, ${key}, ${value}, 'value');` });
         }
 
-        if(node.type === 'AssignmentExpression' && node.left.type === 'MemberExpression' && !node.left.computed && node.left.object.name === 'runtime' && node.left.property.name === 'defineAccessor') {
+        if(true
+            && node.type === 'AssignmentExpression'
+            && node.left.type === 'MemberExpression'
+            && !node.left.computed
+            && node.left.object.name === 'runtime'
+            && node.left.property.name === 'defineAccessor'
+        ) {
             const [object, key, get, set] = node.right.params.map((param) => param.name);
 
             hooks.push({ offset: node.right.body.start + 1, text: `COVERAGE_install(${object}, ${key}, ${get}, 'get'); COVERAGE_install(${object}, ${key}, ${set}, 'set');` });
         }
 
-        for(const key of Object.keys(node))
+        keys: for(const key of Object.keys(node))
             if(key !== 'parent' && key !== 'scope')
                 walk(node[key]);
     })(ast);
@@ -151,7 +179,11 @@ function findSites(source) {
 function nameUnreached(entry, plan) {
     const owner = entry.site >= 0 ? plan.owners[plan.sites[entry.site]] : null;
 
-    if(!entry.name.startsWith('?') || !owner || !/^[\w$]+(?:\.prototype)?$/.test(owner))
+    if(false
+        || !entry.name.startsWith('?')
+        || !owner
+        || !/^[\w$]+(?:\.prototype)?$/.test(owner)
+    )
         return entry.name;
 
     return '%' + owner.replace(/\.prototype$/, 'Prototype') + '%' + entry.name.slice(1);
@@ -174,7 +206,7 @@ function instrument(source, plan, keep) {
 
     let text = source;
 
-    for(const insert of inserts)
+    inserts: for(const insert of inserts)
         text = text.slice(0, insert.offset) + ' ' + insert.text + text.slice(insert.offset);
 
     return fs.readFileSync(PROBE, 'utf8') + '\n' + text + '\nCOVERAGE_loaded();\n';
@@ -284,7 +316,7 @@ function nodeValue(name) {
 
     value = match[1].startsWith('%') ? INTRINSICS[match[1]]() : globalThis[match[1]];
 
-    for(const part of match[2].match(/\.[\w$]+|\[Symbol\.\w+\]/g) || []) {
+    parts: for(const part of match[2].match(/\.[\w$]+|\[Symbol\.\w+\]/g) || []) {
         if(value == null)
             return null;
 
@@ -334,7 +366,7 @@ function report(table, evidence, everyRun, stats) {
     const missing = rows.filter((entry) => modes(entry) === 0 && !CHECKS[entry.name]);
     const values  = data.map((entry) => ({ entry, node: nodeValue(entry.name) }));
 
-    for(const entry of rows) {
+    entries: for(const entry of rows) {
         const group = groupOf(entry.name);
 
         if(!groups.has(group))
@@ -369,17 +401,17 @@ function report(table, evidence, everyRun, stats) {
     lines.push('## Not run by any fixture', '');
 
     if(missing.length)
-        for(const entry of missing)
+        entries: for(const entry of missing)
             lines.push(`- ${label(entry)}${everyRun.has(entry.number) ? ' (only by the control program)' : ''}`);
     else
         lines.push('None.');
 
     lines.push('');
 
-    for(const group of [...groups.keys()].sort((a, b) => (a.startsWith('%') - b.startsWith('%')) || a.localeCompare(b))) {
+    groups: for(const group of [...groups.keys()].sort((a, b) => (a.startsWith('%') - b.startsWith('%')) || a.localeCompare(b))) {
         lines.push(`## ${group === '(global)' ? 'Global functions and constructors' : '`' + group + '`'}`, '', '| Built-in | Compiled | Eval | Fixtures |', '|---|---|---|---|');
 
-        for(const entry of groups.get(group)) {
+        entries: for(const entry of groups.get(group)) {
             const compiled  = evidence.compiled[entry.number];
             const evaluated = evidence.eval[entry.number];
             const fixtures  = new Set([...compiled, ...evaluated]);
@@ -410,7 +442,7 @@ function report(table, evidence, everyRun, stats) {
         , '|---|---|---|'
     );
 
-    for(const { entry, node } of values)
+    values: for(const { entry, node } of values)
         lines.push(`| \`${entry.name}\` | ${shown(entry.value)} | ${node == null ? 'not reachable from script' : node === entry.value ? 'the same' : '**differs:** ' + shown(node)} |`);
 
     lines.push('');
@@ -435,7 +467,7 @@ async function main() {
     const table = readTable(path.join(folder, 'table-all.txt'));
     const used  = new Set(table.filter((entry) => entry.site >= 0).map((entry) => entry.site));
 
-    for(const entry of table)
+    entries: for(const entry of table)
         entry.name = nameUnreached(entry, plan);
 
     fs.writeFileSync(copy, instrument(source, plan, (site) => used.has(site)));
@@ -443,7 +475,7 @@ async function main() {
 
     const everyRun = new Set();
 
-    for(const mode of ['compiled', 'eval']) {
+    modes: for(const mode of ['compiled', 'eval']) {
         const file = path.join(folder, `control.${mode}.txt`);
 
         await runControl(copy, folder, mode, { BL_COVERAGE_FILE: file, BL_COVERAGE_TABLE: mode === 'compiled' ? path.join(folder, 'table.txt') : '' });
@@ -459,21 +491,21 @@ async function main() {
     const results = output.split(/\r?\n/).map((line) => /^(\S+)\s+(compiled|eval|check)\s+(\S+)/.exec(line)).filter(Boolean).map((match) => ({ fixture: match[1], mode: match[2], status: match[3] }));
     const evidence = { compiled: table.map(() => new Set()), eval: table.map(() => new Set()) };
 
-    for(const result of results) {
+    results: for(const result of results) {
         if(result.status !== 'PASS' || result.mode === 'check')
-            continue;
+            continue results;
 
-        for(const number of readHits(path.join(hits, `${result.fixture.replace(/\//g, '~')}.${result.mode}.txt`)))
+        numbers: for(const number of readHits(path.join(hits, `${result.fixture.replace(/\//g, '~')}.${result.mode}.txt`)))
             if(!everyRun.has(number) && number < table.length)
                 evidence[result.mode][number].add(result.fixture);
     }
 
     const failed = results.filter((result) => result.status !== 'PASS' && result.status !== 'SKIP');
 
-    for(const result of failed)
+    results: for(const result of failed)
         console.log(`not counted: ${result.fixture} ${result.mode} ${result.status}`);
 
-    for(const entry of table.filter((entry) => entry.name.startsWith('?')))
+    entries: for(const entry of table.filter((entry) => entry.name.startsWith('?')))
         console.log(`unnamed: entry ${entry.number} (site ${entry.site}) ${entry.name}`);
 
     const markdown = report(table, evidence, everyRun, {

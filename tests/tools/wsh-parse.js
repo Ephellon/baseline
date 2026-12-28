@@ -26,7 +26,7 @@ function readText(path /*:string*/) /*:string*/ {
 
 eval(readText(toolArguments.Item(0)));
 
-for(var toolIndex = 1; toolIndex < toolArguments.length; ++toolIndex) {
+tool_arguments: for(var toolIndex = 1; toolIndex < toolArguments.length; ++toolIndex) {
     var toolFile   = toolArguments.Item(toolIndex)
         , toolSource = readText(toolFile)
         , toolStart  = new Date

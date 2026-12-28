@@ -127,7 +127,7 @@ export function createHighlighter(definition /*:object*/) /*:function*/ {
      * position in the line, or null.
      */
     function multilineAt(line /*:string*/, at /*:number*/) /*:?Array*/ {
-        for(const pair of multilineStrings) {
+        pairs: for(const pair of multilineStrings) {
             if(line.startsWith(pair[0], at))
                 return pair;
         }
@@ -150,10 +150,19 @@ export function createHighlighter(definition /*:object*/) /*:function*/ {
         let out = '';
         let index = 0;
 
-        if(lineStartComments.length && state.blockEnd === null && state.stringEnd === null && startsLineComment(line))
+        if(true
+            && lineStartComments.length
+            && state.blockEnd === null
+            && state.stringEnd === null
+            && startsLineComment(line)
+        )
             return paintKind(line, 'comment');
 
-        if(preprocessor && state.blockEnd === null && state.stringEnd === null) {
+        if(true
+            && preprocessor
+            && state.blockEnd === null
+            && state.stringEnd === null
+        ) {
             const directive = DIRECTIVE.exec(line);
 
             if(directive) {
@@ -265,11 +274,11 @@ export function createHighlighter(definition /*:object*/) /*:function*/ {
             // A line comment takes the rest of the line.
             let isLineComment = false;
 
-            for(const marker of lineComments) {
+            markers: for(const marker of lineComments) {
                 if(marker !== '' && rest.startsWith(marker)) {
                     isLineComment = true;
 
-                    break;
+                    break markers;
                 }
             }
 
@@ -283,7 +292,7 @@ export function createHighlighter(definition /*:object*/) /*:function*/ {
             // A block comment may start here.
             let opened = false;
 
-            for(const pair of blockComments) {
+            pairs: for(const pair of blockComments) {
                 if(rest.startsWith(pair[0])) {
                     const end = rest.indexOf(pair[1], pair[0].length);
 
@@ -300,7 +309,7 @@ export function createHighlighter(definition /*:object*/) /*:function*/ {
 
                     opened = true;
 
-                    break;
+                    break pairs;
                 }
             }
 
@@ -330,7 +339,7 @@ export function createHighlighter(definition /*:object*/) /*:function*/ {
             // A quoted string on this line.
             let isQuote = false;
 
-            for(const quote of stringQuotes) {
+            quotes: for(const quote of stringQuotes) {
                 if(rest.startsWith(quote)) {
                     const stop = scanQuoted(line, index, quote);
 
@@ -344,7 +353,7 @@ export function createHighlighter(definition /*:object*/) /*:function*/ {
 
                     isQuote = true;
 
-                    break;
+                    break quotes;
                 }
             }
 

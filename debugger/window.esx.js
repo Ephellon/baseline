@@ -93,7 +93,7 @@ export function runWindow(folder /*:string*/, options /*:?object*/ = void null) 
             }
 
             if(line === 'tick') {
-                read();
+                read()
             } else if(line === 'terminal') {
                 inspector.terminal = true;
                 dirty = true;
@@ -119,7 +119,11 @@ export function runWindow(folder /*:string*/, options /*:?object*/ = void null) 
         } // :keys
     } finally {
         // Keys that end, or a failure here, let the program go on undebugged.
-        if(!inspector.done && inspector.state !== 'ended' && inspector.state !== 'waiting') {
+        if(true
+            && !inspector.done
+            && inspector.state !== 'ended'
+            && inspector.state !== 'waiting'
+        ) {
             try {
                 channel.send({ type: 'detach' });
             } catch(error) {

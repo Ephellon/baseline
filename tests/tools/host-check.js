@@ -111,7 +111,7 @@ function staticsMismatches() /*:string*/ {
     var was = baseline.legacyStatics
         , out = [];
 
-    for(var index = 0; index < STATICS_SOURCES.length; ++index) {
+    statics_sources: for(var index = 0; index < STATICS_SOURCES.length; ++index) {
         baseline.legacyStatics = false;
         baseline(STATICS_SOURCES[index][0]);
 
@@ -213,11 +213,11 @@ var checks = [
 
 var failures = 0;
 
-for(var index = 0; index < checks.length; ++index) {
+checks: for(var index = 0; index < checks.length; ++index) {
     var check = checks[index]
         , modes = ['compiled', 'eval'];
 
-    for(var mode = 0; mode < modes.length; ++mode) {
+    modes: for(var mode = 0; mode < modes.length; ++mode) {
         var dictionary = new ActiveXObject("Scripting.Dictionary")
             , ban      = check[3] != null ? check[3].ban : []
             , expected = modes[mode] === 'eval' && check.length > 4 ? check[4] : check[2]

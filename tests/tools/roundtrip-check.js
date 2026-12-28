@@ -29,7 +29,7 @@ function shape(node) {
 
     const out = {};
 
-    for(const key of Object.keys(node).sort())
+    keys: for(const key of Object.keys(node).sort())
         if(!IGNORED.has(key))
             out[key] = shape(node[key]);
 
@@ -49,7 +49,7 @@ function firstDifference(a, b, path) {
 
     const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
 
-    for(const key of keys) {
+    keys: for(const key of keys) {
         const found = firstDifference(a[key], b[key], path + '.' + key);
 
         if(found)
@@ -61,7 +61,7 @@ function firstDifference(a, b, path) {
 
 let failed = 0;
 
-for(const file of process.argv.slice(2)) {
+files: for(const file of process.argv.slice(2)) {
     const source = fs.readFileSync(file, 'utf8');
     let printed, first, second;
 
@@ -76,13 +76,13 @@ for(const file of process.argv.slice(2)) {
         if(printed)
             fs.writeFileSync(file.replace(/[\\/]/g, '_') + '.printed.js', printed);
 
-        continue;
+        continue files;
     }
 
     const difference = firstDifference(shape(first.body), shape(second.body), 'body');
     let   moved = 0;
 
-    for(let index = 0; index < first.body.length; index++)
+    characters: for(let index = 0; index < first.body.length; index++)
         if(first.body[index].line !== second.body[index].line)
             moved++;
 
@@ -90,7 +90,7 @@ for(const file of process.argv.slice(2)) {
         failed++;
         console.log(`FAIL  ${file}: trees differ at ${difference}`);
     } else {
-        console.log(`ok    ${file}  (${source.split('\n').length} -> ${printed.split('\n').length} lines, ${moved} top-level statements moved)`);
+        console.log(`ok    ${file}  (${source.split('\n').length} -> ${printed.split('\n').length} lines, ${moved} top-level statements moved)`)
     }
 }
 

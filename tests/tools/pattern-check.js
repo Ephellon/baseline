@@ -40,14 +40,14 @@ function collect(file, out) {
     let previous = null;
 
     try {
-        for(;;) {
+        looping: for(;;) {
             const regexAllowed = previous == null
                 || (previous.type === 'punct' && ![')', ']', '}'].includes(previous.value))
                 || (previous.type === 'name' && operandKeywords.has(previous.value));
             const token = lexer.next(state, regexAllowed);
 
             if(token.type === 'eof')
-                break;
+                break looping;
 
             if(token.type === 'regex')
                 out.push([token.pattern, token.flags]);
@@ -64,12 +64,12 @@ function collect(file, out) {
 
 const patterns = EDGES.slice();
 
-for(const file of process.argv.slice(2))
+files: for(const file of process.argv.slice(2))
     collect(file, patterns);
 
 let agree = 0, disagree = 0;
 
-for(const [pattern, flags] of patterns) {
+patterns: for(const [pattern, flags] of patterns) {
     let nodeOk = true, oursOk = true, oursMessage = '';
 
     try {
@@ -100,7 +100,7 @@ for(const [pattern, flags] of patterns) {
     }
 
     if(nodeOk === oursOk) {
-        agree++;
+        agree++
     } else {
         disagree++;
         console.log(`${nodeOk ? 'REJECTED' : 'ACCEPTED'}  /${pattern}/${flags}  ${oursMessage}`);

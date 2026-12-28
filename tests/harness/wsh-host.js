@@ -90,7 +90,7 @@ var hostHead      = hostCode.split('\n').slice(0, 5).join('\n')
 // interpreted with the path passed along.
 var hostModule = /^\/\/ @module/m.test(hostHead);
 
-for(var hostIndex = 0; hostIndex < hostPreloads.length; ++hostIndex)
+host_preloads: for(var hostIndex = 0; hostIndex < hostPreloads.length; ++hostIndex)
     eval(readText(hostPreloads[hostIndex]));
 
 // JScript's own Function, which checks that compiled output parses, and its

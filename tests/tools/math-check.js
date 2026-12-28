@@ -40,7 +40,12 @@ function ulps(a, b) {
     if(Object.is(a, b))
         return 0;
 
-    if(!Number.isFinite(a) || !Number.isFinite(b) || Math.sign(a) !== Math.sign(b) || Object.is(a, -0) !== Object.is(b, -0))
+    if(false
+        || !Number.isFinite(a)
+        || !Number.isFinite(b)
+        || Math.sign(a) !== Math.sign(b)
+        || Object.is(a, -0) !== Object.is(b, -0)
+    )
         return Infinity;
 
     view.setFloat64(0, a);
@@ -65,14 +70,14 @@ let seed = 20261223;
 const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
 const any    = () => (random() < 0.5 ? -1 : 1) * random() * Math.pow(10, Math.floor(random() * 80) - 40);
 
-for(const name of SINGLE) {
+names: for(const name of SINGLE) {
     let worst = 0;
 
-    for(const x of EDGES)
+    edges: for(const x of EDGES)
         if(!Object.is(ours[name](x), Math[name](x)) && ulps(ours[name](x), Math[name](x)) > limit)
             report(`${name}(${x}): expected ${Math[name](x)}, got ${ours[name](x)}`);
 
-    for(let index = 0; index < rounds; index++) {
+    counting: for(let index = 0; index < rounds; index++) {
         const x = any(), distance = ulps(ours[name](x), Math[name](x));
 
         worst = Math.max(worst, distance);
@@ -85,28 +90,28 @@ for(const name of SINGLE) {
 }
 
 // Exact zeros and infinities must match bit for bit.
-for(const name of SINGLE)
-    for(const x of [0, -0, Infinity, -Infinity, NaN])
+names: for(const name of SINGLE)
+    exact_values: for(const x of [0, -0, Infinity, -Infinity, NaN])
         if(!Object.is(ours[name](x), Math[name](x)))
             report(`${name}(${x}): expected ${Math[name](x)}, got ${ours[name](x)}`);
 
 // Exact powers and cubes.
-for(let k = -1074; k <= 1023; k++)
+counting: for(let k = -1074; k <= 1023; k++)
     if(ours.log2(Math.pow(2, k)) !== k)
         report(`log2(2^${k}) is ${ours.log2(Math.pow(2, k))}`);
 
-for(let k = -22; k <= 22; k++)
+counting: for(let k = -22; k <= 22; k++)
     if(ours.log10(Number('1e' + k)) !== k)
         report(`log10(1e${k}) is ${ours.log10(Number('1e' + k))}`);
 
-for(let n = -100000; n <= 100000; n++)
+integers: for(let n = -100000; n <= 100000; n++)
     if(!Object.is(ours.cbrt(n * n * n), n === 0 ? 0 : n))
         report(`cbrt(${n}^3) is ${ours.cbrt(n * n * n)}`);
 
 // hypot: every argument converted, an infinity before NaN, no overflow or underflow.
 let worst = 0;
 
-for(let index = 0; index < rounds; index++) {
+counting: for(let index = 0; index < rounds; index++) {
     const a = (random() - 0.5) * Math.pow(10, Math.floor(random() * 600) - 300);
     const b = (random() - 0.5) * Math.pow(10, Math.floor(random() * 600) - 300);
     const distance = ulps(ours.hypot(a, b), Math.hypot(a, b));
@@ -117,7 +122,7 @@ for(let index = 0; index < rounds; index++) {
         report(`hypot(${a}, ${b}): expected ${Math.hypot(a, b)}, got ${ours.hypot(a, b)} (${distance} ulps)`);
 }
 
-for(const args of [[], [-0], [NaN, Infinity], [Infinity, NaN], [-Infinity], [NaN, 1], [3, 4], [1e300, 1e300], [1e-300, 1e-300], [0, -0]])
+argses: for(const args of [[], [-0], [NaN, Infinity], [Infinity, NaN], [-Infinity], [NaN, 1], [3, 4], [1e300, 1e300], [1e-300, 1e-300], [0, -0]])
     if(!Object.is(ours.hypot(...args), Math.hypot(...args)))
         report(`hypot(${args.join(', ')}): expected ${Math.hypot(...args)}, got ${ours.hypot(...args)}`);
 
@@ -128,21 +133,21 @@ console.log(`hypot  worst ${worst} ulps over ${rounds} random pairs`);
 
 // round is exact: a half rounds up, and neither 0.49999999999999994 nor an odd
 // integer above 2^52 moves.
-for(const x of [...EDGES, 0.49999999999999994, -0.49999999999999994, 4503599627370497, -4503599627370497, 4503599627370495.5, -4503599627370495.5, 2 ** 53 - 1, -0.4, 1.5, -1.5, 2.5, -2.5])
+edges: for(const x of [...EDGES, 0.49999999999999994, -0.49999999999999994, 4503599627370497, -4503599627370497, 4503599627370495.5, -4503599627370495.5, 2 ** 53 - 1, -0.4, 1.5, -1.5, 2.5, -2.5])
     if(!Object.is(ours.round(x), Math.round(x)))
         report(`round(${x}): expected ${Math.round(x)}, got ${ours.round(x)}`);
 
-for(let index = 0; index < rounds; index++) {
+counting: for(let index = 0; index < rounds; index++) {
     const half = (Math.floor(random() * 2 ** 53) - 2 ** 52) / 2, x = any();
 
-    for(const value of [half, x, half + 2 ** 52])
+    values: for(const value of [half, x, half + 2 ** 52])
         if(!Object.is(ours.round(value), Math.round(value)))
             report(`round(${value}): expected ${Math.round(value)}, got ${ours.round(value)}`);
 }
 
 // max and min convert every argument first; NaN wins, and +0 is above -0.
-for(const args of [[], ['5'], ['7', '10'], [[2], '3'], [-0, 0], [0, -0], [-0], [NaN, 1], [1, NaN], [null], [undefined], [true], [Infinity, -Infinity], [3, 1, 2]])
-    for(const name of ['max', 'min'])
+argses: for(const args of [[], ['5'], ['7', '10'], [[2], '3'], [-0, 0], [0, -0], [-0], [NaN, 1], [1, NaN], [null], [undefined], [true], [Infinity, -Infinity], [3, 1, 2]])
+    names: for(const name of ['max', 'min'])
         if(!Object.is(ours[name](...args), Math[name](...args)))
             report(`${name}(${args.map((a) => JSON.stringify(a)).join(', ')}): expected ${Math[name](...args)}, got ${ours[name](...args)}`);
 
@@ -155,7 +160,7 @@ ours.min(counted, NaN, counted);
 if(calls !== 4)
     report(`max and min converted ${calls} of 4 arguments`);
 
-for(const name of ['max', 'min'])
+names: for(const name of ['max', 'min'])
     if(ours[name].length !== 2)
         report(`${name}.length is ${ours[name].length}`);
 

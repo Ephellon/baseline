@@ -54,14 +54,14 @@ function check(packed) {
     const view = new ours.DataView(new ours.ArrayBuffer(8));
 
     // Every binary16 pattern decodes as Node decodes it, in both byte orders.
-    for(let bits = 0; bits < 65536; bits++)
-        for(const little of [false, true]) {
+    patterns: for(let bits = 0; bits < 65536; bits++)
+        littles: for(const little of [false, true]) {
             view.setUint16(0, bits, little);
             theirs.setUint16(0, bits, little);
             report(same(view.getFloat16(0, little), theirs.getFloat16(0, little)), `${layout} getFloat16 of ${bits.toString(16)}`);
         }
 
-    for(let round = 0; round < rounds; round++) {
+    rounds: for(let round = 0; round < rounds; round++) {
         const little = random() < 0.5
             , high   = word()
             , low    = word();
@@ -80,7 +80,7 @@ function check(packed) {
         // The same doubles encode alike in each float format.
         const value = theirs.getFloat64(0, little);
 
-        for(const [set, get, size] of [['setFloat16', 'getUint16', 2], ['setFloat32', 'getUint32', 4], ['setFloat64', 'getUint32', 8]]) {
+        looping: for(const [set, get, size] of [['setFloat16', 'getUint16', 2], ['setFloat32', 'getUint32', 4], ['setFloat64', 'getUint32', 8]]) {
             view[set](0, value, little);
             theirs[set](0, value, little);
 
@@ -108,7 +108,7 @@ function check(packed) {
     // The integer types at their conversion edges, through the typed arrays.
     const edges = [0, -0, 1, -1, 0.5, 1.5, 2.5, -1.5, 127, 128, 255, 256, 32767, 32768, 65535, 65536, 2 ** 31 - 1, 2 ** 31, 2 ** 32 - 1, 2 ** 32, 2 ** 32 + 1, 2 ** 53, -(2 ** 53), 1e21, -1e21, NaN, Infinity, -Infinity, 254.5, 255.5, 3.4e38, 1e-40, 65520, 6e-8];
 
-    for(const name of KINDS) {
+    names: for(const name of KINDS) {
         const Ours = vm.runInContext(name, context)
             , Theirs = globalThis[name]
             , mine = new Ours(edges.length)
@@ -116,7 +116,7 @@ function check(packed) {
 
         mine.set(edges);
 
-        for(let position = 0; position < edges.length; position++)
+        edges: for(let position = 0; position < edges.length; position++)
             report(same(mine.at(position), real[position]), `${layout} ${name} of ${edges[position]}: ${mine.at(position)} vs ${real[position]}`);
     }
 }

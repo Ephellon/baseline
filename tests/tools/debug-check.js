@@ -78,7 +78,7 @@ function session(source, options) {
         poll: options.poll
     }, { pauseOnEntry: !!options.entry });
 
-    for(const [path, line, condition] of options.breakpoints || [])
+    looping: for(const [path, line, condition] of options.breakpoints || [])
         debug.setBreakpoint(path, line, condition);
 
     if(options.exceptions)
@@ -183,7 +183,7 @@ check('scopes of a closure', session([
     'outer(40)(2);'
 ].join('\n'), {
     look: (event, log) => {
-        for(const scope of event.scopes(0)) {
+        scopes: for(const scope of event.scopes(0)) {
             const names = scope.variables
                 ? scope.variables.filter((variable) => variable.name !== 'this').map((variable) => variable.name + (variable.uninitialized ? ' (uninitialized)' : '=' + variable.value)).sort().join(' ')
                 : '(object)';

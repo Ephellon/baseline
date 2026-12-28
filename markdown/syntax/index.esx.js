@@ -69,7 +69,11 @@ export function highlightCode(code /*:any*/, language /*:any*/, colors /*:boolea
     if(definition === void null)
         return String(code ?? '');
 
-    if(definition === javascript && typeof baseline !== 'undefined' && baseline.internals)
+    if(true
+        && definition === javascript
+        && typeof baseline !== 'undefined'
+        && baseline.internals
+    )
         return highlight(String(code ?? ''), { colors }).join('\n');
 
     let paint = HIGHLIGHTERS.get(definition);

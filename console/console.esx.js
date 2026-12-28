@@ -99,7 +99,11 @@ export function duration(ms /*:number*/) /*:string*/ {
  * Throws: TypeError when the value is not an iterable object.
  */
 function toStrings(value /*:any*/) /*:Array*/ {
-    if(value === null || (typeof value !== 'object' && typeof value !== 'function') || typeof value[Symbol.iterator] !== 'function')
+    if(false
+        || value === null
+        || (typeof value !== 'object' && typeof value !== 'function')
+        || typeof value[Symbol.iterator] !== 'function'
+    )
         throw new TypeError("console.table: properties must be a sequence of strings.");
 
     return Array.from(value, (item) => `${item}`);
@@ -302,28 +306,28 @@ export function createConsole(sink /*:object*/, options /*:?object*/) /*:object*
 
             switch($0) {
                 case '%s': {
-                    return toText(current);
+                    return toText(current)
                 }
 
                 case '%d':
                 case '%i': {
                     return typeof current === 'symbol'
                         ? 'NaN'
-                        : String(attempt(() => parseInt(current, 10), NaN));
+                        : String(attempt(() => parseInt(current, 10), NaN))
                 }
 
                 case '%f': {
                     return typeof current === 'symbol'
                         ? 'NaN'
-                        : String(attempt(() => parseFloat(current), NaN));
+                        : String(attempt(() => parseFloat(current), NaN))
                 }
 
                 case '%o': {
-                    return inspectValue(current, { depth: 4 });
+                    return inspectValue(current, { depth: 4 })
                 }
 
                 case '%O': {
-                    return inspectValue(current);
+                    return inspectValue(current)
                 }
 
                 default: {
@@ -474,7 +478,11 @@ export function createConsole(sink /*:object*/, options /*:?object*/) /*:object*
             const item    = args[0]
                 , options = args[1];
 
-            if(options != null && typeof options !== 'object' && typeof options !== 'function')
+            if(true
+                && options != null
+                && typeof options !== 'object'
+                && typeof options !== 'function'
+            )
                 throw new TypeError("console.dir: options must be an object.");
 
             printer('dir', [new Formatted(inspectValue(item, Object.assign({ body: true }, options)))]);
@@ -614,7 +622,12 @@ function colorsWanted() /*:boolean*/ {
         if(variable('NO_COLOR') != null)
             return false;
 
-        if(variable('FORCE_COLOR') != null || variable('WT_SESSION') != null || variable('ConEmuANSI') === 'ON' || variable('TERM') != null)
+        if(false
+            || variable('FORCE_COLOR') != null
+            || variable('WT_SESSION') != null
+            || variable('ConEmuANSI') === 'ON'
+            || variable('TERM') != null
+        )
             return true;
 
         return attempt(() => shell.RegRead('HKCU\\Console\\VirtualTerminalLevel') == 1, false);

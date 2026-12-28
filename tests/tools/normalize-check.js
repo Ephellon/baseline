@@ -29,7 +29,7 @@ let checks = 0, failures = 0;
  * Compares one string in all four forms.
  */
 function check(text) {
-    for(const form of forms) {
+    forms: for(const form of forms) {
         const want = text.normalize(form), got = ours(text, form);
 
         checks++;
@@ -39,13 +39,13 @@ function check(text) {
     }
 }
 
-for(let cp = 0; cp < 0x110000; cp++)
+cps: for(let cp = 0; cp < 0x110000; cp++)
     check(String.fromCodePoint(cp));
 
 // The code points normalization touches, and the starters they begin with.
 const pool = [];
 
-for(let cp = 0; cp < 0x110000; cp++) {
+cps: for(let cp = 0; cp < 0x110000; cp++) {
     const text = String.fromCodePoint(cp);
 
     if((cp < 0xD800 || cp > 0xDFFF) && (text.normalize('NFKD') !== text || /\p{M}/u.test(text) || (cp >= 0x1100 && cp <= 0x11FF) || (cp >= 0xAC00 && cp < 0xAC00 + 200)))
@@ -56,16 +56,16 @@ for(let cp = 0; cp < 0x110000; cp++) {
 let seed = 12345;
 const random = (limit) => Math.floor((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648 * limit);
 
-for(let round = 0; round < rounds; round++) {
+rounds: for(let round = 0; round < rounds; round++) {
     let text = '';
 
-    for(let length = 1 + random(6); length > 0; length--)
+    lengths: for(let length = 1 + random(6); length > 0; length--)
         text += String.fromCodePoint(pool[random(pool.length)]);
 
     check(text);
 }
 
-for(const text of ['a\ud800́', '\udc00́', '\ud800', ''])
+texts: for(const text of ['a\ud800́', '\udc00́', '\ud800', ''])
     check(text);
 
 console.log(`${checks - failures} of ${checks} normalize checks pass`);

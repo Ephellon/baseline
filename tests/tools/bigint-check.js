@@ -57,7 +57,7 @@ function randomBig() {
     const digits = 1 + Math.floor(random() * (random() < 0.7 ? 30 : 200));
     let text = String(1 + Math.floor(random() * 9));
 
-    for(let index = 1; index < digits; ++index)
+    counting: for(let index = 1; index < digits; ++index)
         text += Math.floor(random() * 10);
 
     return (random() < 0.5 ? -1n : 1n) * BigInt(text);
@@ -94,7 +94,7 @@ function check(name, expected, actual, operands) {
         console.log('FAIL  ' + name + ' ' + operands.map(String).join(', ') + ': expected ' + (want.error || String(want.value)) + ', got ' + (got.error || String(got.value)));
 }
 
-for(let round = 0; round < rounds; ++round) {
+rounds: for(let round = 0; round < rounds; ++round) {
     const x = randomBig()
         , y = randomBig()
         , n = random() < 0.5 ? Number(y) : [NaN, Infinity, -Infinity, 0.5, -0.5, 1e300, Number(x) + 0.5, Number(x)][Math.floor(random() * 8)]
@@ -102,10 +102,10 @@ for(let round = 0; round < rounds; ++round) {
         , shift    = BigInt(Math.floor(random() * 300) - 150)
         , exponent = BigInt(Math.floor(random() * 12) - 1);
 
-    for(const operator in BINARY)
+    operators: for(const operator in BINARY)
         check(operator, () => NATIVE[operator](x, y), () => bl[BINARY[operator]](ours(x), ours(y)), [x, y]);
 
-    for(const operator in RELATIONS) {
+    operators: for(const operator in RELATIONS) {
         check(operator, () => NATIVE[operator](x, y), () => bl[RELATIONS[operator]](ours(x), ours(y)), [x, y]);
         check(operator + ' Number', () => NATIVE[operator](x, n), () => bl[RELATIONS[operator]](ours(x), n), [x, n]);
         check(operator + ' Number first', () => NATIVE[operator](n, x), () => bl[RELATIONS[operator]](n, ours(x)), [n, x]);
@@ -128,11 +128,11 @@ for(let round = 0; round < rounds; ++round) {
 }
 
 // Numbers, and values that convert to them, keep their own meaning.
-for(const [a, b] of [[7, 2], [-7, 2], [2, 10], [1, 0], ['3', 4], [true, 2], [null, 5], [undefined, 1]]) {
-    for(const operator in BINARY)
+looping: for(const [a, b] of [[7, 2], [-7, 2], [2, 10], [1, 0], ['3', 4], [true, 2], [null, 5], [undefined, 1]]) {
+    operators: for(const operator in BINARY)
         check(operator + ' Numbers', () => NATIVE[operator](a, b), () => bl[BINARY[operator]](a, b), [a, b]);
 
-    for(const operator in RELATIONS)
+    operators: for(const operator in RELATIONS)
         check(operator + ' Numbers', () => NATIVE[operator](a, b), () => bl[RELATIONS[operator]](a, b), [a, b]);
 
     check('** Numbers', () => a ** b, () => bl.mathExponent(a, b), [a, b]);

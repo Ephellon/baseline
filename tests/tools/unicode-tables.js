@@ -30,7 +30,7 @@ function ranges(pattern) {
     const out = [];
     let   start = -1;
 
-    for(let cp = 0; cp <= 0x110000; cp++) {
+    cps: for(let cp = 0; cp <= 0x110000; cp++) {
         const matches = cp < 0x110000 && pattern.test(String.fromCodePoint(cp));
 
         if(matches && start < 0)
@@ -107,22 +107,22 @@ function name(form, key) {
         aliases[form] = key;
 }
 
-for(const short of Object.keys(GENERAL_CATEGORY)) {
+shorts: for(const short of Object.keys(GENERAL_CATEGORY)) {
     const key = 'gc:' + short;
 
     tables[key] = encode(ranges(accepted('General_Category=' + short)));
 
-    for(const value of [short].concat(GENERAL_CATEGORY[short]))
-        for(const form of [value, 'gc=' + value, 'General_Category=' + value])
+    values: for(const value of [short].concat(GENERAL_CATEGORY[short]))
+        forms: for(const form of [value, 'gc=' + value, 'General_Category=' + value])
             name(form, key);
 }
 
-for(const property of Object.keys(BINARY)) {
+properties: for(const property of Object.keys(BINARY)) {
     const key = 'b:' + property;
 
     tables[key] = encode(ranges(accepted(property)));
 
-    for(const form of [property].concat(BINARY[property]))
+    forms: for(const form of [property].concat(BINARY[property]))
         name(form, key);
 }
 
@@ -130,11 +130,14 @@ for(const property of Object.keys(BINARY)) {
 // (a long name Node refuses, or that means something else, is left out).
 const display = new Intl.DisplayNames(['en'], { type: 'script' });
 
-for(let a = 65; a <= 90; a++) for(let b = 97; b <= 122; b++) for(let c = 97; c <= 122; c++) for(let d = 97; d <= 122; d++) {
+first_letter: for(let a = 65; a <= 90; a++)
+    second_letter: for(let b = 97; b <= 122; b++)
+    third_letter: for(let c = 97; c <= 122; c++)
+    fourth_letter: for(let d = 97; d <= 122; d++) {
     const code = String.fromCharCode(a, b, c, d);
 
     if(accepted('Script=' + code) == null)
-        continue;
+        continue fourth_letter;
 
     let long = null;
 
@@ -144,13 +147,13 @@ for(let a = 65; a <= 90; a++) for(let b = 97; b <= 122; b++) for(let c = 97; c <
         /* INTENTIONALLY LEFT BLANK */
     }
 
-    for(const [property, short] of [['Script', 'sc'], ['Script_Extensions', 'scx']]) {
+    looping: for(const [property, short] of [['Script', 'sc'], ['Script_Extensions', 'scx']]) {
         const key = short + ':' + code;
 
         tables[key] = encode(ranges(accepted(property + '=' + code)));
 
-        for(const value of long != null ? [code, long] : [code])
-            for(const form of [short + '=' + value, property + '=' + value])
+        values: for(const value of long != null ? [code, long] : [code])
+            forms: for(const form of [short + '=' + value, property + '=' + value])
                 name(form, key);
     }
 }
@@ -165,9 +168,9 @@ const nfd  = (text) => text.normalize('NFD');
 const nfc  = (text) => text.normalize('NFC');
 const mark = [];
 
-for(let cp = 0; cp < 0x110000; cp++) {
+cps: for(let cp = 0; cp < 0x110000; cp++) {
     if(cp >= 0xD800 && cp <= 0xDFFF)
-        continue;
+        continue cps;
 
     const text = char(cp);
 
@@ -182,7 +185,7 @@ mark.sort((a, b) => order(a, b) || a - b);
 
 const ranks = [];
 
-for(const [index, cp] of mark.entries()) {
+entries: for(const [index, cp] of mark.entries()) {
     if(index === 0 || order(mark[index - 1], cp) !== 0)
         ranks.push([]);
 
@@ -210,9 +213,9 @@ const canonical     = [];
 const compatibility = [];
 const points        = (text) => [...text].map((each) => each.codePointAt(0).toString(36)).join(' ');
 
-for(let cp = 0; cp < 0x110000; cp++) {
+cps: for(let cp = 0; cp < 0x110000; cp++) {
     if((cp >= 0xD800 && cp <= 0xDFFF) || (cp >= 0xAC00 && cp <= 0xD7A3))
-        continue;
+        continue cps;
 
     const text = char(cp), full = [...nfd(text)];
 
@@ -220,18 +223,23 @@ for(let cp = 0; cp < 0x110000; cp++) {
         compatibility.push(cp.toString(36) + ':' + points(text.normalize('NFKD')));
 
     if(full.join('') === text)
-        continue;
+        continue cps;
 
     if(nfc(text) !== text) {
         canonical.push(cp.toString(36) + ':' + points(full.join('')));
-        continue;
+
+        continue cps;
     }
 
     // The pair is the last code point of the decomposition and the composite
     // the rest composes to; it must compose back to `cp` alone.
     const first = nfc(full.slice(0, -1).join('')), second = full[full.length - 1];
 
-    if([...first].length !== 1 || nfc(first + second) !== text || nfd(first + second) !== full.join(''))
+    if(false
+        || [...first].length !== 1
+        || nfc(first + second) !== text
+        || nfd(first + second) !== full.join('')
+    )
         throw new Error('no composition pair for U+' + cp.toString(16));
 
     canonical.push(cp.toString(36) + '=' + points(first + second));

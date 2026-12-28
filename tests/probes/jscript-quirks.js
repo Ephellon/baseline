@@ -299,5 +299,5 @@ probe('has-indexOf', "function", function() { return typeof [].indexOf; });
 probe('has-Date.now', "function", function() { return typeof Date.now; }); // style: allow H-ES3-1 (the probe asks whether it exists)
 probe('has-defineProperty', "function", function() { return typeof Object.defineProperty; }); // style: allow H-ES3-1 (the probe asks whether it exists)
 
-for(var index = 0; index < results.length; ++index)
+results: for(var index = 0; index < results.length; ++index)
     WScript.Echo(results[index]);

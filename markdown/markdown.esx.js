@@ -143,12 +143,24 @@ function collectReferences(lines /*:Array*/) /*:object*/ {
 function decodeEntities(text /*:string*/) /*:string*/ {
     return text.replace(/&(#x[0-9A-Fa-f]+|#\d+|lt|gt|amp|quot|apos|nbsp);/g, function($0, $1, $$, $_) {
         switch($1) {
-            case 'lt': return '<';
-            case 'gt': return '>';
-            case 'amp': return '&';
-            case 'quot': return '"';
-            case 'apos': return "'";
-            case 'nbsp': return ' ';
+            case 'lt': {
+                return '<'
+            }
+            case 'gt': {
+                return '>'
+            }
+            case 'amp': {
+                return '&'
+            }
+            case 'quot': {
+                return '"'
+            }
+            case 'apos': {
+                return "'"
+            }
+            case 'nbsp': {
+                return ' '
+            }
             default: {
                 const code = $1.charAt(1) === 'x' || $1.charAt(1) === 'X'
                     ? parseInt($1.slice(2), 16)
@@ -241,7 +253,7 @@ function wrapLine(text /*:string*/, firstWidth /*:number*/, restWidth /*:number*
 
         const pieces = breakWord(word, limit);
 
-        for(const piece of pieces.slice(0, -1))
+        pieces: for(const piece of pieces.slice(0, -1))
             lines.push(piece);
 
         current = pieces[pieces.length - 1];
@@ -331,7 +343,12 @@ function inline(ctx /*:object*/, text /*:string*/) /*:string*/ {
     text = text.replace(/(`+)([\s\S]*?)\1/g, function($0, $1, $2, $$, $_) {
         let code = $2.replace(/\n/g, ' ');
 
-        if(code.length > 1 && code.charAt(0) === ' ' && code.charAt(code.length - 1) === ' ' && code.trim() !== '')
+        if(true
+            && code.length > 1
+            && code.charAt(0) === ' '
+            && code.charAt(code.length - 1) === ' '
+            && code.trim() !== ''
+        )
             code = code.slice(1, -1);
 
         return stash(styled(ctx, code, '36'));
@@ -506,7 +523,7 @@ function renderTable(ctx /*:object*/, header /*:Array*/, rows /*:Array*/, alignm
     const renderedRows = rows.map(function(row) {
         const cells = [];
 
-        for(let index = 0; index < columns; ++index)
+        row: for(let index = 0; index < columns; ++index)
             cells.push(inline(ctx, row[index] === void null ? '' : row[index]));
 
         return cells;
@@ -515,7 +532,7 @@ function renderTable(ctx /*:object*/, header /*:Array*/, rows /*:Array*/, alignm
     const widths = renderedHeader.map(function(cell, column) {
         let width = Math.max(3, visibleLength(cell));
 
-        for(const row of renderedRows)
+        rows: for(const row of renderedRows)
             width = Math.max(width, visibleLength(row[column]));
 
         return width;
@@ -528,7 +545,7 @@ function renderTable(ctx /*:object*/, header /*:Array*/, rows /*:Array*/, alignm
     shrinking: while(totalWidth() > ctx.width) {
         let widest = -1;
 
-        for(let column = 0; column < columns; ++column) {
+        widths: for(let column = 0; column < columns; ++column) {
             if(widths[column] > 3 && (widest < 0 || widths[column] > widths[widest]))
                 widest = column;
         }
@@ -550,7 +567,7 @@ function renderTable(ctx /*:object*/, header /*:Array*/, rows /*:Array*/, alignm
         const height = Math.max.apply(null, wrapped.map(function(cell) { return cell.length; }));
         const lines = [];
 
-        for(let line = 0; line < height; ++line) {
+        cell: for(let line = 0; line < height; ++line) {
             const parts = wrapped.map(function(cell, column) {
                 const padded = padCell(cell[line] === void null ? '' : cell[line], widths[column], alignments[column]);
 
@@ -566,7 +583,7 @@ function renderTable(ctx /*:object*/, header /*:Array*/, rows /*:Array*/, alignm
     const lines = [rule('┌', '┬', '┐')].concat(rowLines(renderedHeader, true));
     lines.push(rule('├', '┼', '┤'));
 
-    for(const row of renderedRows)
+    rows: for(const row of renderedRows)
         lines.push.apply(lines, rowLines(row, false));
 
     lines.push(rule('└', '┴', '┘'));
@@ -624,7 +641,7 @@ function renderBlocks(lines /*:Array*/, ctx /*:object*/) /*:Array*/ {
 
         out.push(styled(ctx, `┌${dashes}┐`, '2'));
 
-        for(const code of highlighted)
+        codes: for(const code of highlighted)
             out.push(code === '' ? '' : ` ${supported ? code : styled(ctx, code, '90')}`);
 
         out.push(styled(ctx, `└${dashes}┘`, '2'));
@@ -632,7 +649,7 @@ function renderBlocks(lines /*:Array*/, ctx /*:object*/) /*:Array*/ {
     const pushHeading = function(level /*:number*/, text /*:string*/) {
         ensureBlank();
 
-        for(const line of wrapLine(inline(ctx, text), ctx.width, ctx.width))
+        lines: for(const line of wrapLine(inline(ctx, text), ctx.width, ctx.width))
             out.push(styled(ctx, line, HEADING_STYLES[level]));
     };
 
@@ -706,7 +723,11 @@ function renderBlocks(lines /*:Array*/, ctx /*:object*/) /*:Array*/ {
                     continue quoting;
                 }
 
-                if(lines[index].trim() !== '' && !startsBlock(lines, index) && inner.length > 0) {
+                if(true
+                    && lines[index].trim() !== ''
+                    && !startsBlock(lines, index)
+                    && inner.length > 0
+                ) {
                     inner.push(lines[index]);
                     ++index;
 
@@ -721,7 +742,7 @@ function renderBlocks(lines /*:Array*/, ctx /*:object*/) /*:Array*/ {
 
             ensureBlank();
 
-            for(const rendered of renderBlocks(inner, innerCtx))
+            rendereds: for(const rendered of renderBlocks(inner, innerCtx))
                 out.push(rendered === '' ? bar : bar + ' ' + rendered);
 
             continue blocks;
@@ -735,7 +756,11 @@ function renderBlocks(lines /*:Array*/, ctx /*:object*/) /*:Array*/ {
 
             index += 2;
 
-            tabling: while(index < lines.length && lines[index].trim() !== '' && lines[index].trim().indexOf('|') >= 0) {
+            tabling: while(true
+                && index < lines.length
+                && lines[index].trim() !== ''
+                && lines[index].trim().indexOf('|') >= 0
+            ) {
                 rows.push(splitTableRow(lines[index]));
                 ++index;
             } // :tabling
@@ -804,7 +829,12 @@ function renderBlocks(lines /*:Array*/, ctx /*:object*/) /*:Array*/ {
 
                 // A bullet after a numbered item, or the other way round, at
                 // the list's own depth starts a new list.
-                if(item && items.length > 0 && item[1].replace(/\t/g, '  ').length <= items[0].indent && /^\d/.test(item[2]) !== /^\d/.test(items[0].marker))
+                if(true
+                    && item
+                    && items.length > 0
+                    && item[1].replace(/\t/g, '  ').length <= items[0].indent
+                    && /^\d/.test(item[2]) !== /^\d/.test(items[0].marker)
+                )
                     break listing;
 
                 if(item) {
@@ -815,9 +845,9 @@ function renderBlocks(lines /*:Array*/, ctx /*:object*/) /*:Array*/ {
                     };
                     items.push(current);
                 } else if(current !== null && !startsBlock(lines, index)) {
-                    current.text += ' ' + itemLine.trim();
+                    current.text += ' ' + itemLine.trim()
                 } else {
-                    break listing;
+                    break listing
                 }
 
                 ++index;
@@ -825,12 +855,12 @@ function renderBlocks(lines /*:Array*/, ctx /*:object*/) /*:Array*/ {
 
             ensureBlank();
 
-            for(const entry of items) {
+            entries: for(const entry of items) {
                 let text = entry.text.trim();
                 const checkbox = /^\[([ xX])\]\s+/.exec(text);
 
                 if(checkbox) {
-                    text = (checkbox[1] === ' ' ? '☐ ' : '☑ ') + text.slice(checkbox[0].length);
+                    text = (checkbox[1] === ' ' ? '☐ ' : '☑ ') + text.slice(checkbox[0].length)
                 }
 
                 const core = /^\d/.test(entry.marker) ? entry.marker + ' ' : '• ';
@@ -903,7 +933,7 @@ function renderBlocks(lines /*:Array*/, ctx /*:object*/) /*:Array*/ {
 
         ensureBlank();
 
-        for(const segment of inline(ctx, assembled).split('\n'))
+        segments: for(const segment of inline(ctx, assembled).split('\n'))
             out.push.apply(out, wrapLine(segment, ctx.width, ctx.width));
     } // :blocks
 
@@ -1004,7 +1034,12 @@ function colorsWanted() /*:boolean*/ {
         if(variable('NO_COLOR') != null)
             return false;
 
-        if(variable('FORCE_COLOR') != null || variable('WT_SESSION') != null || variable('ConEmuANSI') === 'ON' || variable('TERM') != null)
+        if(false
+            || variable('FORCE_COLOR') != null
+            || variable('WT_SESSION') != null
+            || variable('ConEmuANSI') === 'ON'
+            || variable('TERM') != null
+        )
             return true;
 
         return attempt(() => shell.RegRead('HKCU\\Console\\VirtualTerminalLevel') == 1, false);

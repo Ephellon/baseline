@@ -57,7 +57,7 @@ function readText(path /*:string*/) /*:string*/ {
  * fixture's path after --child.
  */
 function readOptions() /*:void*/ {
-    for(var index = 0; index < WScript.Arguments.length; ++index) {
+    arguments_list: for(var index = 0; index < WScript.Arguments.length; ++index) {
         var argument = WScript.Arguments.Item(index)
             , match    = /^--(\w+)=(.*)$/.exec(argument);
 
@@ -117,7 +117,7 @@ function runRound(mode /*:string*/, file /*:string*/) /*:object*/ {
 function best(rounds /*:Array*/) /*:object*/ {
     var fastest = null;
 
-    for(var index = 0; index < rounds.length; ++index) {
+    rounds: for(var index = 0; index < rounds.length; ++index) {
         if(rounds[index].error != null)
             return rounds[index];
 
@@ -150,7 +150,7 @@ function report() /*:void*/ {
         , totals  = { compile: 0, compiled: 0, evaluated: 0 }
         , files   = new Enumerator(benchFiles.GetFolder(folder).Files);
 
-    for(; !files.atEnd(); files.moveNext())
+    looping: for(; !files.atEnd(); files.moveNext())
         if(/\.esx\.js$/.test(files.item().Name) && files.item().Name.indexOf(benchOptions.filter) >= 0)
             names.push(files.item().Name);
 
@@ -158,7 +158,7 @@ function report() /*:void*/ {
     WScript.Echo(benchOptions.group + ' fixtures, ' + (benchOptions.repeat === 1 ? 'one round' : 'best of ' + benchOptions.repeat + ' rounds') + ', in milliseconds');
     WScript.Echo(column('fixture', 24) + column('lines', 7) + column('compile', 9) + column('compiled', 10) + column('eval', 8) + '  eval/compiled');
 
-    for(var index = 0; index < names.length; ++index) {
+    names: for(var index = 0; index < names.length; ++index) {
         var file    = folder + '\\' + names[index]
             , flags   = directives(readText(file))
             , rounds  = { compiled: [], evaluated: [] }
@@ -166,10 +166,11 @@ function report() /*:void*/ {
 
         if(flags.skip) {
             WScript.Echo(column(name, 24) + '(not timed: a module, or never run)');
-            continue;
+
+            continue names;
         }
 
-        for(var round = 0; round < benchOptions.repeat; ++round) {
+        rounds: for(var round = 0; round < benchOptions.repeat; ++round) {
             if(!flags.evalOnly)
                 rounds.compiled.push(runRound('compiled', file));
 
@@ -181,14 +182,15 @@ function report() /*:void*/ {
             , evaluated = flags.compiled ? null : best(rounds.evaluated)
             , line      = column(name, 24);
 
-        for(var kind in rounds)
-            for(round = 0; round < rounds[kind].length; ++round)
+        kinds: for(var kind in rounds)
+            rounds: for(round = 0; round < rounds[kind].length; ++round)
                 if(rounds[kind][round].load != null)
                     loads.push(rounds[kind][round].load);
 
         if((compiled && compiled.error) || (evaluated && evaluated.error)) {
             WScript.Echo(line + 'error: ' + (compiled && compiled.error || evaluated.error));
-            continue;
+
+            continue names;
         }
 
         line += column(compiled && evaluated && compiled.lines !== evaluated.lines ? compiled.lines + '/' + evaluated.lines : (compiled || evaluated).lines, 7);

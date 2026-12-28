@@ -63,8 +63,15 @@ var shell = new ActiveXObject("WScript.Shell");
 WScript.Echo("engine | JScript " + [ScriptEngineMajorVersion(), ScriptEngineMinorVersion(), ScriptEngineBuildVersion()].join("."));
 attempt('typeof WScript.Echo', function() { return typeof WScript.Echo; });
 attempt('typeof WScript.Echo.call', function() { return typeof WScript.Echo.call; });
-attempt('WScript.Echo.call(...)', function() { WScript.Echo.call(WScript, "  (echo via .call)"); return "ok"; });
-attempt('detached WScript.Echo', function() { var echo = WScript.Echo; echo("  (echo detached)"); return "ok"; });
+attempt('WScript.Echo.call(...)', function() {
+    WScript.Echo.call(WScript, "  (echo via .call)");
+    return "ok";
+});
+attempt('detached WScript.Echo', function() {
+    var echo = WScript.Echo;
+    echo("  (echo detached)");
+    return "ok";
+});
 attempt('WScript.Echo instanceof Accessor', function() { return WScript.Echo instanceof Accessor; });
 attempt('typeof fso.GetTempName', function() { return typeof fso.GetTempName; });
 attempt('fso.GetTempName instanceof Accessor', function() { return fso.GetTempName instanceof Accessor; });
@@ -88,23 +95,23 @@ guarded.x = 1;
 guarded.m = plain.m;
 
 var baselineRead = time(function() {
-    for(var i = 0, o = plain; i < ITERATIONS; ++i)
+    counting: for(var i = 0, o = plain; i < ITERATIONS; ++i)
         sink += o.x;
 });
 var inlineRead = time(function() {
-    for(var i = 0, o = plain, t; i < ITERATIONS; ++i)
+    counting: for(var i = 0, o = plain, t; i < ITERATIONS; ++i)
         sink += (t = o.x) instanceof Accessor ? t.get.call(o) : t;
 });
 var helperRead = time(function() {
-    for(var i = 0, o = plain; i < ITERATIONS; ++i)
+    counting: for(var i = 0, o = plain; i < ITERATIONS; ++i)
         sink += getter(o, 'x');
 });
 var baselineCall = time(function() {
-    for(var i = 0, o = plain; i < ITERATIONS; ++i)
+    counting: for(var i = 0, o = plain; i < ITERATIONS; ++i)
         sink += o.m();
 });
 var inlineCall = time(function() {
-    for(var i = 0, o = plain, t; i < ITERATIONS; ++i)
+    counting: for(var i = 0, o = plain, t; i < ITERATIONS; ++i)
         sink += (t = o.m) instanceof Accessor ? t.get.call(o).call(o) : o.m();
 });
 

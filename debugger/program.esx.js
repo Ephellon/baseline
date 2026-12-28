@@ -324,27 +324,27 @@ class ProgramSide {
             case 'into':
             case 'over':
             case 'out': {
-                return stopped ? message.type : null;
+                return stopped ? message.type : null
             }
 
             case 'request': {
-                this.reply(message, stopped);
+                this.reply(message, stopped)
             } break;
 
             case 'setBreakpoint': {
-                baseline.debug.setBreakpoint(message.path, message.line, message.condition || null);
+                baseline.debug.setBreakpoint(message.path, message.line, message.condition || null)
             } break;
 
             case 'clearBreakpoint': {
-                baseline.debug.clearBreakpoint(message.path, message.line);
+                baseline.debug.clearBreakpoint(message.path, message.line)
             } break;
 
             case 'exceptions': {
-                baseline.debug.pauseOnExceptions(message.mode);
+                baseline.debug.pauseOnExceptions(message.mode)
             } break;
 
             case 'pause': {
-                baseline.debug.pause();
+                baseline.debug.pause()
             } break;
 
             case 'detach': {
@@ -368,7 +368,7 @@ class ProgramSide {
         try {
             switch(message.method) {
                 case 'scripts': {
-                    result = baseline.debug.scripts().map((script) => script.path);
+                    result = baseline.debug.scripts().map((script) => script.path)
                 } break;
 
                 case 'source': {
@@ -385,7 +385,7 @@ class ProgramSide {
                         throw new Error('The program is running; ' + message.method + ' works while it is stopped');
 
                     result = this.whileStopped(message.method, params);
-                }
+                } break;
             } // :switch message.method
 
             this.#channel.send({ type: 'reply', id: message.id, result });
@@ -401,15 +401,15 @@ class ProgramSide {
     whileStopped(method /*:string*/, params /*:object*/) /*:any*/ {
         switch(method) {
             case 'scopes': {
-                return scopesOf(this.#event, params.frame | 0, this.#handles);
+                return scopesOf(this.#event, params.frame | 0, this.#handles)
             }
 
             case 'properties': {
-                return properties(this.#handles.get(params.handle), this.#handles);
+                return properties(this.#handles.get(params.handle), this.#handles)
             }
 
             case 'getter': {
-                return remote(this.#handles.get(params.handle)[params.name], this.#handles);
+                return remote(this.#handles.get(params.handle)[params.name], this.#handles)
             }
 
             case 'evaluate': {
@@ -486,7 +486,7 @@ export function debugFile(path /*:string*/, folder /*:string*/, options /*:?obje
 
     baseline.debug.attach(side, { pauseOnEntry: true });
 
-    for(const point of start.breakpoints || [])
+    points: for(const point of start.breakpoints || [])
         baseline.debug.setBreakpoint(point.path, point.line, point.condition || null);
 
     baseline.debug.pauseOnExceptions(start.exceptions);

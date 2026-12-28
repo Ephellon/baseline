@@ -55,7 +55,7 @@ var COMPONENT_GLOBALS = [
     ]
     , globalsBefore = {};
 
-for(var index = 0; index < COMPONENT_GLOBALS.length; ++index)
+component_globals: for(var index = 0; index < COMPONENT_GLOBALS.length; ++index)
     globalsBefore['$' + COMPONENT_GLOBALS[index]] = this[COMPONENT_GLOBALS[index]];
 
 // This must stay at the top level of the script, not inside a function:
@@ -90,23 +90,44 @@ function readOptions() /*:object*/ {
         // It was not set: xscript.js was run without xscript.bat.
     }
 
-    for(var index = 0; index < given.length; ++index)
+    given: for(var index = 0; index < given.length; ++index)
         switch(given[index].toUpperCase()) {
-            case '//C': options.compile = true; break;
-            case '//C:WSC': options.compile = true; options.component = true; break;
-            case '//R': options.run = true; break;
-            case '//LOGO': options.logo = true; break;
-            case '//NOLOGO': options.logo = false; break;
-            case '//?': options.help = true; break;
-            case '//HIGHLIGHT': options.highlight = true; break;
-            case '//HIGHLIGHT:LINES': options.highlight = true; options.lines = true; break;
-            case '//DEBUGGER': options.debug = true; break;
-            default:
+            case '//C': {
+                options.compile = true
+            } break;
+            case '//C:WSC': {
+                options.compile = true;
+                options.component = true;
+            } break;
+            case '//R': {
+                options.run = true
+            } break;
+            case '//LOGO': {
+                options.logo = true
+            } break;
+            case '//NOLOGO': {
+                options.logo = false
+            } break;
+            case '//?': {
+                options.help = true
+            } break;
+            case '//HIGHLIGHT': {
+                options.highlight = true
+            } break;
+            case '//HIGHLIGHT:LINES': {
+                options.highlight = true;
+                options.lines = true;
+            } break;
+            case '//DEBUGGER': {
+                options.debug = true
+            } break;
+            default: {
                 if(/^\/\/JOB:/i.test(given[index]))
                     options.job = given[index].slice(6);
 
                 if(/^\/\/O:/i.test(given[index]))
                     options.format = given[index].slice(4).toLowerCase();
+            } break;
         }
 
     // //C alone compiles; //R comes back with it only when it was given too.
@@ -197,7 +218,11 @@ function errorPointer(error /*:object*/) /*:string*/ {
         }
 
     // The file must hold the line the error saw; otherwise show that line alone.
-    if(lines == null || lines.length < line || (error.source != null && lines[line - 1] !== String(error.source))) {
+    if(false
+        || lines == null
+        || lines.length < line
+        || (error.source != null && lines[line - 1] !== String(error.source))
+    ) {
         lines = [];
         lines[line - 1] = error.source != null ? String(error.source) : '';
         first = last = line;
@@ -211,7 +236,7 @@ function errorPointer(error /*:object*/) /*:string*/ {
     width  = String(last).length + 1;
     out    = [];
 
-    for(var number = first; number <= last; ++number) {
+    numbers: for(var number = first; number <= last; ++number) {
         text = lines[number - 1] == null ? '' : lines[number - 1];
         out.push(new Array(width - String(number).length + 1).join(' ') + number + '|' + text);
 
@@ -250,7 +275,12 @@ function colorsWanted() /*:boolean*/ {
     if(variable('NO_COLOR') != null)
         return false;
 
-    if(variable('FORCE_COLOR') != null || variable('WT_SESSION') != null || variable('ConEmuANSI') === 'ON' || variable('TERM') != null)
+    if(false
+        || variable('FORCE_COLOR') != null
+        || variable('WT_SESSION') != null
+        || variable('ConEmuANSI') === 'ON'
+        || variable('TERM') != null
+    )
         return true;
 
     try {
@@ -277,7 +307,7 @@ function logograph(colored /*:boolean*/) /*:string*/ {
     if(!colored)
         return text;
 
-    for(var index = 0; index < text.length; ++index)
+    characters: for(var index = 0; index < text.length; ++index)
         painted += text.charAt(index) === ' ' ? ' ' : '\x1b[' + rainbow[next++ % rainbow.length] + 'm' + text.charAt(index);
 
     return painted + '\x1b[0m';
@@ -435,7 +465,7 @@ function compileComponent(entry /*:string*/) /*:string*/ {
         , modules    = {}
         , parts, text, statement, members;
 
-    for(var index = 0; index < program.body.length; ++index) {
+    characters: for(var index = 0; index < program.body.length; ++index) {
         statement = program.body[index];
 
         if(statement.type === 'ExportAllDeclaration' && statement.exported != null) {
@@ -445,7 +475,7 @@ function compileComponent(entry /*:string*/) /*:string*/ {
         }
     }
 
-    for(var key in exported)
+    exported_keys: for(var key in exported)
         if(Object.prototype.hasOwnProperty.call(exported, key)) {
             direct[key] = exported[key];
             hasDirect   = true;
@@ -463,7 +493,7 @@ function compileComponent(entry /*:string*/) /*:string*/ {
         '<package>'
     ];
 
-    for(index = 0; index < components.length; ++index) {
+    components: for(index = 0; index < components.length; ++index) {
         collectModules(components[index].file, modules);
         parts.push(componentXml(components[index], name, modules));
     }
@@ -548,10 +578,12 @@ function moduleExports(path /*:?string*/, visited /*:object*/) /*:object*/ {
             return 'value';
 
         switch(node.type) {
-            case 'FunctionDeclaration': case 'FunctionExpression': case 'ArrowFunctionExpression':
-                return 'function';
-            case 'ClassDeclaration': case 'ClassExpression':
-                return 'class';
+            case 'FunctionDeclaration': case 'FunctionExpression': case 'ArrowFunctionExpression': {
+                return 'function'
+            }
+            case 'ClassDeclaration': case 'ClassExpression': {
+                return 'class'
+            }
         }
 
         return 'value';
@@ -559,7 +591,8 @@ function moduleExports(path /*:?string*/, visited /*:object*/) /*:object*/ {
 
     // An imported name's kind, from the module it comes from.
     function importedKind(local /*:string*/) /*:string*/ {
-        var link = imports['$' + local], kinds;
+        var link = imports['$' + local]
+            , kinds;
 
         if(link.imported === '*')
             return 'value';
@@ -579,23 +612,23 @@ function moduleExports(path /*:?string*/, visited /*:object*/) /*:object*/ {
         return 'value';
     }
 
-    for(var index = 0; index < program.body.length; ++index) {
+    characters: for(var index = 0; index < program.body.length; ++index) {
         statement   = program.body[index];
         declaration = statement.type === 'ExportNamedDeclaration' || statement.type === 'ExportDefaultDeclaration' ? statement.declaration : statement;
 
         if(declaration == null)
-            continue;
+            continue characters;
 
         if((declaration.type === 'FunctionDeclaration' || declaration.type === 'ClassDeclaration') && declaration.id != null)
             locals['$' + declaration.id.name] = kindOf(declaration);
 
         if(declaration.type === 'VariableDeclaration')
-            for(var each = 0; each < declaration.declarations.length; ++each)
+            declarations: for(var each = 0; each < declaration.declarations.length; ++each)
                 if(declaration.declarations[each].id.type === 'Identifier')
                     locals['$' + declaration.declarations[each].id.name] = kindOf(declaration.declarations[each].init);
 
         if(statement.type === 'ImportDeclaration')
-            for(each = 0; each < statement.specifiers.length; ++each) {
+            specifiers: for(each = 0; each < statement.specifiers.length; ++each) {
                 specifier = statement.specifiers[each];
                 imports['$' + specifier.local.name] = {
                     source: statement.source.value,
@@ -604,48 +637,52 @@ function moduleExports(path /*:?string*/, visited /*:object*/) /*:object*/ {
             }
     }
 
-    for(index = 0; index < program.body.length; ++index) {
+    characters: for(index = 0; index < program.body.length; ++index) {
         statement = program.body[index];
 
         switch(statement.type) {
-            case 'ExportDefaultDeclaration':
-                exported.$default = kindOf(statement.declaration);
-                break;
+            case 'ExportDefaultDeclaration': {
+                exported.$default = kindOf(statement.declaration)
+            } break;
 
-            case 'ExportAllDeclaration':
+            case 'ExportAllDeclaration': {
                 if(statement.exported != null) {
-                    exported['$' + exportName(statement.exported)] = 'value';
+                    exported['$' + exportName(statement.exported)] = 'value'
                 } else {
                     from = moduleExports(resolveModule(statement.source.value, path), visited);
 
-                    for(key in from)
-                        if(Object.prototype.hasOwnProperty.call(from, key) && key !== '$default' && !Object.prototype.hasOwnProperty.call(exported, key))
+                    from_keys: for(key in from)
+                        if(true
+                            && Object.prototype.hasOwnProperty.call(from, key)
+                            && key !== '$default'
+                            && !Object.prototype.hasOwnProperty.call(exported, key)
+                        )
                             exported[key] = from[key];
                 }
-                break;
+            } break;
 
-            case 'ExportNamedDeclaration':
+            case 'ExportNamedDeclaration': {
                 if(statement.declaration != null) {
                     declaration = statement.declaration;
 
                     if(declaration.type === 'VariableDeclaration') {
-                        for(each = 0; each < declaration.declarations.length; ++each)
+                        declarations: for(each = 0; each < declaration.declarations.length; ++each)
                             if(declaration.declarations[each].id.type === 'Identifier')
                                 exported['$' + declaration.declarations[each].id.name] = locals['$' + declaration.declarations[each].id.name];
                             else
                                 throw new Error("//C:wsc cannot tell the names a destructuring export makes, in " + path);
                     } else {
-                        exported['$' + declaration.id.name] = kindOf(declaration);
+                        exported['$' + declaration.id.name] = kindOf(declaration)
                     }
                 } else {
                     from = statement.source != null ? moduleExports(resolveModule(statement.source.value, path), visited) : null;
 
-                    for(each = 0; each < statement.specifiers.length; ++each) {
+                    specifiers: for(each = 0; each < statement.specifiers.length; ++each) {
                         specifier = statement.specifiers[each];
                         exported['$' + exportName(specifier.exported)] = from != null ? from['$' + exportName(specifier.local)] || 'value' : localKind(exportName(specifier.local));
                     }
                 }
-                break;
+            } break;
         }
     }
 
@@ -660,7 +697,8 @@ function moduleExports(path /*:?string*/, visited /*:object*/) /*:object*/ {
  * @param {object} modules - the modules so far, which this adds to
  */
 function collectModules(path /*:string*/, modules /*:object*/) /*:void*/ {
-    var key = path.toLowerCase(), program, statement, dependency;
+    var key = path.toLowerCase()
+        , program, statement, dependency;
 
     if(Object.prototype.hasOwnProperty.call(modules, key))
         return;
@@ -668,7 +706,7 @@ function collectModules(path /*:string*/, modules /*:object*/) /*:void*/ {
     modules[key] = String(baseline(baseline.loader(path), withFormat({ use: ['module'], path: path })));
     program      = parseModule(path);
 
-    for(var index = 0; index < program.body.length; ++index) {
+    characters: for(var index = 0; index < program.body.length; ++index) {
         statement = program.body[index];
 
         if(statement.source != null && (dependency = resolveModule(statement.source.value, path)) != null)
@@ -711,7 +749,7 @@ function componentXml(component /*:object*/, name /*:string*/, modules /*:object
         'var bl$modules = {};'
     );
 
-    for(var key in modules)
+    modules_keys: for(var key in modules)
         if(Object.prototype.hasOwnProperty.call(modules, key))
             script.push('bl$modules[' + jsLiteral(key) + '] = ' + jsLiteral(modules[key]) + ';');
 
@@ -725,9 +763,9 @@ function componentXml(component /*:object*/, name /*:string*/, modules /*:object
         'function bl$arguments(args) { for(var list = [], index = 0; index < args.length; ++index) list.push(args[index]); return list; }'
     );
 
-    for(key in component.members) {
+    members_keys: for(key in component.members) {
         if(!Object.prototype.hasOwnProperty.call(component.members, key))
-            continue;
+            continue members_keys;
 
         member = key.slice(1);
         kind   = component.members[key];
@@ -769,7 +807,7 @@ function componentXml(component /*:object*/, name /*:string*/, modules /*:object
 function installedGlobals() /*:Array*/ {
     var names = [];
 
-    for(var index = 0; index < COMPONENT_GLOBALS.length; ++index)
+    component_globals: for(var index = 0; index < COMPONENT_GLOBALS.length; ++index)
         if(xscriptGlobal[COMPONENT_GLOBALS[index]] !== globalsBefore['$' + COMPONENT_GLOBALS[index]])
             names.push(COMPONENT_GLOBALS[index]);
 
@@ -803,10 +841,10 @@ function stableGuid(text /*:string*/) /*:string*/ {
     var multipliers = [31, 37, 131, 257]
         , hex         = '';
 
-    for(var word = 0; word < multipliers.length; ++word) {
+    multipliers: for(var word = 0; word < multipliers.length; ++word) {
         var hash = word + 1;
 
-        for(var index = 0; index < text.length; ++index)
+        characters: for(var index = 0; index < text.length; ++index)
             hash = (hash * multipliers[word] + text.charCodeAt(index)) % 4294967296;
 
         hex += ('0000000' + hash.toString(16)).slice(-8);
@@ -868,7 +906,7 @@ function debugTarget(path /*:string*/) /*:void*/ {
 
     // A session whose inspector window was closed by its X leaves its folder;
     // those older than two days go.
-    for(var old = new Enumerator(fileSystem.GetFolder(folder).SubFolders); !old.atEnd(); old.moveNext()) {
+    old_sessions: for(var old = new Enumerator(fileSystem.GetFolder(folder).SubFolders); !old.atEnd(); old.moveNext()) {
         try {
             if(new Date().getTime() - new Date(old.item().DateLastModified).getTime() > 2 * 24 * 3600 * 1000)
                 old.item().Delete(true);
@@ -906,7 +944,11 @@ function debugTarget(path /*:string*/) /*:void*/ {
 function loadFolderFor(source /*:string*/, name /*:string*/, uses /*:RegExp*/) /*:void*/ {
     var folder = here + "\\" + name;
 
-    if(!uses.test(source) || source.indexOf(name + ".esx.js") >= 0 || !fileSystem.FileExists(folder + "\\" + name + ".esx.js"))
+    if(false
+        || !uses.test(source)
+        || source.indexOf(name + ".esx.js") >= 0
+        || !fileSystem.FileExists(folder + "\\" + name + ".esx.js")
+    )
         return;
 
     if(fileSystem.FileExists(folder + "\\dist\\" + name + ".esx.js"))
@@ -938,7 +980,9 @@ function readWsf(text /*:string*/) /*:array*/ {
      * unwrapped and, in a strict file, entities decoded outside one.
      */
     function contentOf(element /*:string*/) /*:object*/ {
-        var close = new RegExp("</" + element + "\\s*>", "ig"), start = tags.lastIndex, found, raw, cdata;
+        var close = new RegExp("</" + element + "\\s*>", "ig")
+            , start = tags.lastIndex
+            , found, raw, cdata;
 
         close.lastIndex = start;
         found = close.exec(text);
@@ -960,9 +1004,9 @@ function readWsf(text /*:string*/) /*:array*/ {
         return text.slice(0, index).split("\n").length;
     }
 
-    while((tag = tags.exec(text)) != null) {
+    looping: while((tag = tags.exec(text)) != null) {
         if(tag[2] == null)
-            continue;
+            continue looping;
 
         name       = tag[2].toLowerCase();
         attributes = readAttributes(tag[3]);
@@ -970,29 +1014,29 @@ function readWsf(text /*:string*/) /*:array*/ {
 
         if(name === 'job') {
             if(end) {
-                job = null;
+                job = null
             } else {
                 job = { id: attributes.id == null ? null : attributes.id, scripts: [], objects: [], resources: {}, references: [] };
                 jobs.push(job);
             }
         } else if(job != null && !end) {
             switch(name) {
-                case 'script':
+                case 'script': {
                     content = tag[4] === '/' ? { text: '', line: lineAt(tag.index) } : contentOf('script');
                     job.scripts.push({ attributes: attributes, text: content.text, line: content.line });
-                    break;
+                } break;
 
-                case 'resource':
-                    job.resources['$' + attributes.id] = tag[4] === '/' ? '' : contentOf('resource').text;
-                    break;
+                case 'resource': {
+                    job.resources['$' + attributes.id] = tag[4] === '/' ? '' : contentOf('resource').text
+                } break;
 
-                case 'object':
-                    job.objects.push(attributes);
-                    break;
+                case 'object': {
+                    job.objects.push(attributes)
+                } break;
 
-                case 'reference':
-                    job.references.push(attributes);
-                    break;
+                case 'reference': {
+                    job.references.push(attributes)
+                } break;
             }
         }
     }
@@ -1028,11 +1072,21 @@ function readAttributes(text /*:string*/) /*:object*/ {
 function decodeEntities(text /*:string*/) /*:string*/ {
     return text.replace(/&(lt|gt|amp|quot|apos|#x[0-9a-f]+|#\d+);/gi, function(entity, name) {
         switch(name.toLowerCase()) {
-            case 'lt': return '<';
-            case 'gt': return '>';
-            case 'amp': return '&';
-            case 'quot': return '"';
-            case 'apos': return "'";
+            case 'lt': {
+                return '<'
+            }
+            case 'gt': {
+                return '>'
+            }
+            case 'amp': {
+                return '&'
+            }
+            case 'quot': {
+                return '"'
+            }
+            case 'apos': {
+                return "'"
+            }
         }
 
         return String.fromCharCode(name.charAt(1).toLowerCase() === 'x' ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10));
@@ -1052,7 +1106,7 @@ function chooseJob(jobs /*:array*/, id /*:?string*/) /*:object*/ {
     if(!jobs.length)
         throw new SyntaxError("This .wsf file has no <job>");
 
-    for(var index = 0; index < jobs.length; ++index)
+    jobs: for(var index = 0; index < jobs.length; ++index)
         if(id != null ? String(jobs[index].id).toLowerCase() === id.toLowerCase() : markedScripts(jobs[index]).length > 0)
             return jobs[index];
 
@@ -1071,7 +1125,7 @@ function chooseJob(jobs /*:array*/, id /*:?string*/) /*:object*/ {
 function markedScripts(job /*:object*/) /*:array*/ {
     var marked = [];
 
-    for(var index = 0; index < job.scripts.length; ++index)
+    scripts: for(var index = 0; index < job.scripts.length; ++index)
         if(/^esx$/i.test(job.scripts[index].attributes.accent || ''))
             marked.push(job.scripts[index]);
 
@@ -1107,7 +1161,7 @@ function runWsf(path /*:string*/) /*:void*/ {
     if(job.references.length)
         throw new Error("<reference> is not supported: write the constants it would define as values");
 
-    for(var index = 0; index < scripts.length; ++index) {
+    scripts: for(var index = 0; index < scripts.length; ++index) {
         script   = scripts[index];
         language = script.attributes.language || '';
 
@@ -1118,11 +1172,11 @@ function runWsf(path /*:string*/) /*:void*/ {
             file = fileSystem.GetAbsolutePathName(fileSystem.BuildPath(folder, script.attributes.src));
             sources.push({ text: baseline.loader(file), path: file });
         } else {
-            sources.push({ text: new Array(script.line).join("\n") + script.text, path: path });
+            sources.push({ text: new Array(script.line).join("\n") + script.text, path: path })
         }
     }
 
-    for(index = 0; index < job.objects.length; ++index) {
+    objects: for(index = 0; index < job.objects.length; ++index) {
         object = job.objects[index];
 
         if(/^true$/i.test(object.events || ''))
@@ -1140,10 +1194,10 @@ function runWsf(path /*:string*/) /*:void*/ {
         return job.resources['$' + id];
     };
 
-    for(index = 0; index < sources.length; ++index)
+    sources: for(index = 0; index < sources.length; ++index)
         loadHelpersFor(sources[index].text);
 
-    for(index = 0; index < sources.length; ++index)
+    sources: for(index = 0; index < sources.length; ++index)
         baseline.eval(sources[index].text, withFormat({ path: sources[index].path }));
 
     baseline.drain();
@@ -1200,7 +1254,11 @@ function highlightFile(path /*:string*/, numbered /*:boolean*/) /*:void*/ {
         , lines;
 
     // A COM date subtracts to milliseconds; compared directly, two give -1 or 0.
-    if(fileSystem.FileExists(module) && fileSystem.FileExists(copy) && fileSystem.GetFile(copy).DateLastModified - fileSystem.GetFile(module).DateLastModified >= 0)
+    if(true
+        && fileSystem.FileExists(module)
+        && fileSystem.FileExists(copy)
+        && fileSystem.GetFile(copy).DateLastModified - fileSystem.GetFile(module).DateLastModified >= 0
+    )
         module = copy;
 
     if(!fileSystem.FileExists(module)) {
@@ -1211,7 +1269,7 @@ function highlightFile(path /*:string*/, numbered /*:boolean*/) /*:void*/ {
 
     lines = baseline.get(baseline.importModule(module), 'highlight')(source, { colors: colorsWanted(), lineNumbers: numbered });
 
-    for(var index = 0; index < lines.length; ++index)
+    lines: for(var index = 0; index < lines.length; ++index)
         say(lines[index]);
 }
 
@@ -1255,7 +1313,7 @@ try {
             compileComponent(target);
             xscriptOptions.run = false;
         } else {
-            compiled = compileTarget(target);
+            compiled = compileTarget(target)
         }
     }
 

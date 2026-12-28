@@ -171,39 +171,39 @@ function describeNumber(value /*:number*/, state /*:object*/) /*:string*/ {
 function describe(value /*:any*/, state /*:object*/, depth /*:number*/) /*:string*/ {
     switch(typeof value) {
         case 'string': {
-            return tint(quote(shorten(value, state, depth)), 'string', state);
+            return tint(quote(shorten(value, state, depth)), 'string', state)
         }
 
         case 'number': {
-            return describeNumber(value, state);
+            return describeNumber(value, state)
         }
 
         case 'bigint': {
-            return tint(String(value) + 'n', 'bigint', state);
+            return tint(String(value) + 'n', 'bigint', state)
         }
 
         case 'boolean': {
-            return tint(String(value), 'boolean', state);
+            return tint(String(value), 'boolean', state)
         }
 
         // String(), not value.toString(): under "ban assists", which the apps build with,
         // baseline's compiled symbol.toString() returns the symbol's internal key.
         case 'symbol': {
-            return tint(String(value), 'symbol', state);
+            return tint(String(value), 'symbol', state)
         }
 
         case 'undefined': {
-            return tint('undefined', 'undefined', state);
+            return tint('undefined', 'undefined', state)
         }
 
         // JScript: a COM member that cannot be read as a value
         case 'unknown': {
-            return tint("[unknown]", 'special', state);
+            return tint("[unknown]", 'special', state)
         }
 
         // JScript: a COM date (VT_DATE)
         case 'date': {
-            return describeDate(new Date(value), state);
+            return describeDate(new Date(value), state)
         }
     } // switch typeof value
 
@@ -365,7 +365,13 @@ function describeBuiltin(value /*:object*/, state /*:object*/, depth /*:number*/
     if(tag === 'Arguments')
         return tint("[Arguments]", 'name', state) + ' ' + describeArray(Array.from(value), state, depth).replace(/^\S+ /, '');
 
-    if(value instanceof Number || value instanceof String || value instanceof Boolean || tag === 'Symbol' || tag === 'BigInt')
+    if(false
+        || value instanceof Number
+        || value instanceof String
+        || value instanceof Boolean
+        || tag === 'Symbol'
+        || tag === 'BigInt'
+    )
         return describeBoxed(value, tag, state, depth);
 
     if(value === globalThis || NAMESPACES.includes(attempt(() => value[Symbol.toStringTag], null)))
@@ -652,7 +658,11 @@ function describeTyped(view /*:object*/, state /*:object*/, depth /*:number*/) /
         return tint('[' + name + ']', 'name', state);
 
     // Compared as text, since a BigInt beside a Number throws (as in hex).
-    if(integer && length > 1 && view.every((element) => String(element) === '0'))
+    if(true
+        && integer
+        && length > 1
+        && view.every((element) => String(element) === '0')
+    )
         return head + ' [' + tint('#' + '00'.repeat(bytes) + " × " + length, 'special', state) + ']';
 
     const items = [];
@@ -817,15 +827,15 @@ function describePromise(promise /*:object*/, state /*:object*/, depth /*:number
 
     switch(status === null ? null : status.state) {
         case 'pending': {
-            return head + ' ' + enclose('{', [tint("<pending>", 'special', state)], '}', state, depth);
+            return head + ' ' + enclose('{', [tint("<pending>", 'special', state)], '}', state, depth)
         }
 
         case 'fulfilled': {
-            return head + ' ' + enclose('{', [describe(status.value, state, depth + 1)], '}', state, depth);
+            return head + ' ' + enclose('{', [describe(status.value, state, depth + 1)], '}', state, depth)
         }
 
         case 'rejected': {
-            return head + ' ' + enclose('{', [tint("<rejected>", 'special', state) + ' ' + describe(status.value, state, depth + 1)], '}', state, depth);
+            return head + ' ' + enclose('{', [tint("<rejected>", 'special', state) + ' ' + describe(status.value, state, depth + 1)], '}', state, depth)
         }
     } // switch status.state
 
@@ -854,7 +864,11 @@ function matchingParen(source /*:string*/, start /*:number*/) /*:number*/ {
             continue scanning;
         }
 
-        if(char === '"' || char === "'" || char === '`') {
+        if(false
+            || char === '"'
+            || char === "'"
+            || char === '`'
+        ) {
             scan: for(++index; index < source.length; ++index) {
                 if(source.charAt(index) === '\\') {
                     ++index;
@@ -869,9 +883,17 @@ function matchingParen(source /*:string*/, start /*:number*/) /*:number*/ {
             continue scanning;
         }
 
-        if(char === '(' || char === '[' || char === '{')
+        if(false
+            || char === '('
+            || char === '['
+            || char === '{'
+        )
             ++level;
-        else if(char === ')' || char === ']' || char === '}')
+        else if(false
+            || char === ')'
+            || char === ']'
+            || char === '}'
+        )
             --level;
 
         if(level === 0)
@@ -965,7 +987,11 @@ function describeFunction(fn /*:function*/, state /*:object*/, depth /*:number*/
         else if(state.settings.body && depth === 0)
             text += ' ' + tint(source.slice(source.indexOf('{')), 'special', state);
 
-        if(state.settings.docs && depth === 0 && signature.description !== '')
+        if(true
+            && state.settings.docs
+            && depth === 0
+            && signature.description !== ''
+        )
             text += '\n' + state.settings.indent + tint(signature.description, 'special', state);
     }
 

@@ -100,7 +100,12 @@ function cancelStream(slots /*:object*/, reason /*:any*/) /*:Promise*/ {
 function pullIfNeeded(slots /*:object*/) /*:void*/ {
     const wanted = slots.reader !== null && slots.reader.requests.length > 0;
 
-    if(!slots.started || slots.state !== 'readable' || slots.closeRequested || typeof slots.source.pull !== 'function')
+    if(false
+        || !slots.started
+        || slots.state !== 'readable'
+        || slots.closeRequested
+        || typeof slots.source.pull !== 'function'
+    )
         return;
 
     if(!wanted && slots.queue.length >= slots.highWaterMark)

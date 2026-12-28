@@ -183,7 +183,12 @@ export class QuotaExceededError extends DOMException {
     constructor(message /*:any*/ = '', options /*:any*/ = void null) {
         super(message, 'QuotaExceededError');
 
-        if(options !== void null && options !== null && typeof options !== 'object' && typeof options !== 'function')
+        if(true
+            && options !== void null
+            && options !== null
+            && typeof options !== 'object'
+            && typeof options !== 'function'
+        )
             throw new TypeError("QuotaExceededError: the options are not an object");
 
         const given     = options ?? {}
@@ -196,7 +201,11 @@ export class QuotaExceededError extends DOMException {
         if(requested !== null && requested < 0)
             throw new RangeError("QuotaExceededError: requested is less than 0");
 
-        if(quota !== null && requested !== null && requested < quota)
+        if(true
+            && quota !== null
+            && requested !== null
+            && requested < quota
+        )
             throw new RangeError("QuotaExceededError: requested is less than quota");
 
         QUOTAS.set(this, { quota, requested });

@@ -70,11 +70,11 @@ function term(depth, groups) {
     let atom;
 
     if(roll < 0.45) {
-        atom = pick(ATOMS);
+        atom = pick(ATOMS)
     } else if(roll < 0.62) {
         const items = [];
 
-        for(let count = 1 + Math.floor(random() * 3); count > 0; --count)
+        counts: for(let count = 1 + Math.floor(random() * 3); count > 0; --count)
             items.push(pick(CLASS_ITEMS));
 
         atom = '[' + (random() < 0.3 ? '^' : '') + items.join('') + ']';
@@ -86,13 +86,13 @@ function term(depth, groups) {
 
         atom = (capturing ? '(' : '(?:') + pattern(depth + 1, groups) + ')';
     } else if(roll < 0.8 && depth < 2) {
-        return '(?' + (random() < 0.5 ? '=' : '!') + pattern(depth + 1, groups) + ')';
+        return '(?' + (random() < 0.5 ? '=' : '!') + pattern(depth + 1, groups) + ')'
     } else if(roll < 0.88) {
-        return pick(['^', '$', BACKSLASH + 'b', BACKSLASH + 'B']);
+        return pick(['^', '$', BACKSLASH + 'b', BACKSLASH + 'B'])
     } else if(roll < 0.94 && groups.count > 0) {
-        atom = BACKSLASH + (1 + Math.floor(random() * groups.count));
+        atom = BACKSLASH + (1 + Math.floor(random() * groups.count))
     } else {
-        atom = pick(ATOMS);
+        atom = pick(ATOMS)
     }
 
     return atom + pick(QUANTIFIERS);
@@ -101,7 +101,7 @@ function term(depth, groups) {
 function sequence(depth, groups) {
     let out = '';
 
-    for(let count = 1 + Math.floor(random() * 3); count > 0; --count)
+    counts: for(let count = 1 + Math.floor(random() * 3); count > 0; --count)
         out += term(depth, groups);
 
     return out;
@@ -119,7 +119,7 @@ function pattern(depth, groups) {
 function subject() {
     let out = '';
 
-    for(let length = Math.floor(random() * 9); length > 0; --length)
+    lengths: for(let length = Math.floor(random() * 9); length > 0; --length)
         out += String.fromCharCode(pick(SUBJECT_CODES));
 
     return out;
@@ -142,18 +142,18 @@ function run(source, flags, subjects) {
 
     const out = [regex.source, regex.flags];
 
-    for(const text of subjects) {
+    texts: for(const text of subjects) {
         const execs = [];
 
         regex.lastIndex = 0;
 
-        for(let round = flags.includes('g') ? 3 : 1; round > 0; --round) {
+        rounds: for(let round = flags.includes('g') ? 3 : 1; round > 0; --round) {
             const match = regex.exec(text);
 
             execs.push(match == null ? null : [match.index].concat(Array.from(match), [regex.lastIndex]));
 
             if(match == null)
-                break;
+                break rounds;
         }
 
         out.push(execs);
@@ -167,7 +167,7 @@ const asciiOnly = (text) => text.replace(new RegExp('[^' + String.fromCharCode(0
 
 const cases = [];
 
-for(let index = 0; index < CASES; ++index) {
+counting: for(let index = 0; index < CASES; ++index) {
     const source   = pattern(0, { count: 0 })
         , flags    = pick(FLAGS)
         , subjects = [subject(), subject(), subject(), subject()];

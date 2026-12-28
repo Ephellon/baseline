@@ -57,7 +57,7 @@ fs.writeFileSync(path.join(folder, 'imports-bad.js'), lines('import { y } from "
 fs.writeFileSync(path.join(folder, 'shine.js'), lines('// greet', 'const name = "Ada";', 'console.log(`hi ${name}`);'));
 fs.mkdirSync(path.join(folder, 'bare'));
 
-for(const file of ['xscript.bat', 'xscript.js', 'baseline.js'])
+files: for(const file of ['xscript.bat', 'xscript.js', 'baseline.js'])
     fs.copyFileSync(path.join(ROOT, file), path.join(folder, 'bare', file));
 
 // script: modules: a component package beside a module that imports it by a relative
@@ -170,7 +170,7 @@ fs.writeFileSync(path.join(folder, 'refused.wsf'), lines(
 function run(command, args, env = {}) {
     const environment = Object.assign({}, process.env, { APPDATA: appData }, env);
 
-    for(const name of Object.keys(env))
+    names: for(const name of Object.keys(env))
         if(env[name] == null)
             delete environment[name];
 
@@ -193,7 +193,7 @@ function checkLines(label, args, expected, status, { command = XSCRIPT, env = {}
         failures++;
         console.log(`FAIL  ${label} (exit ${result.status}):\n${got}\n----- expected (exit ${status}):\n${expected.join('\n')}`);
     } else {
-        console.log(`ok    ${label}`);
+        console.log(`ok    ${label}`)
     }
 }
 
@@ -211,7 +211,7 @@ function check(label, args, expected, status = 0, { command = XSCRIPT, has = fal
         failures++;
         console.log(`FAIL  ${label}: expected "${expected}" (exit ${status}), got "${got}" (exit ${result.status})`);
     } else {
-        console.log(`ok    ${label}`);
+        console.log(`ok    ${label}`)
     }
 }
 
@@ -226,7 +226,7 @@ function checkFile(label, file, expected) {
         failures++;
         console.log(`FAIL  ${label}: expected "${expected}", got "${text}"`);
     } else {
-        console.log(`ok    ${label}`);
+        console.log(`ok    ${label}`)
     }
 }
 
@@ -305,7 +305,7 @@ checkLines('paints each kind of word in its color', ['//highlight:lines', 'shine
     , paint(90, ' 3|') + paint(31, 'console') + '.' + paint(94, 'log') + '(' + paint(32, '`hi ') + paint(36, '${') + paint(31, 'name') + paint(36, '}') + paint(32, '`') + ');'
 ], 0, { env: { FORCE_COLOR: '1', NO_COLOR: null } });
 checkLines('ignores every other switch with //highlight, in any case', ['//C', '//R', '//O:minify', '//Highlight:Lines', 'shine.js'], SHINE, 0, { env: { NO_COLOR: '1', FORCE_COLOR: null } });
-{
+highlight_compiles_nothing: {
     const compiled = fs.existsSync(path.join(folder, 'dist', 'shine.js'));
 
     failures += compiled ? 1 : 0;
@@ -313,7 +313,7 @@ checkLines('ignores every other switch with //highlight, in any case', ['//C', '
 }
 checkLines('prints the file as it is without the highlight folder, even with :lines', ['//highlight:lines', 'shine.js'], PLAIN, 0, { command: path.join(folder, 'bare', 'xscript.bat'), env: { FORCE_COLOR: '1', NO_COLOR: null } });
 check('compiles and runs a minified copy with //C //R //O:minify', ['//C', '//R', '//O:minify', 'app\\main.js', 'Min'], 'hello, Min');
-{
+minified_copy: {
     const minified = fs.readFileSync(path.join(app, 'dist', 'main.js'), 'utf8').trim();
     const oneLine  = !/\n/.test(minified.trim()) && /^\/\* @baseline [0-9a-f]{16} /.test(minified);
 

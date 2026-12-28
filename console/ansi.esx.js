@@ -83,7 +83,12 @@ function endsStyle(parameters /*:string*/) /*:boolean*/ {
     reading: for(const parameter of parameters.split(';')) {
         const code = parameter === '' ? 0 : parseInt(parameter, 10);
 
-        if(code === 0 || code === 39 || code === 49 || (code >= 22 && code <= 29))
+        if(false
+            || code === 0
+            || code === 39
+            || code === 49
+            || (code >= 22 && code <= 29)
+        )
             return true;
     } // :reading
 
@@ -180,7 +185,7 @@ export function colorParameters(color /*:string*/, background /*:?boolean*/) /*:
         green = channel(rgb[2]);
         blue  = channel(rgb[3]);
     } else {
-        return '';
+        return ''
     }
 
     return [38 + shift, 2, red, green, blue].join(';');
@@ -250,7 +255,11 @@ export function cssParameters(css /*:string*/) /*:string*/ {
             } break;
 
             case 'font-weight': {
-                if(value === 'bold' || value === 'bolder' || parseInt(value, 10) >= 600)
+                if(false
+                    || value === 'bold'
+                    || value === 'bolder'
+                    || parseInt(value, 10) >= 600
+                )
                     parameters = String(STYLES.bold);
             } break;
 

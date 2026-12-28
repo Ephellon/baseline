@@ -68,7 +68,7 @@
      * @returns {number}
      */
     function indexOf(list /*:Array*/, value /*:any*/) /*:number*/ {
-        for(var index = 0; index < list.length; ++index)
+        list: for(var index = 0; index < list.length; ++index)
             if(list[index] === value)
                 return index;
 
@@ -84,7 +84,7 @@
     function keysOf(object /*:object*/) /*:Array*/ {
         var keys = [];
 
-        for(var key in object)
+        object_keys: for(var key in object)
             if(own(object, key))
                 keys.push(key);
 
@@ -101,7 +101,7 @@
     function repeat(text /*:string*/, count /*:number*/) /*:string*/ {
         var out = '';
 
-        for(var index = 0; index < count; ++index)
+        counting: for(var index = 0; index < count; ++index)
             out += text;
 
         return out;
@@ -198,7 +198,13 @@
      * @returns {*} the same error
      */
     function errorIn(error /*:any*/, path /*:?string*/) /*:any*/ {
-        if(path != null && error != null && typeof error === 'object' && error.line != null && error.path == null)
+        if(true
+            && path != null
+            && error != null
+            && typeof error === 'object'
+            && error.line != null
+            && error.path == null
+        )
             error.path = path;
 
         return error;
@@ -359,7 +365,11 @@
         var high = text.charCodeAt(index)
             , low;
 
-        if(high >= 0xD800 && high <= 0xDBFF /* lead surrogates */ && index + 1 < text.length) {
+        if(true
+            && high >= 0xD800
+            && high <= 0xDBFF /* lead surrogates */
+            && index + 1 < text.length
+        ) {
             low = text.charCodeAt(index + 1);
 
             if(low >= 0xDC00 && low <= 0xDFFF /* trail surrogates */)
@@ -426,7 +436,7 @@
     function natToDecimal(limbs /*:Array*/) /*:string*/ {
         var out = NativeString(limbs[limbs.length - 1]);
 
-        for(var index = limbs.length - 2; index >= 0; --index)
+        limbs: for(var index = limbs.length - 2; index >= 0; --index)
             out += ('000000' + limbs[index]).slice(-7);
 
         return out;
@@ -463,7 +473,7 @@
     var PUNCTUATORS = {};
 
     (function(list /*:Array*/) {
-        for(var index = 0; index < list.length; ++index)
+        list: for(var index = 0; index < list.length; ++index)
             PUNCTUATORS[list[index]] = true;
     })([
         '{', '}', '(', ')', '[', ']', ';', ',', '~', ':', '?', '.', '...', '?.', '??', '??='
@@ -506,11 +516,11 @@
         var line      = 1
             , lineStart = 0;
 
-        for(var index = 0; index < position && index < this.length; ++index) {
+        counting: for(var index = 0; index < position && index < this.length; ++index) {
             var code = this.source.charCodeAt(index);
 
             if(code === 13 /* <CR> */ && this.source.charCodeAt(index + 1) === 10 /* <LF> */)
-                continue;
+                continue counting;
 
             if(isLineBreak(code)) {
                 ++line;
@@ -624,7 +634,11 @@
                 continue trivia;
             }
 
-            if(!this.module && code === 60 /* '<' */ && source.slice(pos, pos + 4) === '<!--') {
+            if(true
+                && !this.module
+                && code === 60 /* '<' */
+                && source.slice(pos, pos + 4) === '<!--'
+            ) {
                 pos = this.skipLine(pos + 4);
                 this.record('html', source.slice(start + 4, pos), start, pos, startLine, startColumn);
 
@@ -632,7 +646,12 @@
             }
 
             // '-->' starts a comment only at the start of a line (§B.1.1 SingleLineHTMLCloseComment).
-            if(!this.module && code === 45 /* '-' */ && cursor.nl && source.slice(pos, pos + 3) === '-->') {
+            if(true
+                && !this.module
+                && code === 45 /* '-' */
+                && cursor.nl
+                && source.slice(pos, pos + 3) === '-->'
+            ) {
                 pos = this.skipLine(pos + 3);
                 this.record('html', source.slice(start + 3, pos), start, pos, startLine, startColumn);
 
@@ -689,7 +708,11 @@
             , code, start;
 
         // A hashbang is only recognized as the very first characters (§12.5).
-        if(cursor.pos === 0 && source.charCodeAt(0) === 35 /* '#' */ && source.charCodeAt(1) === 33 /* '!' */) {
+        if(true
+            && cursor.pos === 0
+            && source.charCodeAt(0) === 35 /* '#' */
+            && source.charCodeAt(1) === 33 /* '!' */
+        ) {
             cursor.pos = this.skipLine(2);
             this.record('hashbang', source.slice(2, cursor.pos), 0, cursor.pos, 1, 1);
         }
@@ -890,7 +913,11 @@
             if(code !== 95 /* '_' */ || !separators)
                 break digits;
 
-            if(radix === 36 && source.charCodeAt(pos + 1) === 110 /* 'n' */ && !(pos + 2 < this.length && isIdentifierPart(codePointAt(source, pos + 2))))
+            if(true
+                && radix === 36
+                && source.charCodeAt(pos + 1) === 110 /* 'n' */
+                && !(pos + 2 < this.length && isIdentifierPart(codePointAt(source, pos + 2)))
+            )
                 break digits;
 
             if(pos === start || digitValue(source.charCodeAt(pos + 1)) >= radix)
@@ -913,13 +940,16 @@
      */
     Lexer.prototype.readNumber = function(cursor /*:object*/) /*:object*/ {
         var source = this.source
-            , start  = cursor.pos
-            , code   = source.charCodeAt(start)
-            , next   = source.charCodeAt(start + 1)
-            , radix  = 10
-            , form   = 'decimal'
-            , pos    = start
-            , integer, fraction = '', exponent = '', bigint = false, value, token, read, prefix;
+            , start    = cursor.pos
+            , code     = source.charCodeAt(start)
+            , next     = source.charCodeAt(start + 1)
+            , radix    = 10
+            , form     = 'decimal'
+            , pos      = start
+            , fraction = ''
+            , exponent = ''
+            , bigint   = false
+            , integer, value, token, read, prefix;
 
         if(code === 48 /* '0' */ && (next === 120 /* 'x' */ || next === 88 /* 'X' */ || next === 111 /* 'o' */ || next === 79 /* 'O' */ || next === 98 /* 'b' */ || next === 66 /* 'B' */ || (next === 95 /* '_' */ && this.radix36))) {
             prefix = next === 95 /* '_' */ ? '_' : source.charAt(start + 1).toLowerCase();
@@ -936,7 +966,11 @@
             // A radix fraction (GRAMMAR.md §5.3): in hex, only when the digits after
             // '.' are not followed by an identifier character, so 0xF.constructor stays
             // member access; in base 36, '.' always starts a fraction.
-            if(source.charCodeAt(pos) === 46 /* '.' */ && this.radixFractions && digitValue(source.charCodeAt(pos + 1)) < radix) {
+            if(true
+                && source.charCodeAt(pos) === 46 /* '.' */
+                && this.radixFractions
+                && digitValue(source.charCodeAt(pos + 1)) < radix
+            ) {
                 var after = this.readDigits(pos + 1, radix, true);
 
                 if(radix === 36 || !(after.end < this.length && isIdentifierPart(codePointAt(source, after.end)))) {
@@ -945,7 +979,11 @@
                 }
             }
 
-            if(radix === 36 && source.charCodeAt(pos) === 95 /* '_' */ && source.charCodeAt(pos + 1) === 110 /* 'n' */) {
+            if(true
+                && radix === 36
+                && source.charCodeAt(pos) === 95 /* '_' */
+                && source.charCodeAt(pos + 1) === 110 /* 'n' */
+            ) {
                 bigint = true;
                 pos   += 2;
             } else if(radix !== 36 && source.charCodeAt(pos) === 110 /* 'n' */) {
@@ -979,7 +1017,7 @@
                 this.fail("A numeric separator cannot follow a leading zero", pos);
         } else {
             if(code === 46 /* '.' */) {
-                integer = '';
+                integer = ''
             } else {
                 read    = this.readDigits(start, 10, true);
                 integer = read.digits;
@@ -1150,7 +1188,11 @@
             if(next >= 48 /* '0' */ && next <= 55 /* '7' */) {
                 digits += source.charAt(pos + 2);
 
-                if(code <= 51 /* '3' */ && source.charCodeAt(pos + 3) >= 48 /* '0' */ && source.charCodeAt(pos + 3) <= 55 /* '7' */)
+                if(true
+                    && code <= 51 /* '3' */
+                    && source.charCodeAt(pos + 3) >= 48 /* '0' */
+                    && source.charCodeAt(pos + 3) <= 55 /* '7' */
+                )
                     digits += source.charAt(pos + 3);
             }
 
@@ -1184,7 +1226,8 @@
             , value  = ''
             , octal  = false
             , first  = { line: cursor.line, lineStart: cursor.lineStart, nl: cursor.nl }
-            , token, code, escape, chunk = pos;
+            , chunk  = pos
+            , token, code, escape;
 
         string: while(true) {
             if(pos >= this.length)
@@ -1367,7 +1410,7 @@
 
                     cooked = null;
                 } else if(cooked != null) {
-                    cooked += escape.text;
+                    cooked += escape.text
                 }
 
                 raw += nativeReplace.call(source.slice(pos, escape.end), /\r\n?/g, function($0, $$, $_) {
@@ -1396,7 +1439,7 @@
 
                     chunk = pos + 1;
                 } else {
-                    chunk = pos;
+                    chunk = pos
                 }
 
                 ++pos;
@@ -1579,7 +1622,7 @@
      * @returns {boolean}
      */
     PatternParser.prototype.hasName = function(name /*:string*/) /*:boolean*/ {
-        for(var index = 0; index < this.names.length; ++index)
+        names: for(var index = 0; index < this.names.length; ++index)
             if(this.names[index].name === name)
                 return true;
 
@@ -1639,7 +1682,11 @@
     PatternParser.prototype.alternative = function() /*:object*/ {
         var terms = [];
 
-        while(this.pos < this.text.length && this.text.charAt(this.pos) !== '|' && this.text.charAt(this.pos) !== ')')
+        while(true
+            && this.pos < this.text.length
+            && this.text.charAt(this.pos) !== '|'
+            && this.text.charAt(this.pos) !== ')'
+        )
             terms.push(this.term());
 
         return { kind: 'alternative', terms: terms };
@@ -1661,7 +1708,11 @@
         if(quantifier == null)
             return atom;
 
-        if(atom.kind === 'anchor' || (atom.kind === 'escape' && (atom.letter === 'b' || atom.letter === 'B')) || (atom.kind === 'look' && (atom.behind || this.unicode)))
+        if(false
+            || atom.kind === 'anchor'
+            || (atom.kind === 'escape' && (atom.letter === 'b' || atom.letter === 'B'))
+            || (atom.kind === 'look' && (atom.behind || this.unicode))
+        )
             this.fail("Nothing to repeat", start);
 
         quantifier.body = atom;
@@ -1708,7 +1759,7 @@
 
             this.pos += braced[0].length - 1;
         } else {
-            return null;
+            return null
         }
 
         if(atomStart === this.pos)
@@ -1806,7 +1857,12 @@
 
         rest = this.text.slice(this.pos);
 
-        if(rest.charAt(0) === '=' || rest.charAt(0) === '!' || rest.slice(0, 2) === '<=' || rest.slice(0, 2) === '<!') {
+        if(false
+            || rest.charAt(0) === '='
+            || rest.charAt(0) === '!'
+            || rest.slice(0, 2) === '<='
+            || rest.slice(0, 2) === '<!'
+        ) {
             node = { kind: 'look', behind: rest.charAt(0) === '<', negated: false, body: null };
             node.negated = rest.charAt(node.behind ? 1 : 0) === '!';
             this.pos += node.behind ? 2 : 1;
@@ -1847,7 +1903,11 @@
         added   = match[1];
         removed = match[3] || '';
 
-        if(rest.charAt(added.length) === '-' && !added.length && !removed.length)
+        if(true
+            && rest.charAt(added.length) === '-'
+            && !added.length
+            && !removed.length
+        )
             this.fail("Invalid regular expression modifiers", start);
 
         modifiers: for(var index = 0; index < (added + removed).length; ++index) {
@@ -1974,7 +2034,11 @@
         cp = parseInt(match[1], 16);
         this.pos += 6;
 
-        if((this.unicode || inName) && cp >= 0xD800 && cp <= 0xDBFF /* lead surrogates */) {
+        if(true
+            && (this.unicode || inName)
+            && cp >= 0xD800
+            && cp <= 0xDBFF /* lead surrogates */
+        ) {
             match = nativeExec.call(/^\\u([dD][c-fC-F][0-9a-fA-F]{2})/, text.slice(this.pos));
 
             if(match != null) {
@@ -2102,7 +2166,11 @@
                 inClass = true
             } else if(char === ']') {
                 inClass = false
-            } else if(char === '(' && !inClass && (text.charAt(index + 1) !== '?' || (text.charAt(index + 2) === '<' && !nativeTest.call(/[=!]/, text.charAt(index + 3))))) {
+            } else if(true
+                && char === '('
+                && !inClass
+                && (text.charAt(index + 1) !== '?' || (text.charAt(index + 2) === '<' && !nativeTest.call(/[=!]/, text.charAt(index + 3))))
+            ) {
                 ++count
             }
         }
@@ -2267,7 +2335,11 @@
 
             item = this.classAtom();
 
-            if(this.text.charAt(this.pos) === '-' && this.pos + 1 < this.text.length && this.text.charAt(this.pos + 1) !== ']') {
+            if(true
+                && this.text.charAt(this.pos) === '-'
+                && this.pos + 1 < this.text.length
+                && this.text.charAt(this.pos + 1) !== ']'
+            ) {
                 ++this.pos;
                 from = item;
                 item = this.classAtom();
@@ -2373,7 +2445,11 @@
     function parsePattern(text /*:string*/, flags /*:string*/, fail /*:function*/) /*:object*/ {
         var result = new PatternParser(text, flags, false, fail).parse();
 
-        if(flags.indexOf('u') < 0 && flags.indexOf('v') < 0 && result.names.length)
+        if(true
+            && flags.indexOf('u') < 0
+            && flags.indexOf('v') < 0
+            && result.names.length
+        )
             result = new PatternParser(text, flags, true, fail).parse();
 
         return result;
@@ -2391,7 +2467,7 @@
         var words = text.split(' ')
             , out   = {};
 
-        for(var index = 0; index < words.length; ++index)
+        words: for(var index = 0; index < words.length; ++index)
             out[words[index]] = true;
 
         return out;
@@ -2629,7 +2705,11 @@
         if(this.eat(';'))
             return;
 
-        if(token.type === 'eof' || token.nl || (token.type === 'punct' && token.value === '}'))
+        if(false
+            || token.type === 'eof'
+            || token.nl
+            || (token.type === 'punct' && token.value === '}')
+        )
             return;
 
         this.unexpected(token, "Expected ';'");
@@ -2657,8 +2737,12 @@
         if(this.bigintDepth > 0) {
             if(own(BIGINT_OPERATIONS, type))
                 node.bigint = true;
-        } else if(type === 'BinaryExpression' || type === 'UnaryExpression' || type === 'AssignmentExpression') {
-            this.checkBigintLiteral(node);
+        } else if(false
+            || type === 'BinaryExpression'
+            || type === 'UnaryExpression'
+            || type === 'AssignmentExpression'
+        ) {
+            this.checkBigintLiteral(node)
         }
 
         return node;
@@ -2678,9 +2762,17 @@
 
         if(node.type === 'BinaryExpression' && own(BIGINT_THROWING, node.operator))
             operand = isBigintOperand(node.left) ? node.left : isBigintOperand(node.right) ? node.right : null;
-        else if(node.type === 'UnaryExpression' && (node.operator === '~' || (node.operator === '-' && node.argument.type !== 'BigIntLiteral')) && isBigintOperand(node.argument))
+        else if(true
+            && node.type === 'UnaryExpression'
+            && (node.operator === '~' || (node.operator === '-' && node.argument.type !== 'BigIntLiteral'))
+            && isBigintOperand(node.argument)
+        )
             operand = node.argument;
-        else if(node.type === 'AssignmentExpression' && own(BIGINT_THROWING, node.operator.slice(0, -1)) && isBigintOperand(node.right))
+        else if(true
+            && node.type === 'AssignmentExpression'
+            && own(BIGINT_THROWING, node.operator.slice(0, -1))
+            && isBigintOperand(node.right)
+        )
             operand = node.right;
 
         if(operand == null)
@@ -2765,9 +2857,9 @@
             , bloat     = this.caller.ban.bloat || this.flags.ban.bloat
             , proposals = this.caller.ban.proposals || this.flags.ban.proposals;
 
-        for(var tag in FEATURE_TAGS) {
+        tags: for(var tag in FEATURE_TAGS) {
             if(!own(FEATURE_TAGS, tag))
-                continue;
+                continue tags;
 
             if(all)
                 bans[tag] = '"use es3"';
@@ -2911,10 +3003,18 @@
         if(name === 'await' && this.awaitIdentPos === 0)
             this.awaitIdentPos = at.start + 1;
 
-        if(binding && fn.strict && (name === 'eval' || name === 'arguments'))
+        if(true
+            && binding
+            && fn.strict
+            && (name === 'eval' || name === 'arguments')
+        )
             this.fail("'" + name + "' cannot be bound in strict mode", at);
 
-        if(!binding && name === 'arguments' && !this.fnArgumentsOK())
+        if(true
+            && !binding
+            && name === 'arguments'
+            && !this.fnArgumentsOK()
+        )
             this.fail("'arguments' is not allowed in class field initializers or static blocks", at);
     };
 
@@ -3053,7 +3153,14 @@
             statement = this.parseStatementListItem(isProgram);
 
             // A raw string literal is never a directive, and ends the prologue.
-            if(prologue && statement.type === 'ExpressionStatement' && statement.expression.type === 'StringLiteral' && !statement.expression.parenthesized && !statement.expression.rawString && this.isDirectiveStatement(statement)) {
+            if(true
+                && prologue
+                && statement.type === 'ExpressionStatement'
+                && statement.expression.type === 'StringLiteral'
+                && !statement.expression.parenthesized
+                && !statement.expression.rawString
+                && this.isDirectiveStatement(statement)
+            ) {
                 statement.directive = statement.expression.raw.slice(1, -1);
                 directives.push(statement);
                 this.directive(statement, directives, isProgram);
@@ -3108,7 +3215,7 @@
             if(!this.fn.strict)
                 this.setStrict();
 
-            for(var index = 0; index < directives.length; ++index)
+            directives: for(var index = 0; index < directives.length; ++index)
                 if(directives[index].expression.octal)
                     this.fail("Octal escape sequences are not allowed in strict mode", directives[index]);
 
@@ -3164,11 +3271,11 @@
 
         this.flagsDone = true;
 
-        for(var index = 0; index < 2; ++index) {
+        words: for(var index = 0; index < 2; ++index) {
             var word  = words[index]
                 , other = words[1 - index];
 
-            for(var name in this.caller[word])
+            caller_keys: for(var name in this.caller[word])
                 if(own(this.caller[word], name) && own(this.flags[other], name))
                     throw inputError(TypeError, ["The caller's '", word, " ", name, "' option contradicts the file's \"", other, " ", name, "\" flag"].join(''), null, null, null, null);
         }
@@ -3184,12 +3291,21 @@
     Parser.prototype.checkMisplacedFlag = function(statement /*:object*/) /*:void*/ {
         var words;
 
-        if(statement.type !== 'ExpressionStatement' || statement.expression.type !== 'StringLiteral' || statement.expression.parenthesized || statement.expression.rawString)
+        if(false
+            || statement.type !== 'ExpressionStatement'
+            || statement.expression.type !== 'StringLiteral'
+            || statement.expression.parenthesized
+            || statement.expression.rawString
+        )
             return;
 
         words = nativeExec.call(/^(use|ban) ([a-z][a-z0-9-]*)$/, statement.expression.raw.slice(1, -1));
 
-        if(words != null && words[2] !== 'strict' && own(FLAG_WORDS, words[2]))
+        if(true
+            && words != null
+            && words[2] !== 'strict'
+            && own(FLAG_WORDS, words[2])
+        )
             this.fail("Flags must come before the first statement (https://github.com/Ephellon/baseline/blob/master/docs/GRAMMAR.md#4-flag-directives)", statement);
     };
 
@@ -3232,7 +3348,12 @@
                 case 'async': {
                     next = this.lookahead();
 
-                    if(next.type === 'name' && next.value === 'function' && !next.escaped && !next.nl)
+                    if(true
+                        && next.type === 'name'
+                        && next.value === 'function'
+                        && !next.escaped
+                        && !next.nl
+                    )
                         return this.parseAsyncFunctionStatement();
                 } break;
 
@@ -3274,7 +3395,12 @@
      * @param {string} message
      */
     Parser.prototype.restartOrFail = function(token /*:object*/, message /*:string*/) /*:void*/ {
-        if(!this.module && this.detecting && this.fn.kind === 'script' && this.fn.outer == null)
+        if(true
+            && !this.module
+            && this.detecting
+            && this.fn.kind === 'script'
+            && this.fn.outer == null
+        )
             throw { restartAsModule: true };
 
         this.fail(message, token);
@@ -3317,7 +3443,13 @@
         if(token.value === 'using')
             return next.type === 'name' && !next.nl && !(next.value === 'in' || next.value === 'of' && !next.escaped) && !own(KEYWORDS, next.value);
 
-        if(!this.inAsync() || next.type !== 'name' || next.value !== 'using' || next.escaped || next.nl)
+        if(false
+            || !this.inAsync()
+            || next.type !== 'name'
+            || next.value !== 'using'
+            || next.escaped
+            || next.nl
+        )
             return false;
 
         third = this.lexer.next({ pos: next.end, line: next.endLine, lineStart: next.endLineStart }, false);
@@ -3437,14 +3569,22 @@
                 case 'async': {
                     next = this.lookahead();
 
-                    if(next.type === 'name' && next.value === 'function' && !next.nl)
+                    if(true
+                        && next.type === 'name'
+                        && next.value === 'function'
+                        && !next.nl
+                    )
                         this.fail("An async function declaration is not allowed here", token);
                 } break;
             } // :switch token.value
 
             next = this.lookahead();
 
-            if(next.type === 'punct' && next.value === ':' && token.type === 'name')
+            if(true
+                && next.type === 'punct'
+                && next.value === ':'
+                && token.type === 'name'
+            )
                 return this.parseLabeled();
         } else if(token.type === 'name') {
             next = this.lookahead();
@@ -3525,24 +3665,32 @@
             declarator = this.begin(this.peek());
 
             if(kind === 'using' || kind === 'await using') {
-                declarator.id = this.identifier(true);
+                declarator.id = this.identifier(true)
             } else {
-                declarator.id = this.parseBindingTarget();
+                declarator.id = this.parseBindingTarget()
             }
 
             id = declarator.id;
 
-            if((kind === 'let' || kind === 'const') && id.type === 'Identifier' && id.name === 'let')
+            if(true
+                && (kind === 'let' || kind === 'const')
+                && id.type === 'Identifier'
+                && id.name === 'let'
+            )
                 this.fail("'let' cannot be the name of a lexical binding", id);
 
             declarator.init = null;
 
             if(this.eat('=')) {
-                declarator.init = this.parseAssign(inFor);
+                declarator.init = this.parseAssign(inFor)
             } else if(this.is('~=')) {
-                declarator.init = this.parseBigintValue(inFor, this.advance());
+                declarator.init = this.parseBigintValue(inFor, this.advance())
             } else if(!inFor) {
-                if(kind === 'const' || kind === 'using' || kind === 'await using')
+                if(false
+                    || kind === 'const'
+                    || kind === 'using'
+                    || kind === 'await using'
+                )
                     this.fail("Missing initializer in " + kind + " declaration", id);
 
                 if(id.type !== 'Identifier')
@@ -3569,7 +3717,11 @@
             , kind  = 'using'
             , node;
 
-        if(this.fn.kind === 'script' && this.fn.outer == null && this.blockLevel === 0)
+        if(true
+            && this.fn.kind === 'script'
+            && this.fn.outer == null
+            && this.blockLevel === 0
+        )
             this.fail("'using' declarations are not allowed at the top level of a script", token);
 
         if(token.value === 'await') {
@@ -3613,7 +3765,13 @@
     Parser.prototype.parseSubstatement = function(annexFunction /*:boolean*/, braced /*:?boolean*/) /*:object*/ {
         var token = this.token(true);
 
-        if(annexFunction && token.type === 'name' && token.value === 'function' && !token.escaped && !this.fn.strict) {
+        if(true
+            && annexFunction
+            && token.type === 'name'
+            && token.value === 'function'
+            && !token.escaped
+            && !this.fn.strict
+        ) {
             var declaration = this.parseFunction(true, false, false)
                 , block;
 
@@ -3717,14 +3875,14 @@
             kind = null;
 
             if(head.value === 'var' || head.value === 'const') {
-                kind = head.value;
+                kind = head.value
             } else if(head.value === 'let') {
                 next = this.lookahead();
 
                 if((next.type === 'name' && !(next.value === 'in' || next.value === 'of') ) || (next.type === 'punct' && (next.value === '[' || next.value === '{')))
                     kind = 'let';
             } else if((head.value === 'using' || head.value === 'await') && this.isUsingDeclaration()) {
-                kind = head.value === 'await' ? 'await using' : 'using';
+                kind = head.value === 'await' ? 'await using' : 'using'
             }
 
             if(kind != null) {
@@ -3741,7 +3899,12 @@
 
                     if(declarator.init != null) {
                         // Annex B (§B.3.5): `for (var x = 1 in o)` in sloppy code with a plain name.
-                        if(isOf || kind !== 'var' || this.fn.strict || declarator.id.type !== 'Identifier')
+                        if(false
+                            || isOf
+                            || kind !== 'var'
+                            || this.fn.strict
+                            || declarator.id.type !== 'Identifier'
+                        )
                             this.fail("A for-" + (isOf ? "of" : "in") + " loop variable cannot have an initializer", declarator);
                     }
 
@@ -3773,7 +3936,12 @@
         if(this.isName('of') || this.isName('in')) {
             var isOfLoop = this.isName('of');
 
-            if(isOfLoop && startToken.type === 'name' && !startToken.escaped && (startToken.value === 'let' || (startToken.value === 'async' && init.type === 'Identifier' && init.name === 'async' && !isAwait)))
+            if(true
+                && isOfLoop
+                && startToken.type === 'name'
+                && !startToken.escaped
+                && (startToken.value === 'let' || (startToken.value === 'async' && init.type === 'Identifier' && init.name === 'async' && !isAwait))
+            )
                 this.fail("The left side of a for-of loop may not start with '" + startToken.value + "'", startToken);
 
             init = this.toAssignable(init, false, true);
@@ -3891,7 +4059,11 @@
 
         node.label = null;
 
-        if(next.type === 'name' && !next.nl && !(own(KEYWORDS, next.value) && !next.escaped))
+        if(true
+            && next.type === 'name'
+            && !next.nl
+            && !(own(KEYWORDS, next.value) && !next.escaped)
+        )
             node.label = this.identifier(false);
 
         search: for(var index = labels.length - 1; index >= 0; --index) {
@@ -3942,7 +4114,7 @@
         node.label = this.identifier(false);
         this.expect(':');
 
-        for(var index = 0; index < labels.length; ++index)
+        labels: for(var index = 0; index < labels.length; ++index)
             if(labels[index].name === node.label.name)
                 this.fail("Label '" + node.label.name + "' is already declared", node.label);
 
@@ -3950,22 +4122,30 @@
         entry = { name: node.label.name, kind: 'other' };
         chain.push(entry);
 
-        if(next.type === 'name' && !next.escaped && (next.value === 'for' || next.value === 'while' || next.value === 'do'))
-            for(index = 0; index < chain.length; ++index)
+        if(true
+            && next.type === 'name'
+            && !next.escaped
+            && (next.value === 'for' || next.value === 'while' || next.value === 'do')
+        )
+            chain: for(index = 0; index < chain.length; ++index)
                 chain[index].kind = 'loop';
 
         // A label that starts this statement's body continues the chain.
         this.labelChain = { start: next.start, entries: chain };
         labels.push(entry);
 
-        if(next.type === 'name' && next.value === 'function' && !next.escaped) {
+        if(true
+            && next.type === 'name'
+            && next.value === 'function'
+            && !next.escaped
+        ) {
             if(this.fn.strict)
                 this.fail("A labeled function declaration is not allowed in strict mode", next);
 
             node.body = this.parseSubstatement(true);
         } else {
             // A loop body pushes its own unlabeled entry; nested labels chain to it.
-            node.body = this.parseStatement('body');
+            node.body = this.parseStatement('body')
         }
 
         labels.pop();
@@ -3995,7 +4175,7 @@
                 handler.param = this.parseBindingTarget();
                 this.expect(')');
             } else {
-                this.feature('optional-catch', handler);
+                this.feature('optional-catch', handler)
             }
 
             handler.body = this.parseBlock();
@@ -4033,7 +4213,7 @@
             clause    = this.begin(caseToken);
 
             if(this.eatName('case')) {
-                clause.test = this.parseExpression(false);
+                clause.test = this.parseExpression(false)
             } else if(this.eatName('default')) {
                 if(sawDefault)
                     this.fail("More than one default clause in a switch", caseToken);
@@ -4041,16 +4221,25 @@
                 sawDefault  = true;
                 clause.test = null;
             } else {
-                this.unexpected(caseToken, "Expected 'case' or 'default'");
+                this.unexpected(caseToken, "Expected 'case' or 'default'")
             }
 
             this.expect(':');
             clause.consequent = [];
 
-            consequent: while(!this.is('}') && !this.isName('case') && !this.isName('default')) {
+            consequent: while(true
+                && !this.is('}')
+                && !this.isName('case')
+                && !this.isName('default')
+            ) {
                 var item = this.token(true);
 
-                if(item.type === 'name' && !item.escaped && (item.value === 'using' || item.value === 'await') && this.isUsingDeclaration())
+                if(true
+                    && item.type === 'name'
+                    && !item.escaped
+                    && (item.value === 'using' || item.value === 'await')
+                    && this.isUsingDeclaration()
+                )
                     this.fail("'using' declarations are not allowed directly in a switch case", item);
 
                 clause.consequent.push(this.parseStatementListItem(false));
@@ -4174,7 +4363,11 @@
             } else {
                 this.checkSimpleTarget(left, !(operator.value === '&&=' || operator.value === '||=' || operator.value === '??='));
 
-                if(operator.value === '&&=' || operator.value === '||=' || operator.value === '??=')
+                if(false
+                    || operator.value === '&&='
+                    || operator.value === '||='
+                    || operator.value === '??='
+                )
                     this.feature('logical-assignment', operator);
 
                 if(operator.value === '**=')
@@ -4337,12 +4530,16 @@
         node.argument = null;
         next = this.token(true);
 
-        if(!next.nl && next.type === 'punct' && next.value === '*') {
+        if(true
+            && !next.nl
+            && next.type === 'punct'
+            && next.value === '*'
+        ) {
             this.advance();
             node.delegate = true;
             node.argument = this.parseAssign(noIn);
         } else if(!next.nl && this.startsExpression(next)) {
-            node.argument = this.parseAssign(noIn);
+            node.argument = this.parseAssign(noIn)
         }
 
         return this.finish(node, 'YieldExpression');
@@ -4460,7 +4657,11 @@
         if(token.type === 'punct' && own(BINARY_PRECEDENCE, token.value))
             return token.value;
 
-        if(token.type === 'name' && !token.escaped && (token.value === 'instanceof' || (token.value === 'in' && !noIn)))
+        if(true
+            && token.type === 'name'
+            && !token.escaped
+            && (token.value === 'instanceof' || (token.value === 'in' && !noIn))
+        )
             return token.value;
 
         return null;
@@ -4513,7 +4714,7 @@
                 if(!this.isName('in'))
                     this.unexpected(this.peek(), "Expected 'in' after a private name");
             } else {
-                right = this.parseUnary(null);
+                right = this.parseUnary(null)
             }
 
             right = this.parseBinaryRest(right, operator === '**' ? precedence - 1 : precedence, noIn);
@@ -4522,11 +4723,15 @@
             node.left     = left;
             node.right    = right;
 
-            if(operator === '||' || operator === '&&' || operator === '??') {
+            if(false
+                || operator === '||'
+                || operator === '&&'
+                || operator === '??'
+            ) {
                 this.checkCoalesceMix(node);
                 left = this.finish(node, 'LogicalExpression');
             } else {
-                left = this.finish(node, 'BinaryExpression');
+                left = this.finish(node, 'BinaryExpression')
             }
         }
 
@@ -4541,11 +4746,11 @@
     Parser.prototype.checkCoalesceMix = function(node /*:object*/) /*:void*/ {
         var sides = [node.left, node.right];
 
-        for(var index = 0; index < 2; ++index) {
+        sides: for(var index = 0; index < 2; ++index) {
             var side = sides[index];
 
             if(side.type !== 'LogicalExpression' || side.parenthesized)
-                continue;
+                continue sides;
 
             if((node.operator === '??') !== (side.operator === '??'))
                 this.fail("'??' cannot be mixed with '||' or '&&' without parentheses", side);
@@ -4562,20 +4767,33 @@
         var token = this.token(true)
             , node, argument, next;
 
-        if(token.type === 'name' && token.value === 'await' && !token.escaped && (this.inAsync() || (this.module && this.fn.kind === 'module')))
+        if(true
+            && token.type === 'name'
+            && token.value === 'await'
+            && !token.escaped
+            && (this.inAsync() || (this.module && this.fn.kind === 'module'))
+        )
             return this.parseAwait();
 
         // TC39 proposal (throw expressions, stage 2): `throw` UnaryExpression
         // is a UnaryExpression; a statement that starts with `throw` stays a
         // ThrowStatement, since the statement parser sees it first.
-        if(token.type === 'name' && token.value === 'throw' && !token.escaped) {
+        if(true
+            && token.type === 'name'
+            && token.value === 'throw'
+            && !token.escaped
+        ) {
             this.feature('throw-expressions', token);
             this.advance();
             node = this.begin(token);
             node.argument = this.parseUnary(null);
             next = this.peek();
 
-            if((next.type === 'punct' || next.type === 'name') && own(THROW_INVALID_AFTER, next.value) && !next.escaped)
+            if(true
+                && (next.type === 'punct' || next.type === 'name')
+                && own(THROW_INVALID_AFTER, next.value)
+                && !next.escaped
+            )
                 this.fail("A throw expression followed by '" + next.value + "' must be parenthesized", next);
 
             return this.finish(node, 'ThrowExpression');
@@ -4617,7 +4835,11 @@
 
         next = this.peek();
 
-        if(next.type === 'punct' && (next.value === '++' || next.value === '--') && !next.nl) {
+        if(true
+            && next.type === 'punct'
+            && (next.value === '++' || next.value === '--')
+            && !next.nl
+        ) {
             this.checkSimpleTarget(argument, true);
             this.advance();
             node = this.beginAt(argument);
@@ -4739,7 +4961,11 @@
                 continue subscripts;
             }
 
-            if(token.type === 'punct' && token.value === '(' && !noCalls) {
+            if(true
+                && token.type === 'punct'
+                && token.value === '('
+                && !noCalls
+            ) {
                 if(canAsyncArrow && !token.nl)
                     return this.parseAsyncCallOrArrow(base);
 
@@ -4810,7 +5036,7 @@
 
             node.property = this.privateName();
         } else {
-            node.property = this.identifierName();
+            node.property = this.identifierName()
         }
 
         if(chain)
@@ -4896,7 +5122,11 @@
         args  = this.parseArguments(refs);
         arrow = this.peek();
 
-        if(arrow.type === 'punct' && arrow.value === '=>' && !arrow.nl) {
+        if(true
+            && arrow.type === 'punct'
+            && arrow.value === '=>'
+            && !arrow.nl
+        ) {
             if(this.awaitPos || this.awaitIdentPos)
                 this.fail("'await' is not allowed in async arrow parameters", base);
 
@@ -5051,13 +5281,26 @@
                 case 'async': {
                     next = this.lookahead();
 
-                    if(next.type === 'name' && next.value === 'function' && !next.escaped && !next.nl)
+                    if(true
+                        && next.type === 'name'
+                        && next.value === 'function'
+                        && !next.escaped
+                        && !next.nl
+                    )
                         return this.parseAsyncFunctionExpression();
 
-                    if(next.type === 'name' && !next.nl && !(own(KEYWORDS, next.value) && !next.escaped)) {
+                    if(true
+                        && next.type === 'name'
+                        && !next.nl
+                        && !(own(KEYWORDS, next.value) && !next.escaped)
+                    ) {
                         third = this.lexer.next({ pos: next.end, line: next.endLine, lineStart: next.endLineStart }, false);
 
-                        if(third.type === 'punct' && third.value === '=>' && !third.nl) {
+                        if(true
+                            && third.type === 'punct'
+                            && third.value === '=>'
+                            && !third.nl
+                        ) {
                             this.advance();
                             node = this.begin(token);
                             this.finish(node, 'Identifier');
@@ -5077,7 +5320,11 @@
         node = this.identifier(false);
         next = this.peek();
 
-        if(next.type === 'punct' && next.value === '=>' && !next.nl) {
+        if(true
+            && next.type === 'punct'
+            && next.value === '=>'
+            && !next.nl
+        ) {
             this.checkIdentifier(node.name, node, true);
 
             return this.parseArrowFunction(this.beginAt(node), [node], false);
@@ -5169,7 +5416,12 @@
         if(nativeTest.call(/[uy]/, flags))
             this.feature('regex-es2015', token);
 
-        if(flags.indexOf('s') >= 0 || info.features.namedGroups || info.features.lookbehind || info.features.properties)
+        if(false
+            || flags.indexOf('s') >= 0
+            || info.features.namedGroups
+            || info.features.lookbehind
+            || info.features.properties
+        )
             this.feature('regex-es2018', token);
 
         if(flags.indexOf('d') >= 0)
@@ -5197,7 +5449,7 @@
     Parser.prototype.hasDuplicateNames = function(names /*:Array*/) /*:boolean*/ {
         var seen = {};
 
-        for(var index = 0; index < names.length; ++index) {
+        names: for(var index = 0; index < names.length; ++index) {
             if(own(seen, names[index].name))
                 return true;
 
@@ -5325,7 +5577,11 @@
         this.expect(')');
         arrow = this.peek();
 
-        if(arrow.type === 'punct' && arrow.value === '=>' && !arrow.nl) {
+        if(true
+            && arrow.type === 'punct'
+            && arrow.value === '=>'
+            && !arrow.nl
+        ) {
             if(this.yieldPos && this.inGenerator())
                 this.fail("'yield' is not allowed in arrow parameters", open);
 
@@ -5349,7 +5605,11 @@
             return this.parseArrowFunction(start, params, false);
         }
 
-        if(!items.length || rest != null || trailing != null)
+        if(false
+            || !items.length
+            || rest != null
+            || trailing != null
+        )
             this.unexpected(rest != null ? rest : (trailing != null ? trailing : this.prev));
 
         this.checkCover(inner);
@@ -5363,7 +5623,7 @@
             expression = this.finish(sequence, 'SequenceExpression');
             expression.end = items[items.length - 1].end;
         } else {
-            expression = items[0];
+            expression = items[0]
         }
 
         expression.parenthesized = true;
@@ -5403,7 +5663,7 @@
                 spread.argument = this.parseAssign(false, refs);
                 node.elements.push(this.finish(spread, 'SpreadElement'));
             } else {
-                node.elements.push(this.parseAssign(false, refs));
+                node.elements.push(this.parseAssign(false, refs))
             }
 
             if(this.is(']'))
@@ -5554,8 +5814,17 @@
 
             property = this.parseObjectMember(refs);
 
-            if(property.type === 'ObjectProperty' && !property.computed && !property.shorthand && this.propertyKeyName(property.key) === '__proto__') {
-                if(sawProto && refs != null && refs.doubleProto == null)
+            if(true
+                && property.type === 'ObjectProperty'
+                && !property.computed
+                && !property.shorthand
+                && this.propertyKeyName(property.key) === '__proto__'
+            ) {
+                if(true
+                    && sawProto
+                    && refs != null
+                    && refs.doubleProto == null
+                )
                     refs.doubleProto = property.key;
                 else if(sawProto && refs == null)
                     this.fail("Duplicate __proto__ property in an object literal", property.key);
@@ -5583,7 +5852,11 @@
             , kind        = 'init'
             , next, name;
 
-        if(token.type === 'name' && !token.escaped && (token.value === 'get' || token.value === 'set' || token.value === 'async')) {
+        if(true
+            && token.type === 'name'
+            && !token.escaped
+            && (token.value === 'get' || token.value === 'set' || token.value === 'async')
+        ) {
             next = this.lookahead();
 
             if(this.isPropertyNameStart(next) && !(token.value === 'async' && next.nl)) {
@@ -5614,7 +5887,11 @@
             return this.parseMethod(node, kind, false, false, 'ObjectMethod');
         }
 
-        if(this.is('(') || isAsync || isGenerator) {
+        if(false
+            || this.is('(')
+            || isAsync
+            || isGenerator
+        ) {
             this.feature('object-shorthand', token);
 
             if(isAsync)
@@ -5635,7 +5912,11 @@
         }
 
         // Shorthand `{ a }` and the pattern-only `{ a = 1 }`.
-        if(name.computed || name.key.type !== 'Identifier' || this.source.charCodeAt(name.key.start) === 92 /* '\' */ && own(KEYWORDS, name.key.name))
+        if(false
+            || name.computed
+            || name.key.type !== 'Identifier'
+            || this.source.charCodeAt(name.key.start) === 92 /* '\' */ && own(KEYWORDS, name.key.name)
+        )
             this.unexpected(this.peek());
 
         this.feature('object-shorthand', token);
@@ -5678,7 +5959,11 @@
     Parser.prototype.toAssignable = function(node /*:object*/, binding /*:boolean*/, top /*:?boolean*/) /*:object*/ {
         var index, item;
 
-        if(top && !binding && node.type === 'CallExpression') {
+        if(true
+            && top
+            && !binding
+            && node.type === 'CallExpression'
+        ) {
             node.callTarget = true;
 
             return node;
@@ -5808,7 +6093,7 @@
     Parser.prototype.toParams = function(items /*:Array*/) /*:Array*/ {
         var params = [];
 
-        for(var index = 0; index < items.length; ++index) {
+        items: for(var index = 0; index < items.length; ++index) {
             var item = items[index];
 
             if(item.type === 'SpreadElement') {
@@ -5820,7 +6105,7 @@
                 this.feature('rest', item);
                 params.push(item);
             } else {
-                params.push(this.toAssignable(item, true));
+                params.push(this.toAssignable(item, true))
             }
         }
 
@@ -5864,7 +6149,13 @@
      * @param {boolean} binding
      */
     Parser.prototype.checkAssignTarget = function(node /*:object*/, binding /*:boolean*/) /*:void*/ {
-        if(node.type === 'Identifier' || node.type === 'MemberExpression' || node.type === 'ObjectPattern' || node.type === 'ArrayPattern' || (node.type === 'CallExpression' && node.callTarget))
+        if(false
+            || node.type === 'Identifier'
+            || node.type === 'MemberExpression'
+            || node.type === 'ObjectPattern'
+            || node.type === 'ArrayPattern'
+            || (node.type === 'CallExpression' && node.callTarget)
+        )
             return;
 
         this.fail("Invalid assignment target", node);
@@ -6042,7 +6333,7 @@
         if(token.type === 'name' && !(token.value === '(' )) {
             if(isStatement) {
                 // A declaration's name is checked in the enclosing context (§15.2.1).
-                id = this.identifier(true);
+                id = this.identifier(true)
             } else {
                 // An expression's name is checked in the function's own context.
                 this.enterFunction('function', isAsync, isGenerator);
@@ -6050,7 +6341,7 @@
                 this.exitFunction();
             }
         } else if(isStatement && !anonymousOK) {
-            this.unexpected(token, "Expected a function name");
+            this.unexpected(token, "Expected a function name")
         }
 
         this.enterFunction('function', isAsync, isGenerator);
@@ -6167,19 +6458,31 @@
             , strict = this.fn.strict
             , list   = [];
 
-        if(strict && !outerStrict && node.id != null) {
-            if(node.id.name === 'eval' || node.id.name === 'arguments' || own(STRICT_RESERVED, node.id.name))
+        if(true
+            && strict
+            && !outerStrict
+            && node.id != null
+        ) {
+            if(false
+                || node.id.name === 'eval'
+                || node.id.name === 'arguments'
+                || own(STRICT_RESERVED, node.id.name)
+            )
                 this.fail("'" + node.id.name + "' is not a valid function name in strict mode", node.id);
         }
 
-        for(var index = 0; index < node.params.length; ++index)
+        params: for(var index = 0; index < node.params.length; ++index)
             this.boundNames(node.params[index], list);
 
         names: for(index = 0; index < list.length; ++index) {
             var id = list[index];
 
             if(strict) {
-                if(id.name === 'eval' || id.name === 'arguments' || own(STRICT_RESERVED, id.name))
+                if(false
+                    || id.name === 'eval'
+                    || id.name === 'arguments'
+                    || own(STRICT_RESERVED, id.name)
+                )
                     this.fail("'" + id.name + "' is not a valid parameter name in strict mode", id);
             }
 
@@ -6217,12 +6520,12 @@
             } break;
 
             case 'ArrayPattern': {
-                for(index = 0; index < node.elements.length; ++index)
+                elements: for(index = 0; index < node.elements.length; ++index)
                     this.boundNames(node.elements[index], out);
             } break;
 
             case 'ObjectPattern': {
-                for(index = 0; index < node.properties.length; ++index)
+                properties: for(index = 0; index < node.properties.length; ++index)
                     this.boundNames(node.properties[index].type === 'RestElement' ? node.properties[index] : node.properties[index].value, out);
             } break;
         } // :switch node.type
@@ -6254,7 +6557,7 @@
         if(arrow.nl)
             this.fail("A line break is not allowed before '=>'", arrow);
 
-        for(var index = 0; index < params.length; ++index)
+        params: for(var index = 0; index < params.length; ++index)
             if(params[index].type !== 'Identifier')
                 simple = false;
 
@@ -6375,10 +6678,20 @@
             , token      = this.peek()
             , node;
 
-        if(isStatement && token.type === 'name' && token.value === 'export' && !token.escaped && this.module) {
+        if(true
+            && isStatement
+            && token.type === 'name'
+            && token.value === 'export'
+            && !token.escaped
+            && this.module
+        ) {
             node = this.parseExport();
 
-            if(node.declaration == null || (node.declaration.type !== 'ClassDeclaration' && node.declaration.type !== 'ClassExpression') || node.declaration.decorators.length)
+            if(false
+                || node.declaration == null
+                || (node.declaration.type !== 'ClassDeclaration' && node.declaration.type !== 'ClassExpression')
+                || node.declaration.decorators.length
+            )
                 this.fail("Decorators must be followed by a class", token);
 
             node.declaration.decorators = decorators;
@@ -6417,9 +6730,9 @@
         node.id = null;
 
         if(token.type === 'name' && !(token.value === 'extends' && !token.escaped)) {
-            node.id = this.identifier(true);
+            node.id = this.identifier(true)
         } else if(isStatement && !anonymousOK) {
-            this.unexpected(token, "Expected a class name");
+            this.unexpected(token, "Expected a class name")
         }
 
         node.superClass = null;
@@ -6507,7 +6820,11 @@
 
         node.decorators = decorators;
 
-        if(token.type === 'name' && token.value === 'static' && !token.escaped) {
+        if(true
+            && token.type === 'name'
+            && token.value === 'static'
+            && !token.escaped
+        ) {
             next = this.lookahead();
 
             if(next.type === 'punct' && next.value === '{') {
@@ -6529,7 +6846,11 @@
         // TC39 proposal (decorators): `accessor x = v` declares an auto-accessor,
         // a getter / setter pair over private storage. A line break after
         // `accessor` makes it a field named accessor.
-        if(token.type === 'name' && token.value === 'accessor' && !token.escaped) {
+        if(true
+            && token.type === 'name'
+            && token.value === 'accessor'
+            && !token.escaped
+        ) {
             next = this.lookahead();
 
             if(this.isPropertyNameStart(next) && !next.nl) {
@@ -6570,7 +6891,11 @@
             }
         }
 
-        if(token.type === 'name' && !token.escaped && (token.value === 'get' || token.value === 'set' || token.value === 'async')) {
+        if(true
+            && token.type === 'name'
+            && !token.escaped
+            && (token.value === 'get' || token.value === 'set' || token.value === 'async')
+        ) {
             next = this.lookahead();
 
             if(this.isPropertyNameStart(next) && !(token.value === 'async' && next.nl)) {
@@ -6606,7 +6931,11 @@
 
         if(this.is('(')) {
             if(!isStatic && name === 'constructor') {
-                if(kind !== 'method' || isAsync || isGenerator)
+                if(false
+                    || kind !== 'method'
+                    || isAsync
+                    || isGenerator
+                )
                     this.fail("A class constructor cannot be a getter, setter, async, or generator", key.key);
 
                 if(decorators.length)
@@ -6627,7 +6956,11 @@
         }
 
         // A field.
-        if(kind !== 'method' || isAsync || isGenerator)
+        if(false
+            || kind !== 'method'
+            || isAsync
+            || isGenerator
+        )
             this.unexpected(this.peek(), "Expected '('");
 
         this.feature('class-fields', token);
@@ -6671,7 +7004,11 @@
             , previous = own(scope.declared, slot) ? scope.declared[slot] : null;
 
         if(previous != null) {
-            if(!((previous.kind === 'get' && kind === 'set') || (previous.kind === 'set' && kind === 'get')) || previous.isStatic !== isStatic || previous.paired)
+            if(false
+                || !((previous.kind === 'get' && kind === 'set') || (previous.kind === 'set' && kind === 'get'))
+                || previous.isStatic !== isStatic
+                || previous.paired
+            )
                 this.fail("Private name #" + key.id.name + " is already declared", key);
 
             previous.paired = true;
@@ -6718,7 +7055,11 @@
         if(this.eat('.')) {
             token = this.peek();
 
-            if(token.type !== 'name' || token.value !== 'target' || token.escaped)
+            if(false
+                || token.type !== 'name'
+                || token.value !== 'target'
+                || token.escaped
+            )
                 this.unexpected(token, "Expected 'target'");
 
             if(!this.fn.newTarget)
@@ -6736,7 +7077,11 @@
 
         token = this.token(true);
 
-        if(token.type === 'name' && token.value === 'import' && !token.escaped)
+        if(true
+            && token.type === 'name'
+            && token.value === 'import'
+            && !token.escaped
+        )
             this.fail("Cannot use 'new' with import()", token);
 
         callee = this.parseSubscripts(this.parsePrimary(null), true);
@@ -6767,7 +7112,7 @@
             if(!this.fn.superProp)
                 this.fail("'super' property access is only allowed in methods", token);
         } else {
-            this.unexpected(next, "Expected '(', '.' or '[' after 'super'");
+            this.unexpected(next, "Expected '(', '.' or '[' after 'super'")
         }
 
         return this.finish(node, 'Super');
@@ -6788,7 +7133,11 @@
         if(this.eat('.')) {
             token = this.peek();
 
-            if(token.type !== 'name' || token.value !== 'meta' || token.escaped)
+            if(false
+                || token.type !== 'name'
+                || token.value !== 'meta'
+                || token.escaped
+            )
                 this.unexpected(token, "Expected 'meta'");
 
             if(!this.module)
@@ -6917,7 +7266,7 @@
                     specifier.imported = this.parseModuleExportName();
 
                     if(this.eatName('as')) {
-                        specifier.local = this.identifier(true);
+                        specifier.local = this.identifier(true)
                     } else {
                         if(specifier.imported.type !== 'Identifier')
                             this.fail("A string import name needs 'as'", specifier.imported);
@@ -6932,7 +7281,7 @@
                         this.expect(',');
                 }
             } else if(token != null) {
-                this.unexpected(this.peek());
+                this.unexpected(this.peek())
             }
 
             this.expectName('from');
@@ -6964,7 +7313,7 @@
         if(node.type === 'ExportAllDeclaration' && node.exported == null)
             this.fail("export * from a script: module exports nothing; export its component as export { default as NAME } from '" + node.source.value + "'", node.source);
 
-        for(var index = 0; index < specifiers.length; ++index)
+        specifiers: for(var index = 0; index < specifiers.length; ++index)
             if(specifiers[index][side] != null && this.propertyKeyName(specifiers[index][side]) !== 'default')
                 this.fail("A script: module has only a default export, the component itself: import NAME from '" + node.source.value + "'", specifiers[index][side]);
     };
@@ -6999,11 +7348,26 @@
             this.recordExport('default', keyword);
             token = this.token(true);
 
-            if(token.type === 'name' && token.value === 'function' && !token.escaped) {
-                declaration = this.parseFunction(true, false, true);
-            } else if(token.type === 'name' && token.value === 'class' && !token.escaped) {
-                declaration = this.parseClass(true, true);
-            } else if(token.type === 'name' && token.value === 'async' && !token.escaped && (next = this.lookahead()).type === 'name' && next.value === 'function' && !next.nl) {
+            if(true
+                && token.type === 'name'
+                && token.value === 'function'
+                && !token.escaped
+            ) {
+                declaration = this.parseFunction(true, false, true)
+            } else if(true
+                && token.type === 'name'
+                && token.value === 'class'
+                && !token.escaped
+            ) {
+                declaration = this.parseClass(true, true)
+            } else if(true
+                && token.type === 'name'
+                && token.value === 'async'
+                && !token.escaped
+                && (next = this.lookahead()).type === 'name'
+                && next.value === 'function'
+                && !next.nl
+            ) {
                 var start = this.advance();
 
                 declaration = this.parseFunction(true, true, true, start);
@@ -7059,7 +7423,7 @@
                 this.checkComponentNames(node, 'local');
             } else {
                 // Without `from`, each local name must be a plain identifier reference.
-                for(var index = 0; index < node.specifiers.length; ++index) {
+                specifiers: for(var index = 0; index < node.specifiers.length; ++index) {
                     var local = node.specifiers[index].local;
 
                     if(local.type !== 'Identifier')
@@ -7088,10 +7452,10 @@
         var names = declaration.type === 'VariableDeclaration' ? [] : [declaration.id];
 
         if(declaration.type === 'VariableDeclaration')
-            for(var item = 0; item < declaration.declarations.length; ++item)
+            declarations: for(var item = 0; item < declaration.declarations.length; ++item)
                 this.boundNames(declaration.declarations[item].id, names);
 
-        for(var position = 0; position < names.length; ++position)
+        names: for(var position = 0; position < names.length; ++position)
             this.recordExport(names[position].name, names[position]);
 
         node.declaration = declaration;
@@ -7124,7 +7488,7 @@
      * @param {?string} path
      */
     function reportWarnings(warnings /*:Array*/, path /*:?string*/) /*:void*/ {
-        for(var index = 0; index < warnings.length; ++index) {
+        warnings: for(var index = 0; index < warnings.length; ++index) {
             warnings[index].path = path == null ? null : path;
             baseline.warn(warnings[index]);
         }
@@ -7434,10 +7798,10 @@
     Analyzer.prototype.checkVarCrossing = function(list /*:Array*/, scope /*:Scope*/) /*:void*/ {
         var names = [];
 
-        for(var index = 0; index < list.length; ++index)
+        list: for(var index = 0; index < list.length; ++index)
             varNamesOf(list[index], names);
 
-        for(var position = 0; position < names.length; ++position) {
+        names: for(var position = 0; position < names.length; ++position) {
             var key = '$' + names[position].name;
 
             if(own(scope.bindings, key) && scope.bindings[key].lexical)
@@ -7462,7 +7826,11 @@
             if(own(scope.bindings, key))
                 return scope.bindings[key];
 
-            if(name === 'arguments' && scope.kind === 'function' && !scope.isArrow)
+            if(true
+                && name === 'arguments'
+                && scope.kind === 'function'
+                && !scope.isArrow
+            )
                 return null;
 
             scope = scope.parent;
@@ -7501,7 +7869,7 @@
      * @param {Scope} fnScope
      */
     Analyzer.prototype.hoist = function(list /*:Array*/, blockScope /*:Scope*/, fnScope /*:Scope*/) /*:void*/ {
-        for(var index = 0; index < list.length; ++index)
+        list: for(var index = 0; index < list.length; ++index)
             this.hoistStatement(list[index], blockScope, fnScope, true);
 
         // Vars inside this block were already declared on the function; check they
@@ -7529,17 +7897,17 @@
         switch(node.type) {
             case 'VariableDeclaration': {
                 if(node.kind === 'var') {
-                    for(index = 0; index < node.declarations.length; ++index) {
+                    declarations: for(index = 0; index < node.declarations.length; ++index) {
                         names = boundNamesOf(node.declarations[index].id, []);
 
-                        for(var position = 0; position < names.length; ++position)
+                        names: for(var position = 0; position < names.length; ++position)
                             this.declare(fnScope, names[position], 'var');
                     }
                 } else if(top) {
-                    for(index = 0; index < node.declarations.length; ++index) {
+                    declarations: for(index = 0; index < node.declarations.length; ++index) {
                         names = boundNamesOf(node.declarations[index].id, []);
 
-                        for(var item = 0; item < names.length; ++item)
+                        names: for(var item = 0; item < names.length; ++item)
                             this.declare(blockScope, names[item], node.kind === 'await using' ? 'using' : node.kind);
                     }
                 }
@@ -7550,7 +7918,7 @@
                     break;
 
                 if(blockScope === fnScope) {
-                    this.declare(fnScope, node.id, 'function');
+                    this.declare(fnScope, node.id, 'function')
                 } else {
                     var binding = this.declare(blockScope, node.id, 'function', !node.generator && !node.async);
 
@@ -7559,7 +7927,11 @@
 
                     // Annex B §B.3.2.1: in sloppy code a block function is also a var
                     // of the function, unless that would clash with a lexical name.
-                    if(!blockScope.fn.strict && !node.generator && !node.async)
+                    if(true
+                        && !blockScope.fn.strict
+                        && !node.generator
+                        && !node.async
+                    )
                         this.pending.push({ node: node, scope: blockScope });
                 }
             } break;
@@ -7570,13 +7942,17 @@
             } break;
 
             case 'ImportDeclaration': {
-                for(index = 0; index < node.specifiers.length; ++index)
+                specifiers: for(index = 0; index < node.specifiers.length; ++index)
                     this.declare(blockScope, node.specifiers[index].local, 'import');
             } break;
 
             case 'ExportNamedDeclaration':
             case 'ExportDefaultDeclaration': {
-                if(node.declaration != null && node.declaration.id != null && (node.declaration.type === 'FunctionDeclaration' || node.declaration.type === 'ClassDeclaration' || node.declaration.type === 'VariableDeclaration'))
+                if(true
+                    && node.declaration != null
+                    && node.declaration.id != null
+                    && (node.declaration.type === 'FunctionDeclaration' || node.declaration.type === 'ClassDeclaration' || node.declaration.type === 'VariableDeclaration')
+                )
                     this.hoistStatement(node.declaration, blockScope, fnScope, true);
                 else if(node.declaration != null && node.declaration.type === 'VariableDeclaration')
                     this.hoistStatement(node.declaration, blockScope, fnScope, true);
@@ -7588,11 +7964,11 @@
             } break;
 
             case 'LabeledStatement': {
-                this.hoistStatement(node.body, blockScope, fnScope, top);
+                this.hoistStatement(node.body, blockScope, fnScope, top)
             } break;
 
             case 'BlockStatement': {
-                for(index = 0; index < node.body.length; ++index)
+                characters: for(index = 0; index < node.body.length; ++index)
                     this.hoistStatement(node.body[index], blockScope, fnScope, false);
             } break;
 
@@ -7614,8 +7990,8 @@
             } break;
 
             case 'SwitchStatement': {
-                for(index = 0; index < node.cases.length; ++index)
-                    for(var statement = 0; statement < node.cases[index].consequent.length; ++statement)
+                cases: for(index = 0; index < node.cases.length; ++index)
+                    consequent: for(var statement = 0; statement < node.cases[index].consequent.length; ++statement)
                         this.hoistStatement(node.cases[index].consequent[statement], blockScope, fnScope, false);
             } break;
 
@@ -7677,7 +8053,7 @@
      * @param {Array} list
      */
     Analyzer.prototype.walkList = function(list /*:Array*/) /*:void*/ {
-        for(var index = 0; index < list.length; ++index)
+        list: for(var index = 0; index < list.length; ++index)
             this.walk(list[index]);
     };
 
@@ -7721,10 +8097,10 @@
                 this.walk(node.discriminant);
                 scope = this.enter('switch', node);
 
-                for(index = 0; index < node.cases.length; ++index)
+                cases: for(index = 0; index < node.cases.length; ++index)
                     this.hoist(node.cases[index].consequent, scope, scope.fn);
 
-                for(index = 0; index < node.cases.length; ++index) {
+                cases: for(index = 0; index < node.cases.length; ++index) {
                     this.walk(node.cases[index].test);
                     this.walkList(node.cases[index].consequent);
                 }
@@ -7752,7 +8128,7 @@
                 if(node.param != null) {
                     var names = boundNamesOf(node.param, []);
 
-                    for(index = 0; index < names.length; ++index)
+                    names: for(index = 0; index < names.length; ++index)
                         this.declare(scope, names[index], 'catch');
 
                     this.walkPattern(node.param);
@@ -7763,8 +8139,12 @@
 
                 this.hoist(node.body.body, body, body.fn);
 
-                for(var key in body.bindings)
-                    if(own(body.bindings, key) && own(scope.bindings, key) && body.bindings[key].lexical)
+                bindings_keys: for(var key in body.bindings)
+                    if(true
+                        && own(body.bindings, key)
+                        && own(scope.bindings, key)
+                        && body.bindings[key].lexical
+                    )
                         this.fail("'" + body.bindings[key].name + "' has already been declared", body.bindings[key].node);
 
                 // Annex B §B.3.4 lets a var repeat the catch parameter only when the
@@ -7772,7 +8152,7 @@
                 if(node.param != null && node.param.type !== 'Identifier') {
                     var crossing = varNamesOf(node.body, []);
 
-                    for(index = 0; index < crossing.length; ++index)
+                    crossing: for(index = 0; index < crossing.length; ++index)
                         if(own(scope.bindings, '$' + crossing[index].name))
                             this.fail("'" + crossing[index].name + "' has already been declared", crossing[index]);
                 }
@@ -7865,7 +8245,12 @@
             case 'CallExpression':
             case 'NewExpression': {
                 // A direct eval (§13.3.6.1) needs the caller's scope at run time.
-                if(node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'eval' && this.lookup(this.scope, 'eval') == null)
+                if(true
+                    && node.type === 'CallExpression'
+                    && node.callee.type === 'Identifier'
+                    && node.callee.name === 'eval'
+                    && this.lookup(this.scope, 'eval') == null
+                )
                     this.markThis('hasDirectEval');
 
                 if(node.callee.type === 'Identifier' && node.callee.name === 'RegExp')
@@ -7889,7 +8274,11 @@
             } break;
 
             case 'ExportSpecifier': {
-                if(this.program.sourceType === 'module' && node.local.type === 'Identifier' && !this.exportSource)
+                if(true
+                    && this.program.sourceType === 'module'
+                    && node.local.type === 'Identifier'
+                    && !this.exportSource
+                )
                     this.reference(node.local, false);
             } break;
 
@@ -7965,13 +8354,17 @@
         node.binding = binding;
         node.scopeAt = scope;
 
-        for(var index = 0; index < this.paramReferences.length; ++index)
+        param_references: for(var index = 0; index < this.paramReferences.length; ++index)
             this.paramReferences[index]['$' + node.name] = true;
 
         if(node.name === 'arguments' && binding == null)
             this.markThis('usesArguments');
 
-        if(binding == null && node !== this.plainName && own(STATICS_READERS, node.name))
+        if(true
+            && binding == null
+            && node !== this.plainName
+            && own(STATICS_READERS, node.name)
+        )
             this.legacyStatics = true;
 
         if(binding == null)
@@ -7990,7 +8383,11 @@
             if(binding.scope.loop && binding.isLexical())
                 binding.loopCaptured = true;
 
-            if(binding.kind === 'let' || binding.kind === 'const' || binding.kind === 'catch')
+            if(false
+                || binding.kind === 'let'
+                || binding.kind === 'const'
+                || binding.kind === 'catch'
+            )
                 if(binding.scope.loop)
                     binding.loopCaptured = true;
         }
@@ -8024,16 +8421,16 @@
             } break;
 
             case 'ArrayPattern': {
-                for(index = 0; index < node.elements.length; ++index)
+                elements: for(index = 0; index < node.elements.length; ++index)
                     this.walkPattern(node.elements[index]);
             } break;
 
             case 'ObjectPattern': {
-                for(index = 0; index < node.properties.length; ++index) {
+                properties: for(index = 0; index < node.properties.length; ++index) {
                     var property = node.properties[index];
 
                     if(property.type === 'RestElement') {
-                        this.walkPattern(property.argument);
+                        this.walkPattern(property.argument)
                     } else {
                         if(property.computed)
                             this.walk(property.key);
@@ -8067,7 +8464,11 @@
     Analyzer.prototype.walkFunction = function(node /*:object*/) /*:void*/ {
         var scope, names, index, body;
 
-        if(node.type === 'ClassMethod' || node.type === 'ClassPrivateMethod' || node.type === 'ObjectMethod') {
+        if(false
+            || node.type === 'ClassMethod'
+            || node.type === 'ClassPrivateMethod'
+            || node.type === 'ObjectMethod'
+        ) {
             if(node.computed)
                 this.walk(node.key);
         }
@@ -8086,15 +8487,15 @@
 
         names = [];
 
-        for(index = 0; index < node.params.length; ++index)
+        params: for(index = 0; index < node.params.length; ++index)
             boundNamesOf(node.params[index], names);
 
-        for(index = 0; index < names.length; ++index)
+        names: for(index = 0; index < names.length; ++index)
             this.declare(scope, names[index], 'param');
 
         scope.hasSimpleParams = true;
 
-        for(index = 0; index < node.params.length; ++index)
+        params: for(index = 0; index < node.params.length; ++index)
             if(node.params[index].type !== 'Identifier')
                 scope.hasSimpleParams = false;
 
@@ -8106,7 +8507,7 @@
 
         this.paramReferences.push(scope.hasSimpleParams ? {} : (scope.paramNames = {}));
 
-        for(index = 0; index < node.params.length; ++index)
+        params: for(index = 0; index < node.params.length; ++index)
             this.walkPattern(node.params[index]);
 
         this.paramReferences.pop();
@@ -8150,7 +8551,7 @@
 
         // A function declaration would be hoisted over the parameter's value,
         // which compiled code binds after JScript hoists it.
-        for(index = 0; index < list.length; ++index)
+        list: for(index = 0; index < list.length; ++index)
             if(list[index].type === 'FunctionDeclaration' && list[index].id != null)
                 functions['$' + list[index].id.name] = true;
 
@@ -8164,31 +8565,33 @@
 
             if(own(functions, key)) {
                 params[key] = binding;
+
                 continue parameters;
             }
 
-            for(index = 0; index < binding.references.length; ++index)
+            references: for(index = 0; index < binding.references.length; ++index)
                 if(binding.references[index] !== binding.node) {
                     params[key] = binding;
+
                     continue parameters;
                 }
         } // :parameters
 
-        for(key in params)
+        params_keys: for(key in params)
             if(own(params, key))
                 delete scope.bindings[key];
 
         this.hoist(list, scope, scope);
         scope.paramBindings = {};
 
-        for(key in params) {
+        params_keys: for(key in params) {
             if(!own(params, key))
-                continue;
+                continue params_keys;
 
             if(!own(scope.bindings, key)) {
                 scope.bindings[key] = params[key];
 
-                continue;
+                continue params_keys;
             }
 
             binding = scope.bindings[key];
@@ -8203,8 +8606,12 @@
             scope.paramBindings[key] = params[key];
         }
 
-        for(key in scope.paramNames)
-            if(own(scope.paramNames, key) && own(scope.bindings, key) && scope.bindings[key].kind !== 'param')
+        param_names_keys: for(key in scope.paramNames)
+            if(true
+                && own(scope.paramNames, key)
+                && own(scope.bindings, key)
+                && scope.bindings[key].kind !== 'param'
+            )
                 scope.bindings[key].paramShadow = true;
     };
 
@@ -8227,7 +8634,7 @@
         if(body.type !== 'BlockStatement')
             return false;
 
-        for(var index = 0; index < body.body.length; ++index) {
+        characters: for(var index = 0; index < body.body.length; ++index) {
             var statement = body.body[index];
 
             if(statement.directive == null)
@@ -8251,11 +8658,15 @@
             , scope = this.enter('for', node)
             , names, index;
 
-        if(head != null && head.type === 'VariableDeclaration' && head.kind !== 'var') {
-            for(index = 0; index < head.declarations.length; ++index) {
+        if(true
+            && head != null
+            && head.type === 'VariableDeclaration'
+            && head.kind !== 'var'
+        ) {
+            declarations: for(index = 0; index < head.declarations.length; ++index) {
                 names = boundNamesOf(head.declarations[index].id, []);
 
-                for(var position = 0; position < names.length; ++position)
+                names: for(var position = 0; position < names.length; ++position)
                     this.declare(scope, names[position], head.kind === 'await using' ? 'using' : head.kind);
             }
 
@@ -8306,7 +8717,11 @@
 
             this.walkList(member.decorators || []);
 
-            if(member.type === 'ClassProperty' || member.type === 'ClassPrivateProperty' || member.type === 'ClassAccessorProperty') {
+            if(false
+                || member.type === 'ClassProperty'
+                || member.type === 'ClassPrivateProperty'
+                || member.type === 'ClassAccessorProperty'
+            ) {
                 if(member.computed)
                     this.walk(member.key);
 
@@ -8354,17 +8769,17 @@
             } break;
 
             case 'ArrayPattern': {
-                for(index = 0; index < node.elements.length; ++index)
+                elements: for(index = 0; index < node.elements.length; ++index)
                     boundNamesOf(node.elements[index], out);
             } break;
 
             case 'ObjectPattern': {
-                for(index = 0; index < node.properties.length; ++index)
+                properties: for(index = 0; index < node.properties.length; ++index)
                     boundNamesOf(node.properties[index].type === 'RestElement' ? node.properties[index] : node.properties[index].value, out);
             } break;
 
             case 'VariableDeclaration': {
-                for(index = 0; index < node.declarations.length; ++index)
+                declarations: for(index = 0; index < node.declarations.length; ++index)
                     boundNamesOf(node.declarations[index].id, out);
             } break;
         } // :switch node.type
@@ -8393,7 +8808,7 @@
             } break;
 
             case 'BlockStatement': {
-                for(index = 0; index < node.body.length; ++index)
+                characters: for(index = 0; index < node.body.length; ++index)
                     varNamesOf(node.body[index], out);
             } break;
 
@@ -8421,8 +8836,8 @@
             } break;
 
             case 'SwitchStatement': {
-                for(index = 0; index < node.cases.length; ++index)
-                    for(var statement = 0; statement < node.cases[index].consequent.length; ++statement)
+                cases: for(index = 0; index < node.cases.length; ++index)
+                    consequent: for(var statement = 0; statement < node.cases[index].consequent.length; ++statement)
                         varNamesOf(node.cases[index].consequent[statement], out);
             } break;
 
@@ -8479,13 +8894,17 @@
     function checkExports(program /*:object*/, source /*:string*/) /*:void*/ {
         var scope = program.scope;
 
-        for(var index = 0; index < program.body.length; ++index) {
+        characters: for(var index = 0; index < program.body.length; ++index) {
             var statement = program.body[index];
 
-            if(statement.type !== 'ExportNamedDeclaration' || statement.source != null || statement.declaration != null)
-                continue;
+            if(false
+                || statement.type !== 'ExportNamedDeclaration'
+                || statement.source != null
+                || statement.declaration != null
+            )
+                continue characters;
 
-            for(var item = 0; item < statement.specifiers.length; ++item) {
+            specifiers: for(var item = 0; item < statement.specifiers.length; ++item) {
                 var local = statement.specifiers[item].local;
 
                 if(!own(scope.bindings, '$' + local.name))
@@ -8566,9 +8985,9 @@
     function esSequence(list /*:Array*/) /*:object*/ {
         var flat = [];
 
-        for(var index = 0; index < list.length; ++index) {
+        list: for(var index = 0; index < list.length; ++index) {
             if(list[index] == null)
-                continue;
+                continue list;
 
             if(list[index].type === 'SequenceExpression' && !list[index].parenthesized)
                 flat.push.apply(flat, list[index].expressions);
@@ -8622,7 +9041,7 @@
     function esFunction(params /*:Array*/, body /*:Array*/, id /*:?string*/) /*:object*/ {
         var names = [];
 
-        for(var index = 0; index < params.length; ++index)
+        params: for(var index = 0; index < params.length; ++index)
             names.push(typeof params[index] === 'string' ? esId(params[index]) : params[index]);
 
         return { type: 'FunctionExpression', id: id != null ? esId(id) : null, params: names, body: esBlock(body), generator: false, async: false };
@@ -8643,7 +9062,7 @@
             node.end   = at.end;
             node.line  = at.line;
         } else {
-            node.synthetic = true;
+            node.synthetic = true
         }
 
         return node;
@@ -8682,7 +9101,7 @@
         var prefix = this.flags.outputFormat === 'minify' ? '$' : 'bl$';
 
         search: while(true) {
-            for(var name in this.names)
+            names_keys: for(var name in this.names)
                 if(own(this.names, name) && name.slice(0, prefix.length) === prefix) {
                     prefix += '$';
 
@@ -8824,10 +9243,10 @@
         var declarations = []
             , index;
 
-        for(index = 0; index < fn.vars.length; ++index)
+        vars: for(index = 0; index < fn.vars.length; ++index)
             declarations.push(esDeclarator(fn.vars[index], null));
 
-        for(index = 0; index < fn.temps.length; ++index)
+        temps: for(index = 0; index < fn.temps.length; ++index)
             declarations.push(esDeclarator(fn.temps[index], null));
 
         if(fn.thisName != null && !(fn.ctorInfo != null && fn.ctorInfo.derived))
@@ -8871,7 +9290,7 @@
 
         // Imports are bound before any code is lowered, so a function declared
         // above an import reads it through its namespace (§16.2.1.7.3.1).
-        for(var item = 0; item < program.body.length; ++item)
+        characters: for(var item = 0; item < program.body.length; ++item)
             if(program.body[item].type === 'ImportDeclaration')
                 this.moduleStatement(program.body[item], body);
 
@@ -8893,12 +9312,12 @@
         if(this.usesSymbolKey)
             prelude.push(esDeclarator(this.prefix + 'SK', esMember(esId(this.prefix), 'SYMBOL_KEY')));
 
-        for(var index = 0; index < fn.temps.length; ++index)
+        temps: for(var index = 0; index < fn.temps.length; ++index)
             prelude.push(esDeclarator(fn.temps[index], null));
 
         globals = this.globalNames();
 
-        for(index = 0; index < fn.vars.length; ++index)
+        vars: for(index = 0; index < fn.vars.length; ++index)
             if(!own(globals.seen, '$' + fn.vars[index]))
                 prelude.push(esDeclarator(fn.vars[index], null));
 
@@ -8939,7 +9358,7 @@
         var bindings = this.program.scope.bindings
             , result   = { names: [], seen: {} };
 
-        for(var key in bindings) {
+        bindings_keys: for(var key in bindings) {
             if(own(bindings, key) && this.isGlobalBinding(bindings[key])) {
                 result.names.push(esString(bindings[key].output));
                 result.seen['$' + bindings[key].output] = true;
@@ -8957,18 +9376,22 @@
      * @param {object} scope
      */
     Lowerer.prototype.prepareScope = function(scope /*:object*/) /*:void*/ {
-        for(var key in scope.bindings) {
+        bindings_keys: for(var key in scope.bindings) {
             if(!own(scope.bindings, key))
-                continue;
+                continue bindings_keys;
 
             var binding = scope.bindings[key];
 
             if(binding.prepared)
-                continue;
+                continue bindings_keys;
 
             binding.prepared = true;
 
-            if(scope.kind !== 'function' && scope.kind !== 'program' && (binding.lexical || binding.kind === 'catch' || binding.kind === 'let' || binding.kind === 'const' || binding.kind === 'class' || binding.kind === 'using' || binding.blockFunction))
+            if(true
+                && scope.kind !== 'function'
+                && scope.kind !== 'program'
+                && (binding.lexical || binding.kind === 'catch' || binding.kind === 'let' || binding.kind === 'const' || binding.kind === 'class' || binding.kind === 'using' || binding.blockFunction)
+            )
                 binding.output = this.blockName(binding);
 
             // A body binding the parameters name for an outer one (R-FN-4).
@@ -8980,7 +9403,7 @@
 
         // The parameters body bindings of their names set aside (R-FN-4).
         if(scope.paramBindings != null)
-            for(key in scope.paramBindings)
+            param_bindings_keys: for(key in scope.paramBindings)
                 if(own(scope.paramBindings, key))
                     this.renameArguments(scope.paramBindings[key]);
     };
@@ -9046,9 +9469,9 @@
          * @param {object} bindings
          */
         function visit(bindings /*:object*/) /*:void*/ {
-            for(var key in bindings) {
+            bindings_keys: for(var key in bindings) {
                 if(!own(bindings, key))
-                    continue;
+                    continue bindings_keys;
 
                 var binding = bindings[key];
 
@@ -9056,7 +9479,7 @@
                     binding.uid = ++self.counter;
 
                 if(own(seen, key + '#' + binding.uid))
-                    continue;
+                    continue bindings_keys;
 
                 seen[key + '#' + binding.uid] = true;
                 counts[key] = (counts[key] || 0) + 1;
@@ -9109,7 +9532,7 @@
         if(this.allScopes == null)
             this.allScopes = this.collectScopes();
 
-        for(var index = 0; index < this.allScopes.length; ++index)
+        all_scopes: for(var index = 0; index < this.allScopes.length; ++index)
             visit(this.allScopes[index]);
     };
 
@@ -9156,7 +9579,7 @@
             fnScope.references = list;
         }
 
-        for(var index = 0; index < fnScope.references.length; ++index)
+        references: for(var index = 0; index < fnScope.references.length; ++index)
             visit(fnScope.references[index]);
     };
 
@@ -9189,10 +9612,10 @@
                     continue fields;
 
                 if(isArray(child)) {
-                    for(var item = child.length - 1; item >= 0; --item)
+                    child: for(var item = child.length - 1; item >= 0; --item)
                         stack.push(child[item]);
                 } else {
-                    stack.push(child);
+                    stack.push(child)
                 }
             }
         }
@@ -9220,7 +9643,12 @@
         if(binding == null) {
             // R-STRICT-2: a strict function's arguments object is not linked to its
             // parameters (§10.4.4.6), so it reads from an unlinked copy.
-            if(node.name === 'arguments' && (this.fn.isArrow || this.nonArrow().strict) && this.nonArrow().scope != null && this.nonArrow().scope.node.type !== 'Program')
+            if(true
+                && node.name === 'arguments'
+                && (this.fn.isArrow || this.nonArrow().strict)
+                && this.nonArrow().scope != null
+                && this.nonArrow().scope.node.type !== 'Program'
+            )
                 return esId(this.argumentsAlias());
 
             if(this.globalArguments(node.name, null))
@@ -9307,7 +9735,14 @@
             return esConditional(esBinary('===', esAssign(esId(temp), esId(fn.ctorInfo.thisName)), this.runtime('UNINIT')), this.call('thisTDZ', []), esId(temp));
         }
 
-        if(fn.kind === 'field' || fn.kind === 'static' || fn.kind === 'method' || fn.kind === 'getter' || fn.kind === 'setter' || fn.kind === 'constructor')
+        if(false
+            || fn.kind === 'field'
+            || fn.kind === 'static'
+            || fn.kind === 'method'
+            || fn.kind === 'getter'
+            || fn.kind === 'setter'
+            || fn.kind === 'constructor'
+        )
             return fn === this.fn ? { type: 'ThisExpression' } : this.aliasThis(fn);
 
         if(fn !== this.fn || (fn.strict && fn.scope != null && fn.scope.node.type !== 'Program')) {
@@ -9366,7 +9801,7 @@
         // to the binding's function is a hoisted declaration created earlier. A
         // declaration is created where the scope holding it starts, so it can be
         // called before a later binding is initialized.
-        for(var scope = readScope.fn; scope != null && scope !== binding.scope.fn; scope = scope.parent != null ? scope.parent.fn : null) {
+        scopes: for(var scope = readScope.fn; scope != null && scope !== binding.scope.fn; scope = scope.parent != null ? scope.parent.fn : null) {
             if(scope.node.type === 'FunctionDeclaration' && (scope.parent == null || scope.parent.node.start == null || scope.parent.node.start < declared))
                 return true;
 
@@ -9404,7 +9839,7 @@
      * @param {Array} out
      */
     Lowerer.prototype.statements = function(list /*:Array*/, out /*:Array*/) /*:void*/ {
-        for(var index = 0; index < list.length; ++index)
+        list: for(var index = 0; index < list.length; ++index)
             this.statement(list[index], out);
     };
 
@@ -9473,7 +9908,7 @@
             case 'LabeledStatement': {
                 // A chain of labels on a loop goes onto the native loop its
                 // lowering makes (Lowerer.prototype.labeled).
-                for(inner = node, labels = []; inner.type === 'LabeledStatement'; inner = inner.body)
+                inners: for(inner = node, labels = []; inner.type === 'LabeledStatement'; inner = inner.body)
                     labels.push(inner.label.name);
 
                 if(own(LOOP_STATEMENTS, inner.type)) {
@@ -9536,7 +9971,7 @@
             } break;
 
             default: {
-                throw internalError("lowering met an unknown statement: " + node.type);
+                throw internalError("lowering met an unknown statement: " + node.type)
             } break;
         } // :switch node.type
     };
@@ -9604,9 +10039,9 @@
 
         this.prepareScope(scope);
 
-        for(var key in scope.bindings) {
+        bindings_keys: for(var key in scope.bindings) {
             if(!own(scope.bindings, key))
-                continue;
+                continue bindings_keys;
 
             var binding = scope.bindings[key];
 
@@ -9626,7 +10061,7 @@
                 else if(binding.scope.loop || binding.kind === 'let')
                     out.push(esStatement(esAssign(esId(binding.output), esUndefined())));
             } else if(binding.blockFunction) {
-                this.hoistVar(binding.output);
+                this.hoistVar(binding.output)
             }
         }
 
@@ -9645,7 +10080,7 @@
      * @returns {boolean}
      */
     Lowerer.prototype.anyTDZ = function(binding /*:object*/) /*:boolean*/ {
-        for(var index = 0; index < binding.references.length; ++index)
+        references: for(var index = 0; index < binding.references.length; ++index)
             if(this.needsTDZCheck(binding, binding.references[index]))
                 return true;
 
@@ -9661,7 +10096,7 @@
      * @param {Array} out
      */
     Lowerer.prototype.hoistFunctions = function(list /*:Array*/, out /*:Array*/) /*:void*/ {
-        for(var index = 0; index < list.length; ++index) {
+        list: for(var index = 0; index < list.length; ++index) {
             var node = list[index];
 
             if(node.type === 'FunctionDeclaration') {
@@ -9684,13 +10119,13 @@
     Lowerer.prototype.withoutHoisted = function(list /*:Array*/) /*:Array*/ {
         var out = [];
 
-        for(var index = 0; index < list.length; ++index) {
+        list: for(var index = 0; index < list.length; ++index) {
             var node = list[index];
 
             if(node.type !== 'FunctionDeclaration') {
-                out.push(node);
+                out.push(node)
             } else if(node.annexB != null) {
-                out.push({ type: 'ExpressionStatement', expression: { type: 'AnnexBCopy', from: node.id.binding, to: node.annexB }, start: node.start, end: node.end, line: node.line, column: node.column });
+                out.push({ type: 'ExpressionStatement', expression: { type: 'AnnexBCopy', from: node.id.binding, to: node.annexB }, start: node.start, end: node.end, line: node.line, column: node.column })
             }
         }
 
@@ -9715,7 +10150,7 @@
             return;
         }
 
-        for(index = 0; index < node.declarations.length; ++index) {
+        declarations: for(index = 0; index < node.declarations.length; ++index) {
             declarator = node.declarations[index];
 
             if(node.kind !== 'var' && declarator.id.type === 'Identifier')
@@ -9723,11 +10158,11 @@
 
             if(declarator.init == null) {
                 if(node.kind === 'var')
-                    continue;
+                    continue declarations;
 
                 value = esUndefined();
             } else {
-                value = this.namedValue(declarator.init, declarator.id);
+                value = this.namedValue(declarator.init, declarator.id)
             }
 
             if(node.kind !== 'var')
@@ -9737,10 +10172,10 @@
         }
 
         if(node.kind === 'var') {
-            for(index = 0; index < node.declarations.length; ++index) {
+            declarations: for(index = 0; index < node.declarations.length; ++index) {
                 var names = boundNamesOf(node.declarations[index].id, []);
 
-                for(var item = 0; item < names.length; ++item)
+                names: for(var item = 0; item < names.length; ++item)
                     if(names[item].binding != null && names[item].binding.env == null)
                         this.declareVar(names[item].binding);
             }
@@ -9771,7 +10206,7 @@
     Lowerer.prototype.markDeclared = function(pattern /*:object*/, declarator /*:object*/) /*:void*/ {
         var names = boundNamesOf(pattern, []);
 
-        for(var index = 0; index < names.length; ++index)
+        names: for(var index = 0; index < names.length; ++index)
             if(names[index].binding != null)
                 names[index].binding.declarationNode = declarator;
     };
@@ -9849,9 +10284,9 @@
     Lowerer.prototype.headEnv = function(scope /*:object*/) /*:?string*/ {
         var env = null;
 
-        for(var key in scope.bindings) {
+        bindings_keys: for(var key in scope.bindings) {
             if(!own(scope.bindings, key) || !scope.bindings[key].loopCaptured)
-                continue;
+                continue bindings_keys;
 
             if(env == null) {
                 env = this.fresh('env');
@@ -9874,7 +10309,7 @@
     Lowerer.prototype.envCopy = function(scope /*:object*/, env /*:string*/) /*:object*/ {
         var properties = [];
 
-        for(var key in scope.bindings)
+        bindings_keys: for(var key in scope.bindings)
             if(own(scope.bindings, key) && scope.bindings[key].env === env)
                 properties.push({ type: 'ObjectProperty', key: esId(scope.bindings[key].output), value: esMember(esId(env), scope.bindings[key].output), computed: false, shorthand: false });
 
@@ -9891,7 +10326,7 @@
     Lowerer.prototype.envFresh = function(scope /*:object*/, env /*:string*/) /*:object*/ {
         var properties = [];
 
-        for(var key in scope.bindings)
+        bindings_keys: for(var key in scope.bindings)
             if(own(scope.bindings, key) && scope.bindings[key].env === env)
                 properties.push({ type: 'ObjectProperty', key: esId(scope.bindings[key].output), value: this.runtime('UNINIT'), computed: false, shorthand: false });
 
@@ -9933,7 +10368,7 @@
             if(env != null)
                 head.push(this.envCopy(scope, env));
         } else if(node.init != null) {
-            head.push(this.expression(node.init, false));
+            head.push(this.expression(node.init, false))
         }
 
         init   = head.length ? esSequence(head) : null;
@@ -9958,7 +10393,7 @@
      * @param {?string} env
      */
     Lowerer.prototype.declareLexicalHead = function(scope /*:object*/, env /*:?string*/) /*:void*/ {
-        for(var key in scope.bindings)
+        bindings_keys: for(var key in scope.bindings)
             if(own(scope.bindings, key) && scope.bindings[key].env == null)
                 this.hoistVar(scope.bindings[key].output);
     };
@@ -9978,7 +10413,7 @@
     Lowerer.prototype.labeled = function(node /*:object*/, loop /*:object*/) /*:object*/ {
         var labels = node.loopLabels || [];
 
-        for(var index = labels.length - 1; index >= 0; --index)
+        labels: for(var index = labels.length - 1; index >= 0; --index)
             loop = { type: 'LabeledStatement', label: esId(labels[index]), body: loop };
 
         return loop;
@@ -10013,12 +10448,12 @@
             if(left.kind === 'var') {
                 var names = boundNamesOf(declarator.id, []);
 
-                for(var index = 0; index < names.length; ++index)
+                names: for(var index = 0; index < names.length; ++index)
                     if(names[index].binding != null)
                         this.declareVar(names[index].binding);
             }
         } else {
-            list.push(this.assignPattern(left, value));
+            list.push(this.assignPattern(left, value))
         }
 
         return esSequence(list);
@@ -10111,7 +10546,7 @@
             , entry = []
             , all   = [];
 
-        for(var index = 0; index < node.cases.length; ++index)
+        cases: for(var index = 0; index < node.cases.length; ++index)
             all.push.apply(all, node.cases[index].consequent);
 
         var discriminant = this.expression(node.discriminant, true);
@@ -10149,8 +10584,13 @@
             body  = [];
             param = this.fresh('error');
 
-            if(node.handler.param != null && node.handler.param.type === 'Identifier' && node.handler.param.binding.env == null && !node.handler.param.binding.loopCaptured) {
-                param = node.handler.param.binding.output;
+            if(true
+                && node.handler.param != null
+                && node.handler.param.type === 'Identifier'
+                && node.handler.param.binding.env == null
+                && !node.handler.param.binding.loopCaptured
+            ) {
+                param = node.handler.param.binding.output
             } else if(node.handler.param != null) {
                 this.enterBlock(scope, body, []);
                 body.push(esStatement(this.bindPattern(node.handler.param, esId(param), true)));
@@ -10193,7 +10633,12 @@
 
         // Under "use globals" a Script's own function is a property of the
         // global object, assigned on entry (CreateGlobalFunctionBinding, §9.1.1.4.17).
-        if(value.type !== 'FunctionExpression' || node.generator || node.async || this.isGlobalBinding(binding)) {
+        if(false
+            || value.type !== 'FunctionExpression'
+            || node.generator
+            || node.async
+            || this.isGlobalBinding(binding)
+        ) {
             if(!this.isGlobalBinding(binding))
                 this.hoistVar(binding.output);
 
@@ -10271,7 +10716,12 @@
                 fn.thisName = null;
         }
 
-        if(kind === 'method' || kind === 'getter' || kind === 'setter' || kind === 'constructor')
+        if(false
+            || kind === 'method'
+            || kind === 'getter'
+            || kind === 'setter'
+            || kind === 'constructor'
+        )
             fn.strict = true;
 
         this.prepareScope(scope);
@@ -10328,7 +10778,7 @@
                 return inner;
             }));
         } else {
-            body.push(esReturn(this.expression(node.body, true), node.body));
+            body.push(esReturn(this.expression(node.body, true), node.body))
         }
 
         // R-CLASS-3: a class constructor checks `new`, then (base class) adds its
@@ -10342,7 +10792,7 @@
                 prologue.unshift(esVar([esDeclarator(info.thisName, this.runtime('UNINIT'))]));
                 body.push(esReturn(this.call('derivedReturn', [esUndefined(), esId(info.thisName)])));
             } else {
-                prologue.unshift(esStatement(this.call('initFields', [{ type: 'ThisExpression' }, esId(info.fieldsName)])));
+                prologue.unshift(esStatement(this.call('initFields', [{ type: 'ThisExpression' }, esId(info.fieldsName)])))
             }
 
             prologue.unshift(check);
@@ -10362,7 +10812,11 @@
 
         if(isArrow)
             result = this.call('arrow', [result]);
-        else if(kind === 'method' || kind === 'getter' || kind === 'setter')
+        else if(false
+            || kind === 'method'
+            || kind === 'getter'
+            || kind === 'setter'
+        )
             result = this.call('method', [result]);
 
         return this.captureEnvs(result, node);
@@ -10376,17 +10830,17 @@
     Lowerer.prototype.declareParamNames = function(node /*:object*/) /*:void*/ {
         var simple = true;
 
-        for(var index = 0; index < node.params.length; ++index) {
+        params: for(var index = 0; index < node.params.length; ++index) {
             var param = node.params[index];
 
             if(simple && param.type === 'Identifier')
-                continue;
+                continue params;
 
             simple = false;
 
             var names = boundNamesOf(param, []);
 
-            for(var item = 0; item < names.length; ++item)
+            names: for(var item = 0; item < names.length; ++item)
                 if(names[item].binding.env == null)
                     this.hoistVar(names[item].binding.output);
         }
@@ -10408,15 +10862,19 @@
     Lowerer.prototype.copyParameters = function(scope /*:object*/, out /*:Array*/) /*:void*/ {
         var binding;
 
-        for(var key in scope.bindings) {
+        bindings_keys: for(var key in scope.bindings) {
             if(!own(scope.bindings, key))
-                continue;
+                continue bindings_keys;
 
             binding = scope.bindings[key];
 
             if(binding.copyOf != null)
                 out.push(esStatement(esAssign(this.bindingTarget(binding), this.bindingTarget(binding.copyOf))));
-            else if(binding.name === 'arguments' && binding.kind === 'var' && !scope.isArrow)
+            else if(true
+                && binding.name === 'arguments'
+                && binding.kind === 'var'
+                && !scope.isArrow
+            )
                 out.push(esStatement(esAssign(this.bindingTarget(binding), esId('arguments'))));
         }
     };
@@ -10430,9 +10888,9 @@
      * @param {Array} list
      */
     Lowerer.prototype.enterFunctionBody = function(scope /*:object*/, out /*:Array*/, list /*:Array*/) /*:void*/ {
-        for(var key in scope.bindings) {
+        bindings_keys: for(var key in scope.bindings) {
             if(!own(scope.bindings, key))
-                continue;
+                continue bindings_keys;
 
             var binding = scope.bindings[key];
 
@@ -10444,7 +10902,7 @@
             } else if(binding.kind === 'var') {
                 // Every var is declared, including the one an Annex B block
                 // function declares with no var statement of its own (§B.3.2.1).
-                this.hoistVar(binding.output);
+                this.hoistVar(binding.output)
             }
         }
 
@@ -10466,7 +10924,13 @@
             , seen = {};
 
         this.eachNode(node, function(inner) {
-            if(inner.type === 'Identifier' && inner.binding != null && inner.binding.env != null && !own(seen, inner.binding.env) && inner.binding.scope.fn !== node.scope) {
+            if(true
+                && inner.type === 'Identifier'
+                && inner.binding != null
+                && inner.binding.env != null
+                && !own(seen, inner.binding.env)
+                && inner.binding.scope.fn !== node.scope
+            ) {
                 seen[inner.binding.env] = true;
                 envs.push(inner.binding.env);
             }
@@ -10478,7 +10942,7 @@
         return esCall(esFunction(envs, [esReturn(result)]), (function() {
             var args = [];
 
-            for(var index = 0; index < envs.length; ++index)
+            envs: for(var index = 0; index < envs.length; ++index)
                 args.push(esId(envs[index]));
 
             return args;
@@ -10636,7 +11100,7 @@
 
             case 'CallExpression': {
                 // Node's behavior for `f() = …` (GRAMMAR.md §8): call, then throw.
-                return this.call('invalidTarget', [this.expression(pattern, true)]);
+                return this.call('invalidTarget', [this.expression(pattern, true)])
             } break;
         } // :switch pattern.type
 
@@ -10705,7 +11169,11 @@
 
         // The value is evaluated first; only then does the uninitialized binding
         // throw (§13.15.2 step 1.d). Nothing but its declaration can initialize it.
-        if(!declaring && binding.isLexical() && this.needsTDZCheck(binding, id))
+        if(true
+            && !declaring
+            && binding.isLexical()
+            && this.needsTDZCheck(binding, id)
+        )
             return esConditional(esBinary('===', this.bindingTarget(binding), this.runtime('UNINIT')), esSequence([value, this.call('tdz', [esString(binding.name)])]), esAssign(this.bindingTarget(binding), value));
 
         return esAssign(this.bindingTarget(binding), value);
@@ -10784,7 +11252,8 @@
      * @returns {object}
      */
     Lowerer.prototype.memberRead = function(object /*:object*/, key /*:any*/, computed /*:boolean*/, boxed /*:?boolean*/) /*:object*/ {
-        var target, value, keyTemp = null, access, native, found, result;
+        var keyTemp = null
+            , target, value, access, native, found, result;
 
         // R-PROP-4: JScript's RegExp.prototype holds global, ignoreCase,
         // multiline and source read-only, so an engine RegExp cannot have them
@@ -10799,7 +11268,7 @@
             keyTemp = this.temp();
             access  = esId(keyTemp);
         } else {
-            access = computed ? key : key;
+            access = computed ? key : key
         }
 
         native = computed
@@ -10859,10 +11328,19 @@
     Lowerer.prototype.boxedThis = function(node /*:object*/) /*:boolean*/ {
         var fn = this.nonArrow();
 
-        if(node.type !== 'ThisExpression' || this.flags.ban.assists || fn.scope == null || fn.scope.node.type === 'Program')
+        if(false
+            || node.type !== 'ThisExpression'
+            || this.flags.ban.assists
+            || fn.scope == null
+            || fn.scope.node.type === 'Program'
+        )
             return false;
 
-        if(fn.kind === 'method' || fn.kind === 'getter' || fn.kind === 'setter')
+        if(false
+            || fn.kind === 'method'
+            || fn.kind === 'getter'
+            || fn.kind === 'setter'
+        )
             return true;
 
         return fn.kind === 'function' && !fn.strict;
@@ -10914,7 +11392,7 @@
             list.push(esAssign(esId(key), parts.key));
             access = esId(key);
         } else {
-            access = parts.key;
+            access = parts.key
         }
 
         stored = this.temp();
@@ -10929,13 +11407,13 @@
                     , esConditional(esBinary('&&', esBinary('===', esId(marker), esUndefined()), this.proxyBrand(target)), this.call('proxyWrite', [esId(target), typeof access === 'string' ? esString(access) : access, esId(stored), esBoolean(this.fn.strict)]), esAssign(esMember(esId(target), access), esId(stored)))
                 )
                 , esAssign(esMember(esId(target), access), esId(stored))
-            ));
+            ))
         } else {
             list.push(esConditional(
                 esBinary('&&', esBinary('instanceof', esId(target), esId('Object')), esBinary('instanceof', esAssign(esId(marker), esMember(esId(target), access)), esId(this.prefix + 'A')))
                 , esCall(esMember(esId(marker), 'write'), [esId(target), esId(stored), esBoolean(this.fn.strict)])
                 , esAssign(esMember(esId(target), access), esId(stored))
-            ));
+            ))
         }
 
         if(used)
@@ -10989,7 +11467,7 @@
             list.push(esAssign(esId(key), parts.key));
             access = esId(key);
         } else {
-            access = parts.key;
+            access = parts.key
         }
 
         found = this.proxyChecks()
@@ -11034,7 +11512,7 @@
             , all    = true
             , lowered = [];
 
-        for(var index = 0; index < args.length; ++index) {
+        args: for(var index = 0; index < args.length; ++index) {
             lowered.push(this.expression(args[index], true));
 
             if(!this.isCheap(lowered[index]))
@@ -11044,7 +11522,7 @@
         if(all)
             return { setup: setup, values: lowered, temps: 0 };
 
-        for(index = 0; index < lowered.length; ++index) {
+        lowered: for(index = 0; index < lowered.length; ++index) {
             var name = this.temp();
 
             ++temps;
@@ -11071,7 +11549,7 @@
      * @returns {boolean}
      */
     Lowerer.prototype.hasSpread = function(args /*:Array*/) /*:boolean*/ {
-        for(var index = 0; index < args.length; ++index)
+        args: for(var index = 0; index < args.length; ++index)
             if(args[index] != null && args[index].type === 'SpreadElement')
                 return true;
 
@@ -11087,7 +11565,7 @@
     Lowerer.prototype.argumentList = function(args /*:Array*/) /*:Array*/ {
         var out = [];
 
-        for(var index = 0; index < args.length; ++index)
+        args: for(var index = 0; index < args.length; ++index)
             out.push(this.expression(args[index], true));
 
         return out;
@@ -11104,7 +11582,7 @@
         var array = this.temp()
             , list  = [esAssign(esId(array), { type: 'ArrayExpression', elements: [] })];
 
-        for(var index = 0; index < items.length; ++index) {
+        items: for(var index = 0; index < items.length; ++index) {
             var item = items[index];
 
             if(item == null)
@@ -11224,7 +11702,7 @@
             case 'SequenceExpression': {
                 list = [];
 
-                for(index = 0; index < node.expressions.length; ++index)
+                expressions: for(index = 0; index < node.expressions.length; ++index)
                     list.push(this.expression(node.expressions[index], index === node.expressions.length - 1 ? used : false));
 
                 return esSequence(list);
@@ -11421,7 +11899,7 @@
     Lowerer.prototype.templateLiteral = function(node /*:object*/) /*:object*/ {
         var result = esString(node.quasis[0].value.cooked);
 
-        for(var index = 0; index < node.expressions.length; ++index) {
+        expressions: for(var index = 0; index < node.expressions.length; ++index) {
             result = esBinary('+', result, this.call('toString', [this.expression(node.expressions[index], true)]));
 
             if(node.quasis[index + 1].value.cooked.length)
@@ -11445,7 +11923,7 @@
             , raw     = []
             , args;
 
-        for(var index = 0; index < node.quasi.quasis.length; ++index) {
+        quasis: for(var index = 0; index < node.quasi.quasis.length; ++index) {
             var value = node.quasi.quasis[index].value;
 
             cooked.push(value.cooked == null ? esUndefined() : esString(value.cooked));
@@ -11487,7 +11965,7 @@
         if(this.hasSpread(node.elements) || last === null)
             return this.spreadArray(node.elements);
 
-        for(var index = 0; index < node.elements.length; ++index)
+        elements: for(var index = 0; index < node.elements.length; ++index)
             elements.push(node.elements[index] == null ? null : this.expression(node.elements[index], true));
 
         return { type: 'ArrayExpression', elements: elements };
@@ -11506,15 +11984,19 @@
             , properties = []
             , index, property;
 
-        for(index = 0; index < node.properties.length; ++index) {
+        properties: for(index = 0; index < node.properties.length; ++index) {
             property = node.properties[index];
 
-            if(property.type !== 'ObjectProperty' || property.computed || (!property.shorthand && this.propertyName(property.key) === '__proto__'))
+            if(false
+                || property.type !== 'ObjectProperty'
+                || property.computed
+                || (!property.shorthand && this.propertyName(property.key) === '__proto__')
+            )
                 simple = false;
         }
 
         if(simple) {
-            for(index = 0; index < node.properties.length; ++index) {
+            properties: for(index = 0; index < node.properties.length; ++index) {
                 property = node.properties[index];
                 properties.push({ type: 'ObjectProperty', key: this.keyNode(this.propertyName(property.key)), value: this.namedValue(property.value, property.key), computed: false, shorthand: false });
             }
@@ -11578,7 +12060,11 @@
                 continue steps;
             }
 
-            if(!property.computed && !property.shorthand && this.propertyName(property.key) === '__proto__') {
+            if(true
+                && !property.computed
+                && !property.shorthand
+                && this.propertyName(property.key) === '__proto__'
+            ) {
                 list.push(esAssign(esId(object), this.call('withPrototype', [esId(object), this.expression(property.value, true)])));
 
                 continue steps;
@@ -11632,7 +12118,7 @@
 
             switch(node.type) {
                 case 'VariableDeclaration': {
-                    for(index = 0; index < node.declarations.length; ++index) {
+                    declarations: for(index = 0; index < node.declarations.length; ++index) {
                         if(node.declarations[index].id.type !== 'Identifier')
                             unknown(node.declarations[index].id);
                         else if(node.declarations[index].init != null)
@@ -11653,20 +12139,20 @@
                 } break;
 
                 case 'ForOfStatement': {
-                    unknown(node.left);
+                    unknown(node.left)
                 } break;
             } // :switch node.type
         });
 
         if(program.sourceType !== 'module')
-            for(var key in program.scope.bindings)
+            bindings_keys: for(var key in program.scope.bindings)
                 if(own(program.scope.bindings, key))
                     program.scope.bindings[key].primitive = false;
 
         while(changed) {
             changed = false;
 
-            for(var index = 0; index < writes.length; ++index)
+            writes: for(var index = 0; index < writes.length; ++index)
                 if(this.isPrimitiveBinding(writes[index][0]) && !this.isPrimitiveNode(writes[index][1])) {
                     writes[index][0].primitive = false;
                     changed = true;
@@ -11733,7 +12219,11 @@
                 if(node.operator === '=')
                     return this.isPrimitiveNode(node.right);
 
-                if(node.operator === '&&=' || node.operator === '||=' || node.operator === '??=')
+                if(false
+                    || node.operator === '&&='
+                    || node.operator === '||='
+                    || node.operator === '??='
+                )
                     return this.isPrimitiveNode(node.left) && this.isPrimitiveNode(node.right);
 
                 return own(OPERATOR_HINTS, node.operator.slice(0, -1)) || node.operator === '**='
@@ -11811,13 +12301,21 @@
             , test       = null
             , self       = this;
 
-        if(!checkLeft && !checkRight && leftTemp == null)
+        if(true
+            && !checkLeft
+            && !checkRight
+            && leftTemp == null
+        )
             return esBinary('+', left, right);
 
         // Each operand, as a function that makes a fresh node for each place it
         // is used.
         function operand(node /*:object*/, value /*:object*/, check /*:boolean*/, temp /*:?string*/) /*:function*/ {
-            if(temp == null && !check && isLiteralNode(node))
+            if(true
+                && temp == null
+                && !check
+                && isLiteralNode(node)
+            )
                 return function() {
                     return copyNode(value);
                 };
@@ -11854,7 +12352,7 @@
     function copyNode(node /*:object*/) /*:object*/ {
         var copy = {};
 
-        for(var key in node)
+        node_keys: for(var key in node)
             if(own(node, key))
                 copy[key] = node[key];
 
@@ -11977,7 +12475,11 @@
 
             // A member of a host object may only be the direct operand of typeof
             // (a COM method throws when read): runtime.typeOfMember.
-            if(argument.type === 'MemberExpression' && argument.object.type !== 'Super' && argument.property.type !== 'PrivateName') {
+            if(true
+                && argument.type === 'MemberExpression'
+                && argument.object.type !== 'Super'
+                && argument.property.type !== 'PrivateName'
+            ) {
                 var parts = this.memberParts(argument);
 
                 return this.call('typeOfMember', [parts.object, parts.computed ? parts.key : esString(parts.key)]);
@@ -12028,7 +12530,11 @@
         if(node.bigint && node.operator === '!')
             return esUnary('!', this.call('truthy', [this.expression(argument, true)]));
 
-        if(node.operator === '-' || node.operator === '+' || node.operator === '~')
+        if(false
+            || node.operator === '-'
+            || node.operator === '+'
+            || node.operator === '~'
+        )
             return esUnary(node.operator, this.convertedOperand(argument, this.expression(argument, true), 'number'));
 
         return esUnary(node.operator, this.expression(argument, true));
@@ -12278,10 +12784,14 @@
     function isCallTarget(node /*:object*/) /*:boolean*/ {
         var callee = node.callee;
 
-        if(callee.type !== 'MemberExpression' || callee.object.type === 'Super' || callee.property.type === 'PrivateName')
+        if(false
+            || callee.type !== 'MemberExpression'
+            || callee.object.type === 'Super'
+            || callee.property.type === 'PrivateName'
+        )
             return false;
 
-        for(var index = 0; index < node.arguments.length; ++index)
+        args: for(var index = 0; index < node.arguments.length; ++index)
             if(node.arguments[index].type === 'SpreadElement')
                 return false;
 
@@ -12300,7 +12810,7 @@
     Lowerer.prototype.assignment = function(node /*:object*/, used /*:boolean*/) /*:object*/ {
         var left     = node.left
             , operator = node.operator
-            , binaryOp, read, write, target, key, temp, result, parts;
+            , binaryOp, read, write, target, key, temp, result, parts, combined;
 
         if(operator === '=') {
             if(left.type === 'ObjectPattern' || left.type === 'ArrayPattern') {
@@ -12389,7 +12899,11 @@
             result = esSequence([esAssign(esId(temp), read), write(this, this.expression(node.right, true))]);
             this.dotBase = null;
             this.release(1);
-        } else if(operator === '&&=' || operator === '||=' || operator === '??=') {
+        } else if(false
+            || operator === '&&='
+            || operator === '||='
+            || operator === '??='
+        ) {
             temp = this.temp();
 
             var current = esAssign(esId(temp), read);
@@ -12410,22 +12924,20 @@
             binaryOp = operator.slice(0, -1);
             temp = this.temp();
 
-            var combined;
-
             // R-BIGINT-2: on the right of `~=`, the runtime's operator; ++ and --
             // on a super or private target step the old value by 1 or 1n.
             if(node.bigint && node.prefixUpdate != null) {
-                combined = this.call('mathStep', [esAssign(esId(temp), this.call('mathNumeric', [read])), esBoolean(binaryOp === '+')]);
+                combined = this.call('mathStep', [esAssign(esId(temp), this.call('mathNumeric', [read])), esBoolean(binaryOp === '+')])
             } else if(node.bigint && own(MATH_OPERATORS, binaryOp)) {
-                combined = this.call(MATH_OPERATORS[binaryOp], [esAssign(esId(temp), read), this.expression(node.right, true)]);
+                combined = this.call(MATH_OPERATORS[binaryOp], [esAssign(esId(temp), read), this.expression(node.right, true)])
             } else if(binaryOp === '**') {
-                combined = this.call('pow', [esAssign(esId(temp), read), this.expression(node.right, true)]);
+                combined = this.call('pow', [esAssign(esId(temp), read), this.expression(node.right, true)])
             } else if(node.prefixUpdate != null) {
                 // R-UPDATE-1: ++ and -- on a super or private target convert the
                 // old value to a number first (§13.4.2.1, ToNumeric).
-                combined = esBinary(binaryOp, esAssign(esId(temp), esUnary('+', this.convertedOperand(left, read, 'number'))), esNumber(1));
+                combined = esBinary(binaryOp, esAssign(esId(temp), esUnary('+', this.convertedOperand(left, read, 'number'))), esNumber(1))
             } else if(binaryOp === '+' && (this.needsCheck(left) || this.needsCheck(node.right))) {
-                combined = this.addition(left, read, node.right, this.expression(node.right, true), temp);
+                combined = this.addition(left, read, node.right, this.expression(node.right, true), temp)
             } else if(own(OPERATOR_HINTS, binaryOp) && (this.needsCheck(left) || this.needsCheck(node.right))) {
                 var rightTemp = this.temp();
 
@@ -12433,7 +12945,7 @@
                     , esSequence([esAssign(esId(temp), read), esAssign(esId(rightTemp), this.expression(node.right, true)), this.needsCheck(left) ? esAssign(esId(temp), this.checked(temp, OPERATOR_HINTS[binaryOp])) : esId(temp)])
                     , this.needsCheck(node.right) ? this.checked(rightTemp, OPERATOR_HINTS[binaryOp]) : esId(rightTemp));
             } else {
-                combined = esBinary(binaryOp, esAssign(esId(temp), read), this.expression(node.right, true));
+                combined = esBinary(binaryOp, esAssign(esId(temp), read), this.expression(node.right, true))
             }
 
             result = write(this, combined);
@@ -12466,7 +12978,11 @@
         if(callee.type === 'Super')
             return this.superCall(node);
 
-        if(callee.type === 'Identifier' && callee.name === 'eval' && callee.binding == null)
+        if(true
+            && callee.type === 'Identifier'
+            && callee.name === 'eval'
+            && callee.binding == null
+        )
             throw internalError("a direct eval reached lowering; checkSupported refuses it");
 
         if((callee.type === 'MemberExpression') && !callee.optionalBase)
@@ -12555,13 +13071,19 @@
         // calls: how to call it natively on a host object (calleeRead).
         var hostAccess = null;
 
-        if(links[0].type === 'OptionalCallExpression' && !this.hasSpread(links[0].arguments) && link.type === 'MemberExpression' && link.object.type !== 'Super' && link.property.type !== 'PrivateName') {
+        if(true
+            && links[0].type === 'OptionalCallExpression'
+            && !this.hasSpread(links[0].arguments)
+            && link.type === 'MemberExpression'
+            && link.object.type !== 'Super'
+            && link.property.type !== 'PrivateName'
+        ) {
             var baseParts = this.memberParts(link);
 
             result     = [esAssign(esId(receiver), baseParts.object)];
             hostAccess = this.calleeRead(result, value, receiver, baseParts.key, baseParts.computed);
         } else {
-            result = [esAssign(esId(value), this.chainBase(link, receiver))];
+            result = [esAssign(esId(value), this.chainBase(link, receiver))]
         }
 
         links: for(index = 0; index < links.length; ++index) {
@@ -12594,7 +13116,7 @@
                 else
                     result.push(esAssign(esId(value), this.memberRead(esId(receiver), key, current.computed)));
             } else if(access != null) {
-                result.push(esAssign(esId(value), this.calleeCall(result, value, receiver, access, current.arguments)));
+                result.push(esAssign(esId(value), this.calleeCall(result, value, receiver, access, current.arguments)))
             } else {
                 // A call: `this` is the object the callee was read from, if any.
                 var callee = links[index - 1] != null && links[index - 1].type === 'OptionalMemberExpression' ? esId(receiver) : (index === 0 && link.type === 'MemberExpression' ? esId(receiver) : esUndefined());
@@ -12611,7 +13133,7 @@
         // when it short-circuited (calling undefined then throws, as it should).
         var output = esId(value);
 
-        for(index = result.length - 1; index >= 0; --index) {
+        characters: for(index = result.length - 1; index >= 0; --index) {
             output = esSequence([result[index], output]);
 
             if(indexOf(checks, index) >= 0)
@@ -12624,7 +13146,7 @@
             steps.push(this.calleeCall(steps, value, receiver, hostAccess, callArgs));
             output = esSequence(steps);
         } else if(callArgs != null) {
-            output = esSequence([esAssign(esId(value), output), esCall(esMember(esId(this.prefix + 'C'), 'call'), [esId(value), esId(receiver)].concat(this.argumentList(callArgs)))]);
+            output = esSequence([esAssign(esId(value), output), esCall(esMember(esId(this.prefix + 'C'), 'call'), [esId(value), esId(receiver)].concat(this.argumentList(callArgs)))])
         }
 
         this.release(temps);
@@ -12688,7 +13210,11 @@
      * @returns {object}
      */
     Lowerer.prototype.chainBase = function(base /*:object*/, receiver /*:string*/) /*:object*/ {
-        if(base.type === 'MemberExpression' && base.object.type !== 'Super' && base.property.type !== 'PrivateName') {
+        if(true
+            && base.type === 'MemberExpression'
+            && base.object.type !== 'Super'
+            && base.property.type !== 'PrivateName'
+        ) {
             var parts = this.memberParts(base);
 
             return esSequence([esAssign(esId(receiver), parts.object), this.memberRead(esId(receiver), parts.key, parts.computed)]);
@@ -12760,7 +13286,7 @@
     Lowerer.prototype.expressionList = function(list /*:Array*/) /*:Array*/ {
         var out = [];
 
-        for(var index = 0; index < list.length; ++index)
+        list: for(var index = 0; index < list.length; ++index)
             out.push(this.expression(list[index], true));
 
         return out;
@@ -12802,7 +13328,7 @@
         fn.strict = true;
         this.prepareScope(scope);
 
-        for(index = 0; index < members.length; ++index)
+        members: for(index = 0; index < members.length; ++index)
             if(members[index].decorators && members[index].decorators.length)
                 decorated = true;
 
@@ -12825,15 +13351,19 @@
         // The class's own name inside the class body is the constructor itself
         // (or, decorated, selfName).
         if(node.id != null)
-            for(var bindingKey in scope.bindings)
+            binding_keys: for(var bindingKey in scope.bindings)
                 if(own(scope.bindings, bindingKey) && scope.bindings[bindingKey].kind === 'class-name')
                     scope.bindings[bindingKey].output = selfName != null ? selfName : ctorName;
 
         // Private names: one key object per class evaluation (§15.7.14 step 6).
-        for(index = 0; index < members.length; ++index) {
+        members: for(index = 0; index < members.length; ++index) {
             member = members[index];
 
-            if(member.key != null && member.key.type === 'PrivateName' && !own(privates, '#' + member.key.id.name)) {
+            if(true
+                && member.key != null
+                && member.key.type === 'PrivateName'
+                && !own(privates, '#' + member.key.id.name)
+            ) {
                 var privateVar = this.fresh('private');
 
                 privates['#' + member.key.id.name] = privateVar;
@@ -12845,7 +13375,7 @@
         this.privateScopes = this.privateScopes || [];
         this.privateScopes.push(privates);
 
-        for(index = 0; index < members.length; ++index)
+        members: for(index = 0; index < members.length; ++index)
             if(members[index].type === 'ClassMethod' && members[index].kind === 'constructor')
                 constructorNode = members[index];
 
@@ -12884,7 +13414,7 @@
             }
 
             if(member.key.type === 'PrivateName') {
-                key = esId(privates['#' + member.key.id.name]);
+                key = esId(privates['#' + member.key.id.name])
             } else if(member.computed) {
                 var keyVar = decorated || member.type === 'ClassAccessorProperty' ? this.fresh('key') : this.temp();
 
@@ -12894,7 +13424,7 @@
                 body.push(esStatement(esAssign(esId(keyVar), this.call('toKey', [this.expression(member.key, true)]))));
                 key = esId(keyVar);
             } else {
-                key = esString(this.propertyName(member.key));
+                key = esString(this.propertyName(member.key))
             }
 
             if(member.type === 'ClassMethod' || member.type === 'ClassPrivateMethod') {
@@ -12930,7 +13460,7 @@
                     body.push(esStatement(this.call('privateMethod', [key, esString('get'), esMember(esId(pair), 'get'), esBoolean(member.isStatic), member.isStatic ? esId(ctorName) : esId(fieldsName)])));
                     body.push(esStatement(this.call('privateMethod', [key, esString('set'), esMember(esId(pair), 'set'), esBoolean(member.isStatic), member.isStatic ? esId(ctorName) : esId(fieldsName)])));
                 } else {
-                    body.push(esStatement(this.call('defineAccessor', [target, key, esMember(esId(pair), 'get'), esMember(esId(pair), 'set'), esBoolean(false), esBoolean(true)])));
+                    body.push(esStatement(this.call('defineAccessor', [target, key, esMember(esId(pair), 'get'), esMember(esId(pair), 'set'), esBoolean(false), esBoolean(true)])))
                 }
             }
 
@@ -13164,7 +13694,7 @@
     Lowerer.prototype.privateKey = function(node /*:object*/) /*:object*/ {
         var name = '#' + node.id.name;
 
-        for(var index = (this.privateScopes || []).length - 1; index >= 0; --index)
+        private_scopes: for(var index = (this.privateScopes || []).length - 1; index >= 0; --index)
             if(own(this.privateScopes[index], name))
                 return esId(this.privateScopes[index][name]);
 
@@ -13189,7 +13719,12 @@
         var found = nativeExec.call(/^(script:)([^#]*)(#.*)?$/i, specifier)
             , from, to, common, steps;
 
-        if(found == null || this.flags.path == null || this.flags.output == null || nativeTest.call(/^([A-Za-z]:|[\\\/]{2})/, found[2]))
+        if(false
+            || found == null
+            || this.flags.path == null
+            || this.flags.output == null
+            || nativeTest.call(/^([A-Za-z]:|[\\\/]{2})/, found[2])
+        )
             return esString(specifier);
 
         from = pathSteps(this.flags.output);
@@ -13198,15 +13733,19 @@
         to.pop();
         to   = pathSteps(to.concat(pathSteps(found[2])).join('\\'));
 
-        if(nativeTest.call(/:$/, from[0] || '') && nativeTest.call(/:$/, to[0] || '') && from[0].toLowerCase() !== to[0].toLowerCase())
+        if(true
+            && nativeTest.call(/:$/, from[0] || '')
+            && nativeTest.call(/:$/, to[0] || '')
+            && from[0].toLowerCase() !== to[0].toLowerCase()
+        )
             return esString(found[1] + to.join('/') + (found[3] || ''));
 
-        for(common = 0; common < from.length && common < to.length - 1 && from[common].toLowerCase() === to[common].toLowerCase(); ++common)
+        characters: for(common = 0; common < from.length && common < to.length - 1 && from[common].toLowerCase() === to[common].toLowerCase(); ++common)
             /* INTENTIONALLY LEFT BLANK */;
 
         steps = [];
 
-        for(var index = common; index < from.length; ++index)
+        characters: for(var index = common; index < from.length; ++index)
             steps.push('..');
 
         return esString(found[1] + steps.concat(to.slice(common)).join('/') + (found[3] || ''));
@@ -13222,11 +13761,16 @@
         var pieces = nativeReplace.call(path, /\\/g, '/').split('/')
             , steps  = [];
 
-        for(var index = 0; index < pieces.length; ++index) {
+        pieces: for(var index = 0; index < pieces.length; ++index) {
             if(pieces[index] === '' || pieces[index] === '.')
-                continue;
+                continue pieces;
 
-            if(pieces[index] === '..' && steps.length && steps[steps.length - 1] !== '..' && !nativeTest.call(/:$/, steps[steps.length - 1]))
+            if(true
+                && pieces[index] === '..'
+                && steps.length
+                && steps[steps.length - 1] !== '..'
+                && !nativeTest.call(/:$/, steps[steps.length - 1])
+            )
                 steps.pop();
             else
                 steps.push(pieces[index]);
@@ -13253,7 +13797,7 @@
                 this.hoistVar(ns);
                 this.fn.prologue.push(esStatement(esAssign(esId(ns), this.call('importModule', [this.moduleSpecifier(node.source.value)])), node));
 
-                for(index = 0; index < node.specifiers.length; ++index) {
+                specifiers: for(index = 0; index < node.specifiers.length; ++index) {
                     specifier = node.specifiers[index];
 
                     var binding = specifier.local.binding;
@@ -13269,7 +13813,7 @@
                     this.hoistVar(ns);
                     this.fn.prologue.push(esStatement(esAssign(esId(ns), this.call('importModule', [this.moduleSpecifier(node.source.value)])), node));
 
-                    for(index = 0; index < node.specifiers.length; ++index) {
+                    specifiers: for(index = 0; index < node.specifiers.length; ++index) {
                         specifier = node.specifiers[index];
                         this.fn.prologue.push(esStatement(this.call('reexport', [esId(exportsName), esString(this.propertyName(specifier.exported)), esId(ns), esString(this.propertyName(specifier.local))])));
                     }
@@ -13283,13 +13827,13 @@
 
                     var names = declaration.type === 'VariableDeclaration' ? boundNamesOf(declaration, []) : [declaration.id];
 
-                    for(index = 0; index < names.length; ++index)
+                    names: for(index = 0; index < names.length; ++index)
                         this.exportLive(exportsName, names[index].name, names[index].binding);
 
                     break;
                 }
 
-                for(index = 0; index < node.specifiers.length; ++index) {
+                specifiers: for(index = 0; index < node.specifiers.length; ++index) {
                     specifier = node.specifiers[index];
                     this.exportLive(exportsName, this.propertyName(specifier.exported), specifier.local.binding);
                 }
@@ -13393,7 +13937,7 @@
         if(stack == null)
             throw internalError("'using' outside a block with a disposal stack");
 
-        for(var index = 0; index < node.declarations.length; ++index) {
+        declarations: for(var index = 0; index < node.declarations.length; ++index) {
             var declarator = node.declarations[index];
 
             declarator.id.binding.declarationNode = declarator;
@@ -13422,7 +13966,7 @@
             , isAsync  = false
             , stack, saved, inner, error, finalizer;
 
-        for(var index = 0; index < list.length; ++index) {
+        list: for(var index = 0; index < list.length; ++index) {
             if(list[index].type === 'VariableDeclaration' && (list[index].kind === 'using' || list[index].kind === 'await using')) {
                 hasUsing = true;
 
@@ -13460,7 +14004,7 @@
                 , esStatement(esCall(esMember(esId(stack), 'end'), []))
             ];
         } else {
-            finalizer = [esStatement(esCall(esMember(esId(stack), 'dispose'), []))];
+            finalizer = [esStatement(esCall(esMember(esId(stack), 'dispose'), []))]
         }
 
         return [
@@ -13555,7 +14099,7 @@
         if(!name.length || own(ES3_RESERVED, name))
             return false;
 
-        for(var index = 0, cp; index < name.length; index += cp > 0xFFFF ? 2 : 1) {
+        characters: for(var index = 0, cp; index < name.length; index += cp > 0xFFFF ? 2 : 1) {
             cp = codePointAt(name, index);
 
             if(!(index === 0 ? isIdentifierStart(cp) : isIdentifierPart(cp)))
@@ -13583,7 +14127,15 @@
         chars: for(var index = 0; index < value.length; ++index) {
             code = value.charCodeAt(index);
 
-            if(code >= 0x20 /* <SP> */ && code !== 0x5C /* '\' */ && code !== quote.charCodeAt(0) && code !== 0x2028 /* <LS> */ && code !== 0x2029 /* <PS> */ && code !== 0x7F /* <DEL> */ && (code < 0xD800 || code > 0xDFFF /* surrogates */))
+            if(true
+                && code >= 0x20 /* <SP> */
+                && code !== 0x5C /* '\' */
+                && code !== quote.charCodeAt(0)
+                && code !== 0x2028 /* <LS> */
+                && code !== 0x2029 /* <PS> */
+                && code !== 0x7F /* <DEL> */
+                && (code < 0xD800 || code > 0xDFFF /* surrogates */)
+            )
                 continue chars;
 
             // A surrogate pair stays as it is; a lone surrogate is escaped.
@@ -13633,7 +14185,7 @@
                 default: {
                     escape = code === quote.charCodeAt(0)
                         ? '\\' + quote
-                        : '\\x' + ('0' + code.toString(16).toUpperCase()).slice(-2);
+                        : '\\x' + ('0' + code.toString(16).toUpperCase()).slice(-2)
                 } break;
             } // :chars | switch code
 
@@ -13656,7 +14208,12 @@
         var raw   = node.raw
             , value = node.value;
 
-        if(raw != null && nativeTest.call(/^(0[xX][0-9a-fA-F]+|0[0-7]*|([1-9][0-9]*|0)?(\.[0-9]*)?([eE][+-]?[0-9]+)?)$/, raw) && raw !== '.' && raw.length)
+        if(true
+            && raw != null
+            && nativeTest.call(/^(0[xX][0-9a-fA-F]+|0[0-7]*|([1-9][0-9]*|0)?(\.[0-9]*)?([eE][+-]?[0-9]+)?)$/, raw)
+            && raw !== '.'
+            && raw.length
+        )
             return raw;
 
         if(value !== value)
@@ -13702,11 +14259,11 @@
         this.lastChar = '';
         this.starts   = [0];
 
-        for(var index = 0; index < source.length; ++index) {
+        characters: for(var index = 0; index < source.length; ++index) {
             var code = source.charCodeAt(index);
 
             if(code === 13 /* <CR> */ && source.charCodeAt(index + 1) === 10 /* <LF> */)
-                continue;
+                continue characters;
 
             if(isLineBreak(code))
                 this.starts.push(index + 1);
@@ -13765,13 +14322,18 @@
 
         first = text.charAt(0);
 
-        if((nativeTest.call(/[\w$]/, this.lastChar) && nativeTest.call(/[\w$]/, first)) || ((this.lastChar === '+' || this.lastChar === '-') && this.lastChar === first) || (this.lastChar === '/' && first === '/') || (this.lastChar === '<' && first === '!'))
+        if(false
+            || (nativeTest.call(/[\w$]/, this.lastChar) && nativeTest.call(/[\w$]/, first))
+            || ((this.lastChar === '+' || this.lastChar === '-') && this.lastChar === first)
+            || (this.lastChar === '/' && first === '/')
+            || (this.lastChar === '<' && first === '!')
+        )
             this.out.push(' ');
 
         this.out.push(text);
         this.lastChar = text.charAt(text.length - 1);
 
-        for(var index = 0; index < text.length; ++index)
+        characters: for(var index = 0; index < text.length; ++index)
             if(text.charCodeAt(index) === 10 /* <LF> */)
                 ++this.line;
     };
@@ -13804,7 +14366,11 @@
         if(this.format === 'beautify')
             return this.moveToBeautified(line);
 
-        if(this.format === 'typify' && line != null && !sameLine)
+        if(true
+            && this.format === 'typify'
+            && line != null
+            && !sameLine
+        )
             return this.moveToTypified(line);
 
         if(line == null || sameLine) {
@@ -13831,7 +14397,11 @@
         if(!this.lineEmpty)
             this.newline();
 
-        if(line != null && this.sourceLine != null && line > this.sourceLine + 1)
+        if(true
+            && line != null
+            && this.sourceLine != null
+            && line > this.sourceLine + 1
+        )
             this.newline();
 
         if(line != null)
@@ -13887,7 +14457,11 @@
                 continue comments;
 
             // Beautified, a comment that ends a statement's line stays beside it.
-            if(this.format === 'beautify' && !this.lineEmpty && this.lineOf(comment.start) === this.sourceLine)
+            if(true
+                && this.format === 'beautify'
+                && !this.lineEmpty
+                && this.lineOf(comment.start) === this.sourceLine
+            )
                 this.write(' ');
             else
                 this.moveTo(this.lineOf(comment.start), false);
@@ -13927,7 +14501,7 @@
      * @param {Array} list
      */
     Printer.prototype.statements = function(list /*:Array*/) /*:void*/ {
-        for(var index = 0; index < list.length; ++index)
+        list: for(var index = 0; index < list.length; ++index)
             this.statement(list[index]);
     };
 
@@ -13961,7 +14535,12 @@
 
         // Typified, a body the source wrote on its header's line stays there
         // (moveToTypified); otherwise it starts the next line.
-        if(this.format !== 'typify' && node.start != null && !node.synthetic && this.lineOf(node.start) <= this.line) {
+        if(true
+            && this.format !== 'typify'
+            && node.start != null
+            && !node.synthetic
+            && this.lineOf(node.start) <= this.line
+        ) {
             this.newline();
             node = this.withSameLine(node);
         }
@@ -13979,7 +14558,7 @@
     Printer.prototype.withSameLine = function(node /*:object*/) /*:object*/ {
         var copy = {};
 
-        for(var key in node)
+        node_keys: for(var key in node)
             if(own(node, key))
                 copy[key] = node[key];
 
@@ -14008,7 +14587,7 @@
             if(node.body.length && !this.lineEmpty)
                 this.newline();
         } else if(node.body.length || (node.end != null && !node.synthetic && this.lineOf(node.end - 1) > this.line)) {
-            this.moveTo(node.end != null && !node.synthetic ? this.lineOf(node.end - 1) : null, false);
+            this.moveTo(node.end != null && !node.synthetic ? this.lineOf(node.end - 1) : null, false)
         }
 
         if(!node.body.length && this.lastChar === '{')
@@ -14039,7 +14618,7 @@
             } break;
 
             case 'FunctionDeclaration': {
-                this.functionNode(node);
+                this.functionNode(node)
             } break;
 
             case 'BlockStatement': {
@@ -14170,7 +14749,7 @@
                         this.expression(clause.test, 0);
                         this.write(':');
                     } else {
-                        this.write('default:');
+                        this.write('default:')
                     }
 
                     ++this.indent;
@@ -14206,7 +14785,7 @@
             } break;
 
             default: {
-                throw internalError("the printer received a non-ES3 statement: " + node.type);
+                throw internalError("the printer received a non-ES3 statement: " + node.type)
             } break;
         } // :switch node.type
     };
@@ -14243,7 +14822,7 @@
             this.write(' ');
             this.statement(this.withSameLine(node.alternate));
         } else {
-            this.body(node.alternate);
+            this.body(node.alternate)
         }
     };
 
@@ -14287,7 +14866,7 @@
 
         this.write('var ');
 
-        for(var index = 0; index < node.declarations.length; ++index) {
+        declarations: for(var index = 0; index < node.declarations.length; ++index) {
             var declarator = node.declarations[index];
 
             if(index)
@@ -14335,7 +14914,7 @@
 
         this.write('(');
 
-        for(var index = 0; index < node.params.length; ++index) {
+        params: for(var index = 0; index < node.params.length; ++index) {
             if(index)
                 this.write(', ');
 
@@ -14540,10 +15119,14 @@
 
                 this.write('{ ');
 
-                for(index = 0; index < node.properties.length; ++index) {
+                properties: for(index = 0; index < node.properties.length; ++index) {
                     var property = node.properties[index];
 
-                    if(property.type !== 'ObjectProperty' || property.computed || property.shorthand)
+                    if(false
+                        || property.type !== 'ObjectProperty'
+                        || property.computed
+                        || property.shorthand
+                    )
                         throw internalError("the printer received a non-ES3 object property");
 
                     if(index)
@@ -14565,7 +15148,7 @@
             } break;
 
             case 'SequenceExpression': {
-                for(index = 0; index < node.expressions.length; ++index) {
+                expressions: for(index = 0; index < node.expressions.length; ++index) {
                     if(index)
                         this.write(', ');
 
@@ -14592,7 +15175,12 @@
 
             case 'LogicalExpression':
             case 'BinaryExpression': {
-                if(!own(PRECEDENCE, node.operator) || node.operator === '??' || node.operator === '**' || node.operator === '|>')
+                if(false
+                    || !own(PRECEDENCE, node.operator)
+                    || node.operator === '??'
+                    || node.operator === '**'
+                    || node.operator === '|>'
+                )
                     throw internalError("the printer received the operator " + node.operator);
 
                 this.expression(node.left, precedence, noIn);
@@ -14607,7 +15195,11 @@
                     this.write(' ');
 
                 // Minified, `void null` is the shorter `void 0`: the same value.
-                if(this.format === 'minify' && node.operator === 'void' && node.argument.type === 'NullLiteral') {
+                if(true
+                    && this.format === 'minify'
+                    && node.operator === 'void'
+                    && node.argument.type === 'NullLiteral'
+                ) {
                     this.write('0');
 
                     break;
@@ -14640,7 +15232,7 @@
                     this.expression(node.callee, 0);
                     this.write(')');
                 } else {
-                    this.expression(node.callee, PRECEDENCE.MemberExpression);
+                    this.expression(node.callee, PRECEDENCE.MemberExpression)
                 }
 
                 this.argumentList(node.arguments);
@@ -14652,7 +15244,7 @@
                     this.expression(node.object, 0);
                     this.write(')');
                 } else {
-                    this.expression(node.object, PRECEDENCE.CallExpression);
+                    this.expression(node.object, PRECEDENCE.CallExpression)
                 }
 
                 if(node.computed) {
@@ -14660,14 +15252,14 @@
                     this.expression(node.property, 0);
                     this.write(']');
                 } else if(isES3Name(node.property.name)) {
-                    this.write('.' + node.property.name);
+                    this.write('.' + node.property.name)
                 } else {
-                    this.write('[' + quoteString(node.property.name, '"') + ']');
+                    this.write('[' + quoteString(node.property.name, '"') + ']')
                 }
             } break;
 
             default: {
-                throw internalError("the printer received a non-ES3 expression: " + node.type);
+                throw internalError("the printer received a non-ES3 expression: " + node.type)
             } break;
         } // :switch node.type
     };
@@ -14680,7 +15272,7 @@
     Printer.prototype.argumentList = function(list /*:Array*/) /*:void*/ {
         this.write('(');
 
-        for(var index = 0; index < list.length; ++index) {
+        list: for(var index = 0; index < list.length; ++index) {
             if(index)
                 this.write(', ');
 
@@ -14710,15 +15302,15 @@
      */
     Printer.prototype.propertyKey = function(key /*:object*/) /*:void*/ {
         if(key.type === 'Identifier' && isES3Name(key.name)) {
-            this.write(key.name);
+            this.write(key.name)
         } else if(key.type === 'Identifier') {
-            this.write(quoteString(key.name, '"'));
+            this.write(quoteString(key.name, '"'))
         } else if(key.type === 'StringLiteral') {
-            this.write(quoteString(key.value, '"'));
+            this.write(quoteString(key.value, '"'))
         } else if(key.type === 'NumericLiteral') {
-            this.write(numberText(key));
+            this.write(numberText(key))
         } else {
-            throw internalError("the printer received a " + key.type + " property key");
+            throw internalError("the printer received a " + key.type + " property key")
         }
     };
 
@@ -14808,12 +15400,12 @@
     Env.prototype.find = function(name /*:string*/) /*:?Env*/ {
         var key = '$' + name;
 
-        for(var env = this; env != null; env = env.parent) {
+        envs: for(var env = this; env != null; env = env.parent) {
             if(env.object != null) {
                 if(withHas(env.object, name))
                     return env;
             } else if(own(env.values, key)) {
-                return env;
+                return env
             }
         }
 
@@ -14964,7 +15556,7 @@
      * @returns {PrivateName}
      */
     function privateNameOf(env /*:Env*/, name /*:string*/) /*:PrivateName*/ {
-        for(var scope = env; scope != null; scope = scope.parent)
+        scopes: for(var scope = env; scope != null; scope = scope.parent)
             if(scope.privateNames != null && own(scope.privateNames, '$' + name))
                 return scope.privateNames['$' + name];
 
@@ -15404,7 +15996,11 @@
             return value;
         }
 
-        if(typeof object === 'string' || typeof object === 'number' || typeof object === 'boolean') {
+        if(false
+            || typeof object === 'string'
+            || typeof object === 'number'
+            || typeof object === 'boolean'
+        ) {
             existing = layerGet(object, key);
 
             if(existing instanceof Accessor)
@@ -15446,7 +16042,7 @@
             else
                 deleted = true;
         } else if(proxyOf(object) != null) {
-            deleted = proxyDelete(proxyOf(object), key);
+            deleted = proxyDelete(proxyOf(object), key)
         } else {
             deleted = delete object[key];
 
@@ -15532,7 +16128,7 @@
                 thisValue(frame.env);
                 machine.value = SUPER;
             } else if(!evaluate(machine, node.object, frame.env)) {
-                return false;
+                return false
             }
 
             state = 1;
@@ -15637,7 +16233,7 @@
      * @returns {number}
      */
     function expectedArgumentCount(params /*:Array*/) /*:number*/ {
-        for(var index = 0; index < params.length; ++index)
+        params: for(var index = 0; index < params.length; ++index)
             if(params[index].type === 'AssignmentPattern' || params[index].type === 'RestElement')
                 return index;
 
@@ -15703,10 +16299,17 @@
             , list      = []
             , newTarget = void null;
 
-        for(var index = 0; index < args.length; ++index)
+        args: for(var index = 0; index < args.length; ++index)
             list.push(args[index]);
 
-        if((code.kind === 'normal' || code.kind === 'constructor') && code.coroutine == null && self instanceof Object && fn.prototype instanceof Object && self instanceof fn && self !== fn.prototype)
+        if(true
+            && (code.kind === 'normal' || code.kind === 'constructor')
+            && code.coroutine == null
+            && self instanceof Object
+            && fn.prototype instanceof Object
+            && self instanceof fn
+            && self !== fn.prototype
+        )
             newTarget = typeof self.constructor === 'function' ? self.constructor : fn;
 
         if(newTarget === void null && code.strict)
@@ -15734,7 +16337,11 @@
             // A host object called as a function, as a COM object's default
             // method is (`shell.Environment('Process')('PATH')`): JScript calls
             // it natively, and so does compiled code.
-            if(fn != null && typeof fn === 'object' && !(fn instanceof Object))
+            if(true
+                && fn != null
+                && typeof fn === 'object'
+                && !(fn instanceof Object)
+            )
                 return hostCall(fn, args);
 
             throw new TypeError(this.describe(callee) + " is not a function");
@@ -15746,7 +16353,11 @@
             return code.interpreter.invoke(code, fn, self, args, void null);
         }
 
-        if((fn === functionCall || fn === functionApply || fn === applyFunction) && typeof self === 'function' && own(self, CODE)) {
+        if(true
+            && (fn === functionCall || fn === functionApply || fn === applyFunction)
+            && typeof self === 'function'
+            && own(self, CODE)
+        ) {
             code = self[CODE];
 
             return code.interpreter.invoke(code, self, args[0], fn === functionCall ? args.slice(1) : listFromArrayLike(args[1]), void null);
@@ -15785,7 +16396,7 @@
 
         length = toLength(layerGet(value, 'length'));
 
-        for(var index = 0; index < length; ++index)
+        counting: for(var index = 0; index < length; ++index)
             list.push(layerGet(value, NativeString(index)));
 
         return list;
@@ -15913,7 +16524,11 @@
         if(code.derived)
             return runtime.derivedReturn(value, env.thisValue);
 
-        if(newTarget !== void null && !(value instanceof Object) && typeof value !== 'function')
+        if(true
+            && newTarget !== void null
+            && !(value instanceof Object)
+            && typeof value !== 'function'
+        )
             return env.thisValue;
 
         return value;
@@ -15951,7 +16566,11 @@
             env.thisValue = self;
         else if(self == null)
             env.thisValue = global;
-        else if(typeof self === 'string' || typeof self === 'number' || typeof self === 'boolean')
+        else if(false
+            || typeof self === 'string'
+            || typeof self === 'number'
+            || typeof self === 'boolean'
+        )
             env.thisValue = Object(self);
         else
             env.thisValue = self;
@@ -16014,7 +16633,7 @@
             if(param.type === 'RestElement') {
                 list = [];
 
-                for(var index = frame.index; index < frame.args.length; ++index)
+                args: for(var index = frame.index; index < frame.args.length; ++index)
                     list.push(frame.args[index]);
 
                 ++frame.index;
@@ -16045,7 +16664,7 @@
                 env.owner      = frame;
                 list           = varNamesOf(node.body, []);
 
-                for(index = 0; index < list.length; ++index)
+                list: for(index = 0; index < list.length; ++index)
                     if(own(frame.env.values, '$' + list[index].name))
                         env.declare(list[index].name, frame.env.values['$' + list[index].name], false);
 
@@ -16103,15 +16722,15 @@
             , names, index, needed;
 
         if(scope.hasSimpleParams) {
-            for(index = 0; index < params.length; ++index)
+            params: for(index = 0; index < params.length; ++index)
                 env.declare(params[index].name, index < args.length ? args[index] : void null, false);
         } else {
             names = [];
 
-            for(index = 0; index < params.length; ++index)
+            params: for(index = 0; index < params.length; ++index)
                 boundNamesOf(params[index], names);
 
-            for(index = 0; index < names.length; ++index)
+            names: for(index = 0; index < names.length; ++index)
                 env.declare(names[index].name, runtime.UNINIT, false);
         }
 
@@ -16150,7 +16769,7 @@
         var object = new ArgumentsObject()
             , map, index, name;
 
-        for(index = 0; index < args.length; ++index)
+        args: for(index = 0; index < args.length; ++index)
             object[index] = args[index];
 
         object.length = args.length;
@@ -16214,7 +16833,11 @@
 
                 binding = scope.bindings[key];
 
-                if(binding.kind === 'param' || binding.kind === 'import' || binding.kind === 'catch')
+                if(false
+                    || binding.kind === 'param'
+                    || binding.kind === 'import'
+                    || binding.kind === 'catch'
+                )
                     continue bindings;
 
                 if(binding.isLexical()) {
@@ -16227,7 +16850,7 @@
                         env.lexical[key] = true;
                     }
                 } else if(varScoped && !own(env.values, key)) {
-                    env.declare(binding.name, void null, false);
+                    env.declare(binding.name, void null, false)
                 }
             } // :bindings
         }
@@ -16247,7 +16870,7 @@
     Interpreter.prototype.declareFunctions = function(list /*:Array*/, env /*:Env*/, globalObject /*:boolean*/) /*:void*/ {
         var node, fn;
 
-        for(var index = 0; index < list.length; ++index) {
+        list: for(var index = 0; index < list.length; ++index) {
             node = list[index];
 
             while(node.type === 'LabeledStatement')
@@ -16257,7 +16880,7 @@
                 node = node.declaration;
 
             if(node.type !== 'FunctionDeclaration')
-                continue;
+                continue list;
 
             fn = this.makeFunction(node, env, 'normal', null, 'default');
 
@@ -16506,7 +17129,11 @@
             , inner  = target.type === 'AssignmentPattern' ? target.left : target;
 
         if(frame.state === 0) {
-            if(frame.mode === 'assign' && inner.type === 'MemberExpression' && !memberReference(machine, frame, inner))
+            if(true
+                && frame.mode === 'assign'
+                && inner.type === 'MemberExpression'
+                && !memberReference(machine, frame, inner)
+            )
                 return null;
 
             frame.state  = 1;
@@ -16527,9 +17154,9 @@
             frame.state = 3;
 
             if(inner.type === 'MemberExpression') {
-                this.putMember(frame.env, frame.object, frame.key, frame.result);
+                this.putMember(frame.env, frame.object, frame.key, frame.result)
             } else if(!this.bindPattern(machine, inner, frame.result, frame.env, frame.mode)) {
-                return null;
+                return null
             }
         }
 
@@ -16601,7 +17228,7 @@
             node.needsEnv = false;
 
             if(node.scope != null)
-                for(var key in node.scope.bindings)
+                bindings_keys: for(var key in node.scope.bindings)
                     if(own(node.scope.bindings, key))
                         node.needsEnv = true;
         }
@@ -16622,7 +17249,11 @@
     function finishScope(machine /*:Machine*/, frame /*:object*/, completion /*:Completion*/) /*:?object*/ {
         var env = frame.env;
 
-        if(env.owner === frame && env.disposables != null && env.disposables.resources.length)
+        if(true
+            && env.owner === frame
+            && env.disposables != null
+            && env.disposables.resources.length
+        )
             return beginDisposal(machine, frame, completion, false);
 
         machine.complete(completion);
@@ -16763,9 +17394,9 @@
         if(isModule)
             this.instantiateModule(program, env);
 
-        for(key in scope.bindings) {
+        bindings_keys: for(key in scope.bindings) {
             if(isModule || !own(scope.bindings, key))
-                continue;
+                continue bindings_keys;
 
             binding = scope.bindings[key];
 
@@ -16783,7 +17414,7 @@
                 continue bindings;
 
             if(binding.isLexical()) {
-                shared.declare(binding.name, runtime.UNINIT, binding.kind === 'const' || binding.kind === 'using' || binding.kind === 'class-name');
+                shared.declare(binding.name, runtime.UNINIT, binding.kind === 'const' || binding.kind === 'using' || binding.kind === 'class-name')
             } else if(isModule) {
                 if(!own(env.values, key))
                     env.declare(binding.name, void null, false);
@@ -16936,7 +17567,11 @@
         }
 
         // An async generator awaits what it returns (§14.10.1 step 3).
-        if(frame.state === 1 && node.argument != null && machine.coroutine === 'async-generator') {
+        if(true
+            && frame.state === 1
+            && node.argument != null
+            && machine.coroutine === 'async-generator'
+        ) {
             frame.state = 2;
 
             return { suspend: 'await', value: machine.value };
@@ -17195,10 +17830,10 @@
         var names = []
             , list  = [];
 
-        for(var index = 0; index < declaration.declarations.length; ++index)
+        declarations: for(var index = 0; index < declaration.declarations.length; ++index)
             boundNamesOf(declaration.declarations[index].id, names);
 
-        for(index = 0; index < names.length; ++index) {
+        names: for(index = 0; index < names.length; ++index) {
             env.declare(names[index].name, runtime.UNINIT, declaration.kind !== 'let');
             list.push(names[index].name);
         }
@@ -17219,7 +17854,11 @@
             frame.perIteration = null;
 
             // A lexical head gets the loop's own environment (§14.7.4.2).
-            if(init != null && init.type === 'VariableDeclaration' && init.kind !== 'var') {
+            if(true
+                && init != null
+                && init.type === 'VariableDeclaration'
+                && init.kind !== 'var'
+            ) {
                 frame.env = new Env(frame.env);
                 frame.env.owner = frame;
                 names = declareHead(init, frame.env);
@@ -17301,7 +17940,7 @@
 
         copy = new Env(frame.outerEnv);
 
-        for(var index = 0; index < names.length; ++index)
+        names: for(var index = 0; index < names.length; ++index)
             copy.declare(names[index], frame.env.values['$' + names[index]], false);
 
         frame.env = copy;
@@ -17625,7 +18264,7 @@
             if(needsEnv(node)) {
                 var list = [];
 
-                for(index = 0; index < cases.length; ++index)
+                cases: for(index = 0; index < cases.length; ++index)
                     list = list.concat(cases[index].consequent);
 
                 frame.env = new Env(frame.env);
@@ -17650,7 +18289,7 @@
             }
 
             if(frame.caseIndex >= cases.length) {
-                for(index = 0; index < cases.length; ++index)
+                cases: for(index = 0; index < cases.length; ++index)
                     if(cases[index].test == null)
                         frame.start = index;
 
@@ -17680,7 +18319,7 @@
             if(frame.start < 0)
                 return finishScope(machine, frame, new Completion('normal', void null, null));
 
-            for(index = frame.start; index < cases.length; ++index)
+            cases: for(index = frame.start; index < cases.length; ++index)
                 frame.list = frame.list.concat(cases[index].consequent);
         }
 
@@ -17733,11 +18372,11 @@
                 completion = machine.completion;
 
                 if(completion.type !== 'normal') {
-                    machine.complete(updateEmpty(completion, void null));
+                    machine.complete(updateEmpty(completion, void null))
                 } else if(frame.savedPending) {
-                    machine.pending = frame.saved;
+                    machine.pending = frame.saved
                 } else {
-                    machine.complete(updateEmpty(frame.saved, void null));
+                    machine.complete(updateEmpty(frame.saved, void null))
                 }
             } break;
         } // :switch frame.state
@@ -17760,7 +18399,11 @@
 
         machine.pending = null;
 
-        if(frame.state !== 1 || completion.type !== 'throw' || node.handler == null)
+        if(false
+            || frame.state !== 1
+            || completion.type !== 'throw'
+            || node.handler == null
+        )
             return tryFinally(machine, frame, completion, true);
 
         // CatchClauseEvaluation (§14.15.2): the parameter in its own environment.
@@ -17772,7 +18415,7 @@
         if(param != null) {
             var names = boundNamesOf(param, []);
 
-            for(var index = 0; index < names.length; ++index)
+            names: for(var index = 0; index < names.length; ++index)
                 frame.catchEnv.declare(names[index].name, runtime.UNINIT, false);
 
             if(!this.bindPattern(machine, param, completion.value, frame.catchEnv, 'init'))
@@ -17832,14 +18475,14 @@
             , body    = program.body
             , node, index, item, specifier, ns, names, declaration;
 
-        for(index = 0; index < body.length; ++index) {
+        characters: for(index = 0; index < body.length; ++index) {
             node = body[index];
 
             switch(node.type) {
                 case 'ImportDeclaration': {
                     ns = this.importModule(node.source.value);
 
-                    for(item = 0; item < node.specifiers.length; ++item) {
+                    specifiers: for(item = 0; item < node.specifiers.length; ++item) {
                         specifier = node.specifiers[item];
 
                         if(specifier.type === 'ImportNamespaceSpecifier')
@@ -17853,16 +18496,16 @@
                     if(node.source != null) {
                         ns = this.importModule(node.source.value);
 
-                        for(item = 0; item < node.specifiers.length; ++item)
+                        specifiers: for(item = 0; item < node.specifiers.length; ++item)
                             runtime.reexport(exports, propertyKey(node.specifiers[item].exported), ns, propertyKey(node.specifiers[item].local));
                     } else if(node.declaration != null) {
                         declaration = node.declaration;
                         names = declaration.type === 'VariableDeclaration' ? boundNamesOf(declaration, []) : [declaration.id];
 
-                        for(item = 0; item < names.length; ++item)
+                        names: for(item = 0; item < names.length; ++item)
                             runtime.exportLive(exports, names[item].name, liveGetter(env, names[item].name));
                     } else {
-                        for(item = 0; item < node.specifiers.length; ++item)
+                        specifiers: for(item = 0; item < node.specifiers.length; ++item)
                             runtime.exportLive(exports, propertyKey(node.specifiers[item].exported), liveGetter(env, node.specifiers[item].local.name));
                     }
                 } break;
@@ -17871,7 +18514,7 @@
                     declaration = node.declaration;
 
                     if((declaration.type === 'FunctionDeclaration' || declaration.type === 'ClassDeclaration') && declaration.id != null) {
-                        runtime.exportLive(exports, 'default', liveGetter(env, declaration.id.name));
+                        runtime.exportLive(exports, 'default', liveGetter(env, declaration.id.name))
                     } else {
                         if(declaration.type !== 'FunctionDeclaration')
                             env.declare('*default*', runtime.UNINIT, false);
@@ -18076,10 +18719,14 @@
      * @returns {*}
      */
     function topicOf(machine /*:Machine*/) /*:any*/ {
-        for(var index = machine.stack.length - 1; index >= 0; --index) {
+        characters: for(var index = machine.stack.length - 1; index >= 0; --index) {
             var frame = machine.stack[index];
 
-            if(frame.node.type === 'BinaryExpression' && frame.node.operator === '|>' && frame.state === 2)
+            if(true
+                && frame.node.type === 'BinaryExpression'
+                && frame.node.operator === '|>'
+                && frame.state === 2
+            )
                 return frame.topic;
         }
 
@@ -18087,7 +18734,7 @@
     }
 
     function dotBaseOf(machine /*:Machine*/) /*:any*/ {
-        for(var index = machine.stack.length - 1; index >= 0; --index)
+        characters: for(var index = machine.stack.length - 1; index >= 0; --index)
             if(machine.stack[index].dotReady === true)
                 return machine.stack[index].dotBase;
 
@@ -18103,7 +18750,7 @@
             frame.index = 0;
             frame.text  = node.quasis[0].value.cooked;
         } else {
-            frame.text += runtime.toString(machine.value) + node.quasis[++frame.index].value.cooked;
+            frame.text += runtime.toString(machine.value) + node.quasis[++frame.index].value.cooked
         }
 
         while(frame.index < node.expressions.length) {
@@ -18130,7 +18777,7 @@
             , raw    = [];
 
         if(node.siteObject == null) {
-            for(var index = 0; index < node.quasi.quasis.length; ++index) {
+            quasis: for(var index = 0; index < node.quasi.quasis.length; ++index) {
                 var value = node.quasi.quasis[index].value;
 
                 cooked.push(value.cooked == null ? void null : value.cooked);
@@ -18171,7 +18818,7 @@
             frame.index  = 0;
             frame.length = 0;
         } else {
-            arrayElement(frame, elements[frame.index++], machine.value);
+            arrayElement(frame, elements[frame.index++], machine.value)
         }
 
         elements: while(frame.index < elements.length) {
@@ -18275,14 +18922,22 @@
 
             value = machine.value;
 
-            if(!property.computed && !property.shorthand && frame.key === '__proto__') {
+            if(true
+                && !property.computed
+                && !property.shorthand
+                && frame.key === '__proto__'
+            ) {
                 frame.object = runtime.withPrototype(frame.object, value);
                 frame.home.object = frame.object;
 
-                if(value === null || value instanceof Object || typeof value === 'function')
+                if(false
+                    || value === null
+                    || value instanceof Object
+                    || typeof value === 'function'
+                )
                     frame.home.parent = value;
             } else {
-                runtime.defineData(frame.object, frame.key, value);
+                runtime.defineData(frame.object, frame.key, value)
             }
 
             frame.phase = 0;
@@ -18322,7 +18977,7 @@
             fn  = this.makeFunction(node, env, 'normal', null, null);
             env.declare(node.id.name, fn, 'sloppy');
         } else {
-            fn = this.makeFunction(node, env, 'normal', null, frame.name);
+            fn = this.makeFunction(node, env, 'normal', null, frame.name)
         }
 
         machine.yieldValue(fn);
@@ -18498,7 +19153,11 @@
             return null;
         }
 
-        if(node.operator === '-' || node.operator === '+' || node.operator === '~')
+        if(false
+            || node.operator === '-'
+            || node.operator === '+'
+            || node.operator === '~'
+        )
             value = operandValue(value, 'number');
 
         switch(node.operator) {
@@ -18847,7 +19506,11 @@
             } break;
 
             case 'in': {
-                if(!(right instanceof Object) && typeof right !== 'function' && !isHost(right))
+                if(true
+                    && !(right instanceof Object)
+                    && typeof right !== 'function'
+                    && !isHost(right)
+                )
                     throw new TypeError("Cannot use 'in' operator to search for '" + runtime.toString(left) + "' in " + right);
 
                 return hasProperty(right, runtime.toKey(left))
@@ -18958,7 +19621,11 @@
                 if(operator !== '=') {
                     frame.old = runtime.hostRead(frame.target);
 
-                    if((operator === '&&=' && !isTrue(node, frame.old)) || (operator === '||=' && isTrue(node, frame.old)) || (operator === '??=' && frame.old != null)) {
+                    if(false
+                        || (operator === '&&=' && !isTrue(node, frame.old))
+                        || (operator === '||=' && isTrue(node, frame.old))
+                        || (operator === '??=' && frame.old != null)
+                    ) {
                         machine.yieldValue(frame.old);
 
                         return null;
@@ -18971,7 +19638,12 @@
 
             value = machine.value;
 
-            if(operator !== '=' && operator !== '&&=' && operator !== '||=' && operator !== '??=')
+            if(true
+                && operator !== '='
+                && operator !== '&&='
+                && operator !== '||='
+                && operator !== '??='
+            )
                 value = this.compoundOperation(node, operator.slice(0, -1), frame.old, value);
 
             machine.yieldValue(runtime.hostPut(frame.target, value));
@@ -18992,7 +19664,11 @@
                 old = left.type === 'Identifier' ? env.lookup(left.name) : this.getMember(env, frame.object, frame.key);
                 frame.old = old;
 
-                if((operator === '&&=' && !isTrue(node, old)) || (operator === '||=' && isTrue(node, old)) || (operator === '??=' && old != null)) {
+                if(false
+                    || (operator === '&&=' && !isTrue(node, old))
+                    || (operator === '||=' && isTrue(node, old))
+                    || (operator === '??=' && old != null)
+                ) {
                     machine.yieldValue(old);
 
                     return null;
@@ -19011,14 +19687,20 @@
                 if(!evaluateNamed(machine, node.right, env, left.name))
                     return null;
             } else if(!evaluate(machine, node.right, env)) {
-                return null;
+                return null
             }
         }
 
         value = machine.value;
         frame.dotReady = false;
 
-        if(operator !== '=' && operator !== '.=' && operator !== '&&=' && operator !== '||=' && operator !== '??=')
+        if(true
+            && operator !== '='
+            && operator !== '.='
+            && operator !== '&&='
+            && operator !== '||='
+            && operator !== '??='
+        )
             value = this.compoundOperation(node, operator.slice(0, -1), frame.old, value);
 
         if(left.type === 'Identifier')
@@ -19244,7 +19926,11 @@
             return null;
 
         // A direct eval runs in this scope (§19.2.1.1 PerformEval).
-        if(node.callee.type === 'Identifier' && node.callee.name === 'eval' && frame.fn === nativeEval) {
+        if(true
+            && node.callee.type === 'Identifier'
+            && node.callee.name === 'eval'
+            && frame.fn === nativeEval
+        ) {
             machine.yieldValue(this.directEval(frame.env, frame.args));
 
             return null;
@@ -19525,7 +20211,7 @@
                 frame.returning = false;
 
                 if(received.type === 'normal') {
-                    inner = this.call(record.next, record.iterator, [received.value], null);
+                    inner = this.call(record.next, record.iterator, [received.value], null)
                 } else if(received.type === 'throw') {
                     method = getMethod(record.iterator, 'throw');
 
@@ -19762,11 +20448,15 @@
     function evalVarClash(name /*:string*/, lexEnv /*:Env*/, varEnv /*:Env*/) /*:boolean*/ {
         var key = '$' + name;
 
-        for(var env = lexEnv; env != null; env = env.parent) {
+        envs: for(var env = lexEnv; env != null; env = env.parent) {
             if(env === varEnv)
                 return (env.lexical != null && own(env.lexical, key)) || (!!varEnv.globalVars && own(realmEnv().values, key));
 
-            if(env.object == null && !env.isCatch && own(env.values, key))
+            if(true
+                && env.object == null
+                && !env.isCatch
+                && own(env.values, key)
+            )
                 return true;
         }
 
@@ -19810,11 +20500,15 @@
             // A sloppy eval's var may not hoist over a like-named lexical binding
             // (§19.2.1.3 step 3); a name only Annex B functions declare is left
             // unhoisted instead (§B.3.2.3), the functions staying in their blocks.
-            if(!lexEnv.strict && !binding.isLexical() && evalVarClash(binding.name, lexEnv, varEnv)) {
+            if(true
+                && !lexEnv.strict
+                && !binding.isLexical()
+                && evalVarClash(binding.name, lexEnv, varEnv)
+            ) {
                 if(binding.annexBNodes == null)
                     throw inputError(SyntaxError, "Identifier '" + binding.name + "' has already been declared", source, binding.node.start, binding.node.line, binding.node.column);
 
-                for(var item = 0; item < binding.annexBNodes.length; ++item)
+                annex_b_nodes: for(var item = 0; item < binding.annexBNodes.length; ++item)
                     binding.annexBNodes[item].annexB = null;
 
                 continue bindings;
@@ -19828,11 +20522,11 @@
                 varEnv.declare(binding.name, void null, false);
         } // :bindings
 
-        for(var index = 0; index < program.body.length; ++index) {
+        characters: for(var index = 0; index < program.body.length; ++index) {
             var node = program.body[index];
 
             if(node.type !== 'FunctionDeclaration')
-                continue;
+                continue characters;
 
             if(varEnv.globalVars)
                 global[node.id.name] = interpreter.makeFunction(node, lexEnv, 'normal', null);
@@ -19950,7 +20644,7 @@
         if(node.id != null)
             frame.classEnv.initialize(node.id.name, frame.decoration != null ? frame.decoration.Class : frame.F);
 
-        for(var index = 0; index < frame.statics.length; ++index) {
+        statics: for(var index = 0; index < frame.statics.length; ++index) {
             entry = frame.statics[index];
 
             if(isArray(entry))
@@ -19981,12 +20675,12 @@
         if(frame[field] == null)
             frame[field] = [];
 
-        while(frame[field].length < list.length) {
+        list: while(frame[field].length < list.length) {
             if(frame.decoratorPending) {
                 frame.decoratorPending = false;
                 frame[field].push(machine.value);
 
-                continue;
+                continue list;
             }
 
             frame.decoratorPending = true;
@@ -20010,7 +20704,7 @@
         if(node.decorators && node.decorators.length)
             return true;
 
-        for(var index = 0; index < members.length; ++index)
+        members: for(var index = 0; index < members.length; ++index)
             if(members[index].decorators && members[index].decorators.length)
                 return true;
 
@@ -20036,9 +20730,9 @@
         if(node.id != null)
             env.declare(node.id.name, runtime.UNINIT, true);
 
-        for(var index = 0; index < members.length; ++index) {
+        members: for(var index = 0; index < members.length; ++index) {
             if(members[index].key == null || members[index].key.type !== 'PrivateName')
-                continue;
+                continue members;
 
             name = members[index].key.id.name;
 
@@ -20065,7 +20759,7 @@
             , ctor    = null
             , protoParent, constructorParent, F, code;
 
-        for(var index = 0; index < members.length; ++index)
+        members: for(var index = 0; index < members.length; ++index)
             if(members[index].type === 'ClassMethod' && members[index].kind === 'constructor')
                 ctor = members[index];
 
@@ -20141,13 +20835,14 @@
      * @param {?Array} decorators
      */
     Interpreter.prototype.classElement = function(frame /*:object*/, member /*:object*/, key /*:any*/, decorators /*:?Array*/) /*:void*/ {
-        var isStatic   = member.isStatic
-            , target     = isStatic ? frame.F : frame.proto
-            , home       = isStatic ? frame.staticHome : frame.protoHome
-            , kind       = member.kind === 'get' ? 'getter' : member.kind === 'set' ? 'setter' : 'method'
-            , holder     = isStatic ? frame.F : frame.F[CODE].fields
-            , decorated  = decorators != null && decorators.length > 0
-            , entry, fn, storage, pair, index, initializer, after = null;
+        var isStatic = member.isStatic
+            , target    = isStatic ? frame.F : frame.proto
+            , home      = isStatic ? frame.staticHome : frame.protoHome
+            , kind      = member.kind === 'get' ? 'getter' : member.kind === 'set' ? 'setter' : 'method'
+            , holder    = isStatic ? frame.F : frame.F[CODE].fields
+            , decorated = decorators != null && decorators.length > 0
+            , after     = null
+            , entry, fn, storage, pair, index, initializer;
 
         switch(member.type) {
             case 'ClassMethod': {
@@ -20183,7 +20878,7 @@
                         runtime.privateMethod(key, 'get', pair.get, isStatic, holder);
                         runtime.privateMethod(key, 'set', pair.set, isStatic, holder);
                     } else {
-                        runtime.defineAccessor(target, key, pair.get, pair.set, false, true);
+                        runtime.defineAccessor(target, key, pair.get, pair.set, false, true)
                     }
                 }
 
@@ -20421,7 +21116,11 @@
         if(typeof name === 'string' && name !== '')
             return name;
 
-        if(fn != null && typeof fn.displayName === 'string' && fn.displayName !== '')
+        if(true
+            && fn != null
+            && typeof fn.displayName === 'string'
+            && fn.displayName !== ''
+        )
             return fn.displayName;
 
         return code != null && code.node != null && code.node.id != null ? code.node.id.name : '(anonymous)';
@@ -20464,7 +21163,11 @@
     function debugMachine(interpreter /*:Interpreter*/, machine /*:Machine*/) /*:void*/ {
         var top = debugging.stack.length ? debugging.stack[debugging.stack.length - 1] : null;
 
-        if(top !== null && top.interpreter === interpreter && top.machine === null)
+        if(true
+            && top !== null
+            && top.interpreter === interpreter
+            && top.machine === null
+        )
             top.machine = machine;
     }
 
@@ -20489,7 +21192,11 @@
 
         // A for loop's own declaration (`for(let i = 0; ...)`) runs as a
         // statement, but stops with its loop.
-        if(node.type === 'VariableDeclaration' && machine.stack.length > 1 && machine.stack[machine.stack.length - 2].node.init === node)
+        if(true
+            && node.type === 'VariableDeclaration'
+            && machine.stack.length > 1
+            && machine.stack[machine.stack.length - 2].node.init === node
+        )
             return;
 
         record = state.stack.length ? state.stack[state.stack.length - 1] : null;
@@ -20533,7 +21240,12 @@
         var state = debugging
             , frame, uncaught;
 
-        if(state == null || state.busy || state.exceptions === 'none' || state.thrown === error)
+        if(false
+            || state == null
+            || state.busy
+            || state.exceptions === 'none'
+            || state.thrown === error
+        )
             return;
 
         state.thrown = error;
@@ -20573,10 +21285,14 @@
         if(debugMachineCatches(machine) || (machine.debugPromise != null && debugPromiseCatches(machine.debugPromise, 0)))
             return true;
 
-        for(index = state.stack.length - 1; index >= 0; --index) {
+        characters: for(index = state.stack.length - 1; index >= 0; --index) {
             record = state.stack[index];
 
-            if(record.machine != null && record.machine !== machine && (debugMachineCatches(record.machine) || (record.machine.debugPromise != null && debugPromiseCatches(record.machine.debugPromise, 0))))
+            if(true
+                && record.machine != null
+                && record.machine !== machine
+                && (debugMachineCatches(record.machine) || (record.machine.debugPromise != null && debugPromiseCatches(record.machine.debugPromise, 0)))
+            )
                 return true;
 
             if(record.promise != null && debugPromiseCatches(record.promise, 0))
@@ -20601,7 +21317,7 @@
     function debugMachineCatches(machine /*:Machine*/) /*:boolean*/ {
         var frame;
 
-        for(var index = machine.stack.length - 1; index >= 0; --index) {
+        characters: for(var index = machine.stack.length - 1; index >= 0; --index) {
             frame = machine.stack[index];
 
             if((frame.handler === tryAbrupt && frame.state === 1 && frame.node.handler != null) || frame.handler === catchAbrupt)
@@ -20618,16 +21334,20 @@
         if(reactions == null || depth > 32)
             return false;
 
-        for(var index = 0; index < reactions.length; ++index) {
+        reactions: for(var index = 0; index < reactions.length; ++index) {
             reaction = reactions[index];
 
             if(typeof reaction.onRejected === 'function') {
                 awaiter = reaction.onRejected.debugAwaiter;
 
-                if(awaiter == null || debugMachineCatches(awaiter) || (awaiter.debugPromise != null && debugPromiseCatches(awaiter.debugPromise, depth + 1)))
+                if(false
+                    || awaiter == null
+                    || debugMachineCatches(awaiter)
+                    || (awaiter.debugPromise != null && debugPromiseCatches(awaiter.debugPromise, depth + 1))
+                )
                     return true;
             } else if(reaction.capability != null && debugPromiseCatches(reaction.capability.promise, depth + 1)) {
-                return true;
+                return true
             }
         }
 
@@ -20641,7 +21361,7 @@
      * @returns {?object}
      */
     function statementOf(machine /*:Machine*/) /*:?object*/ {
-        for(var index = machine.stack.length - 1; index >= 0; --index)
+        characters: for(var index = machine.stack.length - 1; index >= 0; --index)
             if(own(STOPPING, machine.stack[index].node.type))
                 return machine.stack[index];
 
@@ -20710,11 +21430,11 @@
                     continue children;
 
                 if(isArray(value)) {
-                    for(var index = 0; index < value.length; ++index)
+                    characters: for(var index = 0; index < value.length; ++index)
                         if(value[index] != null && typeof value[index].type === 'string')
                             pending.push(value[index]);
                 } else if(typeof value.type === 'string' && value !== node) {
-                    pending.push(value);
+                    pending.push(value)
                 }
             } // :children
         } // :walking
@@ -20787,7 +21507,7 @@
         // async function going on after an await.
         internal.push({ name: inside ? top.name : interpreter.path === '' ? '(eval)' : '(async)', interpreter: interpreter, frame: frame });
 
-        for(index = state.stack.length - (inside ? 2 : 1); index >= 0; --index) {
+        characters: for(index = state.stack.length - (inside ? 2 : 1); index >= 0; --index) {
             record = state.stack[index];
 
             if(record.frame != null)
@@ -20799,7 +21519,7 @@
         this.uncaught  = reason === 'exception' && uncaught;
         this.frames    = [];
 
-        for(index = 0; index < internal.length; ++index)
+        internal: for(index = 0; index < internal.length; ++index)
             this.frames.push({ name: internal[index].name, path: internal[index].interpreter.path, line: internal[index].frame.node.line, column: internal[index].frame.node.column });
 
         this[DEBUG_FRAMES] = internal;
@@ -21130,7 +21850,11 @@
     runtime.callTarget = function(object /*:any*/, key /*:any*/) /*:object*/ {
         var name = runtime.toKey(key);
 
-        if(object != null && typeof object === 'object' && !(object instanceof Object))
+        if(true
+            && object != null
+            && typeof object === 'object'
+            && !(object instanceof Object)
+        )
             return { object: object, key: name, args: null, host: true, method: null };
 
         if(object == null)
@@ -21227,7 +21951,7 @@
      * @param {Array} names
      */
     runtime.declareGlobals = function(names /*:Array*/) /*:void*/ {
-        for(var index = 0; index < names.length; ++index)
+        names: for(var index = 0; index < names.length; ++index)
             if(!(names[index] in global))
                 global[names[index]] = void null;
     };
@@ -21344,7 +22068,11 @@
     runtime.typeOfMember = function(object /*:any*/, key /*:any*/) /*:string*/ {
         var name = runtime.toKey(key);
 
-        if(object != null && typeof object === 'object' && !(object instanceof Object))
+        if(true
+            && object != null
+            && typeof object === 'object'
+            && !(object instanceof Object)
+        )
             return typeof object[name];
 
         if(object == null)
@@ -21398,7 +22126,7 @@
         var order = hint === 'string' ? ['toString', 'valueOf'] : ['valueOf', 'toString']
             , method, result;
 
-        for(var index = 0; index < order.length; ++index) {
+        order: for(var index = 0; index < order.length; ++index) {
             method = layerGet(input, order[index]);
 
             if(typeof method === 'function') {
@@ -21654,7 +22382,11 @@
         // is called with the primitive itself as `this`. A host object is read
         // natively and nothing else.
         if(!(object instanceof Object)) {
-            if(typeof object !== 'string' && typeof object !== 'number' && typeof object !== 'boolean')
+            if(true
+                && typeof object !== 'string'
+                && typeof object !== 'number'
+                && typeof object !== 'boolean'
+            )
                 return object[key];
 
             value = typeof object === 'string' ? runtime.stringIndex(object, key) : object[key];
@@ -21675,7 +22407,11 @@
 
         // A proxy, or an object that inherits one and holds nothing under the
         // key, asks the proxy's get trap (R-PROP-6).
-        if(value === void null && object[PROXY_KEY] !== void null && !own(object, key))
+        if(true
+            && value === void null
+            && object[PROXY_KEY] !== void null
+            && !own(object, key)
+        )
             return proxyGet(object[PROXY_KEY], key, object);
 
         if(value === void null && stringData(object) != null)
@@ -21795,19 +22531,27 @@
         if(proxyOf(object) != null)
             return proxyEnumerableKeys(proxyOf(object));
 
-        for(var index = 0; text != null && index < text.length; ++index)
+        characters: for(var index = 0; text != null && index < text.length; ++index)
             indices.push(index);
 
-        for(var key in object) {
+        object_keys: for(var key in object) {
             // Own and enumerable: isEnumerable, written out, since this runs
             // for each key of every Object.keys, spread and JSON.stringify.
-            if(isHiddenKey(key) || !hasOwnProperty.call(object, key) || hasOwnProperty.call(object, HIDDEN + key))
-                continue;
+            if(false
+                || isHiddenKey(key)
+                || !hasOwnProperty.call(object, key)
+                || hasOwnProperty.call(object, HIDDEN + key)
+            )
+                continue object_keys;
 
             number = nativeTest.call(/^(0|[1-9][0-9]*)$/, key) ? +key : -1;
 
-            if(text != null && number >= 0 && number < text.length)
-                continue;
+            if(true
+                && text != null
+                && number >= 0
+                && number < text.length
+            )
+                continue object_keys;
 
             if(number >= 0 && number < 4294967295)
                 indices.push(number);
@@ -21822,7 +22566,7 @@
             return a - b;
         });
 
-        for(index = 0; index < indices.length; ++index)
+        indices: for(index = 0; index < indices.length; ++index)
             indices[index] = NativeString(indices[index]);
 
         return indices.concat(names);
@@ -21851,7 +22595,7 @@
             if(typeof object !== 'string')
                 return keys;
 
-            for(var position = 0; position < object.length; ++position)
+            object: for(var position = 0; position < object.length; ++position)
                 keys.push(NativeString(position));
 
             return keys;
@@ -21862,18 +22606,22 @@
 
         all = [];
 
-        for(var key in object)
+        object_keys: for(var key in object)
             all.push(key);
 
         var own_ = ownKeys(object);
 
-        for(var index = 0; index < own_.length; ++index) {
+        own_keys: for(var index = 0; index < own_.length; ++index) {
             seen['$' + own_[index]] = true;
             keys.push(own_[index]);
         }
 
         inherited: for(index = 0; index < all.length; ++index) {
-            if(own(seen, '$' + all[index]) || own(object, all[index]) || !isEnumerable(object, all[index]))
+            if(false
+                || own(seen, '$' + all[index])
+                || own(object, all[index])
+                || !isEnumerable(object, all[index])
+            )
                 continue inherited;
 
             seen['$' + all[index]] = true;
@@ -21913,21 +22661,22 @@
             if(assign && proxyOf(target) != null) {
                 if(!proxySet(proxyOf(target), key, value, target))
                     throw new TypeError("'set' on proxy: trap returned falsish for property '" + key + "'");
-            } else if(current instanceof Accessor)
-                current.write(target, value, true);
-            else
-                target[key] = value;
+            } else if(current instanceof Accessor) {
+                current.write(target, value, true)
+            } else {
+                target[key] = value
+            }
         }
 
         if(source == null)
             return target;
 
         if(excluded != null)
-            for(index = 0; index < excluded.length; ++index)
+            excluded: for(index = 0; index < excluded.length; ++index)
                 skip['$' + runtime.toKey(excluded[index])] = true;
 
         if(typeof source === 'string') {
-            for(index = 0; index < source.length; ++index)
+            characters: for(index = 0; index < source.length; ++index)
                 if(!own(skip, '$' + index))
                     store(NativeString(index), source.charAt(index));
 
@@ -21942,7 +22691,7 @@
                 , list   = proxyOwnKeys(record)
                 , name, descriptor;
 
-            for(index = 0; index < list.length; ++index) {
+            list: for(index = 0; index < list.length; ++index) {
                 name       = runtime.toKey(list[index]);
                 descriptor = own(skip, '$' + name) ? void null : proxyGetOwnProperty(record, name);
 
@@ -21955,13 +22704,18 @@
 
         keys = ownKeys(source);
 
-        for(index = 0; index < keys.length; ++index)
+        keys: for(index = 0; index < keys.length; ++index)
             if(!own(skip, '$' + keys[index]))
                 store(keys[index], layerGet(source, keys[index]));
 
         // Symbol-keyed properties are hidden from ownKeys but still copied.
-        for(var key in source)
-            if(own(source, key) && key.slice(0, 5) === '\x01sym\x01' && !own(skip, '$' + key) && isSymbolEnumerable(source, key))
+        source_keys: for(var key in source)
+            if(true
+                && own(source, key)
+                && key.slice(0, 5) === '\x01sym\x01'
+                && !own(skip, '$' + key)
+                && isSymbolEnumerable(source, key)
+            )
                 store(key, layerGet(source, key));
 
         return target;
@@ -22006,18 +22760,26 @@
     runtime.withPrototype = function(object /*:object*/, proto /*:any*/) /*:object*/ {
         var Maker, result;
 
-        if(proto !== null && !(proto instanceof Object) && typeof proto !== 'function')
+        if(true
+            && proto !== null
+            && !(proto instanceof Object)
+            && typeof proto !== 'function'
+        )
             return object;
 
         Maker = function() { /* INTENTIONALLY LEFT BLANK */ };
         Maker.prototype = proto === null ? NULL_PROTO : proto;
         result = new Maker();
 
-        for(var key in object)
+        object_keys: for(var key in object)
             if(own(object, key))
                 result[key] = object[key];
 
-        if(proto === null || typeof proto.constructor !== 'function' || proto.constructor.prototype !== proto)
+        if(false
+            || proto === null
+            || typeof proto.constructor !== 'function'
+            || proto.constructor.prototype !== proto
+        )
             recordPrototype(result, proto);
 
         return result;
@@ -22133,7 +22895,7 @@
     function argumentNames(count /*:number*/) /*:string*/ {
         var list = [];
 
-        for(var index = 0; index < count; ++index)
+        counting: for(var index = 0; index < count; ++index)
             list.push('a[' + index + ']');
 
         return list.join(', ');
@@ -22191,7 +22953,7 @@
     runtime.unlinkedArguments = function(args /*:object*/) /*:object*/ {
         var copy = {};
 
-        for(var index = 0; index < args.length; ++index)
+        args: for(var index = 0; index < args.length; ++index)
             copy[index] = args[index];
 
         copy.length = args.length;
@@ -22214,7 +22976,7 @@
     runtime.rest = function(args /*:object*/, start /*:number*/) /*:Array*/ {
         var out = [];
 
-        for(var index = start; index < args.length; ++index)
+        args: for(var index = start; index < args.length; ++index)
             out.push(args[index]);
 
         return out;
@@ -22236,7 +22998,11 @@
     runtime.newTarget = function(self /*:any*/, args /*:object*/) /*:any*/ {
         var callee = args.callee;
 
-        if(superCall !== null && superCall.self === self && superCall.Super === callee)
+        if(true
+            && superCall !== null
+            && superCall.self === self
+            && superCall.Super === callee
+        )
             return superCall.target;
 
         return self instanceof Object && self instanceof callee && self.constructor === callee ? callee : void null;
@@ -22269,10 +23035,10 @@
         hide(Class, CLASS_CTOR);
 
         if(Super === NO_SUPER) {
-            proto = Class.prototype;
+            proto = Class.prototype
         } else {
             if(Super === null) {
-                proto = runtime.withPrototype({}, null);
+                proto = runtime.withPrototype({}, null)
             } else {
                 if(typeof Super !== 'function' || Super[NOT_CONSTRUCTOR] === true)
                     throw new TypeError("Class extends value " + Super + " is not a constructor or null");
@@ -22286,7 +23052,11 @@
                 // The runtime's own keys (and private names) stay behind; a
                 // non-enumerable static stays non-enumerable.
                 statics: for(var key in Super) {
-                    if(!own(Super, key) || key === 'prototype' || nativeTest.call(/^\x01(bl|priv)\x01/, key))
+                    if(false
+                        || !own(Super, key)
+                        || key === 'prototype'
+                        || nativeTest.call(/^\x01(bl|priv)\x01/, key)
+                    )
                         continue statics;
 
                     Class[key] = Super[key];
@@ -22430,7 +23200,7 @@
     runtime.initFields = function(instance /*:object*/, fields /*:Array*/) /*:object*/ {
         var brands = fields.brands || [];
 
-        for(var index = 0; index < brands.length; ++index) {
+        brands: for(var index = 0; index < brands.length; ++index) {
             if(own(instance, brands[index].key))
                 throw new TypeError("Cannot initialize private methods of a class twice on the same object");
 
@@ -22442,7 +23212,7 @@
         if(fields.decoration != null)
             fields.decoration.start(instance);
 
-        for(index = 0; index < fields.length; ++index)
+        fields: for(index = 0; index < fields.length; ++index)
             runtime.defineField(instance, fields[index][0], fields[index][1], fields[index][2], fields[index][3], fields[index][4]);
 
         return instance;
@@ -22477,7 +23247,15 @@
         if(Super === Object)
             return self;
 
-        if(Super === Error || Super === TypeError || Super === RangeError || Super === SyntaxError || Super === ReferenceError || Super === EvalError || Super === URIError)
+        if(false
+            || Super === Error
+            || Super === TypeError
+            || Super === RangeError
+            || Super === SyntaxError
+            || Super === ReferenceError
+            || Super === EvalError
+            || Super === URIError
+        )
             return initError(self, args[0], args[1]);
 
         // SuperCall passes its own new.target on (§13.3.7.1 step 6): the class
@@ -22822,10 +23600,14 @@
     DisposeCapability.prototype.next = function() /*:boolean*/ {
         var resource, result;
 
-        while(this.resources.length) {
+        resources: while(this.resources.length) {
             resource = this.resources.pop();
 
-            if(resource.hint === 'sync' && this.needsAwait && !this.hasAwaited) {
+            if(true
+                && resource.hint === 'sync'
+                && this.needsAwait
+                && !this.hasAwaited
+            ) {
                 this.resources.push(resource);
                 this.needsAwait = false;
                 this.value      = void null;
@@ -22836,7 +23618,7 @@
             if(resource.method == null) {
                 this.needsAwait = true;
 
-                continue;
+                continue resources;
             }
 
             try {
@@ -22844,7 +23626,7 @@
             } catch(error) {
                 this.fail(error);
 
-                continue;
+                continue resources;
             }
 
             if(resource.hint === 'async') {
@@ -22970,8 +23752,13 @@
     };
 
     runtime.exportAll = function(exportsObject /*:object*/, from /*:object*/) /*:void*/ {
-        for(var key in from)
-            if(own(from, key) && key !== 'default' && !isHiddenKey(key) && !own(exportsObject, key))
+        from_keys: for(var key in from)
+            if(true
+                && own(from, key)
+                && key !== 'default'
+                && !isHiddenKey(key)
+                && !own(exportsObject, key)
+            )
                 exportsObject[key] = (function(name) {
                     return new Accessor(function() {
                         return layerGet(from, name);
@@ -23271,13 +24058,13 @@
             throw new TypeError("Cannot write private member #" + key.name + " to an object whose class did not declare it");
 
         if(key.kind === 'field') {
-            object[key.key] = value;
+            object[key.key] = value
         } else if(key.kind === 'method') {
-            throw new TypeError("Private method #" + key.name + " is not writable");
+            throw new TypeError("Private method #" + key.name + " is not writable")
         } else if(key.setter == null) {
-            throw new TypeError("'#" + key.name + "' was defined without a setter");
+            throw new TypeError("'#" + key.name + "' was defined without a setter")
         } else {
-            key.setter.call(object, value);
+            key.setter.call(object, value)
         }
 
         return value;
@@ -23374,7 +24161,7 @@
         return function() {
             var value = initializer == null ? void null : initializer.call(this);
 
-            for(var position = 0; position < element.initializers.length; ++position)
+            initializers: for(var position = 0; position < element.initializers.length; ++position)
                 value = element.initializers[position].call(this, value);
 
             return value;
@@ -23390,7 +24177,7 @@
     };
 
     function runInitializers(list /*:Array*/, receiver /*:any*/) /*:void*/ {
-        for(var index = 0; index < list.length; ++index)
+        list: for(var index = 0; index < list.length; ++index)
             list[index].call(receiver);
     }
 
@@ -23431,10 +24218,14 @@
         if(kind !== 'setter') {
             access.get = function(object) {
                 return element.isPrivate ? runtime.privGet(object, key) : layerGet(object, key);
-            };
+            }
         }
 
-        if(kind === 'setter' || kind === 'field' || kind === 'accessor') {
+        if(false
+            || kind === 'setter'
+            || kind === 'field'
+            || kind === 'accessor'
+        ) {
             access.set = function(object, value) {
                 var current;
 
@@ -23450,7 +24241,7 @@
                     current.write(object, value, true);
                 else
                     object[key] = value;
-            };
+            }
         }
 
         return access;
@@ -23479,7 +24270,7 @@
             return fn;
         }
 
-        for(var index = element.decorators.length - 1; index >= 0; --index) {
+        decorators: for(var index = element.decorators.length - 1; index >= 0; --index) {
             context = {
                 kind: kind
                 , name: decoratorName(element.key)
@@ -23499,7 +24290,7 @@
 
             if(kind === 'accessor') {
                 if(result === void null)
-                    continue;
+                    continue decorators;
 
                 if(!isObject(result))
                     throw new TypeError("An accessor decorator must return an object or undefined");
@@ -23555,13 +24346,13 @@
             return;
 
         if(element.isPrivate) {
-            if(element.kind === 'method')
-                key.method = value;
-            else if(element.kind === 'getter')
-                key.getter = value;
-            else if(element.kind === 'setter')
-                key.setter = value;
-            else {
+            if(element.kind === 'method') {
+                key.method = value
+            } else if(element.kind === 'getter') {
+                key.getter = value
+            } else if(element.kind === 'setter') {
+                key.setter = value
+            } else {
                 key.getter = value.get;
                 key.setter = value.set;
             }
@@ -23577,11 +24368,11 @@
 
         slot = element.target[key];
 
-        if(element.kind === 'getter')
-            slot.get = value;
-        else if(element.kind === 'setter')
-            slot.set = value;
-        else {
+        if(element.kind === 'getter') {
+            slot.get = value
+        } else if(element.kind === 'setter') {
+            slot.set = value
+        } else {
             slot.get = value.get;
             slot.set = value.set;
         }
@@ -23604,12 +24395,12 @@
             , done = false
             , result;
 
-        for(var group = 0; group < groups.length; ++group)
-            for(var index = 0; index < this.elements.length; ++index)
+        groups: for(var group = 0; group < groups.length; ++group)
+            elements: for(var index = 0; index < this.elements.length; ++index)
                 if(groups[group](this.elements[index]) && this.elements[index].decorators.length)
                     this.decorate(this.elements[index]);
 
-        for(index = this.classDecorators.length - 1; index >= 0; --index) {
+        class_decorators: for(index = this.classDecorators.length - 1; index >= 0; --index) {
             result = callable(this.classDecorators[index], "A decorator").call(void null, this.Class, {
                 kind: 'class'
                 , name: this.name
@@ -23832,7 +24623,7 @@
             if(method === void null && isNativeArguments(value))
                 method = arrayValues;
         } else if(!found) {
-            method = value == null ? null : iteratorMethod(value);
+            method = value == null ? null : iteratorMethod(value)
         }
 
         if(typeof method !== 'function')
@@ -23841,7 +24632,11 @@
         // Array.prototype.values makes an iterator over indexable(value) that
         // no code can reach yet, whose next, read now, would be the built-in
         // one: the record starts with its ListState alone.
-        if(lazy && method === arrayValues && ArrayIterator.prototype.next === ARRAY_NEXT) {
+        if(true
+            && lazy
+            && method === arrayValues
+            && ArrayIterator.prototype.next === ARRAY_NEXT
+        ) {
             record = new IteratorRecord(null, ARRAY_NEXT);
             record.list = new ListState(indexable(value, "Array.prototype.values"), 'values');
 
@@ -23857,7 +24652,12 @@
 
         // The built-in next of an array iterator would call its step function,
         // which only advances its ListState and wraps the value.
-        if(record.next === ARRAY_NEXT && iterator instanceof ArrayIterator && own(iterator, ITERATOR_STATE) && iterator[ITERATOR_STATE].list != null)
+        if(true
+            && record.next === ARRAY_NEXT
+            && iterator instanceof ArrayIterator
+            && own(iterator, ITERATOR_STATE)
+            && iterator[ITERATOR_STATE].list != null
+        )
             record.list = iterator[ITERATOR_STATE].list;
 
         return record;
@@ -23882,7 +24682,11 @@
     function iteratorMethod(value /*:any*/) /*:any*/ {
         var method, items;
 
-        if(value instanceof Object || typeof value !== 'object' || value === null) {
+        if(false
+            || value instanceof Object
+            || typeof value !== 'object'
+            || value === null
+        ) {
             method = layerGet(value, SymbolIterator.key);
 
             return method === void null && isNativeArguments(value) ? arrayValues : method;
@@ -24088,7 +24892,7 @@
             remainder = 0;
             zero      = true;
 
-            for(var index = limbs.length - 1; index >= 0; --index) {
+            limbs: for(var index = limbs.length - 1; index >= 0; --index) {
                 var value = remainder * LIMB + limbs[index];
 
                 limbs[index] = Math.floor(value / radix);
@@ -24571,7 +25375,11 @@
     var IteratorFunction = function() {
         var ctor = this instanceof IteratorFunction ? this.constructor : null;
 
-        if(ctor == null || ctor === IteratorFunction || ctor instanceof Accessor)
+        if(false
+            || ctor == null
+            || ctor === IteratorFunction
+            || ctor instanceof Accessor
+        )
             throw new TypeError("Abstract class Iterator not directly constructable");
     };
 
@@ -24744,7 +25552,8 @@
 
     install(IteratorPrototype, 'forEach', function(fn /*:function*/) /*:void*/ {
         var object = thisIterator(this, 'forEach')
-            , record, counter = 0;
+            , counter = 0
+            , record;
 
         helperFunction(object, fn, 'forEach');
         record = getIteratorDirect(object);
@@ -24763,7 +25572,8 @@
      * @returns {*}
      */
     function searchBy(object /*:any*/, predicate /*:any*/, kind /*:string*/) /*:any*/ {
-        var record, counter = 0, value;
+        var counter = 0
+            , record, value;
 
         thisIterator(object, kind);
         helperFunction(object, predicate, kind);
@@ -24885,7 +25695,7 @@
     (function() {
         var kinds = [[DisposableStackFunction, 'DisposableStack', 'sync', 'dispose', SymbolDispose], [AsyncDisposableStackFunction, 'AsyncDisposableStack', 'async', 'disposeAsync', SymbolAsyncDispose]];
 
-        for(var index = 0; index < kinds.length; ++index)
+        kinds: for(var index = 0; index < kinds.length; ++index)
             stackMethods(kinds[index][0], kinds[index][1], kinds[index][2], kinds[index][3], kinds[index][4]);
 
         function stackMethods(Constructor /*:function*/, name /*:string*/, hint /*:string*/, disposer /*:string*/, symbol /*:SymbolValue*/) /*:void*/ {
@@ -24949,7 +25759,7 @@
                 }
 
                 if(state.disposed) {
-                    capability.resolve(void null);
+                    capability.resolve(void null)
                 } else {
                     state.disposed = true;
                     state.capability.disposeAsync(capability);
@@ -25070,7 +25880,12 @@
         if(typeof primitive !== 'number')
             return toBigInt(primitive);
 
-        if(primitive !== Math.floor(primitive) || primitive !== primitive || primitive === Infinity || primitive === -Infinity)
+        if(false
+            || primitive !== Math.floor(primitive)
+            || primitive !== primitive
+            || primitive === Infinity
+            || primitive === -Infinity
+        )
             throw new RangeError("The number " + primitive + " cannot be converted to a BigInt");
 
         text = primitive < 0 ? '-' + natToDecimal(natFromDigits(NativeString(-primitive), 10)) : NativeString(primitive);
@@ -25120,7 +25935,7 @@
         if(last < 0)
             return binary;
 
-        for(var index = 0; index < last; ++index)
+        counting: for(var index = 0; index < last; ++index)
             out += binary.charAt(index) === '1' ? '0' : '1';
 
         return out + binary.slice(last);
@@ -25195,7 +26010,7 @@
     function natFromDecimal(digits /*:string*/) /*:Array*/ {
         var limbs = [];
 
-        for(var end = digits.length; end > 0; end -= 7)
+        chunks: for(var end = digits.length; end > 0; end -= 7)
             limbs.push(NativeNumber(digits.slice(Math.max(0, end - 7), end)));
 
         return natTrim(limbs);
@@ -25218,7 +26033,7 @@
         if(a.length !== b.length)
             return a.length < b.length ? -1 : 1;
 
-        for(var index = a.length - 1; index >= 0; --index)
+        elements: for(var index = a.length - 1; index >= 0; --index)
             if(a[index] !== b[index])
                 return a[index] < b[index] ? -1 : 1;
 
@@ -25231,7 +26046,7 @@
             , length = Math.max(a.length, b.length)
             , sum;
 
-        for(var index = 0; index < length; ++index) {
+        elements: for(var index = 0; index < length; ++index) {
             sum   = (index < a.length ? a[index] : 0) + (index < b.length ? b[index] : 0) + carry;
             carry = sum >= LIMB ? 1 : 0;
             out.push(carry ? sum - LIMB : sum);
@@ -25249,7 +26064,7 @@
             , borrow = 0
             , difference;
 
-        for(var index = 0; index < a.length; ++index) {
+        elements: for(var index = 0; index < a.length; ++index) {
             difference = a[index] - (index < b.length ? b[index] : 0) - borrow;
             borrow     = difference < 0 ? 1 : 0;
             out.push(borrow ? difference + LIMB : difference);
@@ -25262,7 +26077,7 @@
         var out = []
             , index, inner, carry, value;
 
-        for(index = 0; index < a.length + b.length; ++index)
+        counting: for(index = 0; index < a.length + b.length; ++index)
             out.push(0);
 
         rows: for(index = 0; index < a.length; ++index) {
@@ -25271,7 +26086,7 @@
 
             carry = 0;
 
-            for(inner = 0; inner < b.length; ++inner) {
+            elements: for(inner = 0; inner < b.length; ++inner) {
                 value = out[index + inner] + a[index] * b[inner] + carry;
                 carry = Math.floor(value / LIMB);
                 out[index + inner] = value - carry * LIMB;
@@ -25289,7 +26104,7 @@
             , carry = 0
             , value;
 
-        for(var index = 0; index < a.length; ++index) {
+        elements: for(var index = 0; index < a.length; ++index) {
             value = a[index] * factor + carry;
             carry = Math.floor(value / LIMB);
             out.push(value - carry * LIMB);
@@ -25307,7 +26122,7 @@
             , remainder = 0
             , value;
 
-        for(var index = a.length - 1; index >= 0; --index) {
+        elements: for(var index = a.length - 1; index >= 0; --index) {
             value           = remainder * LIMB + a[index];
             quotient[index] = Math.floor(value / divisor);
             remainder       = value - quotient[index] * divisor;
@@ -25365,7 +26180,7 @@
             carry  = 0;
             borrow = 0;
 
-            for(index = 0; index < n; ++index) {
+            elements: for(index = 0; index < n; ++index) {
                 product = estimate * v[index] + carry;
                 carry   = Math.floor(product / LIMB);
                 value   = u[index + j] - (product - carry * LIMB) - borrow;
@@ -25382,7 +26197,7 @@
                 --estimate;
                 carry = 0;
 
-                for(index = 0; index < n; ++index) {
+                elements: for(index = 0; index < n; ++index) {
                     value = u[index + j] + v[index] + carry;
                     carry = value >= LIMB ? 1 : 0;
                     u[index + j] = carry ? value - LIMB : value;
@@ -25510,7 +26325,7 @@
             , bits  = []
             , index, one, other, negative, magnitude;
 
-        for(index = 0; index < width; ++index) {
+        counting: for(index = 0; index < width; ++index) {
             one   = a.charAt(index) === '1';
             other = b.charAt(index) === '1';
             bits.push((operator === '&' ? one && other : operator === '|' ? one || other : one !== other) ? '1' : '0');
@@ -25573,8 +26388,9 @@
             throw new TypeError(BIGINT_MIX);
 
         switch(operator) {
-            case '-':
-                y = bigFromParts(y.digits.charAt(0) !== '-', bigParts(y).limbs);
+            case '-': {
+                y = bigFromParts(y.digits.charAt(0) !== '-', bigParts(y).limbs)
+            }
 
             /* falls through: x - y is x + (-y) */
             case '+': {
@@ -25631,17 +26447,21 @@
                 return bigFromParts(a.negative && nativeTest.call(/[13579]$/, y.digits), natPower(a.limbs, bigCount(y, bigBitLength(x))));
             }
 
-            case '<<':
-                return bigShift(x, y);
+            case '<<': {
+                return bigShift(x, y)
+            }
 
-            case '>>':
-                return bigShift(x, bigFromParts(y.digits.charAt(0) !== '-', bigParts(y).limbs));
+            case '>>': {
+                return bigShift(x, bigFromParts(y.digits.charAt(0) !== '-', bigParts(y).limbs))
+            }
 
-            case '>>>':
-                throw new TypeError("BigInts have no unsigned right shift, use >> instead");
+            case '>>>': {
+                throw new TypeError("BigInts have no unsigned right shift, use >> instead")
+            }
 
-            default:
-                return bigBitwise(x, y, operator);
+            default: {
+                return bigBitwise(x, y, operator)
+            }
         } // :switch operator
     }
 
@@ -26001,7 +26821,7 @@
 
         callable(fn, "Array.prototype.forEach");
 
-        for(var index = 0; index < length; ++index)
+        counting: for(var index = 0; index < length; ++index)
             if(hasElement(object, index))
                 fn.call(self, elementAt(object, index), index, object);
     });
@@ -26013,7 +26833,7 @@
 
         callable(fn, "Array.prototype.map");
 
-        for(var index = 0; index < length; ++index)
+        characters: for(var index = 0; index < length; ++index)
             if(hasElement(object, index))
                 out[index] = fn.call(self, elementAt(object, index), index, object);
 
@@ -26027,9 +26847,9 @@
 
         callable(fn, "Array.prototype.filter");
 
-        for(var index = 0; index < length; ++index) {
+        counting: for(var index = 0; index < length; ++index) {
             if(!hasElement(object, index))
-                continue;
+                continue counting;
 
             var value = elementAt(object, index);
 
@@ -26054,12 +26874,13 @@
     function reduceBy(object /*:object*/, fn /*:function*/, args /*:object*/, step /*:number*/, what /*:string*/) /*:any*/ {
         var length = lengthOf(object)
             , index  = step > 0 ? 0 : length - 1
-            , value, found = args.length > 1;
+            , found  = args.length > 1
+            , value;
 
         callable(fn, what);
 
         if(found) {
-            value = args[1];
+            value = args[1]
         } else {
             seek: for(; index >= 0 && index < length; index += step) {
                 if(hasElement(object, index)) {
@@ -26075,7 +26896,7 @@
                 throw new TypeError(what + " of an empty array with no initial value");
         }
 
-        for(; index >= 0 && index < length; index += step)
+        looping: for(; index >= 0 && index < length; index += step)
             if(hasElement(object, index))
                 value = fn(value, elementAt(object, index), index, object);
 
@@ -26108,9 +26929,9 @@
 
         callable(fn, "Array.prototype." + kind);
 
-        for(; index >= 0 && index < length; index += step) {
+        looping: for(; index >= 0 && index < length; index += step) {
             if((kind === 'some' || kind === 'every') && !hasElement(object, index))
-                continue;
+                continue looping;
 
             value = elementAt(object, index);
 
@@ -26118,7 +26939,7 @@
                 if(!fn.call(self, value, index, object))
                     return false;
             } else if(fn.call(self, value, index, object)) {
-                return kind === 'some' ? true : (kind.indexOf('Index') >= 0 ? index : value);
+                return kind === 'some' ? true : (kind.indexOf('Index') >= 0 ? index : value)
             }
         }
 
@@ -26147,7 +26968,7 @@
         var object = toObject(this, "Array.prototype.indexOf")
             , length = lengthOf(object);
 
-        for(var index = relativeIndex(from, length, 0); index < length; ++index)
+        counting: for(var index = relativeIndex(from, length, 0); index < length; ++index)
             if(hasElement(object, index) && elementAt(object, index) === search)
                 return index;
 
@@ -26161,7 +26982,7 @@
 
         index = index < 0 ? length + index : Math.min(index, length - 1);
 
-        for(; index >= 0; --index)
+        looping: for(; index >= 0; --index)
             if(hasElement(object, index) && elementAt(object, index) === search)
                 return index;
 
@@ -26172,7 +26993,7 @@
         var object = toObject(this, "Array.prototype.includes")
             , length = lengthOf(object);
 
-        for(var index = relativeIndex(from, length, 0); index < length; ++index)
+        counting: for(var index = relativeIndex(from, length, 0); index < length; ++index)
             if(sameValueZero(elementAt(object, index), search))
                 return true;
 
@@ -26193,7 +27014,7 @@
         var object = toObject(this, "Array.prototype.fill")
             , length = lengthOf(object);
 
-        for(var index = relativeIndex(start, length, 0), stop = relativeIndex(end, length, length); index < stop; ++index)
+        object: for(var index = relativeIndex(start, length, 0), stop = relativeIndex(end, length, length); index < stop; ++index)
             object[index] = value;
 
         return object;
@@ -26212,9 +27033,9 @@
     function flatten(target /*:Array*/, source /*:any*/, depth /*:number*/, fn /*:?function*/, self /*:any*/) /*:Array*/ {
         var length = lengthOf(source);
 
-        for(var index = 0; index < length; ++index) {
+        counting: for(var index = 0; index < length; ++index) {
             if(!hasElement(source, index))
-                continue;
+                continue counting;
 
             var value = elementAt(source, index);
 
@@ -26247,7 +27068,7 @@
         var object = toObject(this, "toReversed")
             , out    = [];
 
-        for(var index = lengthOf(object) - 1; index >= 0; --index)
+        counting: for(var index = lengthOf(object) - 1; index >= 0; --index)
             out.push(elementAt(object, index));
 
         return out;
@@ -26270,7 +27091,7 @@
         if(index < 0 || index >= length)
             throw new RangeError("Invalid index");
 
-        for(var item = 0; item < length; ++item)
+        items: for(var item = 0; item < length; ++item)
             out.push(item === index ? value : elementAt(object, item));
 
         return out;
@@ -26281,7 +27102,7 @@
     install(ArrayProto, 'splice', function(start /*:any*/, count /*:any*/) /*:Array*/ {
         var args = [];
 
-        for(var index = 0; index < arguments.length; ++index)
+        args: for(var index = 0; index < arguments.length; ++index)
             args.push(arguments[index]);
 
         if(args.length === 1)
@@ -26305,7 +27126,7 @@
     install(Array, 'of', function() /*:Array*/ {
         var out = [];
 
-        for(var index = 0; index < arguments.length; ++index)
+        args: for(var index = 0; index < arguments.length; ++index)
             out.push(arguments[index]);
 
         return out;
@@ -26326,7 +27147,7 @@
         if(method != null) {
             record = getIterator(items, true, method, true);
 
-            for(var index = 0; record.step(); ++index)
+            counting: for(var index = 0; record.step(); ++index)
                 out.push(fn !== void null ? fn.call(self, record.value, index) : record.value);
 
             return out;
@@ -26334,7 +27155,7 @@
 
         length = lengthOf(items);
 
-        for(index = 0; index < length; ++index)
+        counting: for(index = 0; index < length; ++index)
             out.push(fn !== void null ? fn.call(self, elementAt(items, index), index) : elementAt(items, index));
 
         return out;
@@ -26351,7 +27172,7 @@
             , keys   = ownKeys(target)
             , out    = [];
 
-        for(var index = 0; index < keys.length; ++index)
+        keys: for(var index = 0; index < keys.length; ++index)
             out.push(layerGet(target, keys[index]));
 
         return out;
@@ -26362,7 +27183,7 @@
             , keys   = ownKeys(target)
             , out    = [];
 
-        for(var index = 0; index < keys.length; ++index)
+        keys: for(var index = 0; index < keys.length; ++index)
             out.push([keys[index], layerGet(target, keys[index])]);
 
         return out;
@@ -26371,7 +27192,7 @@
     install(Object, 'assign', function(target /*:any*/, source /*:any*/) /*:object*/ {
         var to = toObject(target, "Object.assign");
 
-        for(var index = 1; index < arguments.length; ++index)
+        args: for(var index = 1; index < arguments.length; ++index)
             runtime.copyData(to, arguments[index], null, true);
 
         return to;
@@ -26440,8 +27261,13 @@
 
         out = ownKeys(target);
 
-        for(var key in target)
-            if(own(target, key) && key.slice(0, HIDDEN.length) === HIDDEN && own(target, key.slice(HIDDEN.length)) && !isHiddenKey(key.slice(HIDDEN.length)))
+        target_keys: for(var key in target)
+            if(true
+                && own(target, key)
+                && key.slice(0, HIDDEN.length) === HIDDEN
+                && own(target, key.slice(HIDDEN.length))
+                && !isHiddenKey(key.slice(HIDDEN.length))
+            )
                 out.push(key.slice(HIDDEN.length));
 
         if(isArray(target) || stringData(target) != null)
@@ -26457,8 +27283,12 @@
         if(proxyOf(target) != null)
             return keysOfType(proxyOwnKeys(proxyOf(target)), true);
 
-        for(var key in target)
-            if(own(target, key) && key.slice(0, 5) === '\x01sym\x01' && own(symbolsByKey, key))
+        target_keys: for(var key in target)
+            if(true
+                && own(target, key)
+                && key.slice(0, 5) === '\x01sym\x01'
+                && own(symbolsByKey, key)
+            )
                 out.push(symbolsByKey[key]);
 
         return out;
@@ -26540,7 +27370,7 @@
                 if(hasSet)
                     current.set = set;
             } else {
-                object[name] = new Accessor(get, set, enumerable);
+                object[name] = new Accessor(get, set, enumerable)
             }
         } else if(current instanceof Accessor ? hasValue || writable : hasValue || !existed) {
             // A data property: a new one, or one an accessor becomes, holds
@@ -26563,7 +27393,7 @@
     install(Object, 'defineProperties', function(object /*:any*/, properties /*:any*/) /*:object*/ {
         var keys = ownKeys(toObject(properties, "Object.defineProperties"));
 
-        for(var index = 0; index < keys.length; ++index)
+        keys: for(var index = 0; index < keys.length; ++index)
             Object.defineProperty(object, keys[index], layerGet(properties, keys[index]));
 
         return object;
@@ -26621,7 +27451,7 @@
     (function() {
         var kinds = [TypeError, RangeError, SyntaxError, ReferenceError, EvalError, URIError, SuppressedErrorFunction];
 
-        for(var index = 0; index < kinds.length; ++index) {
+        kinds: for(var index = 0; index < kinds.length; ++index) {
             recordPrototype(kinds[index], Error);
             recordPrototype(kinds[index].prototype, Error.prototype);
         }
@@ -26640,7 +27470,11 @@
             return target[PROTOTYPE_KEY];
 
         // A built-in iterator (kindPrototype).
-        if(target instanceof Object && target[KIND_PROTOTYPE] !== void null && !own(target, KIND_PROTOTYPE))
+        if(true
+            && target instanceof Object
+            && target[KIND_PROTOTYPE] !== void null
+            && !own(target, KIND_PROTOTYPE)
+        )
             return target[KIND_PROTOTYPE];
 
         // ES3 has no [[Prototype]] access; the constructor's prototype is the best
@@ -26860,7 +27694,13 @@
         // a length that is a number or absent, which it converts as §B.2.2.1 does.
         // Native code calling substr in a loop (FIGlet.js renders with thousands
         // of calls) then costs one call each instead of eight.
-        if(typeof start === 'number' && start >= 0 && (length === void null || typeof length === 'number') && this instanceof NativeString && this[SymbolToPrimitive.key] == null)
+        if(true
+            && typeof start === 'number'
+            && start >= 0
+            && (length === void null || typeof length === 'number')
+            && this instanceof NativeString
+            && this[SymbolToPrimitive.key] == null
+        )
             return length === void null ? nativeSubstr.call(this, start) : nativeSubstr.call(this, start, length);
 
         text  = thisString(this, 'substr');
@@ -26899,7 +27739,7 @@
             };
         }
 
-        for(var index = 0; index < methods.length; ++index)
+        methods: for(var index = 0; index < methods.length; ++index)
             install(StringProto, methods[index][0], htmlMethod(methods[index][0], methods[index][1], methods[index][2]));
     })();
 
@@ -26935,7 +27775,11 @@
 
             var end = match.index + match[0].length;
 
-            if(end === last || match.index >= text.length || (match[0].length === 0 && match.index === last && position !== match.index)) {
+            if(false
+                || end === last
+                || match.index >= text.length
+                || (match[0].length === 0 && match.index === last && position !== match.index)
+            ) {
                 position = match.index + 1;
 
                 continue scan;
@@ -26952,7 +27796,7 @@
             if(out.length === max)
                 return out;
 
-            for(var group = 1; group < match.length; ++group) {
+            match: for(var group = 1; group < match.length; ++group) {
                 out.push(match[group]);
 
                 if(out.length === max)
@@ -27011,7 +27855,11 @@
         var low = text.charCodeAt(index - 1)
             , high;
 
-        if(low >= 0xDC00 && low <= 0xDFFF /* trail surrogates */ && index >= 2) {
+        if(true
+            && low >= 0xDC00
+            && low <= 0xDFFF /* trail surrogates */
+            && index >= 2
+        ) {
             high = text.charCodeAt(index - 2);
 
             if(high >= 0xD800 && high <= 0xDBFF /* lead surrogates */)
@@ -27134,14 +27982,14 @@
             case 'disjunction': {
                 list = [];
 
-                for(index = 0; index < node.alternatives.length; ++index)
+                alternatives: for(index = 0; index < node.alternatives.length; ++index)
                     list.push(this.compile(node.alternatives[index], rer, forward));
 
                 if(list.length === 1)
                     return list[0];
 
                 return function(x, c) {
-                    for(var alternative = 0; alternative < list.length; ++alternative) {
+                    list: for(var alternative = 0; alternative < list.length; ++alternative) {
                         var result = list[alternative](x, c);
 
                         if(result != null)
@@ -27155,7 +28003,7 @@
             case 'alternative': {
                 list = [];
 
-                for(index = 0; index < node.terms.length; ++index)
+                terms: for(index = 0; index < node.terms.length; ++index)
                     list.push(this.compile(node.terms[index], rer, forward));
 
                 // A backward match (lookbehind) runs its terms right to left (§22.2.2.3).
@@ -27174,7 +28022,7 @@
                     var e = x.e;
 
                     return e === program.text.length || (rer.multiline && isLineTerminator(program.text.charCodeAt(e))) ? c(x) : null;
-                };
+                }
             } break;
 
             case 'escape': {
@@ -27188,7 +28036,7 @@
             case 'dot':
             case 'class':
             case 'set': {
-                return this.characterMatcher(this.setTest(node, rer), rer, forward);
+                return this.characterMatcher(this.setTest(node, rer), rer, forward)
             } break;
 
             case 'property': {
@@ -27200,7 +28048,7 @@
             } break;
 
             case 'group': {
-                return this.group(node, rer, forward);
+                return this.group(node, rer, forward)
             } break;
 
             case 'look': {
@@ -27209,7 +28057,7 @@
                 if(node.negated) {
                     return function(x, c) {
                         return body(x, regexIdentity) != null ? null : c(x);
-                    };
+                    }
                 }
 
                 return function(x, c) {
@@ -27220,11 +28068,11 @@
             } break;
 
             case 'backref': {
-                return this.backreference(node, rer, forward);
+                return this.backreference(node, rer, forward)
             } break;
 
             case 'quantifier': {
-                return this.quantifier(node, rer, forward);
+                return this.quantifier(node, rer, forward)
             } break;
         } // :switch kind
 
@@ -27356,11 +28204,11 @@
         if(own(this.points, '$' + cp))
             return true;
 
-        for(index = 0; index < this.ranges.length; ++index)
+        ranges: for(index = 0; index < this.ranges.length; ++index)
             if(cp >= this.ranges[index][0] && cp <= this.ranges[index][1])
                 return true;
 
-        for(index = 0; index < this.tests.length; ++index)
+        tests: for(index = 0; index < this.tests.length; ++index)
             if(this.tests[index](cp))
                 return true;
 
@@ -27369,10 +28217,10 @@
 
     CharSet.prototype.addRange = function(from /*:number*/, to /*:number*/) /*:void*/ {
         if(to - from < 64) {
-            for(var cp = from; cp <= to; ++cp)
+            cps: for(var cp = from; cp <= to; ++cp)
                 this.points['$' + cp] = true;
         } else {
-            this.ranges.push([from, to]);
+            this.ranges.push([from, to])
         }
     };
 
@@ -27436,13 +28284,13 @@
     function caseClosedSet(set /*:CharSet*/, canon /*:function*/) /*:object*/ {
         var canonical = {};
 
-        for(var key in set.points)
+        points_keys: for(var key in set.points)
             if(own(set.points, key))
                 canonical['$' + canon(+key.slice(1))] = true;
 
-        for(var index = 0; index < set.ranges.length; ++index)
+        ranges: for(var index = 0; index < set.ranges.length; ++index)
             if(set.ranges[index][1] - set.ranges[index][0] <= 0x4000)
-                for(var cp = set.ranges[index][0]; cp <= set.ranges[index][1]; ++cp)
+                cps: for(var cp = set.ranges[index][0]; cp <= set.ranges[index][1]; ++cp)
                     canonical['$' + canon(cp)] = true;
 
         return {
@@ -27458,12 +28306,12 @@
 
                 variants = [cp, wanted, fromCharCode(cp).toLowerCase(), fromCharCode(cp).toUpperCase(), fromCharCode(wanted).toUpperCase()];
 
-                for(var position = 0; position < variants.length; ++position) {
+                variants: for(var position = 0; position < variants.length; ++position) {
                     variant = variants[position];
 
                     if(typeof variant === 'string') {
                         if(variant.length !== 1)
-                            continue;
+                            continue variants;
 
                         variant = variant.charCodeAt(0);
                     }
@@ -27487,7 +28335,7 @@
     RegexCompiler.prototype.classSet = function(items /*:Array*/, rer /*:object*/) /*:CharSet*/ {
         var set = new CharSet();
 
-        for(var index = 0; index < items.length; ++index) {
+        items: for(var index = 0; index < items.length; ++index) {
             var item = items[index];
 
             if(item.kind === 'char')
@@ -27649,7 +28497,7 @@
 
                 item = new CharSet();
                 item.tests.push(operator === '&&' ? function(cp) {
-                    for(var index = 0; index < operands.length; ++index)
+                    operands: for(var index = 0; index < operands.length; ++index)
                         if(!operands[index].has(cp))
                             return false;
 
@@ -27658,7 +28506,7 @@
                     if(!operands[0].has(cp))
                         return false;
 
-                    for(var index = 1; index < operands.length; ++index)
+                    operands: for(var index = 1; index < operands.length; ++index)
                         if(operands[index].has(cp))
                             return false;
 
@@ -27673,7 +28521,11 @@
 
             items: while(true) {
                 // A range: two single characters around '-'.
-                if(item.single != null && raw.charAt(pos) === '-' && raw.charAt(pos + 1) !== '-') {
+                if(true
+                    && item.single != null
+                    && raw.charAt(pos) === '-'
+                    && raw.charAt(pos + 1) !== '-'
+                ) {
                     ++pos;
                     to = operand();
 
@@ -27682,7 +28534,7 @@
 
                     union.addRange(item.single, to.single);
                 } else {
-                    for(var key in item.points)
+                    points_keys: for(var key in item.points)
                         if(own(item.points, key))
                             union.points[key] = true;
 
@@ -27748,12 +28600,18 @@
         if(node.add || node.remove) {
             inner = { ignoreCase: rer.ignoreCase, multiline: rer.multiline, dotAll: rer.dotAll, unicode: rer.unicode };
 
-            if(node.add.indexOf('i') >= 0) inner.ignoreCase = true;
-            if(node.add.indexOf('m') >= 0) inner.multiline = true;
-            if(node.add.indexOf('s') >= 0) inner.dotAll = true;
-            if(node.remove.indexOf('i') >= 0) inner.ignoreCase = false;
-            if(node.remove.indexOf('m') >= 0) inner.multiline = false;
-            if(node.remove.indexOf('s') >= 0) inner.dotAll = false;
+            if(node.add.indexOf('i') >= 0)
+                inner.ignoreCase = true;
+            if(node.add.indexOf('m') >= 0)
+                inner.multiline = true;
+            if(node.add.indexOf('s') >= 0)
+                inner.dotAll = true;
+            if(node.remove.indexOf('i') >= 0)
+                inner.ignoreCase = false;
+            if(node.remove.indexOf('m') >= 0)
+                inner.multiline = false;
+            if(node.remove.indexOf('s') >= 0)
+                inner.dotAll = false;
         }
 
         body = this.compile(node.body, inner, forward);
@@ -27792,7 +28650,7 @@
                 , range = null
                 , start, length, e, f, g;
 
-            for(var index = 0; index < indices.length; ++index)
+            indices: for(var index = 0; index < indices.length; ++index)
                 if(x.c[indices[index]] != null)
                     range = x.c[indices[index]];
 
@@ -27809,7 +28667,7 @@
 
             g = forward ? e : f;
 
-            for(var offset = 0; offset < length; ++offset)
+            offsets: for(var offset = 0; offset < length; ++offset)
                 if(canon(text.charCodeAt(start + offset)) !== canon(text.charCodeAt(g + offset)))
                     return null;
 
@@ -27845,14 +28703,14 @@
                     while(positions.length - 1 < max && (state = body(state, regexIdentity)) != null)
                         positions.push(state.e);
 
-                    for(count = positions.length - 1; count >= min; --count)
+                    positions: for(count = positions.length - 1; count >= min; --count)
                         if((result = c({ e: positions[count], c: x.c })) != null)
                             return result;
 
                     return null;
                 }
 
-                for(count = 0; count <= max; ++count) {
+                counts: for(count = 0; count <= max; ++count) {
                     if(count >= min && (result = c(state)) != null)
                         return result;
 
@@ -27881,7 +28739,7 @@
             if(groups.count) {
                 captures = captures.slice(0);
 
-                for(var index = groups.first; index < groups.first + groups.count; ++index)
+                captures: for(var index = groups.first; index < groups.first + groups.count; ++index)
                     captures[index] = void null;
             }
 
@@ -27940,18 +28798,18 @@
         visit(node);
 
         if(node.alternatives != null)
-            for(index = 0; index < node.alternatives.length; ++index)
+            alternatives: for(index = 0; index < node.alternatives.length; ++index)
                 regexWalk(node.alternatives[index], visit);
 
         if(node.terms != null)
-            for(index = 0; index < node.terms.length; ++index)
+            terms: for(index = 0; index < node.terms.length; ++index)
                 regexWalk(node.terms[index], visit);
 
         if(node.body != null)
             regexWalk(node.body, visit);
 
         if(node.items != null)
-            for(index = 0; index < node.items.length; ++index)
+            items: for(index = 0; index < node.items.length; ++index)
                 regexWalk(node.items[index], visit);
     }
 
@@ -27971,7 +28829,14 @@
     function regexNative(parsed /*:object*/, flags /*:string*/) /*:boolean*/ {
         var features = parsed.features;
 
-        if(nativeTest.call(/[^gim]/, flags) || features.namedGroups || features.lookbehind || features.properties || features.modifiers || features.unicodeSets)
+        if(false
+            || nativeTest.call(/[^gim]/, flags)
+            || features.namedGroups
+            || features.lookbehind
+            || features.properties
+            || features.modifiers
+            || features.unicodeSets
+        )
             return false;
 
         return !riskyGroup(parsed.tree, false) && !emptyRepeat(parsed.tree);
@@ -27989,16 +28854,20 @@
     function emptyRepeat(node /*:object*/) /*:boolean*/ {
         var index;
 
-        if(node.kind === 'quantifier' && node.max !== node.min && nullablePattern(node.body))
+        if(true
+            && node.kind === 'quantifier'
+            && node.max !== node.min
+            && nullablePattern(node.body)
+        )
             return true;
 
         if(node.alternatives != null)
-            for(index = 0; index < node.alternatives.length; ++index)
+            alternatives: for(index = 0; index < node.alternatives.length; ++index)
                 if(emptyRepeat(node.alternatives[index]))
                     return true;
 
         if(node.terms != null)
-            for(index = 0; index < node.terms.length; ++index)
+            terms: for(index = 0; index < node.terms.length; ++index)
                 if(emptyRepeat(node.terms[index]))
                     return true;
 
@@ -28036,7 +28905,7 @@
             } break;
 
             case 'alternative': {
-                for(index = 0; index < node.terms.length; ++index)
+                terms: for(index = 0; index < node.terms.length; ++index)
                     if(!nullablePattern(node.terms[index]))
                         return false;
 
@@ -28044,7 +28913,7 @@
             } break;
 
             case 'disjunction': {
-                for(index = 0; index < node.alternatives.length; ++index)
+                alternatives: for(index = 0; index < node.alternatives.length; ++index)
                     if(nullablePattern(node.alternatives[index]))
                         return true;
 
@@ -28059,11 +28928,15 @@
     function riskyGroup(node /*:object*/, optional /*:boolean*/) /*:boolean*/ {
         var index;
 
-        if(node.kind === 'group' && node.capturing && optional)
+        if(true
+            && node.kind === 'group'
+            && node.capturing
+            && optional
+        )
             return true;
 
         if(node.kind === 'disjunction') {
-            for(index = 0; index < node.alternatives.length; ++index)
+            alternatives: for(index = 0; index < node.alternatives.length; ++index)
                 if(riskyGroup(node.alternatives[index], optional || node.alternatives.length > 1))
                     return true;
 
@@ -28071,7 +28944,7 @@
         }
 
         if(node.kind === 'alternative') {
-            for(index = 0; index < node.terms.length; ++index)
+            terms: for(index = 0; index < node.terms.length; ++index)
                 if(riskyGroup(node.terms[index], optional))
                     return true;
 
@@ -28100,12 +28973,12 @@
             return node.name == null && closed[node.index] === true;
 
         if(node.alternatives != null)
-            for(index = 0; index < node.alternatives.length; ++index)
+            alternatives: for(index = 0; index < node.alternatives.length; ++index)
                 if(!backrefsInOrder(node.alternatives[index], closed))
                     return false;
 
         if(node.terms != null)
-            for(index = 0; index < node.terms.length; ++index)
+            terms: for(index = 0; index < node.terms.length; ++index)
                 if(!backrefsInOrder(node.terms[index], closed))
                     return false;
 
@@ -28160,7 +29033,7 @@
             , out    = []
             , next   = 0;
 
-        for(var index = 0; index < merged.length; ++index) {
+        merged: for(var index = 0; index < merged.length; ++index) {
             if(merged[index][0] > next)
                 out.push([next, merged[index][0] - 1]);
 
@@ -28176,7 +29049,7 @@
     function rangesCaseless(ranges /*:Array*/) /*:Array*/ {
         var out = ranges.slice(0);
 
-        for(var index = 0; index < ranges.length; ++index) {
+        ranges: for(var index = 0; index < ranges.length; ++index) {
             var from = ranges[index][0]
                 , to   = ranges[index][1];
 
@@ -28230,9 +29103,9 @@
         if(!ranges.length)
             return negated ? '[\\0-\\uffff]' : '[^\\0-\\uffff]';
 
-        for(index = 0; index < ranges.length; ++index)
+        ranges: for(index = 0; index < ranges.length; ++index)
             if(ranges[index][0] <= 9 && ranges[index][1] >= 13)
-                for(var other = 0; other < ranges.length; ++other)
+                inner_ranges: for(var other = 0; other < ranges.length; ++other)
                     if(ranges[other][0] <= 32 && ranges[other][1] >= 32)
                         spaces = true;
 
@@ -28241,7 +29114,7 @@
             out = '\\s';
         }
 
-        for(index = 0; index < ranges.length; ++index) {
+        ranges: for(index = 0; index < ranges.length; ++index) {
             from = ranges[index][0];
             to   = ranges[index][1];
             out += from === to ? patternUnit(from, true) : from + 1 === to ? patternUnit(from, true) + patternUnit(to, true) : patternUnit(from, true) + '-' + patternUnit(to, true);
@@ -28282,7 +29155,7 @@
             case 'alternative': {
                 var parts = node.kind === 'disjunction' ? node.alternatives : node.terms;
 
-                for(index = 0; index < parts.length; ++index) {
+                parts: for(index = 0; index < parts.length; ++index) {
                     part = printPattern(parts[index], printer);
 
                     if(part == null)
@@ -28325,11 +29198,11 @@
             case 'class': {
                 ranges = [];
 
-                for(index = 0; index < node.items.length; ++index) {
+                items: for(index = 0; index < node.items.length; ++index) {
                     item = node.items[index];
 
                     if(item.kind === 'escape') {
-                        ranges = ranges.concat(escapeRanges(item.letter));
+                        ranges = ranges.concat(escapeRanges(item.letter))
                     } else {
                         var from = item.kind === 'range' ? item.from : item.cp
                             , to   = item.kind === 'range' ? item.to : item.cp;
@@ -28383,7 +29256,11 @@
 
             case 'backref': {
                 // In a group of its own, so a digit after it is not read as part of it.
-                if(printer.caseless || node.name != null || printer.closed[node.index] !== true)
+                if(false
+                    || printer.caseless
+                    || node.name != null
+                    || printer.closed[node.index] !== true
+                )
                     return null;
 
                 return '(?:\\' + node.index + ')';
@@ -28420,7 +29297,13 @@
         if(!backrefsInOrder(parsed.tree, {}))
             return null;
 
-        if(!caseless && !features.dot && !features.spaceEscape && !features.emptyClass && !features.annexEscape)
+        if(true
+            && !caseless
+            && !features.dot
+            && !features.spaceEscape
+            && !features.emptyClass
+            && !features.annexEscape
+        )
             return { source: source, flags: flags };
 
         out = printPattern(parsed.tree, { caseless: caseless, closed: {} });
@@ -28504,7 +29387,7 @@
      * @param {string} flags
      */
     function checkRegexFlags(flags /*:string*/) /*:void*/ {
-        for(var index = 0; index < flags.length; ++index)
+        characters: for(var index = 0; index < flags.length; ++index)
             if('dgimsuvy'.indexOf(flags.charAt(index)) < 0 || flags.indexOf(flags.charAt(index)) !== index)
                 throw new SyntaxError("Invalid regular expression flags '" + flags + "'");
 
@@ -28525,15 +29408,20 @@
         if(!source.length)
             return '(?:)';
 
-        for(var index = 0; index < source.length; ++index) {
+        characters: for(var index = 0; index < source.length; ++index) {
             var char = source.charAt(index);
 
             if(char === '\\') {
-                out += char + source.charAt(++index);
+                out += char + source.charAt(++index)
             } else if(char === '/' && !inClass) {
-                out += '\\/';
-            } else if(char === '\n' || char === '\r' || char === '\u2028' || char === '\u2029') {
-                out += char === '\n' ? '\\n' : char === '\r' ? '\\r' : char === '\u2028' ? '\\u2028' : '\\u2029';
+                out += '\\/'
+            } else if(false
+                || char === '\n'
+                || char === '\r'
+                || char === '\u2028'
+                || char === '\u2029'
+            ) {
+                out += char === '\n' ? '\\n' : char === '\r' ? '\\r' : char === '\u2028' ? '\\u2028' : '\\u2029'
             } else {
                 if(char === '[')
                     inClass = true;
@@ -28761,7 +29649,7 @@
         match.input = text;
         indices = flags.indexOf('d') >= 0 ? [[lastIndex, result.e]] : null;
 
-        for(var index = 1; index <= program.groups; ++index) {
+        elements: for(var index = 1; index <= program.groups; ++index) {
             value = result.c[index];
             match[index] = value == null ? void null : text.slice(value[0], value[1]);
 
@@ -28777,12 +29665,12 @@
             if(indices != null)
                 indices.groups = runtime.withPrototype({}, null);
 
-            for(index = 0; index < program.nameList.length; ++index) {
+            name_list: for(index = 0; index < program.nameList.length; ++index) {
                 var name    = program.nameList[index]
                     , numbers = program.names['$' + name]
                     , found   = numbers[0];
 
-                for(var position = 0; position < numbers.length; ++position)
+                numbers: for(var position = 0; position < numbers.length; ++position)
                     if(result.c[numbers[position]] != null)
                         found = numbers[position];
 
@@ -28792,7 +29680,7 @@
                     indices.groups[name] = indices[found];
             }
         } else if(indices != null) {
-            indices.groups = void null;
+            indices.groups = void null
         }
 
         match.groups = groups;
@@ -28905,7 +29793,7 @@
         if(!isObject(regex))
             throw new TypeError("RegExp.prototype.flags getter called on a non-object");
 
-        for(var index = 0; index < keys.length; ++index)
+        keys: for(var index = 0; index < keys.length; ++index)
             if(own(REGEX_FIELDS, keys[index][0]) ? runtime.regexField(regex, keys[index][0]) : layerGet(regex, keys[index][0]))
                 out += keys[index][1];
 
@@ -28929,14 +29817,14 @@
             , tail   = Math.min(position + matched.length, text.length)
             , char, digits, number, close, value;
 
-        while(index < template.length) {
+        template: while(index < template.length) {
             char = template.charAt(index);
 
             if(char !== '$' || index + 1 >= template.length) {
                 out += char;
                 ++index;
 
-                continue;
+                continue template;
             }
 
             char = template.charAt(index + 1);
@@ -28966,7 +29854,7 @@
                     value = captures[number - 1];
                     out  += value === void null ? '' : value;
                 } else {
-                    out += '$' + digits;
+                    out += '$' + digits
                 }
 
                 index += 1 + digits.length;
@@ -29058,7 +29946,7 @@
     (function() {
         var flags = [['hasIndices', 'd'], ['dotAll', 's'], ['unicode', 'u'], ['unicodeSets', 'v'], ['sticky', 'y']];
 
-        for(var index = 0; index < flags.length; ++index)
+        characters: for(var index = 0; index < flags.length; ++index)
             runtime.defineAccessor(RegExpPrototype, flags[index][0], flagGetter(flags[index][1]), null, false);
 
         // The newer flags (§22.2.6.3 and the others): false on a native RegExp,
@@ -29135,7 +30023,7 @@
                 var count = arguments.length - 3;
 
                 return getSubstitution(matched, string, arguments[count + 1], ArrayProto.slice.call(arguments, 1, count + 1), void null, replaceValue);
-            }));
+            }))
         }
 
         flags   = runtime.toString(layerGet(this, 'flags'));
@@ -29155,14 +30043,14 @@
                 this.lastIndex = advanceStringIndex(string, toLength(layerGet(this, 'lastIndex')), unicode);
         }
 
-        for(var index = 0; index < results.length; ++index) {
+        results: for(var index = 0; index < results.length; ++index) {
             result   = results[index];
             count    = Math.max(lengthOf(result) - 1, 0);
             matched  = runtime.toString(layerGet(result, '0'));
             position = Math.max(Math.min(toInteger(layerGet(result, 'index')), string.length), 0);
             captures = [];
 
-            for(var group = 1; group <= count; ++group) {
+            groups: for(var group = 1; group <= count; ++group) {
                 var capture = layerGet(result, NativeString(group));
 
                 captures.push(capture === void null ? capture : runtime.toString(capture));
@@ -29178,7 +30066,7 @@
 
                 replacement = runtime.toString(functionApply.call(replaceValue, void null, args));
             } else {
-                replacement = getSubstitution(matched, string, position, captures, named === void null ? named : toObject(named, "groups"), replaceValue);
+                replacement = getSubstitution(matched, string, position, captures, named === void null ? named : toObject(named, "groups"), replaceValue)
             }
 
             if(position >= next) {
@@ -29242,14 +30130,14 @@
         p = 0;
         q = 0;
 
-        while(q < size) {
+        looping: while(q < size) {
             splitter.lastIndex = q;
             z = regExpExec(splitter, string);
 
             if(z === null) {
                 q = advanceStringIndex(string, q, unicode);
 
-                continue;
+                continue looping;
             }
 
             e = Math.min(toLength(layerGet(splitter, 'lastIndex')), size);
@@ -29257,7 +30145,7 @@
             if(e === p) {
                 q = advanceStringIndex(string, q, unicode);
 
-                continue;
+                continue looping;
             }
 
             out.push(string.slice(p, q));
@@ -29267,7 +30155,7 @@
 
             p = e;
 
-            for(var index = 1, count = Math.max(lengthOf(z) - 1, 0); index <= count; ++index) {
+            counting: for(var index = 1, count = Math.max(lengthOf(z) - 1, 0); index <= count; ++index) {
                 out.push(layerGet(z, NativeString(index)));
 
                 if(out.length === max)
@@ -29290,7 +30178,8 @@
     // RegExp.prototype[Symbol.matchAll] (§22.2.6.9)
     install(RegExpPrototype, SymbolMatchAll.key, function(text /*:any*/) /*:object*/ {
         var string = runtime.toString(text)
-            , flags, matcher, global, unicode, done = false;
+            , done   = false
+            , flags, matcher, global, unicode;
 
         if(!isObject(this))
             throw new TypeError("RegExp.prototype[Symbol.matchAll] called on a non-object");
@@ -29356,7 +30245,12 @@
             , state    = regexState(pattern)
             , source, text;
 
-        if(called && patternIsRegExp && flags === void null && layerGet(pattern, 'constructor') === RegExpFunction)
+        if(true
+            && called
+            && patternIsRegExp
+            && flags === void null
+            && layerGet(pattern, 'constructor') === RegExpFunction
+        )
             return pattern;
 
         if(state != null) {
@@ -29391,21 +30285,29 @@
         if(typeof text !== 'string')
             throw new TypeError("RegExp.escape requires a string");
 
-        for(var index = 0; index < text.length; index += cp > 0xFFFF ? 2 : 1) {
+        characters: for(var index = 0; index < text.length; index += cp > 0xFFFF ? 2 : 1) {
             cp   = codePointAt(text, index);
             char = fromCodePoint(cp);
 
-            if(!out.length && isBasicWord(cp) && cp !== 95 /* '_' */) {
-                out += '\\x' + cp.toString(16);
+            if(true
+                && !out.length
+                && isBasicWord(cp)
+                && cp !== 95 /* '_' */
+            ) {
+                out += '\\x' + cp.toString(16)
             } else if('^$\\.*+?()[]{}|/'.indexOf(char) >= 0) {
-                out += '\\' + char;
+                out += '\\' + char
             } else if(cp >= 9 /* <TAB> */ && cp <= 13 /* <CR> */) {
-                out += '\\' + 'tnvfr'.charAt(cp - 9 /* <TAB> */);
-            } else if(",-=<>#&!%:;@~'`\"".indexOf(char) >= 0 || isRegexSpace(cp) || (cp >= 0xD800 && cp <= 0xDFFF /* surrogates */)) {
+                out += '\\' + 'tnvfr'.charAt(cp - 9 /* <TAB> */)
+            } else if(false
+                || ",-=<>#&!%:;@~'`\"".indexOf(char) >= 0
+                || isRegexSpace(cp)
+                || (cp >= 0xD800 && cp <= 0xDFFF /* surrogates */)
+            ) {
                 hex = cp.toString(16);
                 out += cp <= 0xFF ? '\\x' + ('00' + hex).slice(-2) : '\\u' + ('0000' + hex).slice(-4);
             } else {
-                out += char;
+                out += char
             }
         }
 
@@ -29503,10 +30405,10 @@
 
         // StringIndexOf (§6.1.4.1) finds nothing past the end, where JScript's
         // indexOf would find an empty string at the end again.
-        for(position = string.indexOf(search, 0); position >= 0; position = all && position + Math.max(search.length, 1) <= string.length ? string.indexOf(search, position + Math.max(search.length, 1)) : -1)
+        positions: for(position = string.indexOf(search, 0); position >= 0; position = all && position + Math.max(search.length, 1) <= string.length ? string.indexOf(search, position + Math.max(search.length, 1)) : -1)
             positions.push(position);
 
-        for(var index = 0; index < positions.length; ++index) {
+        positions: for(var index = 0; index < positions.length; ++index) {
             position    = positions[index];
             replacement = functional ? runtime.toString(replaceValue.call(void null, search, position, string)) : getSubstitution(search, string, position, [], void null, replaceValue);
             out        += string.slice(last, position) + replacement;
@@ -29575,7 +30477,11 @@
      * @returns {*}
      */
     var StringFunction = function(value /*:any*/) /*:any*/ {
-        if(this instanceof StringFunction && this.constructor === StringFunction && stringData(this) == null)
+        if(true
+            && this instanceof StringFunction
+            && this.constructor === StringFunction
+            && stringData(this) == null
+        )
             return stringObject(arguments.length === 0 ? '' : runtime.toString(value));
 
         if(arguments.length === 0)
@@ -29597,7 +30503,7 @@
     function stringObject(text /*:string*/) /*:String*/ {
         var object = new NativeString(text);
 
-        for(var index = 0; index < text.length; ++index)
+        characters: for(var index = 0; index < text.length; ++index)
             object[index] = text.charAt(index);
 
         object[STRING_MADE] = true;
@@ -29614,10 +30520,14 @@
     install(StringFunction, 'fromCodePoint', function() /*:string*/ {
         var out = '';
 
-        for(var index = 0; index < arguments.length; ++index) {
+        args: for(var index = 0; index < arguments.length; ++index) {
             var cp = +arguments[index];
 
-            if(cp !== Math.floor(cp) || cp < 0 || cp > 0x10FFFF)
+            if(false
+                || cp !== Math.floor(cp)
+                || cp < 0
+                || cp > 0x10FFFF
+            )
                 throw new RangeError("Invalid code point " + arguments[index]);
 
             out += fromCodePoint(cp);
@@ -29631,7 +30541,7 @@
             , length = lengthOf(raw)
             , out    = '';
 
-        for(var index = 0; index < length; ++index) {
+        counting: for(var index = 0; index < length; ++index) {
             out += runtime.toString(elementAt(raw, index));
 
             if(index + 1 < length && index + 1 < arguments.length)
@@ -29754,7 +30664,7 @@
         if(match !== null)
             return match;
 
-        for(var index = 0; index < JSON_WORDS.length; ++index) {
+        json_words: for(var index = 0; index < JSON_WORDS.length; ++index) {
             if(text.slice(this.pos, this.pos + JSON_WORDS[index].length) === JSON_WORDS[index]) {
                 this.pos += JSON_WORDS[index].length;
 
@@ -29865,12 +30775,12 @@
             char = text.charAt(this.pos++);
 
             if(own(JSON_ESCAPES, char)) {
-                out += JSON_ESCAPES[char];
+                out += JSON_ESCAPES[char]
             } else if(char === 'u' && nativeExec.call(JSON_HEX4, hex = text.slice(this.pos, this.pos + 4)) !== null) {
                 out += fromCharCode(nativeParseInt(hex, 16));
                 this.pos += 4;
             } else {
-                this.fail("invalid escape");
+                this.fail("invalid escape")
             }
         }
     };
@@ -29892,13 +30802,13 @@
             if(isArrayValue(value)) {
                 keys = [];
 
-                for(var index = 0, length = lengthOf(value); index < length; ++index)
+                counting: for(var index = 0, length = lengthOf(value); index < length; ++index)
                     keys.push(NativeString(index));
             } else {
-                keys = ownKeys(value);
+                keys = ownKeys(value)
             }
 
-            for(index = 0; index < keys.length; ++index) {
+            keys: for(index = 0; index < keys.length; ++index) {
                 element = internalize(value, keys[index], reviver);
 
                 if(element === void null)
@@ -29948,7 +30858,7 @@
         shape = nativeReplace.call(shape, JSON_FAST_SCALARS, '\x02');
         shape = nativeReplace.call(shape, JSON_FAST_SPACE, '');
 
-        for(var level = 0; shape.length > 1 && level < JSON_FAST_LEVELS; ++level) {
+        shape: for(var level = 0; shape.length > 1 && level < JSON_FAST_LEVELS; ++level) {
             before = shape;
             shape  = nativeReplace.call(nativeReplace.call(shape, JSON_FAST_ARRAYS, '\x02'), JSON_FAST_OBJECTS, '\x02');
 
@@ -29964,7 +30874,7 @@
             , parser, value, root;
 
         if(isJSONText(source)) {
-            value = nativeEval('(' + source + ')');
+            value = nativeEval('(' + source + ')')
         } else {
             parser = new JSONParser(source);
             value  = parser.value();
@@ -30043,7 +30953,11 @@
         // Only an object or a BigInt has a toJSON to call, and only an object
         // is unwrapped: a primitive that no replacer sees goes straight to its
         // text.
-        if(type === 'object' || type === 'function' || state.replacer != null) {
+        if(false
+            || type === 'object'
+            || type === 'function'
+            || state.replacer != null
+        ) {
             if(isObject(value) || value instanceof BigIntValue) {
                 toJSON = layerGet(value, 'toJSON');
 
@@ -30121,7 +31035,7 @@
             , parts    = []
             , text;
 
-        for(var index = 0; index < keys.length; ++index) {
+        keys: for(var index = 0; index < keys.length; ++index) {
             text = serializeJSON(state, keys[index], value);
 
             if(text !== void null)
@@ -30136,7 +31050,7 @@
             , parts    = []
             , text;
 
-        for(var index = 0, length = lengthOf(value); index < length; ++index) {
+        counting: for(var index = 0, length = lengthOf(value); index < length; ++index) {
             text = serializeJSON(state, NativeString(index), value);
             parts.push(text === void null ? 'null' : text);
         }
@@ -30151,15 +31065,20 @@
 
         // The replacer: a function, or a list of the keys to keep (§25.5.2 step 5).
         if(typeof replacer === 'function') {
-            state.replacer = replacer;
+            state.replacer = replacer
         } else if(isArrayValue(replacer)) {
             state.keys = [];
 
-            for(var index = 0, length = lengthOf(replacer); index < length; ++index) {
+            counting: for(var index = 0, length = lengthOf(replacer); index < length; ++index) {
                 item = layerGet(replacer, NativeString(index));
                 tag  = isObject(item) ? objectToString.call(item) : null;
 
-                if(typeof item === 'string' || typeof item === 'number' || tag === '[object String]' || tag === '[object Number]') {
+                if(false
+                    || typeof item === 'string'
+                    || typeof item === 'number'
+                    || tag === '[object String]'
+                    || tag === '[object Number]'
+                ) {
                     item = runtime.toString(item);
 
                     if(!own(seen, '$' + item)) {
@@ -30184,7 +31103,7 @@
             count = Math.min(10, toInteger(space));
             state.gap = count >= 1 ? repeat(' ', count) : '';
         } else if(typeof space === 'string') {
-            state.gap = space.slice(0, 10);
+            state.gap = space.slice(0, 10)
         }
 
         return serializeJSON(state, '', { '': value });
@@ -30290,7 +31209,7 @@
     // ToDateString step 1, and the other string methods), where JScript writes
     // "NaN". A valid Date's keep JScript's form (D36).
     (function(names /*:Array*/) /*:void*/ {
-        for(var index = 0; index < names.length; ++index)
+        names: for(var index = 0; index < names.length; ++index)
             (function(name /*:string*/, native /*:function*/) /*:void*/ {
                 install(Date.prototype, name, function() /*:string*/ {
                     var date = thisDate(this, name);
@@ -30342,7 +31261,11 @@
     var NumberFunction = function(value /*:any*/) /*:any*/ {
         var number = arguments.length === 0 ? 0 : toNumeric(value);
 
-        if(this instanceof NumberFunction && this.constructor === NumberFunction && objectToString.call(this) !== '[object Number]')
+        if(true
+            && this instanceof NumberFunction
+            && this.constructor === NumberFunction
+            && objectToString.call(this) !== '[object Number]'
+        )
             return new NativeNumber(number);
 
         return number;
@@ -30412,20 +31335,28 @@
     function toNumbers(values /*:Arguments*/) /*:Array*/ {
         var numbers = [];
 
-        for(var index = 0; index < values.length; ++index)
+        values: for(var index = 0; index < values.length; ++index)
             numbers.push(toNumber(values[index]));
 
         return numbers;
     }
 
     install(Math, 'max', function(value1, value2) {
-        if(arguments.length === 2 && typeof value1 === 'number' && typeof value2 === 'number')
+        if(true
+            && arguments.length === 2
+            && typeof value1 === 'number'
+            && typeof value2 === 'number'
+        )
             return nativeMax(value1, value2);
 
         return nativeMax.apply(Math, toNumbers(arguments));
     });
     install(Math, 'min', function(value1, value2) {
-        if(arguments.length === 2 && typeof value1 === 'number' && typeof value2 === 'number')
+        if(true
+            && arguments.length === 2
+            && typeof value1 === 'number'
+            && typeof value2 === 'number'
+        )
             return nativeMin(value1, value2);
 
         return nativeMin.apply(Math, toNumbers(arguments));
@@ -30434,12 +31365,20 @@
     install(Math, 'trunc', function(x) {
         x = +x;
 
-        if(x !== x || x === 0 || x === Infinity || x === -Infinity)
+        if(false
+            || x !== x
+            || x === 0
+            || x === Infinity
+            || x === -Infinity
+        )
             return x;
 
         return x < 0 ? Math.ceil(x) : Math.floor(x);
     });
-    install(Math, 'sign', function(x) { x = +x; return x > 0 ? 1 : x < 0 ? -1 : x; });
+    install(Math, 'sign', function(x) {
+        x = +x;
+        return x > 0 ? 1 : x < 0 ? -1 : x;
+    });
 
     // Repair: JScript rounds as floor(x + 0.5), and the addition rounds first:
     // 0.49999999999999994 gives 1 (math-round-below-half), and an odd integer
@@ -30504,7 +31443,7 @@
         if(n !== n || Math.abs(n) > 22)
             return false;
 
-        for(var index = 0; index < Math.abs(n); ++index)
+        counting: for(var index = 0; index < Math.abs(n); ++index)
             power *= base;
 
         return n < 0 ? 1 / power === x : power === x;
@@ -30533,7 +31472,11 @@
         var size = Math.abs(x = +x)
             , root;
 
-        if(x !== x || x === 0 || size === Infinity)
+        if(false
+            || x !== x
+            || x === 0
+            || size === Infinity
+        )
             return x;
 
         // One Newton step on root^3 = size corrects Math.pow's error, so exact
@@ -30563,10 +31506,10 @@
 
         // Every argument is converted before any is examined (§21.3.2.19 step 2);
         // an infinity wins over NaN, and scaling by the largest keeps the squares finite.
-        for(var index = 0; index < arguments.length; ++index)
+        args: for(var index = 0; index < arguments.length; ++index)
             values.push(toNumber(arguments[index]));
 
-        for(index = 0; index < values.length; ++index) {
+        values: for(index = 0; index < values.length; ++index) {
             if(Math.abs(values[index]) === Infinity)
                 return Infinity;
 
@@ -30582,12 +31525,19 @@
         if(largest === 0)
             return 0;
 
-        for(index = 0; index < values.length; ++index)
+        values: for(index = 0; index < values.length; ++index)
             sum += (values[index] / largest) * (values[index] / largest);
 
         return largest * Math.sqrt(sum);
     });
-    install(Math, 'clz32', function(x) { x = x >>> 0; for(var bits = 0; bits < 32 && !(x & 0x80000000); ++bits) x <<= 1; return bits; });
+    install(Math, 'clz32', function(x) {
+        x = x >>> 0;
+
+        leading_zeros: for(var bits = 0; bits < 32 && !(x & 0x80000000); ++bits)
+            x <<= 1;
+
+        return bits;
+    });
     install(Math, 'imul', multiply32);
     install(Math, 'sinh', function(x) {
         var size = Math.abs(x = +x)
@@ -30598,7 +31548,7 @@
 
         // sinh |x| = (E + E / (E + 1)) / 2 with E = e^|x| - 1.
         if(size > 21) {
-            grown = hyperbolicGrowth(size);
+            grown = hyperbolicGrowth(size)
         } else {
             grown = expm1(size);
             grown = (grown + grown / (grown + 1)) / 2;
@@ -30620,7 +31570,7 @@
 
         // tanh |x| = E / (E + 2) with E = e^(2|x|) - 1; beyond 22 it rounds to 1.
         if(size > 22) {
-            grown = 1;
+            grown = 1
         } else {
             grown = expm1(2 * size);
             grown = grown / (grown + 2);
@@ -30665,10 +31615,24 @@
         offset = !match[8] || match[8] === 'Z' ? 0 : (match[8].charAt(0) === '-' ? -1 : 1) * (+match[8].slice(1, 3) * 60 + +match[8].slice(4, 6));
 
         // -000000 is not a year (§21.4.1.32.1); hour 24 only ends a day.
-        if(match[1] === '-000000' || month < 1 || month > 12 || day < 1 || day > 31 || hour > 24 || minute > 59 || second > 59 || (hour === 24 && (minute || second || ms)))
+        if(false
+            || match[1] === '-000000'
+            || month < 1
+            || month > 12
+            || day < 1
+            || day > 31
+            || hour > 24
+            || minute > 59
+            || second > 59
+            || (hour === 24 && (minute || second || ms))
+        )
             return NaN;
 
-        if(match[8] && match[8] !== 'Z' && (+match[8].slice(1, 3) > 23 || +match[8].slice(4, 6) > 59))
+        if(true
+            && match[8]
+            && match[8] !== 'Z'
+            && (+match[8].slice(1, 3) > 23 || +match[8].slice(4, 6) > 59)
+        )
             return NaN;
 
         date = new NativeDate(0);
@@ -30728,7 +31692,7 @@
             return new NativeDate(value);
         }
 
-        for(var index = 0; index < arguments.length; ++index)
+        args: for(var index = 0; index < arguments.length; ++index)
             args.push(hasToPrimitive(arguments[index]) || arguments[index] instanceof SymbolValue ? toNumber(arguments[index]) : arguments[index]);
 
         return nativeConstruct(NativeDate, args);
@@ -30747,7 +31711,7 @@
         if(!arguments.length)
             return NaN;
 
-        for(var index = 0; index < arguments.length && index < 7; ++index)
+        args: for(var index = 0; index < arguments.length && index < 7; ++index)
             args.push(toNumber(arguments[index]));
 
         time = functionApply.call(NativeDate.UTC, NativeDate, args);
@@ -30777,7 +31741,7 @@
         var names = [];
 
         if(boundMakers[count] == null) {
-            for(var index = 0; index < count; ++index)
+            counting: for(var index = 0; index < count; ++index)
                 names.push('a' + index);
 
             boundMakers[count] = new NativeFunction('call', 'return function(' + names.join(', ') + ') { return call(this, arguments); };');
@@ -30806,7 +31770,7 @@
             , name   = layerGet(target, 'name')
             , result;
 
-        for(var index = 1; index < arguments.length; ++index)
+        args: for(var index = 1; index < arguments.length; ++index)
             bound.push(arguments[index]);
 
         length = typeof length === 'number' && isFinite(length) ? Math.max(0, toInteger(length) - bound.length) : 0;
@@ -30814,7 +31778,7 @@
         result = boundMaker(length)(function(receiver /*:any*/, given /*:object*/) /*:any*/ {
             var args = bound.slice(0);
 
-            for(var item = 0; item < given.length; ++item)
+            given: for(var item = 0; item < given.length; ++item)
                 args.push(given[item]);
 
             if(receiver instanceof result)
@@ -30892,7 +31856,7 @@
         if(slot != null)
             return own(this.index, slot) ? this.index[slot] : -1;
 
-        for(var position = 0; position < this.entries.length; ++position)
+        entries: for(var position = 0; position < this.entries.length; ++position)
             if(this.entries[position] != null && this.entries[position][0] === key)
                 return position;
 
@@ -30942,7 +31906,7 @@
     };
 
     Collection.prototype.clear = function() /*:void*/ {
-        for(var position = 0; position < this.entries.length; ++position)
+        entries: for(var position = 0; position < this.entries.length; ++position)
             this.entries[position] = null;
 
         this.index = {};
@@ -30984,7 +31948,11 @@
      * @returns {Collection}
      */
     function storeOf(object /*:any*/, type /*:string*/) /*:Collection*/ {
-        if(!(object instanceof Object) || !(object['\x01bl\x01store'] instanceof Collection) || object['\x01bl\x01kind'] !== type)
+        if(false
+            || !(object instanceof Object)
+            || !(object['\x01bl\x01store'] instanceof Collection)
+            || object['\x01bl\x01kind'] !== type
+        )
             throw new TypeError(type + " method called on an incompatible receiver");
 
         return object['\x01bl\x01store'];
@@ -31024,7 +31992,7 @@
 
                     object.set(layerGet(record.value, '0'), layerGet(record.value, '1'));
                 } else {
-                    object.add(record.value);
+                    object.add(record.value)
                 }
             }
         }
@@ -31127,7 +32095,7 @@
         var result = new SetFunction()
             , copy   = storeOf(result, 'Set');
 
-        for(var position = 0; store != null && position < store.entries.length; ++position)
+        entries: for(var position = 0; store != null && position < store.entries.length; ++position)
             if(store.entries[position] != null)
                 copy.set(store.entries[position][0], store.entries[position][0]);
 
@@ -31153,7 +32121,7 @@
         callable(fn, what);
         record = runtime.iterator(items);
 
-        for(var index = 0; record.step(); ++index)
+        counting: for(var index = 0; record.step(); ++index)
             add(helperCall(record, function(value, position) { return toKey(fn(value, position)); }, [record.value, index]), record.value);
     }
 
@@ -31176,12 +32144,28 @@
             , weakMap = WeakMapFunction.prototype
             , weakSet = WeakSetFunction.prototype;
 
-        install(map, 'get', function(key) { var store = storeOf(this, 'Map'), position = store.find(key); return position < 0 ? void null : store.entries[position][1]; });
-        install(map, 'set', function(key, value) { storeOf(this, 'Map').set(key, value); return this; });
+        install(map, 'get', function(key) {
+            var store = storeOf(this, 'Map')
+                , position = store.find(key);
+            return position < 0 ? void null : store.entries[position][1];
+        });
+        install(map, 'set', function(key, value) {
+            storeOf(this, 'Map').set(key, value);
+            return this;
+        });
         install(map, 'has', function(key) { return storeOf(this, 'Map').find(key) >= 0; });
         install(map, 'delete', function(key) { return storeOf(this, 'Map').remove(key); });
         install(map, 'clear', function() { storeOf(this, 'Map').clear(); });
-        install(map, 'forEach', function(fn, self) { var store = storeOf(this, 'Map'), iterator = collectionIterator(store, 'entries'), step; callable(fn, "Map.prototype.forEach"); while(!(step = iterator.next()).done) fn.call(self, step.value[1], step.value[0], this); });
+        install(map, 'forEach', function(fn, self) {
+            var store      = storeOf(this, 'Map')
+                , iterator = collectionIterator(store, 'entries')
+                , step;
+
+            callable(fn, "Map.prototype.forEach");
+
+            while(!(step = iterator.next()).done)
+                fn.call(self, step.value[1], step.value[0], this);
+        });
         install(map, 'keys', function() { return collectionIterator(storeOf(this, 'Map'), 'keys'); });
         install(map, 'values', function() { return collectionIterator(storeOf(this, 'Map'), 'values'); });
         install(map, 'entries', function() { return collectionIterator(storeOf(this, 'Map'), 'entries'); });
@@ -31189,11 +32173,23 @@
         runtime.defineAccessor(map, 'size', function() { return storeOf(this, 'Map').size; }, null, false);
         install(map, SymbolToStringTag.key, 'Map');
 
-        install(set, 'add', function(value) { storeOf(this, 'Set').set(value, value); return this; });
+        install(set, 'add', function(value) {
+            storeOf(this, 'Set').set(value, value);
+            return this;
+        });
         install(set, 'has', function(value) { return storeOf(this, 'Set').find(value) >= 0; });
         install(set, 'delete', function(value) { return storeOf(this, 'Set').remove(value); });
         install(set, 'clear', function() { storeOf(this, 'Set').clear(); });
-        install(set, 'forEach', function(fn, self) { var store = storeOf(this, 'Set'), iterator = collectionIterator(store, 'keys'), step; callable(fn, "Set.prototype.forEach"); while(!(step = iterator.next()).done) fn.call(self, step.value, step.value, this); });
+        install(set, 'forEach', function(fn, self) {
+            var store      = storeOf(this, 'Set')
+                , iterator = collectionIterator(store, 'keys')
+                , step;
+
+            callable(fn, "Set.prototype.forEach");
+
+            while(!(step = iterator.next()).done)
+                fn.call(self, step.value, step.value, this);
+        });
         install(set, 'values', function() { return collectionIterator(storeOf(this, 'Set'), 'keys'); });
         install(set, 'keys', set.values);
         install(set, 'entries', function() { return collectionIterator(storeOf(this, 'Set'), 'entries'); });
@@ -31225,7 +32221,7 @@
                 , keys;
 
             if(store.size <= record.size) {
-                for(var position = 0; position < store.entries.length; ++position) {
+                entries: for(var position = 0; position < store.entries.length; ++position) {
                     var entry = store.entries[position];
 
                     if(entry != null && setLikeHas(record, entry[0]))
@@ -31250,7 +32246,7 @@
                 , keys;
 
             if(store.size <= record.size) {
-                for(var position = 0; position < out.entries.length; ++position) {
+                entries: for(var position = 0; position < out.entries.length; ++position) {
                     var entry = out.entries[position];
 
                     if(entry != null && setLikeHas(record, entry[0]))
@@ -31290,7 +32286,7 @@
             if(store.size > record.size)
                 return false;
 
-            for(var position = 0; position < store.entries.length; ++position)
+            entries: for(var position = 0; position < store.entries.length; ++position)
                 if(store.entries[position] != null && !setLikeHas(record, store.entries[position][0]))
                     return false;
 
@@ -31324,7 +32320,7 @@
                 , keys;
 
             if(store.size <= record.size) {
-                for(var position = 0; position < store.entries.length; ++position)
+                entries: for(var position = 0; position < store.entries.length; ++position)
                     if(store.entries[position] != null && setLikeHas(record, store.entries[position][0]))
                         return false;
 
@@ -31360,12 +32356,22 @@
             return result;
         });
 
-        install(weakMap, 'get', function(key) { var store = storeOf(this, 'WeakMap'), position = store.find(key); return position < 0 ? void null : store.entries[position][1]; });
-        install(weakMap, 'set', function(key, value) { storeOf(this, 'WeakMap').set(weakKey(key), value); return this; });
+        install(weakMap, 'get', function(key) {
+            var store = storeOf(this, 'WeakMap')
+                , position = store.find(key);
+            return position < 0 ? void null : store.entries[position][1];
+        });
+        install(weakMap, 'set', function(key, value) {
+            storeOf(this, 'WeakMap').set(weakKey(key), value);
+            return this;
+        });
         install(weakMap, 'has', function(key) { return storeOf(this, 'WeakMap').find(key) >= 0; });
         install(weakMap, 'delete', function(key) { return storeOf(this, 'WeakMap').remove(key); });
 
-        install(weakSet, 'add', function(value) { storeOf(this, 'WeakSet').set(weakKey(value), value); return this; });
+        install(weakSet, 'add', function(value) {
+            storeOf(this, 'WeakSet').set(weakKey(value), value);
+            return this;
+        });
         install(weakSet, 'has', function(value) { return storeOf(this, 'WeakSet').find(value) >= 0; });
         install(weakSet, 'delete', function(value) { return storeOf(this, 'WeakSet').remove(value); });
     })();
@@ -31456,7 +32462,7 @@
         if(!canBeHeldWeakly(token))
             throw new TypeError("FinalizationRegistry.prototype.unregister: invalid unregister token");
 
-        for(var index = 0; index < state.cells.length; ++index) {
+        cells: for(var index = 0; index < state.cells.length; ++index) {
             if(state.cells[index].token === token)
                 removed = true;
             else
@@ -31486,7 +32492,7 @@
         if(!(symbol instanceof SymbolValue))
             throw new TypeError(symbol + " is not a symbol");
 
-        for(var key in registry)
+        registry_keys: for(var key in registry)
             if(own(registry, key) && registry[key] === symbol)
                 return key.slice(1);
 
@@ -31568,7 +32574,7 @@
 
         rejections = [];
 
-        for(var index = 0; index < rejected.length; ++index)
+        rejected: for(var index = 0; index < rejected.length; ++index)
             if(!rejected[index]['\x01bl\x01handled'])
                 reportError(rejected[index]['\x01bl\x01result'], true);
     }
@@ -31636,7 +32642,7 @@
         if(!timers.length)
             return false;
 
-        for(var index = 1; index < timers.length; ++index)
+        timers: for(var index = 1; index < timers.length; ++index)
             if(timers[index].due < timers[next].due || (timers[index].due === timers[next].due && timers[index].order < timers[next].order))
                 next = index;
 
@@ -31655,7 +32661,7 @@
             timer.due   = (+new NativeDate) + timer.delay;
             timer.order = ++timerOrder;
         } else {
-            nativeSplice.call(timers, next, 1);
+            nativeSplice.call(timers, next, 1)
         }
 
         try {
@@ -31736,7 +32742,7 @@
     function addTimer(callback /*:any*/, delay /*:any*/, args /*:object*/, repeat /*:boolean*/) /*:number*/ {
         var extra = [];
 
-        for(var index = 2; index < args.length; ++index)
+        args: for(var index = 2; index < args.length; ++index)
             extra.push(args[index]);
 
         if(typeof callback !== 'function') {
@@ -31759,7 +32765,7 @@
      * @param {*} id
      */
     function removeTimer(id /*:any*/) /*:void*/ {
-        for(var index = 0; index < timers.length; ++index)
+        timers: for(var index = 0; index < timers.length; ++index)
             if(timers[index].id === id)
                 nativeSplice.call(timers, index, 1);
     }
@@ -31915,7 +32921,7 @@
         promise['\x01bl\x01result']    = value;
         promise['\x01bl\x01reactions'] = null;
 
-        for(var index = 0; index < reactions.length; ++index)
+        reactions: for(var index = 0; index < reactions.length; ++index)
             queueReaction(reactions[index], state, value);
     }
 
@@ -32074,7 +33080,7 @@
         var capability = newCapability()
             , args       = [];
 
-        for(var index = 1; index < arguments.length; ++index)
+        args: for(var index = 1; index < arguments.length; ++index)
             args.push(arguments[index]);
 
         try {
@@ -32103,7 +33109,7 @@
         try {
             record = runtime.iterator(iterable);
 
-            for(index = 0; record.step(); ++index) {
+            counting: for(index = 0; record.step(); ++index) {
                 (function(position /*:number*/, item /*:any*/) {
                     var called = false
                         , next   = layerGet(PromiseFunction, 'resolve').call(PromiseFunction, item);
@@ -32120,9 +33126,9 @@
                         called = true;
 
                         if(kind === 'race') {
-                            capability.resolve(value);
+                            capability.resolve(value)
                         } else if(kind === 'any') {
-                            capability.resolve(value);
+                            capability.resolve(value)
                         } else {
                             values[position] = kind === 'allSettled' ? { status: 'fulfilled', value: value } : value;
 
@@ -32136,7 +33142,7 @@
                         called = true;
 
                         if(kind === 'race' || kind === 'all') {
-                            capability.reject(reason);
+                            capability.reject(reason)
                         } else if(kind === 'allSettled') {
                             values[position] = { status: 'rejected', reason: reason };
 
@@ -32215,7 +33221,7 @@
         this.mode     = 'yield';
         this.entries  = [{ tryLoc: -1, completion: { type: 'normal' } }];
 
-        for(var index = 0; index < entries.length; ++index)
+        entries: for(var index = 0; index < entries.length; ++index)
             this.entries.push({ tryLoc: entries[index][0], catchLoc: entries[index][1], finallyLoc: entries[index][2], afterLoc: entries[index][3], completion: { type: 'normal' } });
     }
 
@@ -32269,17 +33275,26 @@
         var finallyEntry = null
             , record;
 
-        for(var index = this.entries.length - 1; index > 0; --index) {
+        entries: for(var index = this.entries.length - 1; index > 0; --index) {
             var entry = this.entries[index];
 
-            if(entry.tryLoc <= this.prev && entry.finallyLoc != null && this.prev < entry.finallyLoc) {
+            if(true
+                && entry.tryLoc <= this.prev
+                && entry.finallyLoc != null
+                && this.prev < entry.finallyLoc
+            ) {
                 finallyEntry = entry;
 
-                break;
+                break entries;
             }
         }
 
-        if(finallyEntry != null && (type === 'break' || type === 'continue') && finallyEntry.tryLoc <= arg && arg <= finallyEntry.finallyLoc)
+        if(true
+            && finallyEntry != null
+            && (type === 'break' || type === 'continue')
+            && finallyEntry.tryLoc <= arg
+            && arg <= finallyEntry.finallyLoc
+        )
             finallyEntry = null;
 
         record = finallyEntry != null ? finallyEntry.completion : {};
@@ -32307,13 +33322,13 @@
             throw record.arg;
 
         if(record.type === 'break' || record.type === 'continue') {
-            this.next = record.arg;
+            this.next = record.arg
         } else if(record.type === 'return') {
             this.rval = record.arg;
             this.next = -1;
             this.returning = true;
         } else if(afterLoc != null) {
-            this.next = afterLoc;
+            this.next = afterLoc
         }
 
         return CONTINUE;
@@ -32326,7 +33341,7 @@
      * @returns {*}
      */
     Context.prototype.finish = function(finallyLoc /*:number*/) /*:any*/ {
-        for(var index = this.entries.length - 1; index > 0; --index) {
+        entries: for(var index = this.entries.length - 1; index > 0; --index) {
             var entry = this.entries[index];
 
             if(entry.finallyLoc === finallyLoc) {
@@ -32348,7 +33363,7 @@
      * @returns {*}
      */
     Context.prototype.caught = function(tryLoc /*:number*/) /*:any*/ {
-        for(var index = this.entries.length - 1; index > 0; --index) {
+        entries: for(var index = this.entries.length - 1; index > 0; --index) {
             var entry = this.entries[index];
 
             if(entry.tryLoc === tryLoc) {
@@ -32371,11 +33386,11 @@
      * @returns {boolean}
      */
     Context.prototype.dispatch = function(error /*:any*/) /*:boolean*/ {
-        for(var index = this.entries.length - 1; index > 0; --index) {
+        entries: for(var index = this.entries.length - 1; index > 0; --index) {
             var entry = this.entries[index];
 
             if(entry.tryLoc > this.prev)
-                continue;
+                continue entries;
 
             if(entry.catchLoc != null && this.prev < entry.catchLoc) {
                 entry.completion = { type: 'throw', arg: error };
@@ -32447,7 +33462,7 @@
      */
     function resumeWith(context /*:Context*/, kind /*:string*/, value /*:any*/) /*:void*/ {
         if(kind === 'next') {
-            context.sent = value;
+            context.sent = value
         } else if(kind === 'throw') {
             if(!context.dispatch(value))
                 throw value;
@@ -32497,7 +33512,7 @@
         if(arityFactories[count] == null) {
             names = [];
 
-            for(var index = 0; index < count; ++index)
+            counting: for(var index = 0; index < count; ++index)
                 names.push('a' + index);
 
             arityFactories[count] = new NativeFunction('impl', 'return function(' + names.join(', ') + ') { return impl.apply(this, arguments); };');
@@ -32552,7 +33567,7 @@
                 delegate = state.delegate;
 
                 if(kind === 'next') {
-                    result = delegate.next.call(delegate.iterator, value);
+                    result = delegate.next.call(delegate.iterator, value)
                 } else if(kind === 'throw') {
                     var thrower = layerGet(delegate.iterator, 'throw');
 
@@ -32894,7 +33909,7 @@
             state.queue.shift();
 
             if(request.kind === 'throw') {
-                request.capability.reject(request.value);
+                request.capability.reject(request.value)
             } else if(request.kind === 'return') {
                 state.busy = true;
                 performThen(promiseResolve(request.value), function(value) {
@@ -32909,7 +33924,7 @@
 
                 return;
             } else {
-                request.capability.resolve({ value: void null, done: true });
+                request.capability.resolve({ value: void null, done: true })
             }
 
             asyncGeneratorDrain(state);
@@ -33011,7 +34026,7 @@
 
             try {
                 if(kind === 'next') {
-                    result = delegate.next.call(delegate.iterator, value);
+                    result = delegate.next.call(delegate.iterator, value)
                 } else {
                     method = layerGet(delegate.iterator, kind);
 
@@ -33091,9 +34106,9 @@
             state.started = true;
             advance(null, null);
         } else if(state.delegate != null) {
-            forward(request.kind, request.value);
+            forward(request.kind, request.value)
         } else {
-            advance(request.kind, request.value);
+            advance(request.kind, request.value)
         }
     }
 
@@ -33188,7 +34203,7 @@
     (function() {
         var constructors = [ArrayProto.constructor, MapFunction, SetFunction, PromiseFunction, RegExpFunction];
 
-        for(var index = 0; index < constructors.length; ++index)
+        constructors: for(var index = 0; index < constructors.length; ++index)
             runtime.defineAccessor(constructors[index], SymbolSpecies.key, runtime.named(function() { return this; }, SymbolSpecies.key, 'get'), null, false);
     })();
 
@@ -33230,7 +34245,7 @@
             closer = layerGet(this, 'return');
 
             if(closer == null) {
-                capability.resolve(void null);
+                capability.resolve(void null)
             } else {
                 result = callable(closer, "return").call(this);
                 performThen(promiseResolve(result), function() { capability.resolve(void null); }, capability.reject, null);
@@ -33268,10 +34283,10 @@
             , names  = Object.getOwnPropertyNames(target)
             , symbols = Object.getOwnPropertySymbols(target);
 
-        for(var index = 0; index < names.length; ++index)
+        names: for(var index = 0; index < names.length; ++index)
             out[names[index]] = Object.getOwnPropertyDescriptor(target, names[index]);
 
-        for(index = 0; index < symbols.length; ++index)
+        symbols: for(index = 0; index < symbols.length; ++index)
             out[symbols[index].key] = Object.getOwnPropertyDescriptor(target, symbols[index]);
 
         return out;
@@ -33297,7 +34312,7 @@
             to   += count - 1;
         }
 
-        for(; count > 0; --count, from += step, to += step) {
+        looping: for(; count > 0; --count, from += step, to += step) {
             if(hasElement(object, from))
                 object[to] = elementAt(object, from);
             else
@@ -33317,13 +34332,13 @@
         if(length + Math.max(arguments.length - 2, 0) - count > MAX_SAFE)
             throw new TypeError("Array.prototype.toSpliced: the result is too long");
 
-        for(var index = 0; index < from; ++index)
+        counting: for(var index = 0; index < from; ++index)
             out.push(elementAt(object, index));
 
-        for(index = 2; index < arguments.length; ++index)
+        args: for(index = 2; index < arguments.length; ++index)
             out.push(arguments[index]);
 
-        for(index = from + count; index < length; ++index)
+        counting: for(index = from + count; index < length; ++index)
             out.push(elementAt(object, index));
 
         return out;
@@ -33335,7 +34350,7 @@
         var names = 'at copyWithin entries fill find findIndex findLast findLastIndex flat flatMap includes keys toReversed toSorted toSpliced values'.split(' ')
             , list  = runtime.withPrototype({}, null);
 
-        for(var index = 0; index < names.length; ++index)
+        names: for(var index = 0; index < names.length; ++index)
             list[names[index]] = true;
 
         install(ArrayProto, SymbolUnscopables.key, list);
@@ -33365,7 +34380,7 @@
     install(StringProto, 'isWellFormed', function() /*:boolean*/ {
         var text = thisString(this, 'isWellFormed');
 
-        for(var index = 0; index < text.length; ++index)
+        characters: for(var index = 0; index < text.length; ++index)
             if(loneSurrogate(text, index))
                 return false;
 
@@ -33376,7 +34391,7 @@
         var text = thisString(this, 'toWellFormed')
             , out  = '';
 
-        for(var index = 0; index < text.length; ++index)
+        characters: for(var index = 0; index < text.length; ++index)
             out += loneSurrogate(text, index) ? fromCharCode(0xFFFD /* <REPLACEMENT CHARACTER> */) : text.charAt(index);
 
         return out;
@@ -33421,7 +34436,7 @@
         var groups = COMBINING_CLASS_TEXT.split(';')
             , tables = { ranks: [], classes: {}, canonical: {}, compatibility: {}, seconds: {}, composites: {} };
 
-        for(var index = 0, colon; index < groups.length; ++index) {
+        groups: for(var index = 0, colon; index < groups.length; ++index) {
             colon = groups[index].indexOf(':');
 
             tables.ranks[parseInt(groups[index].slice(0, colon), 36)] = decodeRanges(groups[index].slice(colon + 1));
@@ -33443,7 +34458,7 @@
         if(own(tables.classes, cp))
             return tables.classes[cp];
 
-        for(var index = 1; index < tables.ranks.length && rank === 0; ++index)
+        ranks: for(var index = 1; index < tables.ranks.length && rank === 0; ++index)
             if(inRanges(tables.ranks[index], cp))
                 rank = index;
 
@@ -33460,7 +34475,7 @@
         var parts  = text.split(' ')
             , points = [];
 
-        for(var index = 0; index < parts.length; ++index)
+        parts: for(var index = 0; index < parts.length; ++index)
             points.push(parseInt(parts[index], 36));
 
         return points;
@@ -33476,7 +34491,8 @@
      * @returns {Array}
      */
     function decomposition(text /*:string*/, cache /*:object*/, cp /*:number*/) /*:Array*/ {
-        var key, at, mark, mapping = null;
+        var mapping = null
+            , key, at, mark;
 
         if(own(cache, cp))
             return cache[cp];
@@ -33485,7 +34501,11 @@
         at  = text.indexOf(key);
 
         // A longer key can begin with this one; the entry's own ends at : or =.
-        while(at >= 0 && (mark = text.charAt(at + key.length)) !== ':' && mark !== '=')
+        while(true
+            && at >= 0
+            && (mark = text.charAt(at + key.length)) !== ':'
+            && mark !== '='
+        )
             at = text.indexOf(key, at + 1);
 
         if(at >= 0)
@@ -33520,7 +34540,7 @@
         mapping = compatible ? decomposition(COMPATIBILITY_TEXT, tables.compatibility, cp) : null;
 
         if(mapping != null) {
-            for(var index = 0; index < mapping.length; ++index)
+            mapping: for(var index = 0; index < mapping.length; ++index)
                 points.push(mapping[index]);
 
             return;
@@ -33534,7 +34554,7 @@
             return;
         }
 
-        for(index = 0; index < mapping.length; ++index)
+        mapping: for(index = 0; index < mapping.length; ++index)
             decomposeInto(points, mapping[index], false, tables);
     }
 
@@ -33546,14 +34566,14 @@
      * @param {object} tables
      */
     function canonicalOrder(points /*:Array*/, tables /*:object*/) /*:void*/ {
-        for(var index = 1, cp, rank, at; index < points.length; ++index) {
+        points: for(var index = 1, cp, rank, at; index < points.length; ++index) {
             cp   = points[index];
             rank = combiningRank(tables, cp);
 
             if(rank === 0)
-                continue;
+                continue points;
 
-            for(at = index; at > 0 && combiningRank(tables, points[at - 1]) > rank; --at)
+            inner_points: for(at = index; at > 0 && combiningRank(tables, points[at - 1]) > rank; --at)
                 points[at] = points[at - 1];
 
             points[at] = cp;
@@ -33578,10 +34598,21 @@
             , key      = first * 0x110000 + second
             , at;
 
-        if(leading >= 0 && leading < HANGUL_L_COUNT && vowel >= 0 && vowel < HANGUL_V_COUNT)
+        if(true
+            && leading >= 0
+            && leading < HANGUL_L_COUNT
+            && vowel >= 0
+            && vowel < HANGUL_V_COUNT
+        )
             return HANGUL_S + (leading * HANGUL_V_COUNT + vowel) * HANGUL_T_COUNT;
 
-        if(syllable >= 0 && syllable < HANGUL_S_COUNT && syllable % HANGUL_T_COUNT === 0 && trailing > 0 && trailing < HANGUL_T_COUNT)
+        if(true
+            && syllable >= 0
+            && syllable < HANGUL_S_COUNT
+            && syllable % HANGUL_T_COUNT === 0
+            && trailing > 0
+            && trailing < HANGUL_T_COUNT
+        )
             return first + trailing;
 
         // Only a code point that ends some decomposition can be a second.
@@ -33616,7 +34647,7 @@
             , last    = 0
             , cp, rank, composite;
 
-        for(var index = 0; index < points.length; ++index) {
+        points: for(var index = 0; index < points.length; ++index) {
             cp        = points[index];
             rank      = combiningRank(tables, cp);
             composite = starter < 0 ? -1 : primaryComposite(out[starter], cp, tables);
@@ -33625,7 +34656,8 @@
             // is the starter itself, so nothing lies between.
             if(composite >= 0 && (last < rank || last === 0)) {
                 out[starter] = composite;
-                continue;
+
+                continue points;
             }
 
             if(rank === 0)
@@ -33648,7 +34680,12 @@
         // The form is an optional parameter, so the function's length is 0.
         form = form === void null ? 'NFC' : runtime.toString(form);
 
-        if(form !== 'NFC' && form !== 'NFD' && form !== 'NFKC' && form !== 'NFKD')
+        if(true
+            && form !== 'NFC'
+            && form !== 'NFD'
+            && form !== 'NFKC'
+            && form !== 'NFKD'
+        )
             throw new RangeError("The normalization form should be one of NFC, NFD, NFKC, NFKD.");
 
         // Nothing below U+00A0 decomposes or combines.
@@ -33657,11 +34694,16 @@
 
         tables = normalizationTables();
 
-        for(var index = 0; index < text.length; ++index) {
+        characters: for(var index = 0; index < text.length; ++index) {
             code = text.charCodeAt(index);
             next = text.charCodeAt(index + 1);
 
-            if(code >= 0xD800 && code <= 0xDBFF /* lead surrogates */ && next >= 0xDC00 && next <= 0xDFFF /* trail surrogates */) {
+            if(true
+                && code >= 0xD800
+                && code <= 0xDBFF /* lead surrogates */
+                && next >= 0xDC00
+                && next <= 0xDFFF /* trail surrogates */
+            ) {
                 code = 0x10000 + (code - 0xD800) * 0x400 + (next - 0xDC00);
                 ++index;
             }
@@ -33674,7 +34716,7 @@
         if(form === 'NFC' || form === 'NFKC')
             points = canonicalCompose(points, tables);
 
-        for(index = 0; index < points.length; ++index)
+        points: for(index = 0; index < points.length; ++index)
             out += fromCodePoint(points[index]);
 
         return out;
@@ -33736,7 +34778,7 @@
         delta    = Math.max(MIN_SUBNORMAL, 0.5 * ulp(value));
 
         if(fraction >= delta) {
-            do {
+            looping: do {
                 fraction *= radix;
                 delta    *= radix;
                 digit     = Math.floor(fraction);
@@ -33746,20 +34788,21 @@
                 // Rounding up carries through the digits already written,
                 // dropping each that overflows, and into the integer part.
                 if((fraction > 0.5 || (fraction === 0.5 && (digit & 1) === 1)) && fraction + delta > 1) {
-                    while(part.length > 0) {
+                    characters: while(part.length > 0) {
                         digit = RADIX_DIGITS.indexOf(part.charAt(part.length - 1));
                         part  = part.slice(0, -1);
 
                         if(digit + 1 < radix) {
                             part += RADIX_DIGITS.charAt(digit + 1);
-                            break;
+
+                            break characters;
                         }
                     }
 
                     if(part.length === 0)
                         integer += 1;
 
-                    break;
+                    break looping;
                 }
             } while(fraction >= delta);
         }
@@ -33786,7 +34829,12 @@
         if(radix < 2 || radix > 36)
             throw new RangeError("toString() radix must be between 2 and 36");
 
-        if(radix === 10 || value !== value || value === Infinity || value === -Infinity)
+        if(false
+            || radix === 10
+            || value !== value
+            || value === Infinity
+            || value === -Infinity
+        )
             return NumberToString.call(value);
 
         return radixString(value, radix);
@@ -33822,7 +34870,7 @@
             exponent -= 52;
             mantissa  = exponent < -1022 ? value * Math.pow(2, 1022) * Math.pow(2, -exponent - 1022) : value / Math.pow(2, exponent);
         } else {
-            mantissa = value * Math.pow(2, 1022) * Math.pow(2, 52);
+            mantissa = value * Math.pow(2, 1022) * Math.pow(2, 52)
         }
 
         if(exponent >= 0)
@@ -33831,7 +34879,7 @@
         // mantissa / 2^k is mantissa × 5^k / 10^k.
         limbs = natFromDigits(NativeString(mantissa), 10);
 
-        for(var left = -exponent, step; left > 0; left -= step) {
+        lefts: for(var left = -exponent, step; left > 0; left -= step) {
             step = Math.min(left, 10);
             natScale(limbs, Math.pow(5, step));
         }
@@ -33848,7 +34896,7 @@
     function natScale(limbs /*:Array*/, factor /*:number*/) /*:void*/ {
         var carry = 0;
 
-        for(var index = 0, value; index < limbs.length; ++index) {
+        limbs: for(var index = 0, value; index < limbs.length; ++index) {
             value        = limbs[index] * factor + carry;
             limbs[index] = value % LIMB;
             carry        = Math.floor(value / LIMB);
@@ -33879,7 +34927,7 @@
         if(digits.length <= count || digits.charAt(count) < '5')
             return { digits: kept, carried: false };
 
-        for(at = kept.length - 1; at >= 0 && kept.charAt(at) === '9'; --at)
+        nines: for(at = kept.length - 1; at >= 0 && kept.charAt(at) === '9'; --at)
             out = '0' + out;
 
         if(at < 0)
@@ -33936,10 +34984,20 @@
             , sign   = ''
             , exact, kept, text;
 
-        if(digits === Infinity || digits === -Infinity || digits < 0 || digits > 100)
+        if(false
+            || digits === Infinity
+            || digits === -Infinity
+            || digits < 0
+            || digits > 100
+        )
             throw new RangeError("toFixed() digits argument must be between 0 and 100");
 
-        if(value !== value || value === Infinity || value === -Infinity || Math.abs(value) >= 1e21)
+        if(false
+            || value !== value
+            || value === Infinity
+            || value === -Infinity
+            || Math.abs(value) >= 1e21
+        )
             return NumberToString.call(value);
 
         if(value < 0) {
@@ -33948,7 +35006,7 @@
         }
 
         if(value === 0) {
-            text = '0';
+            text = '0'
         } else {
             // n is the value × 10^digits, rounded: the exact digits less the
             // ones past `digits` decimals.
@@ -33971,10 +35029,19 @@
             , sign   = ''
             , found;
 
-        if(value !== value || value === Infinity || value === -Infinity)
+        if(false
+            || value !== value
+            || value === Infinity
+            || value === -Infinity
+        )
             return NumberToString.call(value);
 
-        if(digits === Infinity || digits === -Infinity || digits < 0 || digits > 100)
+        if(false
+            || digits === Infinity
+            || digits === -Infinity
+            || digits < 0
+            || digits > 100
+        )
             throw new RangeError("toExponential() argument must be between 0 and 100");
 
         // Without a digit count the digits are the shortest that identify the
@@ -34002,10 +35069,19 @@
 
         count = toInteger(toNumber(precision));
 
-        if(value !== value || value === Infinity || value === -Infinity)
+        if(false
+            || value !== value
+            || value === Infinity
+            || value === -Infinity
+        )
             return NumberToString.call(value);
 
-        if(count === Infinity || count === -Infinity || count < 1 || count > 100)
+        if(false
+            || count === Infinity
+            || count === -Infinity
+            || count < 1
+            || count > 100
+        )
             throw new RangeError("toPrecision() argument must be between 1 and 100");
 
         if(value < 0) {
@@ -34040,7 +35116,11 @@
         var size = Math.abs(x = +x)
             , result;
 
-        if(x === 0 || x !== x || size === Infinity)
+        if(false
+            || x === 0
+            || x !== x
+            || size === Infinity
+        )
             return x;
 
         // asinh a = log1p(a + a^2 / (1 + sqrt(1 + a^2))), which stays accurate
@@ -34067,7 +35147,11 @@
         var magnitude = Math.abs(x)
             , exponent, quantum, scaled, floor, rounded;
 
-        if(x !== x || x === 0 || !isFinite(x))
+        if(false
+            || x !== x
+            || x === 0
+            || !isFinite(x)
+        )
             return x;
 
         exponent = Math.floor(Math.log(magnitude) / Math.LN2);
@@ -34116,7 +35200,12 @@
         if(proxyOf(target) != null && typeof newTarget === 'function')
             return proxyConstruct(proxyOf(target), list, newTarget);
 
-        if(typeof target !== 'function' || target[NOT_CONSTRUCTOR] === true || typeof newTarget !== 'function' || newTarget[NOT_CONSTRUCTOR] === true)
+        if(false
+            || typeof target !== 'function'
+            || target[NOT_CONSTRUCTOR] === true
+            || typeof newTarget !== 'function'
+            || newTarget[NOT_CONSTRUCTOR] === true
+        )
             throw new TypeError("Reflect.construct: not a constructor");
 
         if(newTarget === target)
@@ -34170,14 +35259,22 @@
 
         value = target[name];
 
-        if(elementView(target) != null && elementIndexOf(name) !== null && !(value instanceof ElementMarker))
+        if(true
+            && elementView(target) != null
+            && elementIndexOf(name) !== null
+            && !(value instanceof ElementMarker)
+        )
             return void null;
 
         // An element is read from the typed array that holds it (§10.4.5.5).
         if(value instanceof ElementMarker)
             return value.read(target);
 
-        if(value === void null && target[PROXY_KEY] !== void null && !own(target, name))
+        if(true
+            && value === void null
+            && target[PROXY_KEY] !== void null
+            && !own(target, name)
+        )
             return proxyGet(target[PROXY_KEY], name, receiver);
 
         if(value === void null && stringData(target) != null)
@@ -34208,7 +35305,11 @@
         // An index that is not valid: the value is still converted on the
         // typed array itself, and nothing is stored (§10.4.5.6). A valid one
         // with another receiver is defined on the receiver, below.
-        if(elementView(target) != null && elementIndexOf(name) !== null && !(current instanceof ElementMarker)) {
+        if(true
+            && elementView(target) != null
+            && elementIndexOf(name) !== null
+            && !(current instanceof ElementMarker)
+        ) {
             if(receiver === target)
                 elementView(target).type.convert(value);
 
@@ -34360,7 +35461,7 @@
         if(record.handler === null)
             return true;
 
-        for(var index = 0; index < names.length; ++index)
+        names: for(var index = 0; index < names.length; ++index)
             if(layerGet(record.handler, names[index]) != null)
                 return true;
 
@@ -34395,7 +35496,7 @@
         if(!isObject(object))
             throw new TypeError("Property description must be an object");
 
-        for(var index = 0; index < DESCRIPTOR_FIELDS.length; ++index) {
+        descriptor_fields: for(var index = 0; index < DESCRIPTOR_FIELDS.length; ++index) {
             name = DESCRIPTOR_FIELDS[index];
 
             if(hasProperty(object, name))
@@ -34414,7 +35515,7 @@
     function fromPropertyDescriptor(descriptor /*:object*/) /*:object*/ {
         var out = {};
 
-        for(var index = 0; index < DESCRIPTOR_ORDER.length; ++index)
+        descriptor_order: for(var index = 0; index < DESCRIPTOR_ORDER.length; ++index)
             if(own(descriptor, DESCRIPTOR_ORDER[index]))
                 out[DESCRIPTOR_ORDER[index]] = descriptor[DESCRIPTOR_ORDER[index]];
 
@@ -34632,7 +35733,11 @@
         result  = trap.call(record.handler, record.target, keyValue(name), receiver);
         current = targetDescriptor(record, name);
 
-        if(current !== void null && !current.configurable && (own(current, 'value') ? !current.writable && !sameValue(result, current.value) : current.get === void null && result !== void null))
+        if(true
+            && current !== void null
+            && !current.configurable
+            && (own(current, 'value') ? !current.writable && !sameValue(result, current.value) : current.get === void null && result !== void null)
+        )
             throw new TypeError("'get' on proxy: property '" + name + "' is a read-only and non-configurable property on the proxy target, but the trap did not return its actual value");
 
         return result;
@@ -34650,7 +35755,11 @@
 
         current = targetDescriptor(record, name);
 
-        if(current !== void null && !current.configurable && (own(current, 'value') ? !current.writable && !sameValue(value, current.value) : current.set === void null))
+        if(true
+            && current !== void null
+            && !current.configurable
+            && (own(current, 'value') ? !current.writable && !sameValue(value, current.value) : current.set === void null)
+        )
             throw new TypeError("'set' on proxy: trap returned truish for property '" + name + "' which exists in the proxy target as a non-configurable and non-writable property");
 
         return true;
@@ -34696,7 +35805,7 @@
 
         list = listFromArrayLike(list);
 
-        for(var index = 0; index < list.length; ++index) {
+        list: for(var index = 0; index < list.length; ++index) {
             if(typeof list[index] !== 'string' && !(list[index] instanceof SymbolValue))
                 throw new TypeError("'ownKeys' on proxy: trap returned an element that is neither a string nor a symbol");
 
@@ -34711,18 +35820,22 @@
         extensible = Object.isExtensible(record.target);
         targetKeys = proxyOf(record.target) != null ? proxyOwnKeys(proxyOf(record.target)) : ReflectObject.ownKeys(record.target);
 
-        for(index = 0; index < targetKeys.length; ++index) {
+        target_keys: for(index = 0; index < targetKeys.length; ++index) {
             key        = runtime.toKey(targetKeys[index]);
             descriptor = targetDescriptor(record, key);
 
-            if(descriptor !== void null && (!descriptor.configurable || !extensible) && !own(seen, '$' + key))
+            if(true
+                && descriptor !== void null
+                && (!descriptor.configurable || !extensible)
+                && !own(seen, '$' + key)
+            )
                 throw new TypeError("'ownKeys' on proxy: trap result did not include '" + key + "'");
 
             delete seen['$' + key];
         }
 
         if(!extensible)
-            for(key in seen)
+            seen_keys: for(key in seen)
                 if(own(seen, key))
                     throw new TypeError("'ownKeys' on proxy: trap returned extra keys but proxy target is non-extensible");
 
@@ -34789,9 +35902,9 @@
             , out  = []
             , descriptor;
 
-        for(var index = 0; index < keys.length; ++index) {
+        keys: for(var index = 0; index < keys.length; ++index) {
             if(typeof keys[index] !== 'string')
-                continue;
+                continue keys;
 
             descriptor = proxyGetOwnProperty(record, keys[index]);
 
@@ -34803,7 +35916,8 @@
     }
 
     function proxyIntegrity(record /*:ProxyRecord*/) /*:number*/ {
-        var keys, level = 3, descriptor;
+        var level = 3
+            , keys, descriptor;
 
         // With none of the traps the test calls, it is the target's level, which
         // the runtime records whole (CONTRACT.md D27).
@@ -34815,11 +35929,11 @@
 
         keys = proxyOwnKeys(record);
 
-        for(var index = 0; index < keys.length; ++index) {
+        keys: for(var index = 0; index < keys.length; ++index) {
             descriptor = proxyGetOwnProperty(record, runtime.toKey(keys[index]));
 
             if(descriptor === void null)
-                continue;
+                continue keys;
 
             if(descriptor.configurable)
                 return 1;
@@ -34850,12 +35964,12 @@
 
         keys = proxyOwnKeys(record);
 
-        for(var index = 0; index < keys.length; ++index) {
+        keys: for(var index = 0; index < keys.length; ++index) {
             name       = runtime.toKey(keys[index]);
             descriptor = level === 3 ? proxyGetOwnProperty(record, name) : null;
 
             if(level === 3 && descriptor === void null)
-                continue;
+                continue keys;
 
             if(!proxyDefine(record, name, descriptor != null && own(descriptor, 'value') ? { configurable: false, writable: false } : { configurable: false }))
                 throw new TypeError("'defineProperty' on proxy: trap returned falsish for property '" + name + "'");
@@ -34891,7 +36005,7 @@
     function proxyHasInstance(value /*:any*/, proto /*:object*/) /*:boolean*/ {
         var record;
 
-        while(isObject(value)) {
+        is_object: while(isObject(value)) {
             record = proxyOf(value);
 
             if(record != null) {
@@ -34900,7 +36014,7 @@
                 if(value === proto)
                     return true;
 
-                continue;
+                continue is_object;
             }
 
             if(value instanceof Object && nativeIsPrototypeOf.call(proto, value))
@@ -34940,7 +36054,11 @@
     ProxyKeyMarker.prototype.write = function(receiver /*:any*/, value /*:any*/, strict /*:boolean*/) /*:any*/ {
         var record = receiver instanceof Object ? receiver[PROXY_KEY] : null;
 
-        if(record != null && !proxySet(record, this.name, value, receiver) && strict)
+        if(true
+            && record != null
+            && !proxySet(record, this.name, value, receiver)
+            && strict
+        )
             throw new TypeError("'set' on proxy: trap returned falsish for property '" + this.name + "'");
 
         return value;
@@ -34989,13 +36107,13 @@
             }
         }
 
-        for(var index = 0; index < SHELL_NAMES.length; ++index)
+        shell_names: for(var index = 0; index < SHELL_NAMES.length; ++index)
             mark(SHELL_NAMES[index]);
 
         mark(SymbolToPrimitive.key);
         mark(SymbolToStringTag.key);
 
-        for(var key in Object.prototype)
+        prototype_keys: for(var key in Object.prototype)
             if(own(Object.prototype, key) && key.slice(0, HIDDEN.length) !== HIDDEN)
                 mark(key);
     }
@@ -35022,7 +36140,7 @@
             shell = makeArity(typeof target.length === 'number' ? target.length : 0, function() {
                 var list = [];
 
-                for(var index = 0; index < arguments.length; ++index)
+                args: for(var index = 0; index < arguments.length; ++index)
                     list.push(arguments[index]);
 
                 if(this instanceof Object && this instanceof shell)
@@ -35035,7 +36153,7 @@
             shell.name = new ProxyKeyMarker('name');
             hide(shell, 'name');
         } else {
-            shell = new ProxyShell();
+            shell = new ProxyShell()
         }
 
         record = new ProxyRecord(target, handler, shell);
@@ -35130,7 +36248,7 @@
     function keysOfType(list /*:Array*/, symbols /*:boolean*/) /*:Array*/ {
         var out = [];
 
-        for(var index = 0; index < list.length; ++index)
+        list: for(var index = 0; index < list.length; ++index)
             if((list[index] instanceof SymbolValue) === symbols)
                 out.push(list[index]);
 
@@ -35143,20 +36261,20 @@
             , seen = {}
             , proto, inherited, descriptor;
 
-        for(var index = 0; index < all.length; ++index)
+        all: for(var index = 0; index < all.length; ++index)
             seen['$' + all[index]] = true;
 
         proto = proxyGetPrototypeOf(record);
         inherited = proto == null ? [] : runtime.forInKeys(proto);
 
-        for(index = 0; index < all.length; ++index) {
+        all: for(index = 0; index < all.length; ++index) {
             descriptor = proxyGetOwnProperty(record, all[index]);
 
             if(descriptor !== void null && descriptor.enumerable)
                 keys.push(all[index]);
         }
 
-        for(index = 0; index < inherited.length; ++index)
+        inherited: for(index = 0; index < inherited.length; ++index)
             if(!own(seen, '$' + inherited[index])) {
                 seen['$' + inherited[index]] = true;
                 keys.push(inherited[index]);
@@ -35187,18 +36305,22 @@
     // code can read the statics, so they skip the copy (internalWork > 0).
     // baseline itself is unset while the file loads.
     function syncLegacyStatics() /*:void*/ {
-        if(internalWork > 0 || baseline == null || baseline.legacyStatics !== true)
+        if(false
+            || internalWork > 0
+            || baseline == null
+            || baseline.legacyStatics !== true
+        )
             return;
 
         copyLegacyStatics();
     }
 
     function copyLegacyStatics() /*:void*/ {
-        for(var index = 0; index < LEGACY_STATICS.length; ++index)
+        legacy_statics: for(var index = 0; index < LEGACY_STATICS.length; ++index)
             RegExpFunction[LEGACY_STATICS[index]] = NativeRegExp[LEGACY_STATICS[index]];
     }
 
-    for(var legacyIndex = 0; legacyIndex < LEGACY_STATICS.length; ++legacyIndex)
+    legacy_statics: for(var legacyIndex = 0; legacyIndex < LEGACY_STATICS.length; ++legacyIndex)
         hide(RegExpFunction, LEGACY_STATICS[legacyIndex]);
 
     copyLegacyStatics();
@@ -35227,10 +36349,10 @@
     (function() {
         POW2[1074] = 1;
 
-        for(var k = 1; k <= 1023; ++k)
+        counting: for(var k = 1; k <= 1023; ++k)
             POW2[1074 + k] = POW2[1073 + k] * 2;
 
-        for(k = 1; k <= 1074; ++k)
+        counting: for(k = 1; k <= 1074; ++k)
             POW2[1074 - k] = POW2[1075 - k] / 2;
     })();
 
@@ -35318,13 +36440,13 @@
     BufferRecord.prototype.resizeTo = function(byteLength /*:number*/) /*:void*/ {
         var slots = this.packed ? (byteLength + 3) >> 2 : byteLength;
 
-        for(var index = byteLength; this.packed && index < this.byteLength && (index & 3) !== 0; ++index)
+        counting: for(var index = byteLength; this.packed && index < this.byteLength && (index & 3) !== 0; ++index)
             this.setByte(index, 0);
 
         if(slots < this.data.length)
             this.data.length = slots;
 
-        for(index = this.data.length; index < slots; ++index)
+        characters: for(index = this.data.length; index < slots; ++index)
             this.data[index] = 0;
 
         this.byteLength = byteLength;
@@ -35354,11 +36476,15 @@
     function copyBytes(source /*:BufferRecord*/, from /*:number*/, target /*:BufferRecord*/, to /*:number*/, count /*:number*/) /*:void*/ {
         var index;
 
-        if(source === target && from < to && to < from + count) {
-            for(index = count - 1; index >= 0; --index)
+        if(true
+            && source === target
+            && from < to
+            && to < from + count
+        ) {
+            counting: for(index = count - 1; index >= 0; --index)
                 target.setByte(to + index, source.byteAt(from + index));
         } else {
-            for(index = 0; index < count; ++index)
+            counting: for(index = 0; index < count; ++index)
                 target.setByte(to + index, source.byteAt(from + index));
         }
     }
@@ -35714,7 +36840,7 @@
     function wordOf(bytes /*:Array*/, start /*:number*/, count /*:number*/) /*:number*/ {
         var word = 0;
 
-        for(var index = count - 1; index >= 0; --index)
+        counting: for(var index = count - 1; index >= 0; --index)
             word = word * 256 + bytes[start + index];
 
         return word;
@@ -35731,7 +36857,7 @@
     function wordBytes(low /*:number*/, high /*:number*/, size /*:number*/) /*:Array*/ {
         var bytes = [];
 
-        for(var index = 0; index < size; ++index)
+        counting: for(var index = 0; index < size; ++index)
             bytes.push(((index < 4 ? low : high) >>> ((index & 3) << 3)) & 0xFF);
 
         return bytes;
@@ -35834,7 +36960,7 @@
         if(negative)
             bits = twosComplement(bits);
 
-        for(var index = 0; index < 8; ++index)
+        counting: for(var index = 0; index < 8; ++index)
             bytes.push(parseInt(bits.slice(56 - index * 8, 64 - index * 8), 2));
 
         return bytes;
@@ -35844,7 +36970,7 @@
         var bits = ''
             , negative;
 
-        for(var index = 7; index >= 0; --index)
+        bytes: for(var index = 7; index >= 0; --index)
             bits += ('0000000' + bytes[index].toString(2)).slice(-8);
 
         negative = signed && bits.charAt(0) === '1';
@@ -35935,7 +37061,7 @@
             return this.name === 'Int8' && byte > 127 ? byte - 256 : byte;
         }
 
-        for(var index = 0; index < this.size; ++index)
+        counting: for(var index = 0; index < this.size; ++index)
             bytes.push(record.byteAt(byteIndex + (littleEndian ? index : this.size - 1 - index)));
 
         return this.fromBytes(bytes);
@@ -35952,7 +37078,7 @@
 
         bytes = this.toBytes(value);
 
-        for(var index = 0; index < this.size; ++index)
+        bytes: for(var index = 0; index < this.size; ++index)
             record.setByte(byteIndex + (littleEndian ? index : this.size - 1 - index), bytes[index]);
     };
 
@@ -36105,17 +37231,17 @@
         var length = view.currentLength()
             , index;
 
-        for(index = view.attached; index < length; ++index)
+        owner: for(index = view.attached; index < length; ++index)
             view.owner[index] = elementMarker(index);
 
-        for(index = length; index < view.attached; ++index)
+        owner: for(index = length; index < view.attached; ++index)
             delete view.owner[index];
 
         view.attached = length;
     }
 
     function syncViews(record /*:BufferRecord*/) /*:void*/ {
-        for(var index = 0; index < record.views.length; ++index)
+        views: for(var index = 0; index < record.views.length; ++index)
             syncIndices(record.views[index]);
     }
 
@@ -36204,7 +37330,7 @@
         var names  = ['enumerable', 'configurable', 'value', 'writable', 'get', 'set']
             , fields = {};
 
-        for(var index = 0; index < names.length; ++index)
+        names: for(var index = 0; index < names.length; ++index)
             if(names[index] in descriptor)
                 fields['$' + names[index]] = layerGet(descriptor, names[index]);
 
@@ -36214,10 +37340,18 @@
         if((own(fields, '$get') || own(fields, '$set')) && (own(fields, '$value') || own(fields, '$writable')))
             throw new TypeError("A property cannot be both an accessor and have a value");
 
-        if(!validIndex(view, number) || own(fields, '$get') || own(fields, '$set'))
+        if(false
+            || !validIndex(view, number)
+            || own(fields, '$get')
+            || own(fields, '$set')
+        )
             return false;
 
-        if((own(fields, '$configurable') && !fields.$configurable) || (own(fields, '$enumerable') && !fields.$enumerable) || (own(fields, '$writable') && !fields.$writable))
+        if(false
+            || (own(fields, '$configurable') && !fields.$configurable)
+            || (own(fields, '$enumerable') && !fields.$enumerable)
+            || (own(fields, '$writable') && !fields.$writable)
+        )
             return false;
 
         if(own(fields, '$value'))
@@ -36310,12 +37444,12 @@
         buffer = newArrayBuffer(length * type.size, null);
 
         if(source.type === type) {
-            copyBytes(source.buffer, source.byteOffset, buffer, 0, length * type.size);
+            copyBytes(source.buffer, source.byteOffset, buffer, 0, length * type.size)
         } else {
             if(source.type.bigint !== type.bigint)
                 throw new TypeError("Cannot mix BigInt and other types in a typed array");
 
-            for(var index = 0; index < length; ++index)
+            counting: for(var index = 0; index < length; ++index)
                 type.write(buffer, index * type.size, getElement(source, index), true);
         }
 
@@ -36389,7 +37523,11 @@
         if(count === 0 || !isObject(first))
             return allocateTypedArray(object, type, count === 0 ? 0 : toIndex(first));
 
-        if(own(first, VIEW) && first[VIEW] instanceof ViewRecord && first[VIEW].type != null)
+        if(true
+            && own(first, VIEW)
+            && first[VIEW] instanceof ViewRecord
+            && first[VIEW].type != null
+        )
             return fromTypedArray(object, type, first[VIEW]);
 
         if(own(first, BUFFER) && first[BUFFER] instanceof BufferRecord)
@@ -36406,7 +37544,7 @@
             values = new IteratorRecord(iterator, layerGet(iterator, 'next')).rest();
             view   = allocateTypedArray(object, type, values.length)[VIEW];
 
-            for(var index = 0; index < values.length; ++index)
+            values: for(var index = 0; index < values.length; ++index)
                 setElement(view, index, values[index]);
 
             return object;
@@ -36415,7 +37553,7 @@
         length = lengthOf(first);
         view   = allocateTypedArray(object, type, length)[VIEW];
 
-        for(index = 0; index < length; ++index)
+        counting: for(index = 0; index < length; ++index)
             setElement(view, index, layerGet(first, NativeString(index)));
 
         return object;
@@ -36432,7 +37570,11 @@
     function typedArrayCreate(Constructor /*:function*/, args /*:Array*/) /*:ViewRecord*/ {
         var view = typedArrayOf(runtime.construct(Constructor, args), "TypedArray constructor");
 
-        if(args.length === 1 && typeof args[0] === 'number' && view.currentLength() < args[0])
+        if(true
+            && args.length === 1
+            && typeof args[0] === 'number'
+            && view.currentLength() < args[0]
+        )
             throw new TypeError("The derived typed array is too small");
 
         return view;
@@ -36483,7 +37625,7 @@
         var view = typedArrayCreate(Constructor, [length])
             , value;
 
-        for(var index = 0; index < length; ++index) {
+        counting: for(var index = 0; index < length; ++index) {
             value = read(values, index);
             setElement(view, index, mapper != null ? mapper.call(self, value, index) : value);
         }
@@ -36662,7 +37804,7 @@
 
         callable(fn, what);
 
-        for(var step = 0; step < length; ++step) {
+        steps: for(var step = 0; step < length; ++step) {
             var index = fromEnd ? length - 1 - step : step;
 
             value = getElement(view, index);
@@ -36698,7 +37840,7 @@
 
         end = Math.min(end, view.currentLength());
 
-        for(var index = start; index < end; ++index)
+        counting: for(var index = start; index < end; ++index)
             view.type.write(view.buffer, view.byteOffset + index * view.type.size, number, true);
 
         return this;
@@ -36713,7 +37855,7 @@
 
         callable(fn, what);
 
-        for(var index = 0; index < length; ++index) {
+        counting: for(var index = 0; index < length; ++index) {
             value = getElement(view, index);
 
             if(fn.call(arguments[1], value, index, this))
@@ -36722,7 +37864,7 @@
 
         result = speciesCreate(view, [kept.length]);
 
-        for(index = 0; index < kept.length; ++index)
+        kept: for(index = 0; index < kept.length; ++index)
             setElement(result, index, kept[index]);
 
         return result.owner;
@@ -36753,7 +37895,7 @@
             if(start === -Infinity)
                 return -1;
 
-            for(index = start >= 0 ? Math.min(start, length - 1) : length + start; index >= 0; --index)
+            counting: for(index = start >= 0 ? Math.min(start, length - 1) : length + start; index >= 0; --index)
                 if(index < view.currentLength() && getElement(view, index) === search)
                     return index;
 
@@ -36765,7 +37907,7 @@
         if(start === Infinity)
             return kind === 'includes' ? false : -1;
 
-        for(index = start >= 0 ? start : Math.max(length + start, 0); index < length; ++index) {
+        counting: for(index = start >= 0 ? start : Math.max(length + start, 0); index < length; ++index) {
             if(kind === 'includes' ? sameValueZero(getElement(view, index), search) : index < view.currentLength() && getElement(view, index) === search)
                 return kind === 'includes' ? true : index;
         }
@@ -36788,7 +37930,7 @@
 
         glue = separator === void null ? ',' : runtime.toString(separator);
 
-        for(var index = 0; index < length; ++index) {
+        counting: for(var index = 0; index < length; ++index) {
             value = getElement(view, index);
             out  += (index > 0 ? glue : '') + (value == null ? '' : runtime.toString(value));
         }
@@ -36805,7 +37947,7 @@
         callable(fn, what);
         result = speciesCreate(view, [length]);
 
-        for(var index = 0; index < length; ++index)
+        counting: for(var index = 0; index < length; ++index)
             setElement(result, index, fn.call(arguments[1], getElement(view, index), index, this));
 
         return result.owner;
@@ -36833,13 +37975,13 @@
             throw new TypeError(what + " of empty array with no initial value");
 
         if(args.length >= 2) {
-            total = args[1];
+            total = args[1]
         } else {
             total = getElement(view, fromEnd ? length - 1 : 0);
             step  = 1;
         }
 
-        for(; step < length; ++step) {
+        looping: for(; step < length; ++step) {
             var index = fromEnd ? length - 1 - step : step;
 
             total = fn.call(void null, total, getElement(view, index), index, self);
@@ -36856,7 +37998,7 @@
             , length = view.currentLength()
             , low, high;
 
-        for(var lower = 0, upper = length - 1; lower < upper; ++lower, --upper) {
+        lowers: for(var lower = 0, upper = length - 1; lower < upper; ++lower, --upper) {
             low  = getElement(view, lower);
             high = getElement(view, upper);
             setElement(view, lower, high);
@@ -36905,7 +38047,7 @@
             return;
         }
 
-        for(var index = 0; index < sourceLength; ++index)
+        counting: for(var index = 0; index < sourceLength; ++index)
             target.type.write(target.buffer, target.byteOffset + (offset + index) * target.type.size, source.type.read(copy, sourceStart + index * source.type.size, true), true);
     }
 
@@ -36921,7 +38063,7 @@
         if(offset === Infinity || length + offset > target.currentLength())
             throw new RangeError("offset is out of bounds");
 
-        for(var index = 0; index < length; ++index)
+        counting: for(var index = 0; index < length; ++index)
             setElement(target, offset + index, elementAt(values, index));
     }
 
@@ -36932,7 +38074,12 @@
         if(offset < 0)
             throw new RangeError("offset is out of bounds");
 
-        if(source instanceof Object && own(source, VIEW) && source[VIEW] instanceof ViewRecord && source[VIEW].type != null)
+        if(true
+            && source instanceof Object
+            && own(source, VIEW)
+            && source[VIEW] instanceof ViewRecord
+            && source[VIEW].type != null
+        )
             setFromTypedArray(target, offset, source[VIEW]);
         else
             setFromArrayLike(target, offset, source);
@@ -36954,9 +38101,9 @@
             count = Math.max(final - first, 0);
 
             if(result.type === view.type) {
-                copyBytes(view.buffer, view.byteOffset + first * view.type.size, result.buffer, result.byteOffset, count * view.type.size);
+                copyBytes(view.buffer, view.byteOffset + first * view.type.size, result.buffer, result.byteOffset, count * view.type.size)
             } else {
-                for(var index = 0; index < count; ++index)
+                counting: for(var index = 0; index < count; ++index)
                     setElement(result, index, getElement(view, first + index));
             }
         }
@@ -36972,7 +38119,8 @@
      * @returns {number}
      */
     function compareBigInts(a /*:BigIntValue*/, b /*:BigIntValue*/) /*:number*/ {
-        var x = a.digits, y = b.digits
+        var x = a.digits
+            , y        = b.digits
             , negative = x.charAt(0) === '-';
 
         if(negative !== (y.charAt(0) === '-'))
@@ -37017,7 +38165,11 @@
         if(x > y)
             return 1;
 
-        if(x === 0 && y === 0 && 1 / x !== 1 / y)
+        if(true
+            && x === 0
+            && y === 0
+            && 1 / x !== 1 / y
+        )
             return 1 / x < 0 ? -1 : 1;
 
         return 0;
@@ -37031,7 +38183,8 @@
      * @returns {Array}
      */
     function mergeSort(list /*:Array*/, compare /*:function*/) /*:Array*/ {
-        var middle, left, right, out = [];
+        var out = []
+            , middle, left, right;
 
         if(list.length < 2)
             return list;
@@ -37049,7 +38202,7 @@
     function sortedElements(view /*:ViewRecord*/, comparator /*:?function*/) /*:Array*/ {
         var list = [];
 
-        for(var index = 0, length = view.currentLength(); index < length; ++index)
+        counting: for(var index = 0, length = view.currentLength(); index < length; ++index)
             list.push(getElement(view, index));
 
         return mergeSort(list, function(x, y) { return compareElements(x, y, comparator); });
@@ -37064,7 +38217,7 @@
         view   = typedArrayOf(this, "%TypedArray%.prototype.sort");
         sorted = sortedElements(view, comparator === void null ? null : comparator);
 
-        for(var index = 0; index < sorted.length; ++index)
+        sorted: for(var index = 0; index < sorted.length; ++index)
             setElement(view, index, sorted[index]);
 
         return this;
@@ -37091,7 +38244,7 @@
             , out    = ''
             , value;
 
-        for(var index = 0; index < length; ++index) {
+        counting: for(var index = 0; index < length; ++index) {
             value = getElement(view, index);
             out  += (index > 0 ? ',' : '') + (value == null ? '' : runtime.toString(callable(layerGet(value, 'toLocaleString'), "toLocaleString").call(value)));
         }
@@ -37104,7 +38257,7 @@
             , length = view.currentLength()
             , result = createSameType(view, length);
 
-        for(var index = 0; index < length; ++index)
+        counting: for(var index = 0; index < length; ++index)
             setElement(result, index, getElement(view, length - 1 - index));
 
         return result.owner;
@@ -37120,7 +38273,7 @@
         result = createSameType(view, view.currentLength());
         sorted = sortedElements(view, comparator === void null ? null : comparator);
 
-        for(var index = 0; index < sorted.length; ++index)
+        sorted: for(var index = 0; index < sorted.length; ++index)
             setElement(result, index, sorted[index]);
 
         return result.owner;
@@ -37139,7 +38292,7 @@
 
         result = createSameType(view, length);
 
-        for(var position = 0; position < length; ++position)
+        positions: for(var position = 0; position < length; ++position)
             setElement(result, position, position === actual ? number : getElement(view, position));
 
         return result.owner;
@@ -37193,7 +38346,7 @@
         return Kind;
     }
 
-    for(var elementIndex = 0; elementIndex < ELEMENT_TYPES.length; ++elementIndex)
+    element_types: for(var elementIndex = 0; elementIndex < ELEMENT_TYPES.length; ++elementIndex)
         typedArrayKind(ELEMENT_TYPES[elementIndex]);
 
     // DataView (§25.3)
@@ -37214,7 +38367,7 @@
             throw new RangeError("Start offset " + offset + " is outside the bounds of the buffer");
 
         if(arguments[2] === void null) {
-            length = record.maxByteLength == null ? record.byteLength - offset : null;
+            length = record.maxByteLength == null ? record.byteLength - offset : null
         } else {
             length = toIndex(arguments[2]);
 
@@ -37293,7 +38446,7 @@
         });
     }
 
-    for(elementIndex = 0; elementIndex < ELEMENT_TYPES.length; ++elementIndex)
+    element_types: for(elementIndex = 0; elementIndex < ELEMENT_TYPES.length; ++elementIndex)
         if(ELEMENT_TYPES[elementIndex].name !== 'Uint8Clamped')
             dataViewMethods(ELEMENT_TYPES[elementIndex]);
 
@@ -37364,7 +38517,7 @@
     function rawBytes(access /*:object*/) /*:Array*/ {
         var bytes = [];
 
-        for(var index = 0; index < access.view.type.size; ++index)
+        counting: for(var index = 0; index < access.view.type.size; ++index)
             bytes.push(access.view.buffer.byteAt(access.byteIndex + index));
 
         return bytes;
@@ -37391,7 +38544,7 @@
         old   = rawBytes(access);
         bytes = combine(old, type.toBytes(operand));
 
-        for(var position = 0; position < bytes.length; ++position)
+        bytes: for(var position = 0; position < bytes.length; ++position)
             access.view.buffer.setByte(access.byteIndex + position, bytes[position]);
 
         return type.fromBytes(old);
@@ -37410,7 +38563,7 @@
             , carry = 0
             , total;
 
-        for(var index = 0; index < a.length; ++index) {
+        elements: for(var index = 0; index < a.length; ++index) {
             total = a[index] + sign * b[index] + carry;
             carry = total < 0 ? -1 : total > 255 ? 1 : 0;
             out.push(total & 0xFF);
@@ -37422,7 +38575,7 @@
     function byteWise(a /*:Array*/, b /*:Array*/, operation /*:string*/) /*:Array*/ {
         var out = [];
 
-        for(var index = 0; index < a.length; ++index)
+        elements: for(var index = 0; index < a.length; ++index)
             out.push(operation === 'and' ? a[index] & b[index] : operation === 'or' ? a[index] | b[index] : a[index] ^ b[index]);
 
         return out;
@@ -37447,7 +38600,7 @@
         old = rawBytes(access);
 
         if(old.join() === want.join())
-            for(var position = 0; position < put.length; ++position)
+            bytes: for(var position = 0; position < put.length; ++position)
                 access.view.buffer.setByte(access.byteIndex + position, put[position]);
 
         return type.fromBytes(old);
@@ -37529,12 +38682,12 @@
 
         if(setup.timeout !== Infinity) {
             waiter.timer = addTimer(function() {
-                for(var position = 0; position < buffer.waiters.length; ++position)
+                waiters: for(var position = 0; position < buffer.waiters.length; ++position)
                     if(buffer.waiters[position] === waiter)
                         nativeSplice.call(buffer.waiters, position, 1);
 
                 waiter.capability.resolve('timed-out');
-            }, setup.timeout, [], false);
+            }, setup.timeout, [], false)
         }
 
         return { async: true, value: waiter.capability.promise };
@@ -37549,10 +38702,11 @@
         if(!buffer.shared)
             return 0;
 
-        for(var position = 0; position < buffer.waiters.length && woken < limit; ) {
+        waiters: for(var position = 0; position < buffer.waiters.length && woken < limit; ) {
             if(buffer.waiters[position].byteIndex !== access.byteIndex) {
                 ++position;
-                continue;
+
+                continue waiters;
             }
 
             if(buffer.waiters[position].timer != null)
@@ -37632,7 +38786,11 @@
         if(handling === void null)
             return 'loose';
 
-        if(handling !== 'loose' && handling !== 'strict' && handling !== 'stop-before-partial')
+        if(true
+            && handling !== 'loose'
+            && handling !== 'strict'
+            && handling !== 'stop-before-partial'
+        )
             throw new TypeError("The lastChunkHandling option must be \"loose\", \"strict\" or \"stop-before-partial\"");
 
         return handling;
@@ -37667,7 +38825,7 @@
 
         chunk = (chunk + 'AA').slice(0, 4);
 
-        for(var index = 0; index < 4; ++index)
+        counting: for(var index = 0; index < 4; ++index)
             bits = bits * 64 + BASE64_DIGITS.indexOf(chunk.charAt(index));
 
         bytes = [(bits >> 16) & 0xFF, (bits >> 8) & 0xFF, bits & 0xFF];
@@ -37700,7 +38858,7 @@
         if(maxLength === 0)
             return found();
 
-        for(;;) {
+        looping: for(;;) {
             index = skipWhitespace(text, index);
 
             if(index === text.length) {
@@ -37807,7 +38965,7 @@
     function newUint8Array(bytes /*:Array*/) /*:object*/ {
         var view = typedArrayCreate(TYPED_ARRAYS.Uint8, [bytes.length]);
 
-        for(var index = 0; index < bytes.length; ++index)
+        bytes: for(var index = 0; index < bytes.length; ++index)
             view.buffer.setByte(view.byteOffset + index, bytes[index]);
 
         return view.owner;
@@ -37853,7 +39011,7 @@
      * @returns {object}
      */
     function writeDecoded(view /*:ViewRecord*/, result /*:object*/) /*:object*/ {
-        for(var index = 0; index < result.bytes.length; ++index)
+        bytes: for(var index = 0; index < result.bytes.length; ++index)
             view.buffer.setByte(view.byteOffset + index, result.bytes[index]);
 
         if(result.error != null)
@@ -37908,11 +39066,11 @@
 
         length = view.currentLength();
 
-        for(var index = 0; index < length; index += 3) {
+        counting: for(var index = 0; index < length; index += 3) {
             count = Math.min(3, length - index);
             bits  = view.buffer.byteAt(view.byteOffset + index) * 65536 + (count > 1 ? view.buffer.byteAt(view.byteOffset + index + 1) * 256 : 0) + (count > 2 ? view.buffer.byteAt(view.byteOffset + index + 2) : 0);
 
-            for(var digit = 0; digit < 4; ++digit)
+            digits: for(var digit = 0; digit < 4; ++digit)
                 out += digit <= count ? digits.charAt((bits >> (18 - digit * 6)) & 63) : omit ? '' : '=';
         }
 
@@ -37928,7 +39086,7 @@
         if(view.outOfBounds())
             throw new TypeError(what + ": the typed array is detached or out of bounds");
 
-        for(var index = 0, length = view.currentLength(); index < length; ++index) {
+        counting: for(var index = 0, length = view.currentLength(); index < length; ++index) {
             byte = view.buffer.byteAt(view.byteOffset + index);
             out += HEX_DIGITS.charAt(byte >> 4) + HEX_DIGITS.charAt(byte & 15);
         }
@@ -37962,9 +39120,9 @@
         if(typeof options !== 'object')
             throw new TypeError("baseline options must be an object");
 
-        for(var key in options) {
+        options_keys: for(var key in options) {
             if(!own(options, key))
-                continue;
+                continue options_keys;
 
             if(key === 'path' || key === 'output') {
                 if(typeof options[key] !== 'string')
@@ -37972,16 +39130,20 @@
 
                 out[key] = options[key];
 
-                continue;
+                continue options_keys;
             }
 
             if(key === 'outputFormat') {
-                if(options.outputFormat !== 'minify' && options.outputFormat !== 'beautify' && options.outputFormat !== 'typify')
+                if(true
+                    && options.outputFormat !== 'minify'
+                    && options.outputFormat !== 'beautify'
+                    && options.outputFormat !== 'typify'
+                )
                     throw new TypeError("The 'outputFormat' option must be \"minify\", \"beautify\" or \"typify\"");
 
                 out.outputFormat = options.outputFormat;
 
-                continue;
+                continue options_keys;
             }
 
             if(key === 'drain') {
@@ -37993,7 +39155,7 @@
 
                 out.drain = options.drain;
 
-                continue;
+                continue options_keys;
             }
 
             if(key !== 'use' && key !== 'ban')
@@ -38002,7 +39164,7 @@
             if(!isArray(options[key]))
                 throw new TypeError("The '" + key + "' option must be an array of flag names");
 
-            for(var index = 0; index < options[key].length; ++index) {
+            options: for(var index = 0; index < options[key].length; ++index) {
                 var name = options[key][index];
 
                 if(typeof name !== 'string' || !own(FLAG_WORDS, name))
@@ -38015,7 +39177,7 @@
             }
         }
 
-        for(var flag in out.use)
+        flags: for(var flag in out.use)
             if(own(out.use, flag) && own(out.ban, flag))
                 throw new TypeError("Flag '" + flag + "' is both used and banned");
 
@@ -38113,7 +39275,7 @@
     function result(output /*:string*/, metadata /*:object*/) /*:String*/ {
         var value = new NativeString(output);
 
-        for(var key in metadata)
+        metadata_keys: for(var key in metadata)
             if(own(metadata, key))
                 value[key] = metadata[key];
 
@@ -38184,7 +39346,7 @@
         checkFlags(useFlags, program);
 
         if(useFlags.use.es3) {
-            output = source;
+            output = source
         } else {
             lowered = lowerProgram(program, analysis, source, useFlags);
             output  = printProgram(lowered, source, flags.outputFormat);
@@ -38259,7 +39421,7 @@
             , body       = ''
             , source, open, program, expression;
 
-        for(var index = 0; index + 1 < args.length; ++index)
+        args: for(var index = 0; index + 1 < args.length; ++index)
             parameters.push(runtime.toString(args[index]));
 
         if(args.length)
@@ -38271,7 +39433,13 @@
         program    = new Parser(source, { module: false, use: {}, ban: {} }).parseProgram();
         expression = program.body.length === 1 && program.body[0].type === 'ExpressionStatement' ? program.body[0].expression : null;
 
-        if(expression == null || expression.type !== 'FunctionExpression' || expression.start !== 1 || expression.end !== source.length - 1 || expression.body.start !== open)
+        if(false
+            || expression == null
+            || expression.type !== 'FunctionExpression'
+            || expression.start !== 1
+            || expression.end !== source.length - 1
+            || expression.body.start !== open
+        )
             throw inputError(SyntaxError, "Function's parameters and body must each be valid on their own", source, 0, 1, 0);
 
         return { source: source, program: program, analysis: analyze(program, source) };
@@ -38363,12 +39531,12 @@
     function mergeFlags(options /*:object*/, directives /*:object*/) /*:object*/ {
         var flags = { use: {}, ban: {} };
 
-        for(var word in flags) {
-            for(var key in options[word])
+        words: for(var word in flags) {
+            options_keys: for(var key in options[word])
                 if(own(options[word], key))
                     flags[word][key] = true;
 
-            for(key in directives[word])
+            directives_keys: for(key in directives[word])
                 if(own(directives[word], key))
                     flags[word][key] = true;
         }
@@ -38393,13 +39561,14 @@
      * @param {boolean} nested
      */
     function checkSupported(node /*:any*/, source /*:string*/, compiling /*:boolean*/, nested /*:boolean*/) /*:void*/ {
-        var fields, problem = null;
+        var problem = null
+            , fields;
 
         if(node == null || typeof node !== 'object')
             return;
 
         if(isArray(node)) {
-            for(var index = 0; index < node.length; ++index)
+            nodes: for(var index = 0; index < node.length; ++index)
                 checkSupported(node[index], source, compiling, nested);
 
             return;
@@ -38410,9 +39579,19 @@
 
         if(compiling && node.type === 'WithStatement')
             problem = "'with' is not supported: name lookup through it would bypass the property layer (https://github.com/Ephellon/baseline/blob/master/docs/CONTRACT.md#5-what-raises-baselineunsupportederror)";
-        else if(compiling && node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'eval' && node.callee.binding == null)
+        else if(true
+            && compiling
+            && node.type === 'CallExpression'
+            && node.callee.type === 'Identifier'
+            && node.callee.name === 'eval'
+            && node.callee.binding == null
+        )
             problem = "Direct eval is not supported in compiled code; use (0, eval)(\u2026), new Function, or baseline.eval (https://github.com/Ephellon/baseline/blob/master/docs/CONTRACT.md#5-what-raises-baselineunsupportederror)";
-        else if(compiling && !nested && (node.type === 'AwaitExpression' || (node.type === 'ForOfStatement' && node['await']) || (node.type === 'VariableDeclaration' && node.kind === 'await using')))
+        else if(true
+            && compiling
+            && !nested
+            && (node.type === 'AwaitExpression' || (node.type === 'ForOfStatement' && node['await']) || (node.type === 'VariableDeclaration' && node.kind === 'await using'))
+        )
             problem = "Top-level await is not supported in compiled code; baseline.eval runs it (https://github.com/Ephellon/baseline/blob/master/docs/CONTRACT.md#5-what-raises-baselineunsupportederror)";
 
         if(problem != null)
@@ -38421,7 +39600,7 @@
         fields = CHILDREN[node.type] || [];
         nested = nested || own(FUNCTION_NODES, node.type);
 
-        for(index = 0; index < fields.length; ++index)
+        fields: for(index = 0; index < fields.length; ++index)
             checkSupported(node[fields[index]], source, compiling, nested);
     }
 
@@ -38473,7 +39652,7 @@
         }
 
         if(useFlags.use.es3) {
-            value = runtime.globalEval(source);
+            value = runtime.globalEval(source)
         } else {
             // A module read from a file joins the registry, so a cycle back to it
             // finds this evaluation.
@@ -38619,7 +39798,7 @@
             return false;
 
         if(isArray(node)) {
-            for(var index = 0; index < node.length; ++index)
+            nodes: for(var index = 0; index < node.length; ++index)
                 if(containsYield(node[index]))
                     return true;
 
@@ -38632,13 +39811,21 @@
         if(node.type === 'FunctionExpression' || node.type === 'FunctionDeclaration')
             return false;
 
-        for(var key in node) {
-            if(!own(node, key) || key === 'loc' || key === 'scope')
-                continue;
+        node_keys: for(var key in node) {
+            if(false
+                || !own(node, key)
+                || key === 'loc'
+                || key === 'scope'
+            )
+                continue node_keys;
 
             child = node[key];
 
-            if(child != null && typeof child === 'object' && containsYield(child))
+            if(true
+                && child != null
+                && typeof child === 'object'
+                && containsYield(child)
+            )
                 return true;
         }
 
@@ -38667,12 +39854,12 @@
             } break;
 
             case 'BlockStatement': {
-                for(index = 0; index < node.body.length; ++index)
+                characters: for(index = 0; index < node.body.length; ++index)
                     this.statement(node.body[index]);
             } break;
 
             case 'VariableDeclaration': {
-                for(index = 0; index < node.declarations.length; ++index)
+                declarations: for(index = 0; index < node.declarations.length; ++index)
                     if(node.declarations[index].init != null)
                         this.emit(esStatement(esAssign(esId(node.declarations[index].id.name), this.expression(node.declarations[index].init, false))));
             } break;
@@ -38704,7 +39891,11 @@
                 after = this.loc();
                 this.targets.push({ label: node.label.name, breakLoc: after, continueLoc: null, labelOnly: true });
 
-                if(node.body.type === 'WhileStatement' || node.body.type === 'DoWhileStatement' || node.body.type === 'ForStatement')
+                if(false
+                    || node.body.type === 'WhileStatement'
+                    || node.body.type === 'DoWhileStatement'
+                    || node.body.type === 'ForStatement'
+                )
                     this.pendingLabel = node.label.name;
 
                 this.statement(node.body);
@@ -38767,7 +39958,7 @@
             } break;
 
             default: {
-                throw internalError("the state-machine pass met " + node.type + " with a yield");
+                throw internalError("the state-machine pass met " + node.type + " with a yield")
             } break;
         } // :switch node.type
     };
@@ -38781,7 +39972,7 @@
     Emitter.prototype.declarationsToAssignments = function(node /*:object*/) /*:object*/ {
         var list = [];
 
-        for(var index = 0; index < node.declarations.length; ++index)
+        declarations: for(var index = 0; index < node.declarations.length; ++index)
             if(node.declarations[index].init != null)
                 list.push(esAssign(esId(node.declarations[index].id.name), this.expression(node.declarations[index].init, false)));
 
@@ -38818,16 +40009,16 @@
 
         this.emit(esStatement(esAssign(esId(discriminant), this.expression(node.discriminant, false))));
 
-        for(index = 0; index < node.cases.length; ++index) {
+        cases: for(index = 0; index < node.cases.length; ++index) {
             locs.push(this.loc());
 
             if(node.cases[index].test == null)
                 fallback = locs[index];
         }
 
-        for(index = 0; index < node.cases.length; ++index) {
+        cases: for(index = 0; index < node.cases.length; ++index) {
             if(node.cases[index].test == null)
-                continue;
+                continue cases;
 
             this.emit(esIf(esBinary('===', esId(discriminant), this.expression(node.cases[index].test, false)), esBlock([
                 esStatement(esAssign(this.ctxMember('next'), this.locValue(locs[index])))
@@ -38838,10 +40029,10 @@
         this.jump(fallback);
         this.targets.push({ label: null, breakLoc: after, continueLoc: null, labelOnly: true, isSwitch: true });
 
-        for(index = 0; index < node.cases.length; ++index) {
+        cases: for(index = 0; index < node.cases.length; ++index) {
             this.mark(locs[index]);
 
-            for(var statement = 0; statement < node.cases[index].consequent.length; ++statement)
+            consequent: for(var statement = 0; statement < node.cases[index].consequent.length; ++statement)
                 this.statement(node.cases[index].consequent[statement]);
         }
 
@@ -38874,7 +40065,7 @@
         if(node.handler != null)
             this.temps.push(node.handler.param.name);
 
-        for(index = 0; index < node.block.body.length; ++index)
+        characters: for(index = 0; index < node.block.body.length; ++index)
             this.statement(node.block.body[index]);
 
         if(catchLoc != null) {
@@ -38883,7 +40074,7 @@
             this.emit(esStatement(esAssign(this.ctxMember('prev'), this.locValue(catchLoc))));
             this.emit(esStatement(esAssign(esId(node.handler.param.name), esCall(this.ctxMember('caught'), [this.locValue(tryLoc)]))));
 
-            for(index = 0; index < node.handler.body.body.length; ++index)
+            characters: for(index = 0; index < node.handler.body.body.length; ++index)
                 this.statement(node.handler.body.body[index]);
         }
 
@@ -38891,7 +40082,7 @@
             this.mark(finallyLoc);
             this.emit(esStatement(esAssign(this.ctxMember('prev'), this.locValue(finallyLoc))));
 
-            for(index = 0; index < node.finalizer.body.length; ++index)
+            characters: for(index = 0; index < node.finalizer.body.length; ++index)
                 this.statement(node.finalizer.body[index]);
 
             this.emit(esReturn(esCall(this.ctxMember('finish'), [this.locValue(finallyLoc)])));
@@ -38910,14 +40101,14 @@
     Emitter.prototype.findTarget = function(node /*:object*/) /*:?Loc*/ {
         var isBreak = node.type === 'BreakStatement';
 
-        for(var index = this.targets.length - 1; index >= 0; --index) {
+        targets: for(var index = this.targets.length - 1; index >= 0; --index) {
             var target = this.targets[index];
 
             if(node.label != null) {
                 if(target.label === node.label.name)
                     return isBreak ? target.breakLoc : target.continueLoc;
 
-                continue;
+                continue targets;
             }
 
             if(isBreak && (!target.labelOnly || target.isSwitch))
@@ -38949,7 +40140,7 @@
         if(isArray(node)) {
             copy = [];
 
-            for(var index = 0; index < node.length; ++index)
+            nodes: for(var index = 0; index < node.length; ++index)
                 copy.push(this.rewriteJumps(node[index], depth));
 
             return copy;
@@ -38988,7 +40179,7 @@
             case 'ForInStatement': {
                 copy = {};
 
-                for(key in node)
+                node_keys: for(key in node)
                     if(own(node, key))
                         copy[key] = key === 'body' ? this.rewriteJumps(node[key], depth + 1) : node[key];
 
@@ -38998,7 +40189,7 @@
             case 'SwitchStatement': {
                 copy = {};
 
-                for(key in node)
+                node_keys: for(key in node)
                     if(own(node, key))
                         copy[key] = key === 'cases' ? this.rewriteJumps(node[key], depth + 1) : node[key];
 
@@ -39017,9 +40208,9 @@
 
         copy = {};
 
-        for(key in node) {
+        node_keys: for(key in node) {
             if(!own(node, key))
-                continue;
+                continue node_keys;
 
             copy[key] = (node[key] != null && typeof node[key] === 'object') ? this.rewriteJumps(node[key], depth) : node[key];
         }
@@ -39068,7 +40259,7 @@
             } break;
 
             case 'SequenceExpression': {
-                for(index = 0; index < node.expressions.length - 1; ++index)
+                expressions: for(index = 0; index < node.expressions.length - 1; ++index)
                     this.emit(esStatement(this.expression(node.expressions[index], true)));
 
                 return this.expression(node.expressions[node.expressions.length - 1], ignored);
@@ -39137,7 +40328,7 @@
                 var properties = []
                     , property, laterValue, rest, copy, field;
 
-                for(index = 0; index < node.properties.length; ++index) {
+                properties: for(index = 0; index < node.properties.length; ++index) {
                     property = node.properties[index];
 
                     if(property.type !== 'ObjectProperty' || property.computed)
@@ -39145,13 +40336,13 @@
 
                     laterValue = false;
 
-                    for(rest = index + 1; rest < node.properties.length; ++rest)
+                    inner_properties: for(rest = index + 1; rest < node.properties.length; ++rest)
                         if(containsYield(node.properties[rest].value))
                             laterValue = true;
 
                     copy = {};
 
-                    for(field in property)
+                    fields: for(field in property)
                         if(own(property, field))
                             copy[field] = property[field];
 
@@ -39161,7 +40352,7 @@
 
                 copy = {};
 
-                for(field in node)
+                fields: for(field in node)
                     if(own(node, field))
                         copy[field] = node[field];
 
@@ -39199,7 +40390,12 @@
         var value = this.expression(node, false)
             , temp;
 
-        if(!keep || value.type === 'Identifier' && value.name.slice(0, this.prefix.length) === this.prefix || value.type === 'StringLiteral' || value.type === 'NumericLiteral')
+        if(false
+            || !keep
+            || value.type === 'Identifier' && value.name.slice(0, this.prefix.length) === this.prefix
+            || value.type === 'StringLiteral'
+            || value.type === 'NumericLiteral'
+        )
             return value;
 
         temp = this.temp();
@@ -39224,40 +40420,44 @@
         if(fields == null)
             throw internalError("the state-machine pass cannot split a " + node.type);
 
-        for(key in node)
+        node_keys: for(key in node)
             if(own(node, key))
                 copy[key] = node[key];
 
         // Flatten the operands in order, to know which come before a later yield.
-        for(var index = 0; index < fields.length; ++index) {
+        fields: for(var index = 0; index < fields.length; ++index) {
             field = node[fields[index]];
 
             if(field == null)
-                continue;
+                continue fields;
 
             if(isArray(field)) {
-                for(item = 0; item < field.length; ++item)
+                characters: for(item = 0; item < field.length; ++item)
                     flat.push({ field: fields[index], position: item, node: field[item] });
             } else {
-                flat.push({ field: fields[index], position: -1, node: field });
+                flat.push({ field: fields[index], position: -1, node: field })
             }
         }
 
-        for(index = 0; index < flat.length; ++index) {
+        flat: for(index = 0; index < flat.length; ++index) {
             var laterYields = false;
 
-            for(var later = index + 1; later < flat.length; ++later)
+            inner_flat: for(var later = index + 1; later < flat.length; ++later)
                 if(containsYield(flat[later].node))
                     laterYields = true;
 
             // A member's non-computed name is not an operand.
-            if(node.type === 'MemberExpression' && flat[index].field === 'property' && !node.computed)
-                continue;
+            if(true
+                && node.type === 'MemberExpression'
+                && flat[index].field === 'property'
+                && !node.computed
+            )
+                continue flat;
 
             var value = flat[index].node == null ? null : this.stored(flat[index].node, laterYields);
 
             if(flat[index].position < 0) {
-                copy[flat[index].field] = value;
+                copy[flat[index].field] = value
             } else {
                 if(copy[flat[index].field] === node[flat[index].field])
                     copy[flat[index].field] = node[flat[index].field].slice(0);
@@ -39282,7 +40482,7 @@
         this.mark(end);
         this.emit(esReturn(esCall(this.ctxMember('stop'), [])));
 
-        for(var index = 0; index < this.cases.length; ++index)
+        cases: for(var index = 0; index < this.cases.length; ++index)
             cases.push({ type: 'SwitchCase', test: esNumber(this.cases[index].loc.value), consequent: resolveLocs(this.cases[index].body), synthetic: true });
 
         return esFunction([this.ctx], [{
@@ -39307,7 +40507,7 @@
     Emitter.prototype.entryList = function() /*:object*/ {
         var elements = [];
 
-        for(var index = 0; index < this.entries.length; ++index) {
+        entries: for(var index = 0; index < this.entries.length; ++index) {
             var entry = this.entries[index];
 
             elements.push({ type: 'ArrayExpression', elements: [
@@ -39337,7 +40537,7 @@
         if(isArray(node)) {
             copy = [];
 
-            for(var index = 0; index < node.length; ++index)
+            nodes: for(var index = 0; index < node.length; ++index)
                 copy.push(resolveLocs(node[index]));
 
             return copy;
@@ -39351,7 +40551,7 @@
 
         copy = {};
 
-        for(var key in node)
+        node_keys: for(var key in node)
             if(own(node, key))
                 copy[key] = resolveLocs(node[key]);
 
@@ -39374,7 +40574,7 @@
             return node;
 
         if(isArray(node)) {
-            for(var index = 0; index < node.length; ++index)
+            nodes: for(var index = 0; index < node.length; ++index)
                 node[index] = replaceThis(node[index], thisName, argumentsName, found);
 
             return node;
@@ -39395,8 +40595,12 @@
             return esId(argumentsName);
         }
 
-        for(var key in node)
-            if(own(node, key) && node[key] != null && typeof node[key] === 'object')
+        node_keys: for(var key in node)
+            if(true
+                && own(node, key)
+                && node[key] != null
+                && typeof node[key] === 'object'
+            )
                 node[key] = replaceThis(node[key], thisName, argumentsName, found);
 
         return node;
@@ -39427,14 +40631,18 @@
                 return node;
 
             if(isArray(node)) {
-                for(var index = 0; index < node.length; ++index)
+                nodes: for(var index = 0; index < node.length; ++index)
                     node[index] = visit(node[index]);
 
                 return node;
             }
 
-            for(var key in node)
-                if(own(node, key) && node[key] != null && typeof node[key] === 'object')
+            node_keys: for(var key in node)
+                if(true
+                    && own(node, key)
+                    && node[key] != null
+                    && typeof node[key] === 'object'
+                )
                     node[key] = visit(node[key]);
 
             if(node.type === 'FunctionExpression' && (node.generator || node.async))
@@ -39462,7 +40670,7 @@
 
             // The first statement is the lowered prologue (vars and temps); the
             // parameter destructuring statements follow it until the body starts.
-            for(index = 0; index < statements.length; ++index) {
+            statements: for(index = 0; index < statements.length; ++index) {
                 if(index < (fn.prologueLength || 0) || (index === 0 && statements[0].type === 'VariableDeclaration' && statements[0].synthetic))
                     prologue.push(statements[index]);
                 else if(statements[index].type === 'FunctionDeclaration')
@@ -39474,13 +40682,13 @@
             replaceThis(body, thisName, argsName, found);
             emitter = new Emitter(prefix, ctx, temps);
 
-            for(index = 0; index < body.length; ++index)
+            characters: for(index = 0; index < body.length; ++index)
                 emitter.statement(body[index]);
 
             step = emitter.stepFunction();
             declarations = [];
 
-            for(index = 0; index < temps.length; ++index)
+            temps: for(index = 0; index < temps.length; ++index)
                 declarations.push(esDeclarator(temps[index], null));
 
             if(found.self)
@@ -39503,7 +40711,7 @@
         return program;
     }
 
-    for(var runtimeKey in runtime)
+    runtime_keys: for(var runtimeKey in runtime)
         if(own(runtime, runtimeKey))
             baseline[runtimeKey] = runtime[runtimeKey];
 

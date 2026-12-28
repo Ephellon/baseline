@@ -160,7 +160,12 @@ export function pieces(source /*:string*/) /*:Array*/ {
             token = lexer.next(state, valueMayStart(tokens[tokens.length - 1], afterControl));
 
             // A `}` that closes a template's `${ ... }` continues the template.
-            if(token.type === 'punct' && token.value === '}' && templates.length && templates[templates.length - 1] === braces) {
+            if(true
+                && token.type === 'punct'
+                && token.value === '}'
+                && templates.length
+                && templates[templates.length - 1] === braces
+            ) {
                 templates.pop();
                 token = lexer.continueTemplate({ pos: token.end, line: token.line, lineStart: token.endLineStart }, token.start);
             }
@@ -180,15 +185,15 @@ export function pieces(source /*:string*/) /*:Array*/ {
 
         if(token.type === 'punct') {
             if(token.value === '{') {
-                ++braces;
+                ++braces
             } else if(token.value === '}') {
-                --braces;
+                --braces
             } else if(token.value === '(') {
                 const before = tokens[tokens.length - 1];
 
                 parens.push(before !== void null && before.type === 'name' && CONTROL.has(before.value));
             } else if(token.value === ')') {
-                afterControl = parens.length > 0 && parens.pop();
+                afterControl = parens.length > 0 && parens.pop()
             }
         }
 
@@ -239,11 +244,11 @@ function valueMayStart(token /*:?object*/, afterControl /*:boolean*/) /*:boolean
 
     switch(token.type) {
         case 'name': {
-            return BEFORE_VALUE.has(token.value);
+            return BEFORE_VALUE.has(token.value)
         } break;
 
         case 'template': {
-            return !token.tail;
+            return !token.tail
         } break;
 
         case 'punct': {
@@ -254,7 +259,7 @@ function valueMayStart(token /*:?object*/, afterControl /*:boolean*/) /*:boolean
         } break;
 
         default: {
-            return false;
+            return false
         } break;
     }
 }
@@ -277,20 +282,20 @@ function piecesOf(tokens /*:Array*/, index /*:number*/, source /*:string*/) /*:A
 
     switch(token.type) {
         case 'string': {
-            return [{ kind: 'string', start: token.start, end: token.end }];
+            return [{ kind: 'string', start: token.start, end: token.end }]
         } break;
 
         case 'number':
         case 'bigint': {
-            return [{ kind: 'number', start: token.start, end: token.end }];
+            return [{ kind: 'number', start: token.start, end: token.end }]
         } break;
 
         case 'regex': {
-            return [{ kind: 'regex', start: token.start, end: token.end }];
+            return [{ kind: 'regex', start: token.start, end: token.end }]
         } break;
 
         case 'private': {
-            return [{ kind: is(after, 'punct', '(') ? 'function' : 'variable', start: token.start, end: token.end }];
+            return [{ kind: is(after, 'punct', '(') ? 'function' : 'variable', start: token.start, end: token.end }]
         } break;
 
         case 'template': {
@@ -310,7 +315,7 @@ function piecesOf(tokens /*:Array*/, index /*:number*/, source /*:string*/) /*:A
         } break;
 
         case 'punct': {
-            return [{ kind: PUNCTUATION.has(token.value) ? 'punctuation' : 'operator', start: token.start, end: token.end }];
+            return [{ kind: PUNCTUATION.has(token.value) ? 'punctuation' : 'operator', start: token.start, end: token.end }]
         } break;
 
         default: {
@@ -380,20 +385,20 @@ function sometimesKeyword(name /*:string*/, before /*:?object*/, after /*:?objec
 
     switch(name) {
         case 'of': {
-            return before !== void null && (before.type === 'name' || is(before, 'punct', ']') || is(before, 'punct', '}')) && after !== void null && !is(after, 'punct', ')') && !is(after, 'punct', '=');
+            return before !== void null && (before.type === 'name' || is(before, 'punct', ']') || is(before, 'punct', '}')) && after !== void null && !is(after, 'punct', ')') && !is(after, 'punct', '=')
         } break;
 
         case 'from': {
-            return after !== void null && after.type === 'string';
+            return after !== void null && after.type === 'string'
         } break;
 
         case 'as': {
-            return before !== void null && (before.type === 'name' || is(before, 'punct', '*')) && named;
+            return before !== void null && (before.type === 'name' || is(before, 'punct', '*')) && named
         } break;
 
         default: {
             // get and set before a member's name: `get total() {}`.
-            return named && !is(after, 'punct', '{');
+            return named && !is(after, 'punct', '{')
         } break;
     }
 }

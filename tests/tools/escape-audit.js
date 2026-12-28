@@ -17,9 +17,9 @@ const PS = String.fromCharCode(0x2029);
 const BACKSLASH = String.fromCharCode(92);
 
 function walk(folder, out = []) {
-    for(const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+    entries: for(const entry of fs.readdirSync(folder, { withFileTypes: true })) {
         if(entry.name === '.git')
-            continue;
+            continue entries;
 
         const full = path.join(folder, entry.name);
 
@@ -35,17 +35,21 @@ function walk(folder, out = []) {
 const FIX    = process.argv.includes('--fix');
 const FOLDER = process.argv.slice(2).filter((argument) => argument !== '--fix')[0] || '.';
 
-for(const file of walk(FOLDER)) {
+files: for(const file of walk(FOLDER)) {
     const text = fs.readFileSync(file, 'utf8');
     let raw = 0, escapes = 0;
 
-    for(let index = 0; index < text.length; index++) {
+    characters: for(let index = 0; index < text.length; index++) {
         const char = text.charAt(index);
 
         if(char === LS || char === PS)
             raw++;
 
-        if(char === BACKSLASH && text.charAt(index + 1) === 'u' && text.charAt(index - 1) !== BACKSLASH)
+        if(true
+            && char === BACKSLASH
+            && text.charAt(index + 1) === 'u'
+            && text.charAt(index - 1) !== BACKSLASH
+        )
             escapes++;
     }
 

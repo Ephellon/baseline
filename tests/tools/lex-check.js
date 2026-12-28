@@ -29,13 +29,18 @@ function position(source, offset) {
     if(!starts) {
         starts = [0];
 
-        for(let index = 0; index < source.length; index++) {
+        characters: for(let index = 0; index < source.length; index++) {
             const code = source.charCodeAt(index);
 
             if(code === 13 && source.charCodeAt(index + 1) === 10)
-                continue;
+                continue characters;
 
-            if(code === 10 || code === 13 || code === 0x2028 || code === 0x2029)
+            if(false
+                || code === 10
+                || code === 13
+                || code === 0x2028
+                || code === 0x2029
+            )
                 starts.push(index + 1);
         }
 
@@ -64,20 +69,31 @@ function check(file) {
     let   depth  = 0, previous = null, count = 0;
     const lines  = new Map();
 
-    for(;;) {
+    looping: for(;;) {
         const regexAllowed = previous == null
             || (previous.type === 'punct' && ![')', ']', '}'].includes(previous.value))
             || (previous.type === 'name' && OPERAND_KEYWORDS.has(previous.value));
         let token;
 
-        if(previous && previous.type === 'punct' && previous.value === '}' && braces.length && braces[braces.length - 1] === depth + 1) {
+        if(true
+            && previous
+            && previous.type === 'punct'
+            && previous.value === '}'
+            && braces.length
+            && braces[braces.length - 1] === depth + 1
+        ) {
             braces.pop();
             token = lexer.continueTemplate({ pos: previous.end, line: previous.endLine, lineStart: previous.endLineStart }, previous.start);
-        } else if(previous && previous.type === 'punct' && previous.value === '~=' && /^\s*['"]/.test(source.slice(state.pos))) {
+        } else if(true
+            && previous
+            && previous.type === 'punct'
+            && previous.value === '~='
+            && /^\s*['"]/.test(source.slice(state.pos))
+        ) {
             // A quote after '~=' starts its raw string, as the parser reads it (GRAMMAR.md §6.4).
-            token = lexer.readRawString(state);
+            token = lexer.readRawString(state)
         } else {
-            token = lexer.next(state, regexAllowed);
+            token = lexer.next(state, regexAllowed)
         }
 
         const gap = source.slice(state.pos, token.start);
@@ -91,7 +107,7 @@ function check(file) {
             throw new Error(`${file}: token at ${token.start} says ${token.line}:${token.column}, really ${at.line}:${at.column}`);
 
         if(token.type === 'eof')
-            break;
+            break looping;
 
         if(token.type === 'template' && !token.tail)
             braces.push(depth + 1), depth++;
@@ -123,7 +139,7 @@ function check(file) {
 
 let total = 0;
 
-for(const file of process.argv.slice(2)) {
+files: for(const file of process.argv.slice(2)) {
     try {
         const count = check(file);
 

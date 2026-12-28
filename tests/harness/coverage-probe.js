@@ -70,10 +70,10 @@ function COVERAGE_install(object /*:object*/, key /*:string*/, value /*:any*/, k
             entry.site = +match[1];
             (COVERAGE_sites[entry.site] || (COVERAGE_sites[entry.site] = [])).push(COVERAGE_entries.length);
         } else {
-            entry.kind = 'native';
+            entry.kind = 'native'
         }
     } else if(kind === 'value') {
-        entry.kind = 'data';
+        entry.kind = 'data'
     }
 
     COVERAGE_entries.push(entry);
@@ -88,12 +88,16 @@ function COVERAGE_hit(site /*:number*/, callee /*:function*/) /*:void*/ {
     var list = COVERAGE_sites[site]
         , path;
 
-    if(!COVERAGE_ready || COVERAGE_paused > 0 || list == null)
+    if(false
+        || !COVERAGE_ready
+        || COVERAGE_paused > 0
+        || list == null
+    )
         return;
 
-    for(var index = 0; index < list.length; ++index) {
+    list: for(var index = 0; index < list.length; ++index) {
         if(COVERAGE_entries[list[index]].value !== callee || COVERAGE_entries[list[index]].hit)
-            continue;
+            continue list;
 
         COVERAGE_entries[list[index]].hit = true;
         path = COVERAGE_variable('BL_COVERAGE_FILE');
@@ -146,7 +150,7 @@ function COVERAGE_names() /*:Array*/ {
         , entry, owner, label, tag;
 
     function nameOf(object) {
-        for(var index = 0; index < named.length; ++index)
+        named: for(var index = 0; index < named.length; ++index)
             if(named[index][0] === object)
                 return named[index][1];
 
@@ -154,7 +158,11 @@ function COVERAGE_names() /*:Array*/ {
     }
 
     function give(object, name) {
-        if(object == null || (typeof object !== 'object' && typeof object !== 'function') || nameOf(object) != null)
+        if(false
+            || object == null
+            || (typeof object !== 'object' && typeof object !== 'function')
+            || nameOf(object) != null
+        )
             return;
 
         named.push([object, name]);
@@ -164,49 +172,60 @@ function COVERAGE_names() /*:Array*/ {
             give(object.prototype, name + '.prototype');
     }
 
-    for(var index = 0; index < COVERAGE_entries.length; ++index)
+    coverage_entries: for(var index = 0; index < COVERAGE_entries.length; ++index)
         if(COVERAGE_entries[index].object === COVERAGE_global && COVERAGE_label(COVERAGE_entries[index].key) != null)
             give(COVERAGE_entries[index].value, COVERAGE_entries[index].key);
 
-    for(index = 0; index < COVERAGE_natives.length; ++index)
+    coverage_natives: for(index = 0; index < COVERAGE_natives.length; ++index)
         give(COVERAGE_global[COVERAGE_natives[index]], COVERAGE_natives[index]);
 
-    while(changed) {
+    looping: while(changed) {
         changed = false;
 
-        for(index = 0; index < COVERAGE_entries.length; ++index) {
+        coverage_entries: for(index = 0; index < COVERAGE_entries.length; ++index) {
             entry = COVERAGE_entries[index];
             owner = nameOf(entry.object);
             label = COVERAGE_label(entry.key);
 
-            if(owner != null && label != null && entry.kind === 'data')
+            if(true
+                && owner != null
+                && label != null
+                && entry.kind === 'data'
+            )
                 give(entry.value, owner + label);
         }
 
         if(changed)
-            continue;
+            continue looping;
 
-        for(index = 0; index < COVERAGE_entries.length; ++index) {
+        coverage_entries: for(index = 0; index < COVERAGE_entries.length; ++index) {
             entry = COVERAGE_entries[index];
             tag   = COVERAGE_label(entry.key) === '[Symbol.toStringTag]' ? entry.value : null;
 
             if(typeof tag === 'string' && nameOf(entry.object) == null) {
                 give(entry.object, '%' + tag.replace(/ /g, '') + 'Prototype%');
-                break;
+
+                break coverage_entries;
             }
         }
 
         if(changed)
-            continue;
+            continue looping;
 
         // A constructor that no global holds goes by its own name, as the spec
         // writes an intrinsic (%TypedArray%), and its prototype after it.
-        for(index = 0; index < COVERAGE_entries.length; ++index) {
+        coverage_entries: for(index = 0; index < COVERAGE_entries.length; ++index) {
             entry = COVERAGE_entries[index];
 
-            if(typeof entry.object === 'function' && nameOf(entry.object) == null && typeof entry.object.name === 'string' && entry.object.name !== '') {
+            if(true
+                && typeof entry.object === 'function'
+                && nameOf(entry.object) == null
+                && typeof entry.object.name === 'string'
+                && entry.object.name !== ''
+            ) {
                 give(entry.object, '%' + entry.object.name + '%');
-                break;
+
+                break coverage_entries;
             }
         }
     }
@@ -226,7 +245,12 @@ function COVERAGE_value(entry /*:object*/) /*:string*/ {
     if(entry.kind !== 'data')
         return '';
 
-    if(value !== null && typeof value === 'object' && typeof value.key === 'string' && value.key.indexOf('\x01sym\x01') === 0)
+    if(true
+        && value !== null
+        && typeof value === 'object'
+        && typeof value.key === 'string'
+        && value.key.indexOf('\x01sym\x01') === 0
+    )
         return 'symbol:' + encodeURIComponent(COVERAGE_string(value.description));
 
     if(typeof value === 'string')
@@ -248,20 +272,21 @@ function COVERAGE_table(path /*:string*/) /*:void*/ {
         , lines = []
         , entry, owner, label, same;
 
-    for(var index = 0; index < COVERAGE_entries.length; ++index) {
+    coverage_entries: for(var index = 0; index < COVERAGE_entries.length; ++index) {
         entry = COVERAGE_entries[index];
         owner = entry.object === COVERAGE_global ? '' : null;
         label = COVERAGE_label(entry.key);
         same  = index;
 
-        for(var other = 0; owner == null && other < named.length; ++other)
+        named: for(var other = 0; owner == null && other < named.length; ++other)
             if(named[other][0] === entry.object)
                 owner = named[other][1];
 
-        for(other = 0; other < index && typeof entry.value === 'function'; ++other)
+        inner_coverage_entries: for(other = 0; other < index && typeof entry.value === 'function'; ++other)
             if(COVERAGE_entries[other].value === entry.value) {
                 same = other;
-                break;
+
+                break inner_coverage_entries;
             }
 
         lines.push([index, entry.site, entry.kind, same, label == null ? '(hidden)' : owner == null ? '?' + label : (owner + label).replace(/^\./, ''), COVERAGE_value(entry)].join('\t'));

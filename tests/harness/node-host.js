@@ -84,7 +84,7 @@ if(/^\/\/ @module/m.test(source.split(/\r?\n/).slice(0, 5).join('\n'))) {
     runModule(file).catch((error) => {
         failed = true;
         emit('@@uncaught ' + errorName(error));
-    });
+    })
 } else {
     try {
         vm.runInContext(source, context, { filename: path.basename(file) });

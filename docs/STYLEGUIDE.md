@@ -45,7 +45,7 @@ Unless a rule says otherwise, it governs the **source** of `baseline.js`. The ru
 - **Proof rule IDs**: every lowering rule has an ID of the form `R-FEATURE-N` (e.g. `R-GEN-3`). The ID appears in the rule's header comment and in the matching case of `PROOF.md`, so either can be found from the other.
 
 ### Variable Declarations
-- Declare each variable with `var` once in the function that owns it: where its value is first given (`var item = items[index];`, in a loop body too), in the header of the `for` loop that uses it, or, for a variable with no value yet, at the top of the function.
+- Declare each variable with `var` once in the function that owns it: where its value is first given (`var item = items[index];`, in a loop body too), in the header of the `for` loop that uses it, or, for a variable with no value yet, at the top of the function. A `var` that gives values may declare bare names beside them, on its last line.
 - Multiple declarations use comma-first style, with `var` on the first line only. Each name with a value has a line of its own; the names without values come after them, and may share the last line:
   ```javascript
   var result = ''

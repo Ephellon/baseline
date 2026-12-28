@@ -37,7 +37,7 @@ function snippets() {
 function fixtures(folder) {
     const found = [];
 
-    for(const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+    entries: for(const entry of fs.readdirSync(folder, { withFileTypes: true })) {
         const full = path.join(folder, entry.name);
 
         if(entry.isDirectory())
@@ -87,15 +87,15 @@ function check(label, source, module) {
     }
 }
 
-for(const snippet of snippets()) {
+snippets: for(const snippet of snippets()) {
     if(snippet.startsWith('baseline:')) {
         const [, , ...rest] = snippet.split(':');
 
         check(JSON.stringify(rest.join(':')), rest.join(':'), false);
     } else if(snippet.startsWith('M:')) {
-        check('M:' + JSON.stringify(snippet.slice(2)), snippet.slice(2), true);
+        check('M:' + JSON.stringify(snippet.slice(2)), snippet.slice(2), true)
     } else {
-        check(JSON.stringify(snippet), snippet, false);
+        check(JSON.stringify(snippet), snippet, false)
     }
 }
 
@@ -138,7 +138,7 @@ function checkHeader(label, source, module) {
     }
 }
 
-for(const file of fixtures(path.join(__dirname, '..', 'fixtures'))) {
+files: for(const file of fixtures(path.join(__dirname, '..', 'fixtures'))) {
     const source = fs.readFileSync(file, 'utf8')
         , module = /^\/\/ @module/m.test(source);
 
@@ -162,15 +162,15 @@ function checkDeclarations(file) {
     function body(statements) {
         const seen = new Map();
 
-        for(const statement of statements) {
+        statements: for(const statement of statements) {
             if(statement.type !== 'FunctionDeclaration')
-                continue;
+                continue statements;
 
             if(seen.has(statement.id.name)) {
                 ++problems;
                 console.log(`DUPLICATE ${path.basename(file)}: function ${statement.id.name} at lines ${seen.get(statement.id.name)} and ${line(statement)}`);
             } else {
-                seen.set(statement.id.name, line(statement));
+                seen.set(statement.id.name, line(statement))
             }
         }
     }
@@ -182,11 +182,21 @@ function checkDeclarations(file) {
         if(Array.isArray(node))
             return node.forEach(walk);
 
-        if(/Function/.test(node.type) && node.body != null && Array.isArray(node.body.body))
+        if(true
+            && /Function/.test(node.type)
+            && node.body != null
+            && Array.isArray(node.body.body)
+        )
             body(node.body.body);
 
-        for(const key of Object.keys(node))
-            if(key !== 'binding' && key !== 'scope' && key !== 'scopeAt' && node[key] != null && typeof node[key] === 'object')
+        keys: for(const key of Object.keys(node))
+            if(true
+                && key !== 'binding'
+                && key !== 'scope'
+                && key !== 'scopeAt'
+                && node[key] != null
+                && typeof node[key] === 'object'
+            )
                 walk(node[key]);
     }
 

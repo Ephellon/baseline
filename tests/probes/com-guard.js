@@ -42,9 +42,18 @@ function isMarker(t /*:any*/) /*:boolean*/ {
 var fso = new ActiveXObject("Scripting.FileSystemObject");
 var shell = new ActiveXObject("WScript.Shell");
 
-attempt('assign COM method to var', function() { var t = fso.GetTempName; return "ok"; });
-attempt('typeof after assign', function() { var t = fso.GetTempName; return typeof t; });
-attempt('compare COM method to null', function() { var t = fso.GetTempName; return t === null; });
+attempt('assign COM method to var', function() {
+    var t = fso.GetTempName;
+    return "ok";
+});
+attempt('typeof after assign', function() {
+    var t = fso.GetTempName;
+    return typeof t;
+});
+attempt('compare COM method to null', function() {
+    var t = fso.GetTempName;
+    return t === null;
+});
 attempt('fso instanceof Accessor', function() { return fso instanceof Accessor; });
 attempt('shell.Environment instanceof Accessor', function() { return shell.Environment instanceof Accessor; });
 attempt('WScript.Arguments instanceof Accessor', function() { return WScript.Arguments instanceof Accessor; });
@@ -54,9 +63,14 @@ attempt('isMarker(fso.GetTempName)', function() { return isMarker(fso.GetTempNam
 attempt('isMarker(fso)', function() { return isMarker(fso); });
 attempt('isMarker(new Accessor)', function() { return isMarker(new Accessor(null, null)); });
 attempt('guarded call WScript.Echo', function() {
-    var o = WScript, t;
+    var o = WScript
+        , t;
 
-    if(typeof (t = o.Echo) == 'object' && t !== null && t instanceof Accessor)
+    if(true
+        && typeof (t = o.Echo) == 'object'
+        && t !== null
+        && t instanceof Accessor
+    )
         return "marker";
 
     o.Echo("  (guarded echo)");
@@ -64,7 +78,8 @@ attempt('guarded call WScript.Echo', function() {
     return "ok";
 });
 attempt('guarded read fso.Drives.Count', function() {
-    var o = fso.Drives, t;
+    var o = fso.Drives
+        , t;
 
     return (typeof (t = o.Count) == 'object' && t !== null && t instanceof Accessor) ? "marker" : o.Count;
 });
@@ -85,15 +100,15 @@ var plain = { x: 1, m: function() { return 1; } };
 var sink = 0;
 
 var plainRead = time(function() {
-    for(var i = 0, o = plain; i < ITERATIONS; ++i)
+    counting: for(var i = 0, o = plain; i < ITERATIONS; ++i)
         sink += o.x;
 });
 var guardedRead = time(function() {
-    for(var i = 0, o = plain, t; i < ITERATIONS; ++i)
+    counting: for(var i = 0, o = plain, t; i < ITERATIONS; ++i)
         sink += (typeof (t = o.x) == 'object' && t !== null && t instanceof Accessor) ? t.get.call(o) : t;
 });
 var objectRead = time(function() {
-    for(var i = 0, o = { x: {} }, t; i < ITERATIONS; ++i)
+    counting: for(var i = 0, o = { x: {} }, t; i < ITERATIONS; ++i)
         sink += (typeof (t = o.x) == 'object' && t !== null && t instanceof Accessor) ? 1 : 0;
 });
 
@@ -138,7 +153,7 @@ attempt('per-object guarded call WScript.Echo', function() {
 });
 
 var hostRead = time(function() {
-    for(var i = 0, o = plain, t1, t2; i < ITERATIONS; ++i)
+    counting: for(var i = 0, o = plain, t1, t2; i < ITERATIONS; ++i)
         sink += (typeof (t1 = o) == 'object' && t1 !== null && !(t1 instanceof Object))
             ? t1.x
             : ((t2 = t1.x) instanceof Accessor ? t2.get.call(t1) : t2);
@@ -148,19 +163,19 @@ WScript.Echo("read: per-object guard + check | " + hostRead + "ms | " + (hostRea
 
 // ---- Cheapest guard: one instanceof Object (primitives and host objects take the native path) ----
 var cheapRead = time(function() {
-    for(var i = 0, o = plain, t1, t2; i < ITERATIONS; ++i)
+    counting: for(var i = 0, o = plain, t1, t2; i < ITERATIONS; ++i)
         sink += (t1 = o) instanceof Object
             ? ((t2 = t1.x) instanceof Accessor ? t2.get.call(t1) : t2)
             : t1.x;
 });
 var cheapCall = time(function() {
-    for(var i = 0, o = plain, t1, t2; i < ITERATIONS; ++i)
+    counting: for(var i = 0, o = plain, t1, t2; i < ITERATIONS; ++i)
         sink += (t1 = o) instanceof Object
             ? ((t2 = t1.m) instanceof Accessor ? t2.get.call(t1).call(t1) : t1.m())
             : t1.m();
 });
 var plainCall = time(function() {
-    for(var i = 0, o = plain; i < ITERATIONS; ++i)
+    counting: for(var i = 0, o = plain; i < ITERATIONS; ++i)
         sink += o.m();
 });
 

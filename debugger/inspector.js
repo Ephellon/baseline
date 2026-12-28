@@ -28,16 +28,18 @@ var INSPECTOR_MODULES = ["debugger\\window.esx.js", "debugger\\inspector.esx.js"
  * size and time (FNV-1a over that text).
  */
 function fingerprint() /*:string*/ {
-    var text = [], hash = 0x811C9DC5, index, file;
+    var text = []
+        , hash = 0x811C9DC5
+        , index, file;
 
-    for(index = -1; index < INSPECTOR_MODULES.length; ++index) {
+    inspector_modules: for(index = -1; index < INSPECTOR_MODULES.length; ++index) {
         file = inspectorFiles.GetFile(inspectorRoot + "\\" + (index < 0 ? "baseline.js" : INSPECTOR_MODULES[index]));
         text.push(file.Size + "@" + new Date(file.DateLastModified).getTime());
     }
 
     text = text.join("|");
 
-    for(index = 0; index < text.length; ++index) {
+    characters: for(index = 0; index < text.length; ++index) {
         hash ^= text.charCodeAt(index);
         hash = (hash * 0x01000193) >>> 0;
     }
@@ -88,11 +90,11 @@ function sweepCopies(base /*:string*/, place /*:string*/) /*:void*/ {
         , folders = new Enumerator(inspectorFiles.GetFolder(base).SubFolders)
         , folder, used;
 
-    for(; !folders.atEnd(); folders.moveNext()) {
+    looping: for(; !folders.atEnd(); folders.moveNext()) {
         folder = folders.item();
 
         if(folder.Path.toLowerCase() === place.toLowerCase())
-            continue;
+            continue looping;
 
         try {
             if(/\.tmp$/i.test(folder.Name))
@@ -145,7 +147,7 @@ function makeCopy(place /*:string*/, draft /*:string*/) /*:void*/ {
 
     WScript.StdOut.Write("Preparing the inspector (once for each version of it)...");
 
-    for(index = 0; index < INSPECTOR_MODULES.length; ++index) {
+    inspector_modules: for(index = 0; index < INSPECTOR_MODULES.length; ++index) {
         source = inspectorRoot + "\\" + INSPECTOR_MODULES[index];
         target = draft + "\\" + INSPECTOR_MODULES[index];
         makeFolders(inspectorFiles.GetParentFolderName(target));

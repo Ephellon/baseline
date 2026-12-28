@@ -143,7 +143,11 @@ function utf8Encode(text /*:string*/) /*:number[]*/ {
     encode: for(let index = 0; index < text.length; ++index) {
         let code = text.charCodeAt(index);
 
-        if(code >= 0xD800 && code <= 0xDBFF /* lead surrogates */ && index + 1 < text.length) {
+        if(true
+            && code >= 0xD800
+            && code <= 0xDBFF /* lead surrogates */
+            && index + 1 < text.length
+        ) {
             const next = text.charCodeAt(index + 1);
 
             if(next >= 0xDC00 && next <= 0xDFFF /* trail surrogates */) {
@@ -185,7 +189,7 @@ function utf8Decode(bytes /*:number[]*/) /*:string*/ {
     // emit adds one code point, flushing the run of UTF-16 units every few thousand.
     const emit = (point) => {
         if(point < 0x10000) {
-            run.push(point);
+            run.push(point)
         } else {
             point -= 0x10000;
             run.push(0xD800 + (point >> 10), 0xDC00 + (point & 0x3FF));
@@ -202,7 +206,7 @@ function utf8Decode(bytes /*:number[]*/) /*:string*/ {
 
         if(needed === 0) {
             if(byte <= 0x7F) {
-                emit(byte);
+                emit(byte)
             } else if(byte >= 0xC2 && byte <= 0xDF) {
                 needed = 1;
                 code = byte & 0x1F;
@@ -217,7 +221,7 @@ function utf8Decode(bytes /*:number[]*/) /*:string*/ {
                 needed = 3;
                 code = byte & 0x7;
             } else {
-                emit(0xFFFD /* <REPLACEMENT CHARACTER> */);
+                emit(0xFFFD /* <REPLACEMENT CHARACTER> */)
             }
 
             continue decode;
@@ -399,7 +403,11 @@ function programPath() /*:string*/ {
         , folder = files.GetParentFolderName(host)
         , name   = files.GetFileName(host).toLowerCase();
 
-    if((name === 'xscript.js' || name === 'run.js') && WScript.Arguments.length > 0 && files.FileExists(folder + "\\baseline.js"))
+    if(true
+        && (name === 'xscript.js' || name === 'run.js')
+        && WScript.Arguments.length > 0
+        && files.FileExists(folder + "\\baseline.js")
+    )
         return files.GetAbsolutePathName(WScript.Arguments.Item(0));
 
     return host;
@@ -464,7 +472,7 @@ function percentEncode(text /*:string*/, unsafe /*:RegExp*/) /*:string*/ {
             continue scan;
         }
 
-        for(const byte of utf8Encode(character))
+        bytes: for(const byte of utf8Encode(character))
             encoded += '%' + BYTE_HEX[byte].toUpperCase();
     } // :scan
 
@@ -499,7 +507,7 @@ function normalizeSegments(segments /*:string[]*/) /*:string[]*/ {
             if(last)
                 kept.push('');
         } else {
-            kept.push(segment);
+            kept.push(segment)
         }
     } // :walk
 
@@ -641,7 +649,11 @@ function httpURL(scheme /*:string*/, text /*:string*/) /*:?object*/ {
         , hostPort  = authority.slice(at + 1)
         , address   = /^(\[[^\]]*\]|[^:]*)(?::(\d*))?$/.exec(hostPort);
 
-    if(!address || address[1] === '' || /[\x00-\x20#%\/:<>?@\[\\\]^|]/.test(address[1].replace(/^\[.*\]$/, 'v6')))
+    if(false
+        || !address
+        || address[1] === ''
+        || /[\x00-\x20#%\/:<>?@\[\\\]^|]/.test(address[1].replace(/^\[.*\]$/, 'v6'))
+    )
         return null;
 
     const port = address[2] ? parseInt(address[2], 10) : null;
@@ -743,7 +755,7 @@ function sortAndCombine(list /*:Array*/) /*:Array*/ {
 
     combine: for(const name of names) {
         if(name === 'set-cookie') {
-            for(const value of values['$' + name])
+            values: for(const value of values['$' + name])
                 pairs.push([name, value]);
 
             continue combine;
@@ -846,7 +858,7 @@ export class Headers {
         const index = slots.list.findIndex((pair) => pair[0].toLowerCase() === lower);
 
         if(index < 0) {
-            slots.list.push([text, normalized]);
+            slots.list.push([text, normalized])
         } else {
             slots.list[index][1] = normalized;
             slots.list = slots.list.filter((pair, at) => at <= index || pair[0].toLowerCase() !== lower);
@@ -885,12 +897,12 @@ export class Headers {
     }
 
     *keys() /*:Iterator*/ {
-        for(const [name] of this.entries())
+        entries: for(const [name] of this.entries())
             yield name;
     }
 
     *values() /*:Iterator*/ {
-        for(const [, value] of this.entries())
+        entries: for(const [, value] of this.entries())
             yield value;
     }
 }
@@ -1047,12 +1059,12 @@ function consume(body /*:?object*/, convert /*:function*/, where /*:string*/) /*
     let hex;
 
     if(body === null) {
-        hex = Promise.resolve('');
+        hex = Promise.resolve('')
     } else if(body.stream === null) {
         body.used = true;
         hex = Promise.resolve(body.hex);
     } else {
-        hex = readAll(body.stream);
+        hex = readAll(body.stream)
     }
 
     return hex.then(convert);
@@ -1183,7 +1195,7 @@ export class Request {
             slots.referrer = referrer === '' ? '' : referrer === 'about:client' ? referrer : locate(referrer).href;
         }
 
-        for(const member of ['referrerPolicy', 'mode', 'credentials', 'cache', 'redirect', 'duplex', 'priority'])
+        members: for(const member of ['referrerPolicy', 'mode', 'credentials', 'cache', 'redirect', 'duplex', 'priority'])
             if(init[member] !== void null)
                 slots[member] = enumValue(member, init[member]);
 
@@ -1206,7 +1218,11 @@ export class Request {
             if(!TOKEN.test(method))
                 throw new TypeError(where + ": '" + method + "' is not a valid HTTP method.");
 
-            if(upper === 'CONNECT' || upper === 'TRACE' || upper === 'TRACK')
+            if(false
+                || upper === 'CONNECT'
+                || upper === 'TRACE'
+                || upper === 'TRACK'
+            )
                 throw new TypeError(where + ": '" + method + "' HTTP method is unsupported.");
 
             // Normalize a method: these six are written in upper case.
@@ -1715,7 +1731,7 @@ function fetchHTTP(request /*:object*/, hex /*:?string*/, settle /*:function*/) 
         if(!request.headers.has('accept'))
             http.SetRequestHeader('Accept', '*/*');
 
-        for(const [name, value] of list)
+        list: for(const [name, value] of list)
             http.SetRequestHeader(name, value);
 
         if(hex === null || hex === '')
@@ -1739,7 +1755,7 @@ function fetchHTTP(request /*:object*/, hex /*:?string*/, settle /*:function*/) 
             }
 
             finish(signal.reason);
-        });
+        })
     }
 
     const poll = () => {

@@ -20,15 +20,15 @@ var describe = (function() {
     function quote(text /*:string*/) /*:string*/ {
         var out = '"';
 
-        for(var index = 0, code; index < text.length; ++index) {
+        characters: for(var index = 0, code; index < text.length; ++index) {
             code = text.charCodeAt(index);
 
             if(code === 0x22 || code === 0x5C) {
-                out += '\\' + text.charAt(index);
+                out += '\\' + text.charAt(index)
             } else if(code < 0x20 || code > 0x7E) {
-                out += '\\u' + ('0000' + code.toString(16).toUpperCase()).slice(-4);
+                out += '\\u' + ('0000' + code.toString(16).toUpperCase()).slice(-4)
             } else {
-                out += text.charAt(index);
+                out += text.charAt(index)
             }
         }
 
@@ -47,7 +47,7 @@ var describe = (function() {
             , keys = [];
 
         if(toString.call(value) === '[object Array]') {
-            for(var index = 0; index < value.length; ++index)
+            characters: for(var index = 0; index < value.length; ++index)
                 parts.push(index in value ? describeValue(value[index], depth + 1, seen) : '<hole>');
 
             return '[' + parts.join(', ') + ']';
@@ -56,13 +56,13 @@ var describe = (function() {
         if(value instanceof Error)
             return '<' + value.name + '>';
 
-        for(var key in value)
+        value_keys: for(var key in value)
             if(hasOwn.call(value, key))
                 keys.push(key);
 
         keys.sort();
 
-        for(var position = 0; position < keys.length; ++position)
+        keys: for(var position = 0; position < keys.length; ++position)
             parts.push(quote(keys[position]) + ': ' + describeValue(value[keys[position]], depth + 1, seen));
 
         return parts.length
@@ -114,7 +114,7 @@ var describe = (function() {
         if(depth >= MAX_DEPTH)
             return '...';
 
-        for(var index = 0; index < seen.length; ++index)
+        seen: for(var index = 0; index < seen.length; ++index)
             if(seen[index] === value)
                 return '<cycle>';
 
@@ -139,7 +139,7 @@ function makeLog(emit /*:function*/) /*:function*/ {
     return function() {
         var parts = [];
 
-        for(var index = 0; index < arguments.length; ++index)
+        args: for(var index = 0; index < arguments.length; ++index)
             parts.push(describe(arguments[index]));
 
         emit(parts.join(' '));

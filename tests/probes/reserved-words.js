@@ -22,7 +22,7 @@ function accepts(code /*:string*/) /*:boolean*/ {
     }
 }
 
-for(var index = 0; index < words.length; ++index) {
+words: for(var index = 0; index < words.length; ++index) {
     var word = words[index];
 
     WScript.Echo([

@@ -18,5 +18,5 @@ while(!file.AtEndOfStream) {
 
 file.Close();
 
-for(var index = 0; index < hex.length; ++index)
+characters: for(var index = 0; index < hex.length; ++index)
     WScript.Echo(hex[index] + " | " + String(eval(hex[index])) + " | " + String(eval(hex[index])));

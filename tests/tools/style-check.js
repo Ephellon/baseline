@@ -39,7 +39,7 @@ baseline.warn = () => {
 const ROOT = path.join(__dirname, '..', '..');
 
 // The last phase whose rules baseline's files keep (docs/LINT.md, Phases).
-const CLEAN_PHASE = 1;
+const CLEAN_PHASE = 2;
 
 // What the check reads with no paths: each a file or a folder, and its language.
 // A tool folder's files are ES3 or Node code, as each one shows; an ESX folder's
@@ -103,6 +103,10 @@ const LOOP_TYPES     = new Set(['ForStatement', 'ForInStatement', 'ForOfStatemen
 const FOR_TYPES      = new Set(['ForStatement', 'ForInStatement', 'ForOfStatement']);
 const COMPARISONS    = new Set(['==', '===', '!=', '!==', '<', '>', '<=', '>=']);
 const TESTED         = new Set(['IfStatement', 'WhileStatement', 'DoWhileStatement']);
+
+// What may close a case's braces on their line: `} break;`, or another jump out
+// of the case, `} return;` or `} continue loop;`.
+const CASE_JUMPS = new Set(['BreakStatement', 'ReturnStatement', 'ContinueStatement']);
 
 // The longest a function may be, in lines brace to brace, without a header
 // comment (C-HEADER-1).
@@ -1082,7 +1086,7 @@ function checkSpacing(file, report) {
 
                 const gap  = file.source.slice(token.end, next.start)
                     , word = /^[a-z]/.test(node.operator)
-                    , same = !word && file.source.charAt(next.start) === node.operator.charAt(0)
+                    , same = (node.operator === '-' || node.operator === '+') && file.source.charAt(next.start) === node.operator
                     , want = word || same ? 1 : 0;
 
                 if(/^ *$/.test(gap) && gap.length !== want)
@@ -1164,7 +1168,7 @@ function checkStatements(file, report) {
             if(true
                 && owner.type === 'SwitchCase'
                 && before.type === 'BlockStatement'
-                && statement.type === 'BreakStatement'
+                && CASE_JUMPS.has(statement.type)
             )
                 continue statements;
 
@@ -1198,8 +1202,13 @@ function checkBodies(file, report) {
             const index = file.byStart.get(body.start)
                 , prev  = index != null ? file.tokens[index - 1] : null;
 
-            if(prev != null && prev.endLine === body.line)
-                report(body, "the body of `" + (body === node.alternate ? "else" : textOf(file, node).match(/^\w+/)[0]) + "` on the line of its condition: put it on a line of its own");
+            if(prev == null || prev.endLine !== body.line)
+                continue bodies;
+
+            // The fix moves the body to the next line, four spaces past the line it was on.
+            const indent = /^ */.exec(file.lines[body.line - 1])[0] + "    ";
+
+            report(body, "the body of `" + (body === node.alternate ? "else" : textOf(file, node).match(/^\w+/)[0]) + "` on the line of its condition: put it on a line of its own", { start: prev.end, end: body.start, text: newline(file) + indent });
         } // :bodies
     } // :nodes
 }
@@ -1247,7 +1256,7 @@ function checkBlankLines(file, report) {
                     continue statements;
 
                 if(!blankBetween(file, from, statement.line))
-                    report(statement, "no blank line before `" + (statement.type === 'BreakStatement' ? "break" : "continue") + "`");
+                    report(statement, "no blank line before `" + (statement.type === 'BreakStatement' ? "break" : "continue") + "`", blankLine(file, from, statement.line));
 
                 continue statements;
             }
@@ -1261,9 +1270,31 @@ function checkBlankLines(file, report) {
                 && kind !== last
                 && !blankBetween(file, from, statement.line)
             )
-                report(statement, "no blank line between " + (last === 'if' ? "an `if`" : last === 'declaration' ? "declarations" : "a `" + last + "` loop") + " and " + (kind === 'if' ? "an `if`" : kind === 'declaration' ? "declarations" : "a `" + kind + "` loop"));
+                report(statement, "no blank line between " + (last === 'if' ? "an `if`" : last === 'declaration' ? "declarations" : "a `" + last + "` loop") + " and " + (kind === 'if' ? "an `if`" : kind === 'declaration' ? "declarations" : "a `" + kind + "` loop"), blankLine(file, from, statement.line));
         } // :statements
     } // :lists
+}
+
+/*
+ * blankLine
+ * The fix for a missing blank line: one after line `from`, so that the comments
+ * above the statement on line `to` stay with it. None when the two share a line.
+ */
+function blankLine(file, from, to) {
+    if(from >= to)
+        return null;
+
+    const at = file.lineStarts[from];
+
+    return { start: at, end: at, text: newline(file) };
+}
+
+/*
+ * newline
+ * The file's line break: CR LF when its first line ends with one.
+ */
+function newline(file) {
+    return /\r\n/.test(file.source.slice(0, file.lineStarts[1] || file.source.length)) ? "\r\n" : "\n";
 }
 
 /*
@@ -1319,11 +1350,12 @@ function checkLabels(file, report) {
 
 /*
  * checkDeclarations
- * L-VAR-1: a `var` with a value may stand where its value is first given; one
- * without a value goes at the top of its function, or in a `for` header. Several
- * in the comma-first form: each name with a value on a line of its own, and the
- * names without values after them, which may share the last line. The file's own
- * top level, or its wrapper's, keeps its declarations with the code they serve.
+ * L-VAR-1: a `var` that gives a value may stand where it first gives it, with
+ * the bare names declared beside it; one that gives none goes at the top of its
+ * function, or in a `for` header. Several in the comma-first form: each name with
+ * a value on a line of its own, and the names without values after them, which
+ * may share the last line. The file's own top level, or its wrapper's, keeps its
+ * declarations with the code they serve.
  */
 function checkDeclarations(file, report) {
     nodes: for(const node of file.nodes) {
@@ -1336,7 +1368,7 @@ function checkDeclarations(file, report) {
             continue nodes;
 
         const list   = parent.type === 'Program' || isFunctionBody(file, parent) ? parent : null
-            , valued = node.declarations.every((declarator) => declarator.init != null);
+            , valued = node.declarations.some((declarator) => declarator.init != null);
 
         if(!valued && (list == null || (!isTopLevel(file, list) && !list.body.slice(0, list.body.indexOf(node)).every(isPrologue))))
             report(node, "a `var` without a value away from the top of its function: declare it there, or give it its value here");
@@ -1374,7 +1406,8 @@ function isPrologue(statement) {
 /*
  * checkCases
  * L-SWITCH-1: each `case` body in braces, closed by `} break;`. A body that ends
- * with a jump needs no `break`.
+ * with a jump needs no `break`, and neither does one that falls through to the
+ * next case on purpose, with a comment that says so (`/* falls through *\/`).
  */
 function checkCases(file, report) {
     nodes: for(const node of file.nodes) {
@@ -1392,13 +1425,17 @@ function checkCases(file, report) {
         }
 
         if(jump == null) {
-            if(!ends)
+            const cases = file.parents.get(node).cases
+                , after = cases[cases.indexOf(node) + 1]
+                , falls = after != null && file.comments.some((comment) => comment.start >= block.end && comment.end <= after.start && /falls? through/i.test(comment.text));
+
+            if(!ends && !falls)
                 report(block, "a case body in braces, closed by `} break;`");
 
             continue nodes;
         }
 
-        if(jump.type !== 'BreakStatement' || jump.line !== endLine(file, block))
+        if(!CASE_JUMPS.has(jump.type) || jump.line !== endLine(file, block))
             report(jump, "a case body in braces, closed by `} break;`");
     } // :nodes
 }
@@ -1516,51 +1553,82 @@ function checkChains(file, report) {
         if(list.length < 3)
             continue nodes;
 
-        const led = list[0].type === 'BooleanLiteral' && list[0].value === identity;
+        const led   = list[0].type === 'BooleanLiteral' && list[0].value === identity
+            , chain = chainOf(file, node, test.operator)
+            , whole = chain != null && chain.marks.length === list.length - 1;
 
-        let broken = true;
-
-        links: for(const operand of list.slice(1)) {
-            const index = file.byStart.get(operandSpan(file, operand).start);
-
-            // The operator before the operand leads its line.
-            if(false
-                || index == null
-                || !firstOnLine(file, index - 1)
-                || file.tokens[index - 1].value !== test.operator
-            ) {
-                broken = false;
-
-                break links;
-            }
-        } // :links
-
-        if(led && broken)
+        // Broken: each operator of the chain leads its line.
+        if(true
+            && led
+            && whole
+            && chain.marks.every((mark) => firstOnLine(file, file.byStart.get(mark.start)))
+        )
             continue nodes;
 
-        // The fix writes the broken form out: `true && a` is `a`, and `false || a`
-        // is `a`, so the value stays what it was.
-        const first  = operandSpan(file, list[0])
-            , open   = file.tokens[file.byStart.get(first.start) - 1]
-            , indent = /^ */.exec(file.lines[open.line - 1])[0]
-            , lines  = (led ? list.slice(1) : list).map((operand) => indent + "    " + test.operator + " " + textOf(file, operandSpan(file, operand)));
-
-        report(test, list.length + " conditions joined by `" + test.operator + "`: the broken form, led by `" + identity + "`, with `" + test.operator + "` leading each line", { start: first.start, end: operandSpan(file, list[list.length - 1]).end, text: identity + "\n" + lines.join("\n") + "\n" + indent });
+        report(test, list.length + " conditions joined by `" + test.operator + "`: the broken form, led by `" + identity + "`, with `" + test.operator + "` leading each line", whole ? brokenForm(file, chain, test.operator, led, identity) : null);
     } // :nodes
 }
 
 /*
- * operandSpan
- * Where an operand starts and ends, its own parentheses included.
+ * chainOf
+ * The parentheses around a statement's condition, and the operators of its
+ * chain: the tokens of `operator` at the condition's own depth. Null when the
+ * statement's `(` is not where it should be.
  */
-function operandSpan(file, node) {
-    if(!isParenthesized(file, node))
-        return node;
+function chainOf(file, statement, operator) {
+    const keyword = statement.type === 'DoWhileStatement' ? tokenAfter(file, statement.body.end) : file.byStart.get(statement.start)
+        , open    = keyword + 1
+        , marks   = [];
 
-    const index = file.byStart.get(node.start) - 1
-        , close = node.end + (file.source.slice(node.end).length - file.source.slice(node.end).trimStart().length);
+    if(file.tokens[open] == null || file.tokens[open].value !== '(')
+        return null;
 
-    return { start: file.tokens[index].start, end: close + 1 };
+    let depth = 0;
+
+    tokens: for(let index = open; index < file.tokens.length; ++index) {
+        const token = file.tokens[index];
+
+        if(token.type !== 'punct')
+            continue tokens;
+
+        if(false
+            || token.value === '('
+            || token.value === '['
+            || token.value === '{'
+        )
+            ++depth;
+        else if(false
+            || token.value === ')'
+            || token.value === ']'
+            || token.value === '}'
+        )
+            --depth;
+
+        if(depth === 0)
+            return { open: file.tokens[open], close: token, marks };
+
+        if(depth === 1 && token.value === operator)
+            marks.push(token);
+    } // :tokens
+
+    return null;
+}
+
+/*
+ * brokenForm
+ * The fix that writes a condition out in the broken form: `true && a` is `a`,
+ * and `false || a` is `a`, so the value stays what it was. Each operand's text
+ * is the source between the chain's operators, so its parentheses and comments
+ * go with it.
+ */
+function brokenForm(file, chain, operator, led, identity) {
+    const indent = /^ */.exec(file.lines[chain.open.line - 1])[0]
+        , ends   = [chain.open.end].concat(chain.marks.map((mark) => mark.end))
+        , starts = chain.marks.map((mark) => mark.start).concat([chain.close.start])
+        , pieces = ends.map((end, index) => file.source.slice(end, starts[index]).trim()).slice(led ? 1 : 0)
+        , breaks = newline(file);
+
+    return { start: chain.open.end, end: chain.close.start, text: identity + breaks + pieces.map((piece) => indent + "    " + operator + " " + piece).join(breaks) + breaks + indent };
 }
 
 /*

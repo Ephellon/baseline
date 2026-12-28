@@ -307,7 +307,7 @@ export class Inspector {
      * Adds a line to the Console's log.
      */
     say(kind /*:string*/, text /*:string*/) /*:void*/ {
-        for(const line of String(text).split('\n'))
+        lines: for(const line of String(text).split('\n'))
             this.log.push({ kind, text: line });
 
         if(this.log.length > 500)
@@ -358,7 +358,7 @@ export class Inspector {
      * Each watch expression, in the selected frame.
      */
     evaluateWatches() /*:void*/ {
-        for(const watch of this.watches)
+        watches: for(const watch of this.watches)
             this.evaluateWatch(watch);
     }
 
@@ -381,7 +381,11 @@ export class Inspector {
      * Makes a frame the one the Scope, Watch and Console panes look at.
      */
     selectFrame(index /*:number*/) /*:void*/ {
-        if(this.paused === null || index < 0 || index >= this.paused.frames.length)
+        if(false
+            || this.paused === null
+            || index < 0
+            || index >= this.paused.frames.length
+        )
             return;
 
         this.frame = index;
@@ -397,7 +401,7 @@ export class Inspector {
                             this.open.add(index + ':' + position);
                     });
                 }
-            });
+            })
         }
 
         this.evaluateWatches();
@@ -416,12 +420,24 @@ export class Inspector {
                 , top = Math.min(this.helpTop, last);
 
             switch(name) {
-                case 'Up': this.helpTop = Math.max(0, top - 1); return;
-                case 'Down': this.helpTop = Math.min(last, top + 1); return;
-                case 'PageUp': this.helpTop = Math.max(0, top - rows); return;
-                case 'PageDown': this.helpTop = Math.min(last, top + rows); return;
-                case 'Home': this.helpTop = 0; return;
-                case 'End': this.helpTop = last; return;
+                case 'Up': {
+                    this.helpTop = Math.max(0, top - 1)
+                } return;
+                case 'Down': {
+                    this.helpTop = Math.min(last, top + 1)
+                } return;
+                case 'PageUp': {
+                    this.helpTop = Math.max(0, top - rows)
+                } return;
+                case 'PageDown': {
+                    this.helpTop = Math.min(last, top + rows)
+                } return;
+                case 'Home': {
+                    this.helpTop = 0
+                } return;
+                case 'End': {
+                    this.helpTop = last
+                } return;
             } // :switch name
 
             this.help = false;
@@ -456,7 +472,7 @@ export class Inspector {
             } return;
 
             case 'breakpoint': {
-                this.toggleBreakpoint(this.view.path, this.view.line, null);
+                this.toggleBreakpoint(this.view.path, this.view.line, null)
             } return;
 
             case 'condition': {
@@ -465,11 +481,11 @@ export class Inspector {
             } return;
 
             case 'enable': {
-                this.enableBreakpoint(this.view.path, this.view.line);
+                this.enableBreakpoint(this.view.path, this.view.line)
             } return;
 
             case 'activate': {
-                this.activateBreakpoints(!this.active);
+                this.activateBreakpoints(!this.active)
             } return;
 
             // In turn, from none: uncaught ones (DevTools' "Pause on uncaught
@@ -484,11 +500,11 @@ export class Inspector {
 
             case 'nextFrame':
             case 'previousFrame': {
-                this.selectFrame(this.frame + (action === 'nextFrame' ? 1 : -1));
+                this.selectFrame(this.frame + (action === 'nextFrame' ? 1 : -1))
             } return;
 
             case 'clear': {
-                this.log = [];
+                this.log = []
             } return;
 
             case 'close': {
@@ -499,12 +515,12 @@ export class Inspector {
             } return;
 
             case 'help': {
-                this.help = true;
+                this.help = true
             } return;
 
             case 'nextPane':
             case 'previousPane': {
-                this.focus = PANES[(PANES.indexOf(this.focus) + (action === 'nextPane' ? 1 : PANES.length - 1)) % PANES.length];
+                this.focus = PANES[(PANES.indexOf(this.focus) + (action === 'nextPane' ? 1 : PANES.length - 1)) % PANES.length]
             } return;
 
             case 'console': {
@@ -514,17 +530,27 @@ export class Inspector {
                     this.input = { text: '', at: 0, mode: 'console', line: 0 };
                     this.focus = from || 'sources';
                 } else {
-                    this.focus = this.focus === 'console' ? 'sources' : 'console';
+                    this.focus = this.focus === 'console' ? 'sources' : 'console'
                 }
             } return;
         } // :switch action
 
         switch(this.focus) {
-            case 'sources': this.sourcesKey(name); break;
-            case 'watch': this.watchKey(name); break;
-            case 'stack': this.stackKey(name); break;
-            case 'scope': this.scopeKey(name); break;
-            case 'console': this.consoleKey(name); break;
+            case 'sources': {
+                this.sourcesKey(name)
+            } break;
+            case 'watch': {
+                this.watchKey(name)
+            } break;
+            case 'stack': {
+                this.stackKey(name)
+            } break;
+            case 'scope': {
+                this.scopeKey(name)
+            } break;
+            case 'console': {
+                this.consoleKey(name)
+            } break;
         } // :switch this.focus
     }
 
@@ -609,7 +635,7 @@ export class Inspector {
         this.active = active;
         this.say('info', active ? 'Breakpoints are active again.' : 'Breakpoints are deactivated (Ctrl+F8 activates them).');
 
-        for(const point of this.breakpoints.values())
+        points: for(const point of this.breakpoints.values())
             if(point.enabled)
                 this.tell(point, active);
     }
@@ -629,12 +655,24 @@ export class Inspector {
         const page = Math.max(1, this.layout().top - 3);
 
         switch(name) {
-            case 'Up': this.view.line = Math.max(1, this.view.line - 1); break;
-            case 'Down': this.view.line = Math.min(count, this.view.line + 1); break;
-            case 'PageUp': this.view.line = Math.max(1, this.view.line - page); break;
-            case 'PageDown': this.view.line = Math.min(count, this.view.line + page); break;
-            case 'Home': this.view.line = 1; break;
-            case 'End': this.view.line = count; break;
+            case 'Up': {
+                this.view.line = Math.max(1, this.view.line - 1)
+            } break;
+            case 'Down': {
+                this.view.line = Math.min(count, this.view.line + 1)
+            } break;
+            case 'PageUp': {
+                this.view.line = Math.max(1, this.view.line - page)
+            } break;
+            case 'PageDown': {
+                this.view.line = Math.min(count, this.view.line + page)
+            } break;
+            case 'Home': {
+                this.view.line = 1
+            } break;
+            case 'End': {
+                this.view.line = count
+            } break;
 
             case 'Left':
             case 'Right': {
@@ -648,14 +686,18 @@ export class Inspector {
             default: {
                 if(name === 'text:?')
                     this.help = true;
-            }
+            } break;
         } // :switch name
     }
 
     watchKey(name /*:string*/) /*:void*/ {
         switch(name) {
-            case 'Up': this.rows.watch = Math.max(0, this.rows.watch - 1); break;
-            case 'Down': this.rows.watch = Math.min(this.watches.length, this.rows.watch + 1); break;
+            case 'Up': {
+                this.rows.watch = Math.max(0, this.rows.watch - 1)
+            } break;
+            case 'Down': {
+                this.rows.watch = Math.min(this.watches.length, this.rows.watch + 1)
+            } break;
 
             case 'Enter': {
                 const watch = this.watches[this.rows.watch];
@@ -673,21 +715,29 @@ export class Inspector {
             default: {
                 if(name === 'text:?')
                     this.help = true;
-            }
+            } break;
         } // :switch name
     }
 
     stackKey(name /*:string*/) /*:void*/ {
         switch(name) {
-            case 'Up': this.selectFrame(this.frame - 1); break;
-            case 'Down': this.selectFrame(this.frame + 1); break;
-            case 'Home': this.selectFrame(0); break;
-            case 'End': this.selectFrame(this.paused !== null ? this.paused.frames.length - 1 : 0); break;
+            case 'Up': {
+                this.selectFrame(this.frame - 1)
+            } break;
+            case 'Down': {
+                this.selectFrame(this.frame + 1)
+            } break;
+            case 'Home': {
+                this.selectFrame(0)
+            } break;
+            case 'End': {
+                this.selectFrame(this.paused !== null ? this.paused.frames.length - 1 : 0)
+            } break;
 
             default: {
                 if(name === 'text:?')
                     this.help = true;
-            }
+            } break;
         } // :switch name
     }
 
@@ -696,10 +746,18 @@ export class Inspector {
         const row = rows[this.rows.scope];
 
         switch(name) {
-            case 'Up': this.rows.scope = Math.max(0, this.rows.scope - 1); break;
-            case 'Down': this.rows.scope = Math.min(Math.max(0, rows.length - 1), this.rows.scope + 1); break;
-            case 'Home': this.rows.scope = 0; break;
-            case 'End': this.rows.scope = Math.max(0, rows.length - 1); break;
+            case 'Up': {
+                this.rows.scope = Math.max(0, this.rows.scope - 1)
+            } break;
+            case 'Down': {
+                this.rows.scope = Math.min(Math.max(0, rows.length - 1), this.rows.scope + 1)
+            } break;
+            case 'Home': {
+                this.rows.scope = 0
+            } break;
+            case 'End': {
+                this.rows.scope = Math.max(0, rows.length - 1)
+            } break;
 
             case 'Right':
             case 'Enter': {
@@ -710,7 +768,7 @@ export class Inspector {
                     this.request('getter', { handle: row.owner, name: row.name }, (value, error) => {
                         row.member.value = error !== null ? { type: 'error', description: error.message } : value;
                         row.member.getter = false;
-                    });
+                    })
                 } else if(row.key !== null && !this.open.has(row.key)) {
                     this.open.add(row.key);
 
@@ -719,7 +777,7 @@ export class Inspector {
                             this.members.set(row.handle, members === null ? [] : members);
                         });
                 } else if(name === 'Right' && row.key !== null) {
-                    this.rows.scope = Math.min(rows.length - 1, this.rows.scope + 1);
+                    this.rows.scope = Math.min(rows.length - 1, this.rows.scope + 1)
                 }
             } break;
 
@@ -736,7 +794,7 @@ export class Inspector {
             default: {
                 if(name === 'text:?')
                     this.help = true;
-            }
+            } break;
         } // :switch name
     }
 
@@ -760,11 +818,21 @@ export class Inspector {
                 }
             } break;
 
-            case 'Delete': input.text = input.text.slice(0, input.at) + input.text.slice(input.at + 1); break;
-            case 'Left': input.at = Math.max(0, input.at - 1); break;
-            case 'Right': input.at = Math.min(input.text.length, input.at + 1); break;
-            case 'Home': input.at = 0; break;
-            case 'End': input.at = input.text.length; break;
+            case 'Delete': {
+                input.text = input.text.slice(0, input.at) + input.text.slice(input.at + 1)
+            } break;
+            case 'Left': {
+                input.at = Math.max(0, input.at - 1)
+            } break;
+            case 'Right': {
+                input.at = Math.min(input.text.length, input.at + 1)
+            } break;
+            case 'Home': {
+                input.at = 0
+            } break;
+            case 'End': {
+                input.at = input.text.length
+            } break;
 
             case 'Up':
             case 'Down': {
@@ -778,7 +846,9 @@ export class Inspector {
                 input.at = input.text.length;
             } break;
 
-            case 'Enter': this.submit(); break;
+            case 'Enter': {
+                this.submit()
+            } break;
         } // :switch name
     }
 
@@ -877,13 +947,13 @@ export class Inspector {
         if(this.state !== 'paused')
             return;
 
-        for(const index of [...this.scopes.keys()])
+        indexes: for(const index of [...this.scopes.keys()])
             this.request('scopes', { frame: index }, (scopes) => {
                 if(scopes !== null && this.paused !== null)
                     this.scopes.set(index, scopes);
             });
 
-        for(const handle of [...this.members.keys()])
+        handles: for(const handle of [...this.members.keys()])
             this.request('properties', { handle }, (members) => {
                 if(members !== null && this.paused !== null)
                     this.members.set(handle, members);
@@ -909,14 +979,18 @@ export class Inspector {
 
             rows.push(row);
 
-            if(key !== null && this.open.has(key) && this.members.has(remote.handle)) {
-                for(const entry of this.members.get(remote.handle)) {
+            if(true
+                && key !== null
+                && this.open.has(key)
+                && this.members.has(remote.handle)
+            ) {
+                entries: for(const entry of this.members.get(remote.handle)) {
                     if(entry.getter) {
-                        rows.push({ label: entry.name, remote: { type: 'getter', description: '(...)' }, depth: depth + 1, parent: row, key: null, handle: null, getter: true, owner: remote.handle, name: entry.name, member: entry });
+                        rows.push({ label: entry.name, remote: { type: 'getter', description: '(...)' }, depth: depth + 1, parent: row, key: null, handle: null, getter: true, owner: remote.handle, name: entry.name, member: entry })
                     } else if(entry.more !== void null) {
-                        rows.push({ label: '…', remote: { type: 'empty', description: entry.more + ' more' }, depth: depth + 1, parent: row, key: null, handle: null });
+                        rows.push({ label: '…', remote: { type: 'empty', description: entry.more + ' more' }, depth: depth + 1, parent: row, key: null, handle: null })
                     } else {
-                        value(entry.name, entry.value, depth + 1, row, entry);
+                        value(entry.name, entry.value, depth + 1, row, entry)
                     }
                 }
             }
@@ -940,14 +1014,18 @@ export class Inspector {
                     });
                 }
 
-                for(const entry of this.members.get(scope.object.handle) || [])
-                    if(!entry.getter && entry.more === void null && entry.name !== '[[Prototype]]')
+                entries: for(const entry of this.members.get(scope.object.handle) || [])
+                    if(true
+                        && !entry.getter
+                        && entry.more === void null
+                        && entry.name !== '[[Prototype]]'
+                    )
                         value(entry.name, entry.value, 1, row, entry);
 
                 return;
             }
 
-            for(const variable of scope.variables)
+            variables: for(const variable of scope.variables)
                 value(variable.name, variable.value, 1, row, variable);
         });
 
@@ -1006,7 +1084,7 @@ export class Inspector {
             , head    = edge(corner, 0, 0) + this.paint(label, focused ? STYLE.focused : STYLE.title) + edge(across.repeat(Math.max(0, inner - shown)) + right, 0, 1 + shown)
             , out     = [shown > inner ? clip(head, width) : head];
 
-        for(let index = 0; index < height - 2; ++index)
+        lines: for(let index = 0; index < height - 2; ++index)
             out.push(edge(down, index + 1, 0) + clip(lines[index] !== void null ? lines[index] : '', inner) + edge(down, index + 1, width - 1));
 
         out.push(edge(foot + across.repeat(inner) + end, height - 1, 0));
@@ -1026,7 +1104,7 @@ export class Inspector {
 
         let out = '';
 
-        for(let index = 0; index < text.length; ++index)
+        characters: for(let index = 0; index < text.length; ++index)
             out += '\x1B[' + RAINBOW[(row + column + index) % RAINBOW.length] + 'm' + text.charAt(index);
 
         return out + '\x1B[0m';
@@ -1063,7 +1141,7 @@ export class Inspector {
 
         const out = [];
 
-        for(let number = this.view.top; number < this.view.top + rows && number <= count; ++number) {
+        numbers: for(let number = this.view.top; number < this.view.top + rows && number <= count; ++number) {
             const point = this.breakpoints.get(keyOf(script.path, number));
             const mark = point === void null ? ' ' : this.isOn(point) ? this.paint(point.condition ? '◆' : '●', STYLE.breakpoint) : this.paint(point.condition ? '◇' : '○', STYLE.off);
             const arrow = number === here ? this.paint('▶', STYLE.current) : ' ';
@@ -1207,7 +1285,7 @@ export class Inspector {
             .concat(this.box('stack', 'Call Stack', layout.right, stackHeight, this.stackLines()))
             .concat(this.box('scope', 'Scope', layout.right, scopeHeight, this.scopeView(scopeHeight)));
 
-        for(let index = 0; index < layout.top; ++index)
+        left: for(let index = 0; index < layout.top; ++index)
             out.push(left[index] + right[index]);
 
         out.push(...this.box('console', 'Console', layout.width, layout.lower, this.consoleLines(layout.lower)));
