@@ -11865,11 +11865,11 @@
                 return this.metaProperty(node)
             } break;
 
+            // A module passes its import.meta, which says where a relative import starts.
             case 'ImportExpression': {
-                if(node.source.type === 'StringLiteral')
-                    return this.call('importDynamic', [this.moduleSpecifier(node.source.value)])
-
-                return this.call('importDynamic', [this.expression(node.source, true)])
+                return this.call('importDynamic', [
+                    node.source.type === 'StringLiteral' ? this.moduleSpecifier(node.source.value) : this.expression(node.source, true)
+                ].concat(this.program.sourceType === 'module' ? [this.metaProperty({ type: 'MetaProperty', meta: { name: 'import' } })] : []))
             } break;
 
             case 'TopicReference': {
@@ -13810,51 +13810,17 @@
     // ---- 6m. Modules (§16.2) and using (Explicit Resource Management) ----
 
     /**
-     * A module specifier as compiled code passes it to the runtime. A relative
-     * `script:` path names a file beside the source (runtime.importModule), but the
-     * compiled copy may be written elsewhere, as xscript writes it into dist. When
-     * the caller gives both `path` and `output`, the path is rebased onto the copy's
-     * folder (`script:lib/x.wsc` becomes `script:../lib/x.wsc`), so that it still
-     * names the same file, wherever the two folders are moved together. Paths on
-     * different drives stay absolute.
+     * A module specifier as compiled code passes it to the runtime: as written. A
+     * copy compiled to a file of its own, as xscript writes one into dist, names its
+     * source in its header (baseline() with `path` and `output`), and the runtime
+     * resolves its imports, `script:` ones too, from the source's folder
+     * (runtime.importModule), so none needs rebasing onto the copy's.
      *
      * @param {string} specifier
      * @returns {object} the specifier, as a string literal
      */
     Lowerer.prototype.moduleSpecifier = function(specifier /*:string*/) /*:object*/ {
-        var found = nativeExec.call(/^(script:)([^#]*)(#.*)?$/i, specifier)
-            , from, to, common, steps;
-
-        if(false
-            || found == null
-            || this.flags.path == null
-            || this.flags.output == null
-            || nativeTest.call(/^([A-Za-z]:|[\\\/]{2})/, found[2])
-        )
-            return esString(specifier);
-
-        from = pathSteps(this.flags.output);
-        to   = pathSteps(this.flags.path);
-        from.pop();
-        to.pop();
-        to   = pathSteps(to.concat(pathSteps(found[2])).join('\\'));
-
-        if(true
-            && nativeTest.call(/:$/, from[0] || '')
-            && nativeTest.call(/:$/, to[0] || '')
-            && from[0].toLowerCase() !== to[0].toLowerCase()
-        )
-            return esString(found[1] + to.join('/') + (found[3] || ''));
-
-        characters: for(common = 0; common < from.length && common < to.length - 1 && from[common].toLowerCase() === to[common].toLowerCase(); ++common)
-            /* INTENTIONALLY LEFT BLANK */;
-
-        steps = [];
-
-        characters: for(var index = common; index < from.length; ++index)
-            steps.push('..');
-
-        return esString(found[1] + steps.concat(to.slice(common)).join('/') + (found[3] || ''));
+        return esString(specifier);
     };
 
     /**
@@ -24387,6 +24353,18 @@
     };
 
     /**
+     * The compiled copy to run in place of a module's file, or null to run the file.
+     * baseline.importModule asks it for each module it loads; none by default. A host
+     * that keeps compiled copies replaces it: xscript gives a module's copy in the
+     * dist folder beside it when the copy is newer than the module and than
+     * baseline.js. A copy that does not hold baseline()'s output is passed over.
+     *
+     * @param {string} path - the module's resolved path
+     * @returns {?string} the copy's path
+     */
+    runtime.compiledCopy = null;
+
+    /**
      * A relative specifier against the importing module's folder (`base`, or the
      * module being evaluated).
      *
@@ -24399,9 +24377,51 @@
             base = moduleStack.length ? moduleStack[moduleStack.length - 1].path : '';
 
         if(nativeTest.call(/^\.\.?[\\\/]/, specifier) && base.length)
-            return nativeReplace.call(base, /[^\\\/]*$/, '') + nativeReplace.call(specifier, /^\.[\\\/]/, '');
+            return normalModulePath(nativeReplace.call(base, /[^\\\/]*$/, '') + specifier);
 
-        return specifier;
+        return normalModulePath(specifier);
+    }
+
+    /**
+     * A module's path in one spelling, so a file imported by two is one module:
+     * its separators backslashes, its `.` steps gone, and each `..` taking the step
+     * before it, but never its root (a drive, `\\`, or `\`).
+     *
+     * @param {string} path
+     * @returns {string}
+     */
+    function normalModulePath(path /*:string*/) /*:string*/ {
+        var found  = nativeExec.call(/^([A-Za-z]:)?([\\\/]*)/, path)
+            , root   = (found[1] || '') + (found[2].length >= 2 ? '\\\\' : found[2].length === 1 ? '\\' : '')
+            , pieces = nativeReplace.call(path.slice(found[0].length), /\\/g, '/').split('/')
+            , steps  = [];
+
+        pieces: for(var index = 0; index < pieces.length; ++index) {
+            if(pieces[index] === '' || pieces[index] === '.')
+                continue pieces;
+
+            if(pieces[index] !== '..')
+                steps.push(pieces[index]);
+            else if(steps.length && steps[steps.length - 1] !== '..')
+                steps.pop();
+            else if(root === '')
+                steps.push('..');
+        } // :pieces
+
+        return root + steps.join('\\');
+    }
+
+    /**
+     * The source a compiled copy was made from, as its header names it, relative to
+     * the copy (baseline() with `path` and `output`); null for one that names none.
+     *
+     * @param {string} source - the copy's text
+     * @returns {?string}
+     */
+    function precompiledFrom(source /*:string*/) /*:?string*/ {
+        var found = nativeExec.call(HEADER, source);
+
+        return found != null && found[2] != null && found[2] !== '' ? found[2] : null;
     }
 
     /**
@@ -24410,13 +24430,18 @@
      * From plain JScript, read an export with `baseline.get(exports, "name")`.
      *
      * For experienced developers:
-     * modules are keyed by resolved path. A module imported during its own evaluation
-     * (a cycle) gets the namespace as it is so far. The source comes from
-     * `baseline.loader`. A file baseline() already compiled runs natively, whichever
-     * engine imports it. Otherwise compiled code compiles the module, and the
-     * interpreter passes an `evaluator(source, record)` that interprets it, and its
-     * own path as `base`. Exports are accessors (CONTRACT.md D18), which is why a
-     * native read needs `baseline.get`.
+     * modules are keyed by resolved path, in one spelling (normalModulePath), case
+     * ignored. A module imported during its own evaluation (a cycle) gets the
+     * namespace as it is so far. The source comes from `baseline.loader`, or from the
+     * compiled copy `baseline.compiledCopy` names for the path, if the host gives one.
+     * A file baseline() already compiled runs natively, whichever engine imports it,
+     * and one whose header names its source (compiled with `path` and `output`) is
+     * that source's module, so a copy in a dist folder resolves its imports and
+     * import.meta.url from the source's folder, and is one module with it. Otherwise
+     * compiled code compiles the module, and the interpreter passes an
+     * `evaluator(source, record)` that interprets it, and its own path as `base`.
+     * Exports are accessors (CONTRACT.md D18), which is why a native read needs
+     * `baseline.get`.
      *
      * @param {string} specifier    - the module's path, or one relative to `base`
      * @param {?function} evaluator - the interpreter's own; a host leaves it out
@@ -24424,28 +24449,54 @@
      * @returns {object} the module's namespace: its exports
      */
     runtime.importModule = function(specifier /*:string*/, evaluator /*:?function*/, base /*:?string*/) /*:object*/ {
-        var path, record, source;
+        var path, key, copy, from, record, source, precompiled;
 
         if(nativeTest.call(/^script:/i, specifier))
             return importComponent(specifier, base);
 
         path = resolveSpecifier(specifier, base);
+        key  = '$' + path.toLowerCase();
 
-        if(own(modules, '$' + path))
-            return modules['$' + path].exports;
+        if(own(modules, key))
+            return modules[key].exports;
+
+        // A compiled copy the host keeps of the file runs in its place, and one that
+        // does not compile is passed over for the file itself.
+        copy        = typeof baseline.compiledCopy === 'function' ? baseline.compiledCopy(path) : null;
+        source      = NativeString(baseline.loader(copy != null ? copy : path));
+        precompiled = isPrecompiled(source);
+
+        if(copy != null && !precompiled) {
+            source      = NativeString(baseline.loader(path));
+            precompiled = isPrecompiled(source);
+        }
+
+        // A compiled copy imported by its own path stands for the source it names: it
+        // is that module, and its imports and import.meta.url start from there.
+        from = copy == null && precompiled ? precompiledFrom(source) : null;
+
+        if(from != null) {
+            path = resolveSpecifier(nativeTest.call(/^([A-Za-z]:|[\\\/])/, from) ? from : './' + from, path);
+
+            if(own(modules, '$' + path.toLowerCase())) {
+                modules[key] = modules['$' + path.toLowerCase()];
+
+                return modules[key].exports;
+            }
+        }
 
         record = { path: path, exports: runtime.withPrototype({}, null) };
         record.exports[SymbolToStringTag.key] = 'Module';
         hide(record.exports, SymbolToStringTag.key);
-        modules['$' + path] = record;
-        source = NativeString(baseline.loader(path));
+        modules[key] = record;
+        modules['$' + path.toLowerCase()] = record;
         moduleStack.push(record);
 
         // Draining jobs belongs to the program that imported the module, after
         // it ends: compiled here, the module has no footer, and a precompiled
         // one's footer does nothing while it is imported (runtime.endProgram).
         try {
-            if(isPrecompiled(source))
+            if(precompiled)
                 runtime.globalEval(source);
             else if(evaluator != null)
                 evaluator(source, record);
@@ -24515,9 +24566,19 @@
         return record.exports;
     }
 
-    runtime.importDynamic = function(specifier /*:any*/) /*:object*/ {
+    /**
+     * import() in compiled code: a promise for the module's namespace. A module's
+     * import() passes its import.meta, so a relative specifier starts from that
+     * module's folder however late it is called; a script's starts from the module
+     * being evaluated, if any.
+     *
+     * @param {*} specifier
+     * @param {?object} meta - the importing module's import.meta
+     * @returns {Promise}
+     */
+    runtime.importDynamic = function(specifier /*:any*/, meta /*:?object*/) /*:object*/ {
         return PromiseFunction['try'](function() {
-            return runtime.importModule(runtime.toString(specifier));
+            return runtime.importModule(runtime.toString(specifier), null, meta != null && meta.url !== '' ? meta.url : null);
         });
     };
 
@@ -40394,7 +40455,43 @@
         return ((aLow * bLow) + (((aHigh * bLow + aLow * bHigh) << 16) >>> 0)) | 0;
     }
 
-    var HEADER = /^\/\* @baseline ([0-9a-f]{16}) \| \d+ms \| \d+st \*\/ /;
+    // The header of baseline()'s output: `/* @baseline HASH | 12ms | 40st */ `, the
+    // hash of the text after it, then how long compiling took and how many top-level
+    // statements the program has. A copy compiled to a file of its own (`path` and
+    // `output`) adds `| from ../main.js`, the path from the copy to its source.
+    var HEADER = /^\/\* @baseline ([0-9a-f]{16}) \| \d+ms \| \d+st(?: \| from ([^*|]+?))? \*\/ /;
+
+    /**
+     * The path from a compiled copy to its source, for the header: relative, with
+     * forward slashes, or the source's own path when it is on another drive.
+     *
+     * @param {string} output - the copy's path
+     * @param {string} path   - the source's path
+     * @returns {string}
+     */
+    function relativeSourcePath(output /*:string*/, path /*:string*/) /*:string*/ {
+        var from    = pathSteps(output)
+            , to    = pathSteps(path)
+            , steps = []
+            , common;
+
+        from.pop();
+
+        if(true
+            && nativeTest.call(/:$/, from[0] || '')
+            && nativeTest.call(/:$/, to[0] || '')
+            && from[0].toLowerCase() !== to[0].toLowerCase()
+        )
+            return to.join('/');
+
+        sharing: for(common = 0; common < from.length && common < to.length - 1 && from[common].toLowerCase() === to[common].toLowerCase(); ++common)
+            /* INTENTIONALLY LEFT BLANK */;
+
+        climbing: for(var index = common; index < from.length; ++index)
+            steps.push('..');
+
+        return steps.concat(to.slice(common)).join('/');
+    }
 
     /**
      * Whether `source` is baseline()'s own output: a header whose hash matches
@@ -40508,8 +40605,12 @@
         }
 
         if(!useFlags.ban.headers) {
-            header = ['/* @baseline ', hashText(output), ' | ', (new NativeDate - started), 'ms | ', program.body.length, 'st */ '].join('');
-            output = header + output;
+            header = ['/* @baseline ', hashText(output), ' | ', (new NativeDate - started), 'ms | ', program.body.length, 'st'];
+
+            if(flags.path != null && flags.output != null)
+                header.push(' | from ', relativeSourcePath(flags.output, flags.path));
+
+            output = header.join('') + ' */ ' + output;
         }
 
         return result(output, {

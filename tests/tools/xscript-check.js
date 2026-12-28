@@ -56,6 +56,27 @@ fs.mkdirSync(path.join(folder, 'broken'));
 fs.writeFileSync(path.join(folder, 'broken', 'bad.js'), lines('export const y = 1;', 'export const z = ;'));
 fs.writeFileSync(path.join(folder, 'imports-bad.js'), lines('import { y } from "./broken/bad.js";', 'WScript.Echo(y);'));
 
+// //C following imports: app imports a module of another folder twice, by two
+// spellings; that one imports a third, and import()s a fourth late. Each copy's
+// imports start from its source, and a copy runs only while it is up to date.
+fs.mkdirSync(path.join(folder, 'tree'));
+fs.mkdirSync(path.join(folder, 'tree', 'app'));
+fs.mkdirSync(path.join(folder, 'tree', 'lib'));
+fs.writeFileSync(path.join(folder, 'tree', 'app', 'main.js'), lines(
+    'import { util, where, later } from "../lib/util.js";',
+    'import { util as again } from "../lib/./util.js";',
+    'const slash = String.fromCharCode(92), name = "./unused.js";',
+    'WScript.Echo(`${util}, ${where.toLowerCase().endsWith(slash + "lib" + slash + "util.js") ? "from its source" : where}, ${util === again ? "one module" : "two"}`);',
+    'setTimeout(() => later().then((late) => WScript.Echo(`late: ${late.late}`)), 0);',
+    'if(false) import(name);'));
+fs.writeFileSync(path.join(folder, 'tree', 'lib', 'util.js'), lines(
+    'import { deep } from "./deep.js";',
+    'export const util = "util+" + deep;',
+    'export const where = import.meta.url;',
+    'export function later() { return import("./late.js"); }'));
+fs.writeFileSync(path.join(folder, 'tree', 'lib', 'deep.js'), lines('export const deep = "deep";'));
+fs.writeFileSync(path.join(folder, 'tree', 'lib', 'late.js'), lines('export const late = "late";'));
+
 // //highlight: a small file, and a copy of xscript without the highlight folder.
 fs.writeFileSync(path.join(folder, 'shine.js'), lines('// greet', 'const name = "Ada";', 'console.log(`hi ${name}`);'));
 fs.mkdirSync(path.join(folder, 'bare'));
@@ -287,6 +308,28 @@ check('compiles one file, then runs the copy, with //C //R', ['//C', '//R', 'app
 check('refuses //C //R for a folder', ['//C', '//R', 'app'], `Uncaught Error: //C //R compiles one file, then runs it; ${app} is a folder`, 1);
 checkPattern('says how compiling went with //C //Stats', ['//C', '//Stats', 'app\\main.js'], /^main\.js: \d+ B -> \d+(\.\d)? (B|KB), \d+ ms, \d+ tokens$/);
 check('refuses //Stats without //C', ['//Stats', 'app\\main.js'], 'Uncaught Error: //Stats says how compiling went; add //C', 1);
+
+// //C following imports, into each module's own dist folder.
+const tree = path.join(folder, 'tree');
+
+check('compiles the modules a file imports, in other folders too', ['//C', 'tree\\app\\main.js'], 'compiled ' + path.join(tree, 'lib', 'late.js'), 0, { has: true });
+check('says what an import() of an expression leaves out', ['//C', 'tree\\app\\main.js'], 'note: main.js line 6: import() of an expression is not followed, so the module it loads is not compiled', 0, { has: true });
+check('runs the copies, each importing from its source', ['tree\\app\\dist\\main.js'], 'util+deep, from its source, one module', 0, { has: true });
+check('finds a late import() beside the module that makes it', ['tree\\app\\dist\\main.js'], 'late: late');
+
+// A source newer than its copy runs instead of it, and so does the source of a copy
+// that is not baseline()'s output any more.
+fs.writeFileSync(path.join(tree, 'lib', 'deep.js'), lines('export const deep = "deep2";'));
+fs.utimesSync(path.join(tree, 'lib', 'deep.js'), new Date(Date.now() + 60000), new Date(Date.now() + 60000));
+fs.writeFileSync(path.join(tree, 'lib', 'dist', 'util.js'), fs.readFileSync(path.join(tree, 'lib', 'dist', 'util.js'), 'utf8').replace('"util+"', '"UTIL+"'));
+check('runs a source in place of a stale or changed copy', ['tree\\app\\dist\\main.js'], 'util+deep2, from its source, one module', 0, { has: true });
+
+// A source entry runs as it is, and its imports run from their up-to-date copies:
+// here a copy left newer than its changed source.
+check('compiles again', ['//C', 'tree\\app\\main.js'], 'compiled ' + path.join(tree, 'lib', 'deep.js'), 0, { has: true });
+fs.writeFileSync(path.join(tree, 'lib', 'deep.js'), lines('export const deep = "deep3";'));
+fs.utimesSync(path.join(tree, 'lib', 'deep.js'), new Date(Date.now() - 3600000), new Date(Date.now() - 3600000));
+check('runs an up-to-date copy in place of its source', ['tree\\app\\main.js'], 'util+deep2, from its source, one module', 0, { has: true });
 check('refuses a file with //repl', ['//repl', 'app\\main.js'], 'Uncaught Error: //repl reads code from the console; it takes no file', 1);
 checkRepl('runs entries with //repl, keeping what they declare', [
     'let x = 2', 'x', '.es3', 'x * 21', 'const list = [1,', '2]', 'list.length', 'nope(', '.break', 'missing', '.nothing', '.exit'
@@ -344,7 +387,7 @@ checkLines('points at it when compiling too', ['//C', 'pointer.js'], POINTER, 1)
 checkLines("shows an imported module's own lines", ['imports-bad.js'], [
     ' 1|export const y = 1;',
     ' 2|export const z = ;',
-    "  |                 ^ Uncaught SyntaxError: Unexpected ';' (at broken/bad.js:2:18)",
+    "  |                 ^ Uncaught SyntaxError: Unexpected ';' (at broken\\bad.js:2:18)",
     ' 3|'
 ], 1);
 checkLines('shows nothing under //B, exit 0', ['//B', 'pointer.js'], [''], 0);

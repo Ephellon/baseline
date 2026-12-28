@@ -14,7 +14,7 @@ Read these before anything larger than a small fix:
 | Command | Does |
 |---|---|
 | `xscript FILE [arguments]` | runs FILE as a module: interpreted, or natively when it is a compiled copy |
-| `xscript //C FOLDER` or `xscript //C FILE` | compiles into a `dist` folder beside the source |
+| `xscript //C FOLDER` or `xscript //C FILE` | compiles into a `dist` folder beside the source, and each local module it imports into the `dist` folder beside that module |
 | `xscript //C //R FILE` | compiles one file, then runs the compiled copy |
 | `xscript //highlight FILE` | prints FILE in color (`//highlight:lines` numbers it) |
 | `xscript //debugger FILE` | runs FILE interpreted under the debugger, the inspector in a second window |
@@ -23,7 +23,7 @@ Read these before anything larger than a small fix:
 
 `xscript //?` lists the switches; README has the table. A run ends with exit code 1 when an error nothing caught reaches the top: one the file throws, one a timer or promise callback throws, or a rejection nothing handled. Under `//B`, as under cscript, nothing prints and the exit code is 0.
 
-- **Compile again after updating `baseline.js`.** A compiled copy's header holds a hash of the runtime it was made for; with another runtime it is no longer recognized as compiled.
+- **Compile again after updating `baseline.js`, or a source.** xscript runs a module's copy only while it is newer than the module and than `baseline.js`, and runs the source otherwise. A copy's header holds a hash of the copy's own text, which a changed copy fails, and names the source the copy was made from, where its imports start.
 - **Interpreting is slow, compiled code fast:** interpret while writing, compile what runs often. Code heavy with property reads is still two to three times slower than plain JScript.
 - `console`, `fetch` (with `Headers`, `Request`, `Response`, `ReadableStream`), `crypto` (with `crypto.subtle`, `atob`, `btoa`, `DOMException`), `TextEncoder` and `TextDecoder`, and `//highlight` come from the `console`, `fetch`, `crypto`, `encoding` and `highlight` folders beside `xscript.js`. xscript loads the first four for any file that uses their names without importing them. [docs/CONSOLE.md](docs/CONSOLE.md), [docs/FETCH.md](docs/FETCH.md), [docs/CRYPTO.md](docs/CRYPTO.md) and [docs/ENCODING.md](docs/ENCODING.md) describe them, and [docs/DEBUGGER.md](docs/DEBUGGER.md) the `debugger` folder behind `//debugger`. A script that imports `markdown/markdown.esx.js` gets `markdown.print(text)`, which shows Markdown in the console with the `console` and `highlight` folders' help (`examples/markdown.js` shows a file).
 
@@ -73,7 +73,7 @@ README ("Using baseline from your own script") has the rest. A syntax error carr
 
 - **`baseline.js`:** one hand-written ES3 file, which JScript runs as it is, in sections in this order (STYLEGUIDE §VIII): environment, diagnostics, lexer (`Lexer`), parser (`parse`), scope analysis (`analyze`), the lowering passes (`Lowerer`, with `choosePrefix` and `fresh` for generated names), the printer (`printProgram`, with the output formats), the interpreter (`baseline.eval`), the runtime (the event loop, the property layer, the built-ins), and orchestration (`baseline()`, `compileSource`, options and flags, the header). `baseline.internals` exposes `Lexer`, `parse`, `analyze`, `printProgram` and `parsePattern` to tools.
 - **The hosts:** `xscript.js` (ES3, like `baseline.js`), `xscript.bat`, and `run.js` and `compile.js`, which only call `xscript.js`.
-- **The ESX folders:** `console`, `fetch`, `crypto`, `encoding`, `highlight`, `markdown` and `debugger`, run through baseline; `xscript //C NAME` writes a compiled copy into `NAME\dist`, which git ignores. `markdown` runs interpreted only: its `syntax` subfolder and its imports of `../console` and `../highlight` have no place in a `dist` copy. The debugger's inspector window (`debugger/inspector.js`) compiles itself and the modules it imports into `%LOCALAPPDATA%\baseline\debugger\<fingerprint>` on first use, and again once `baseline.js` or one of them changes; each start deletes the copies no window has used for a week.
+- **The ESX folders:** `console`, `fetch`, `crypto`, `encoding`, `highlight`, `markdown` and `debugger`, run through baseline; `xscript //C NAME` writes a compiled copy into `NAME\dist`, which git ignores. `xscript //C markdown\markdown.esx.js` compiles `markdown` with its `syntax` subfolder and the `console` and `highlight` modules it imports, each into its own folder's `dist`. The debugger's inspector window (`debugger/inspector.js`) compiles itself and the modules it imports into `%LOCALAPPDATA%\baseline\debugger\<fingerprint>` on first use, and again once `baseline.js` or one of them changes; each start deletes the copies no window has used for a week.
 - **The documents:**
   - [docs/CONTRACT.md](docs/CONTRACT.md): the guarantee, the flags, what is refused, and the deviations;
   - [docs/GRAMMAR.md](docs/GRAMMAR.md): the language, pinned to ES2025, and the extras;

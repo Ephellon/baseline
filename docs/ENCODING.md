@@ -47,7 +47,7 @@ Compiled, encoding 18000 characters (23000 bytes of UTF-8) takes about 0.25 s, a
 
 - **Not here:** `TextDecoderStream` and `TextEncoderStream` (§7.5, §7.6), which need `TransformStream`.
 - **Attributes (D27):** baseline does not enforce `writable` or `configurable`.
-- **The `fetch` folder** keeps its own UTF-8 encoder and decoder for now: a compiled folder's modules cannot yet import another folder's (`fetch\dist` would look for `fetch\encoding`), so it can move onto this one once `//C` follows imports across folders.
+- **The `fetch` folder** keeps its own UTF-8 encoder and decoder, so that it works without this folder beside it. Compiled copies can import another folder's modules now (README, "Making scripts start faster"), so it could move onto this one, at the cost of needing both folders.
 
 ## Tests
 

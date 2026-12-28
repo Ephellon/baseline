@@ -67,6 +67,34 @@ component_globals: for(var index = 0; index < COMPONENT_GLOBALS.length; ++index)
 // since JScript runs eval in its caller's scope.
 eval(fileSystem.OpenTextFile(here + "\\baseline.js").ReadAll());
 
+// When baseline.js last changed: a compiled copy older than that is out of date.
+var runtimeChanged = new Date(fileSystem.GetFile(here + "\\baseline.js").DateLastModified).getTime();
+
+/**
+ * The compiled copy of a module that baseline.importModule runs in the module's
+ * place: the one `xscript //C` put in the dist folder beside it, while that copy is
+ * newer than the module and than baseline.js. An older one is out of date, and the
+ * module runs from its source. The times are whole seconds, so a copy made in the
+ * same second as a change counts as out of date too. //debugger runs sources only,
+ * so it turns this off.
+ *
+ * @param {string} path - the module's resolved path
+ * @returns {?string} the copy's path, or null
+ */
+function freshCopy(path /*:string*/) /*:?string*/ {
+    var copy = fileSystem.GetParentFolderName(path) + "\\dist\\" + fileSystem.GetFileName(path)
+        , made;
+
+    if(!fileSystem.FileExists(copy))
+        return null;
+
+    made = new Date(fileSystem.GetFile(copy).DateLastModified).getTime();
+
+    return made > runtimeChanged && fileSystem.FileExists(path) && made > new Date(fileSystem.GetFile(path).DateLastModified).getTime() ? copy : null;
+}
+
+baseline.compiledCopy = freshCopy;
+
 /**
  * The switches this run was given: by run.js or compile.js (`XSCRIPT_ENTRY`),
  * or by xscript.bat (`XSCRIPT_OPTIONS`).
@@ -395,9 +423,15 @@ function withFormat(options /*:object*/) /*:object*/ {
 // What //Stats has counted so far, for a folder's total.
 var statsTotal = { files: 0, input: 0, output: 0, ms: 0, tokens: 0 };
 
+// The files this run has compiled, by full path in lower case, each with its copy's
+// path, so that a module two files import is compiled once.
+var compiledFiles = {};
+
 /**
- * Compiles one file, as a module, into a folder.
- * The compiled copy keeps the file's name, and is written as UTF-8.
+ * Compiles one file, as a module, into a folder, then each local module it imports
+ * into the dist folder beside that module (compileImports).
+ * The compiled copy keeps the file's name, and is written as UTF-8; its header
+ * names the source, so that the copy resolves its imports from there.
  * Its relative `script:` imports are rebased onto that folder,
  * so they still name the components beside the source.
  * Under //Stats, a line after it says how big the file was before and after,
@@ -408,12 +442,19 @@ var statsTotal = { files: 0, input: 0, output: 0, ms: 0, tokens: 0 };
  * @returns {string} the compiled copy's path
  */
 function compileFile(path /*:string*/, folder /*:string*/) /*:string*/ {
+    var key = fileSystem.GetAbsolutePathName(path).toLowerCase();
+
+    if(Object.prototype.hasOwnProperty.call(compiledFiles, key))
+        return compiledFiles[key];
+
     var copy     = folder + "\\" + fileSystem.GetFileName(path)
         , source = baseline.loader(path)
         , result = baseline(source, withFormat({ use: ['module'], path: path, output: copy }))
         , output = result.output
         , stream = new ActiveXObject("ADODB.Stream")
         , tokens;
+
+    compiledFiles[key] = copy;
 
     stream.Type    = 2;
     stream.Charset = "utf-8";
@@ -434,7 +475,53 @@ function compileFile(path /*:string*/, folder /*:string*/) /*:string*/ {
         statsTotal.tokens += tokens;
     }
 
+    compileImports(path, result.abstractSyntaxTree);
+
     return copy;
+}
+
+/**
+ * Compiles the local modules a file imports, each into the dist folder beside it,
+ * and theirs in turn: those that its imports, its `export … from`s and its import()
+ * of a string name by a relative path. A `script:` import names a component,
+ * which //C:wsc makes, and a bare name a file the importer's folder does not
+ * decide, so neither is followed. import() of anything other than a string cannot
+ * be followed; a note says so, and the module it loads runs from its source, or
+ * from a copy compiled before.
+ *
+ * @param {string} path      - the importing file
+ * @param {object} program   - its syntax tree, as baseline() gives it
+ */
+function compileImports(path /*:string*/, program /*:object*/) /*:void*/ {
+    var name = fileSystem.GetFileName(path);
+
+    eachNode(program, function(node /*:object*/) /*:void*/ {
+        var dependency, folder;
+
+        if(node.type === 'ImportExpression' && node.source.type !== 'StringLiteral')
+            WScript.Echo("note: " + name + " line " + node.line + ": import() of an expression is not followed, so the module it loads is not compiled");
+
+        if(false
+            || !/^(ImportDeclaration|ExportAllDeclaration|ExportNamedDeclaration|ImportExpression)$/.test(node.type)
+            || node.source == null
+            || node.source.type !== 'StringLiteral'
+            || (dependency = resolveModule(node.source.value, path)) == null
+        )
+            return;
+
+        if(!fileSystem.FileExists(dependency)) {
+            WScript.Echo("note: " + name + " line " + node.line + " imports " + node.source.value + ", which is not there");
+
+            return;
+        }
+
+        folder = fileSystem.GetParentFolderName(dependency) + "\\dist";
+
+        if(!fileSystem.FolderExists(folder))
+            fileSystem.CreateFolder(folder);
+
+        compileFile(dependency, folder);
+    });
 }
 
 /**
@@ -481,34 +568,20 @@ function grouped(number /*:number*/) /*:string*/ {
 }
 
 /**
- * How many tokens a source has, as baseline's lexer reads them, without its
- * comments and white space. The lexer is told where a regular expression starts
- * and where a template goes on after a substitution, as the parser would tell it,
- * from the tree: a RegExpLiteral's start, and each later part of a template, which
- * starts at the `}` closing the substitution before it.
+ * Calls `visit` on each node of a syntax tree, once: analysis links some nodes to
+ * others, so a node is known by its type and place.
  *
- * @param {string} source
- * @param {object} program - the source's tree, as baseline() gives it
- * @returns {number}
+ * @param {object} program
+ * @param {function} visit - (node) => void
  */
-function countTokens(source /*:string*/, program /*:object*/) /*:number*/ {
-    var regexes   = {}
-        , resumes = {}
-        , stack   = [program]
-        , seen    = {}
-        , count   = 0
-        , node, key, value, lexer, state, token;
+function eachNode(program /*:object*/, visit /*:function*/) /*:void*/ {
+    var stack  = [program]
+        , seen = {}
+        , node, key, value;
 
-    // The tree's nodes, each once: analysis links some of them to others.
     walking: while(stack.length) {
         node = stack.pop();
-
-        if(node.type === 'RegExpLiteral')
-            regexes['$' + node.start] = true;
-
-        if(node.type === 'TemplateLiteral')
-            quasis: for(var index = 1; index < node.quasis.length; ++index)
-                resumes['$' + node.quasis[index].start] = true;
+        visit(node);
 
         keys: for(key in node) {
             value = node[key];
@@ -544,6 +617,33 @@ function countTokens(source /*:string*/, program /*:object*/) /*:number*/ {
             }
         } // :keys
     } // :walking
+}
+
+/**
+ * How many tokens a source has, as baseline's lexer reads them, without its
+ * comments and white space. The lexer is told where a regular expression starts
+ * and where a template goes on after a substitution, as the parser would tell it,
+ * from the tree: a RegExpLiteral's start, and each later part of a template, which
+ * starts at the `}` closing the substitution before it.
+ *
+ * @param {string} source
+ * @param {object} program - the source's tree, as baseline() gives it
+ * @returns {number}
+ */
+function countTokens(source /*:string*/, program /*:object*/) /*:number*/ {
+    var regexes   = {}
+        , resumes = {}
+        , count   = 0
+        , lexer, state, token;
+
+    eachNode(program, function(node /*:object*/) /*:void*/ {
+        if(node.type === 'RegExpLiteral')
+            regexes['$' + node.start] = true;
+
+        if(node.type === 'TemplateLiteral')
+            quasis: for(var index = 1; index < node.quasis.length; ++index)
+                resumes['$' + node.quasis[index].start] = true;
+    });
 
     lexer = new baseline.internals.Lexer(source, { module: program.sourceType === 'module', proposals: true });
     state = { pos: 0, line: 1, lineStart: 0 };
@@ -1034,7 +1134,8 @@ function stableGuid(text /*:string*/) /*:string*/ {
  * Windows Script Host has no console, no fetch, no crypto, atob or btoa, and no
  * TextEncoder or TextDecoder.
  * Code that uses one without importing it gets the one in its folder beside this file:
- * the copy compiling made, which starts faster, or else the source, interpreted.
+ * the copy compiling made, which starts faster, while it is up to date, or else the
+ * source, interpreted.
  * The test is for the bare word, since compiled code reads `console` into a temporary
  * before it reads `log` from it.
  *
@@ -1073,6 +1174,9 @@ function debugTarget(path /*:string*/) /*:void*/ {
         throw new Error("//debugger runs source code; " + name + " was compiled, so debug the file it was compiled from");
 
     loadHelpersFor(source);
+
+    // The program's own modules run from their sources, so that they can stop.
+    baseline.compiledCopy = null;
 
     folder = shell.ExpandEnvironmentStrings("%TEMP%") + "\\baseline-debugger";
     stamp  = new Date();
@@ -1128,8 +1232,10 @@ function loadFolderFor(source /*:string*/, name /*:string*/, uses /*:RegExp*/) /
     )
         return;
 
-    if(fileSystem.FileExists(folder + "\\dist\\" + name + ".esx.js"))
-        baseline.importModule(folder + "\\dist\\" + name + ".esx.js");
+    // An up-to-date copy runs compiled, its imports too; otherwise the source runs
+    // interpreted, and its imports run from their own fresh copies where they have one.
+    if(baseline.compiledCopy != null && baseline.compiledCopy(folder + "\\" + name + ".esx.js") != null)
+        baseline.importModule(folder + "\\" + name + ".esx.js");
     else
         baseline.eval("import './" + name + ".esx.js';", { use: ['module'], path: folder + "\\run.js" });
 }

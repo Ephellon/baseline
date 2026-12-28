@@ -266,14 +266,17 @@ A file beside your script is written `./name`, as in `import`; `../`, a full pat
 
 `run.js` *interprets* your script: it reads and runs it on the spot. That costs some start-up time and runs slower than plain JScript. For a script you run often or that does a lot of work, **compile** it once.
 
-> A compiled copy doesn't follow its source. Compile again after you change a file, **and after you update `baseline.js`**: your own folders, and the `console`, `fetch`, `crypto` and `encoding` folders if you compiled them.
+> A compiled copy doesn't follow its source. A module's copy runs only while it is newer than the module and than `baseline.js`, so after you change a file, **or update `baseline.js`**, the source runs again, more slowly, until you compile again: your own folders, and the `console`, `fetch`, `crypto` and `encoding` folders if you compiled them.
 
 ```bat
 cscript //nologo C:\baseline\compile.js C:\Scripts\myapp
 cscript //nologo C:\baseline\run.js C:\Scripts\myapp\dist\main.js
 ```
 
-`compile.js` compiles every `.js` file in the folder (or the one file you name) into a `dist` folder beside it, keeping the names, so imports between them still work. `run.js` notices a compiled file and runs it at JScript's own speed. With `xscript.bat`, the same two steps are `xscript //C C:\Scripts\myapp` and `xscript C:\Scripts\myapp\dist\main.js`, and `xscript //C //R C:\Scripts\myapp\main.js` does both for one file. Compile the console and fetch folders the same way, to make scripts that use them start faster: `cscript //nologo compile.js console` and `cscript //nologo compile.js fetch`.
+`compile.js` compiles every `.js` file in the folder (or the one file you name) into a `dist` folder beside it, keeping the names, and each module they import by a relative path, in any folder, into the `dist` folder beside that module. `run.js` notices a compiled file and runs it at JScript's own speed.
+
+- **Imports from compiled code:** a copy's first line names the file it was made from, and its imports and `import.meta.url` start from that file's folder, so a copy in `dist` finds modules in other folders, and a module reached two ways is still one module. Each import then runs that module's own copy, while it is up to date, or else its source.
+- **What `//C` can't follow:** `import()` of something other than a string, since what it loads is known only when it runs. `//C` prints a note for each one; that module runs from its source, unless you compile it too. A `script:` import names a component, which `//C:wsc` makes. With `xscript.bat`, the same two steps are `xscript //C C:\Scripts\myapp` and `xscript C:\Scripts\myapp\dist\main.js`, and `xscript //C //R C:\Scripts\myapp\main.js` does both for one file. Compile the console and fetch folders the same way, to make scripts that use them start faster: `cscript //nologo compile.js console` and `cscript //nologo compile.js fetch`.
 
 **How the compiled code looks:** by default, each statement stays on its source line where it can, so an error's line number points near your code, and your comments are kept. `//O:` (or the `outputFormat` option) chooses another layout:
 
@@ -398,6 +401,7 @@ baseline.drain();
 | `baseline.eval(source, options)` | Runs modern JavaScript without compiling it to text, and returns the value of its last statement. With `use: ['module']` and top-level `await`, it returns a promise. Its timers and promise callbacks wait for `baseline.drain()`, unless you pass `drain: true`. |
 | `baseline.importModule(path)` | Loads a module file with its imports, runs it once, and returns its exports. A compiled file runs natively. Read an export from plain JScript with `baseline.get(exports, "name")`, not `exports.name`. |
 | `baseline.loader(path)` | Reads a file as UTF-8. Imports read through it; replace it to load files your own way. |
+| `baseline.compiledCopy(path)` | Names a compiled copy to run in place of a module's file, or `null` to run the file. There is none by default; xscript sets one that gives a module's copy in the `dist` folder beside it, while that copy is newer than the module and than `baseline.js`. |
 | `baseline.warn(warning)` | Shows a warning the compiler gives (`~=` with a raw string; BigInt arithmetic outside `~=`) on cscript's standard error. Replace it to show warnings your own way, or to drop them. |
 | `baseline.drain()` | Runs every waiting promise callback and timer, until none are left. |
 | `baseline.wait(promise)` | Runs callbacks and timers until the promise settles, then returns its value (or throws its reason). |
@@ -410,7 +414,7 @@ baseline.drain();
 
 **Options** (all optional): `{ use: [...], ban: [...], path: "C:\\…\\file.js", output: "C:\\…\\dist\\file.js", outputFormat: "minify", drain: true }`.
 - `path` says where the code came from, so its relative `import`s can be found.
-- `output` says where you will write the compiled copy, so that its relative `script:` imports still find their components.
+- `output` says where you will write the compiled copy, so that its header can name its source (`| from ../main.js`): the copy's imports, `script:` ones too, and its `import.meta.url` then start from the source's folder.
 - `outputFormat` is `"minify"`, `"beautify"` or `"typify"` (see [Making scripts start faster](#making-scripts-start-faster)).
 - `drain`, for `baseline.eval` only, runs the code's timers and promise callbacks before the call returns, as `baseline.drain()` would right after. When the code throws, nothing more runs: the error comes first, and the timers wait for your own `baseline.drain()`. `baseline()` refuses it, since compiled code drains at its end by itself.
 
