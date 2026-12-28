@@ -52,7 +52,7 @@ Phase 2, layout:
 | L-BODY-1 | a one-statement body of `if`, `else`, `while` or `for` on its own line (One-liner Statement Bodies) |
 | L-BLANK-1 | a blank line between an `if`, a `while` loop, a `for` loop and a group of declarations, when two of different kinds meet, and before a standalone `break` or `continue` (Block Separation, Labeled Blocks & Loops) |
 | L-LABEL-1 | `for` loops and standalone blocks labeled, in `snake_case`; `break` and `continue` name their label, but for a `break` out of a switch (Labeled Blocks & Loops) |
-| L-VAR-1 | `var` at the top of its function or in a `for` header; several in comma-first form, one a line. The file's own top level, the program's or its wrapper function's, keeps its declarations by the code they serve (Variable Declarations) |
+| L-VAR-1 | a `var` with a value where its value is first given, in any block; one without a value at the top of its function or in a `for` header. Several in comma-first form: each name with a value on a line of its own, the names without values after them, sharing the last line if they like. The file's own top level, the program's or its wrapper function's, keeps its declarations by the code they serve (Variable Declarations) |
 | L-SWITCH-1 | each `case` body in braces, closed by `} break;`, unless it ends with a jump (Case Structure) |
 | L-BRACES-1 | the branches of an `if` chain braced alike; a braced block of one statement, in an `if` chain or a case, leaves off its semicolon (Sibling Block Consistency) |
 | L-CHAIN-1 | the condition of an `if`, `while` or `do` with three or more `||` or `&&` operands in the broken form, led by `false` or `true` (Conditionals) |
@@ -63,7 +63,7 @@ Phase 3, comments and names:
 
 | ID | Rule (guide section) |
 |---|---|
-| C-HEADER-1 | every function has a header comment: a declaration, a function stored in a variable or by an assignment, a method (Function Declarations). A function passed to a call or returned needs none |
+| C-HEADER-1 | every function longer than ten lines, brace to brace, has a header comment: a declaration, a function stored in a variable or by an assignment, a method (Function Declarations). A shorter one, and one passed to a call or returned, needs none |
 | C-JSDOC-1 | JSDoc's own tags only; the ` - ` dashes of a block line up; no `@returns` on a `void` function (Documentation Comments) |
 | C-TYPE-1 | `/*:type*/` annotations without spaces (Type Annotation Comments) |
 | C-BLANK-1 | an empty block, body or loop says `/* INTENTIONALLY LEFT BLANK */` (Intentionally Blank Statements) |
@@ -86,11 +86,11 @@ Phase 4, the rules that need judgment, as warnings only:
 2. **Layout**, with `--fix` for spacing, chains and semicolons; the fixes go in one commit of their own, apart from any change of meaning.
 3. **Comments and names**, then the warnings.
 
-Each phase ends with the check clean on every file it reads, and `CLEAN_PHASE` in the tool raised to it, so a new finding is always new code. When phase 1 landed, `--phase=4` found, among others, 823 unlabeled loops and blocks (L-LABEL-1), 484 declarations away from the top of their function (L-VAR-1), 539 functions without a header (C-HEADER-1), 319 long conditions (L-CHAIN-1) and 272 brace mismatches (L-BRACES-1).
+Each phase ends with the check clean on every file it reads, and `CLEAN_PHASE` in the tool raised to it, so a new finding is always new code. When phase 1 landed, `--phase=4` found 2,009 errors, among them 823 unlabeled loops and blocks (L-LABEL-1), 319 long conditions (L-CHAIN-1), 272 brace mismatches (L-BRACES-1) and 173 functions of more than ten lines without a header (C-HEADER-1). Before decisions 3 and 4, L-VAR-1 had found 484 declarations and C-HEADER-1 539 functions; they now find 31 and 173.
 
 ## Decisions
 
-Both decided 2026-12-27:
-
-1. **Any folder:** yes. With no paths the check reads baseline's own files; given paths, it reads those, with the ESX rules for modules.
-2. **Which files are ES3 for H-ES3-1:** `debugger/inspector.js`, and the test tools that cscript runs, since anything cscript runs is JScript. The Node tools are not.
+1. **Any folder** (2026-12-27): yes. With no paths the check reads baseline's own files; given paths, it reads those, with the ESX rules for modules.
+2. **Which files are ES3 for H-ES3-1** (2026-12-27): `debugger/inspector.js`, and the test tools that cscript runs, since anything cscript runs is JScript. The Node tools are not.
+3. **Where a `var` goes** (2026-12-28): where its value is first given, in any block, rather than at the top of its function, and in a declaration of several names, the house habit of `baseline.js`: each name with a value on a line of its own, the bare names together on the last line. The guide's Variable Declarations section changed to say so. H-VAR-1, which keeps each name declared once in a function, holds the hazard the old rule guarded against; moving 187 declarations to the top would have split each into a bare `var` there and an assignment where it was.
+4. **Which functions need a header** (2026-12-28): those longer than ten lines, brace to brace. Of the 539 functions without one, 177 were one to three lines long, such as `esNull`, whose name and body say what a header would.

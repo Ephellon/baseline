@@ -104,6 +104,10 @@ const FOR_TYPES      = new Set(['ForStatement', 'ForInStatement', 'ForOfStatemen
 const COMPARISONS    = new Set(['==', '===', '!=', '!==', '<', '>', '<=', '>=']);
 const TESTED         = new Set(['IfStatement', 'WhileStatement', 'DoWhileStatement']);
 
+// The longest a function may be, in lines brace to brace, without a header
+// comment (C-HEADER-1).
+const HEADER_LINES = 10;
+
 // Numbers a character code is compared with that stand for no character.
 const CODE_LIMITS = new Set([128, 0xFFFF, 0x10000, 0x10FFFF]);
 
@@ -1315,9 +1319,11 @@ function checkLabels(file, report) {
 
 /*
  * checkDeclarations
- * L-VAR-1: `var` at the top of the function that owns it, or in a `for` header;
- * several in the comma-first form, one a line. The file's own top level, or its
- * wrapper's, keeps its declarations with the code they serve.
+ * L-VAR-1: a `var` with a value may stand where its value is first given; one
+ * without a value goes at the top of its function, or in a `for` header. Several
+ * in the comma-first form: each name with a value on a line of its own, and the
+ * names without values after them, which may share the last line. The file's own
+ * top level, or its wrapper's, keeps its declarations with the code they serve.
  */
 function checkDeclarations(file, report) {
     nodes: for(const node of file.nodes) {
@@ -1329,19 +1335,26 @@ function checkDeclarations(file, report) {
         if(FOR_TYPES.has(parent.type))
             continue nodes;
 
-        const list = parent.type === 'Program' || isFunctionBody(file, parent) ? parent : null;
+        const list   = parent.type === 'Program' || isFunctionBody(file, parent) ? parent : null
+            , valued = node.declarations.every((declarator) => declarator.init != null);
 
-        if(list == null || (!isTopLevel(file, list) && !list.body.slice(0, list.body.indexOf(node)).every(isPrologue)))
-            report(node, "`var` away from the top of its function: declare it there, or in a `for` header");
+        if(!valued && (list == null || (!isTopLevel(file, list) && !list.body.slice(0, list.body.indexOf(node)).every(isPrologue))))
+            report(node, "a `var` without a value away from the top of its function: declare it there, or give it its value here");
 
-        if(node.declarations.length < 2)
-            continue nodes;
+        declarators: for(let index = 1; index < node.declarations.length; ++index) {
+            const declarator = node.declarations[index]
+                , before     = node.declarations[index - 1]
+                , comma      = file.byStart.get(declarator.start) - 1
+                , ownLine    = firstOnLine(file, comma) && file.tokens[comma].line === declarator.line;
 
-        declarators: for(const declarator of node.declarations.slice(1)) {
-            const comma = file.byStart.get(declarator.start) - 1;
+            if(declarator.init != null && before.init == null) {
+                report(declarator, "a name with a value after one without: the names with values come first");
 
-            if(!firstOnLine(file, comma) || file.tokens[comma].line !== declarator.line) {
-                report(declarator, "several declarations: one a line, comma first");
+                break declarators;
+            }
+
+            if(!ownLine && (declarator.init != null || before.init != null)) {
+                report(declarator, "several declarations: each name with a value on a line of its own, comma first");
 
                 break declarators;
             }
@@ -1674,17 +1687,18 @@ function headerOf(file, anchor) {
 
 /*
  * checkHeaders
- * C-HEADER-1: every function has a header comment.
+ * C-HEADER-1: every function longer than HEADER_LINES, brace to brace, has a
+ * header comment. A shorter one may go by its name and body.
  */
 function checkHeaders(file, report) {
     nodes: for(const node of file.nodes) {
-        if(!FUNCTION_TYPES.has(node.type))
+        if(!FUNCTION_TYPES.has(node.type) || endLine(file, node.body) - lineOf(file, node.body.start) + 1 <= HEADER_LINES)
             continue nodes;
 
         const anchor = headerAnchor(file, node);
 
         if(anchor != null && headerOf(file, anchor) == null)
-            report(anchor, "a function without a header comment: say what it does, and what it takes and gives");
+            report(anchor, "a function of more than " + HEADER_LINES + " lines without a header comment: say what it does, and what it takes and gives");
     } // :nodes
 }
 

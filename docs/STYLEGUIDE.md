@@ -45,14 +45,15 @@ Unless a rule says otherwise, it governs the **source** of `baseline.js`. The ru
 - **Proof rule IDs**: every lowering rule has an ID of the form `R-FEATURE-N` (e.g. `R-GEN-3`). The ID appears in the rule's header comment and in the matching case of `PROOF.md`, so either can be found from the other.
 
 ### Variable Declarations
-- Declare every variable with `var` at the top of the function that owns it, or in the header of the `for` loop that uses it.
-- Multiple declarations use comma-first style, one per line, with `var` on the first line only:
+- Declare each variable with `var` once in the function that owns it: where its value is first given (`var item = items[index];`, in a loop body too), in the header of the `for` loop that uses it, or, for a variable with no value yet, at the top of the function.
+- Multiple declarations use comma-first style, with `var` on the first line only. Each name with a value has a line of its own; the names without values come after them, and may share the last line:
   ```javascript
   var result = ''
       , parts  = []
-      , depth  = 0;
+      , depth  = 0
+      , code, next;
   ```
-- Never declare the same name twice in one function, even in separate blocks — `var` has no block scope, and JScript also hoists `catch` parameters into the enclosing function, so `catch(error)` collides with any other `error` in that function.
+- Never declare the same name twice in one function, even in separate blocks — `var` has no block scope, and JScript also hoists `catch` parameters into the enclosing function, so `catch(error)` collides with any other `error` in that function. A `var` inside a block is still the function's: a function made in a loop that reads it sees its latest value, not the one of its own turn.
 - Prefer prefix `++i` / `--i` everywhere **except** the step expression of a `for` loop header, where either form is acceptable.
 
 ### String Quote Convention
@@ -242,7 +243,7 @@ Unless a rule says otherwise, it governs the **source** of `baseline.js`. The ru
 - Named function declarations are preferred at outer scope.
 - Never declare a function inside a block (`if`, loop, `case`, `try`). JScript hoists it to the enclosing function whether or not the block runs. Declare helpers at function scope instead, or assign an anonymous function expression to a `var` declared at function scope.
 - Function expressions are **anonymous**. A named function expression (`var f = function g() {}`) leaks `g` into the enclosing scope in JScript and creates two different function objects.
-- Every function must have a header comment describing what it does and its inputs and outputs at a high level.
+- Every function longer than ten lines, brace to brace, has a header comment describing what it does and its inputs and outputs at a high level. A shorter one may go by its name and body, though a header is welcome wherever those leave a question.
 - Private helpers used only within one stage are defined inside it. Reusable helpers belong in the top-level utility section.
 
 ### Regex Callbacks
