@@ -39825,8 +39825,29 @@
     // Uint8Array to and from base64 and hex (ES2026; the finished proposal
     // https://github.com/tc39/proposal-arraybuffer-base64).
 
-    var BASE64_DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-        , HEX_DIGITS    = '0123456789abcdef';
+    var BASE64_DIGITS      = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+        , HEX_DIGITS       = '0123456789abcdef'
+        , BASE64_SPACE     = -2
+        , BASE64_VALUES    = []
+        , BASE64URL_VALUES = [];
+
+    /**
+     * Fills BASE64_VALUES and BASE64URL_VALUES, on the first decoding, so loading
+     * the runtime costs nothing more: each character code's digit value in the
+     * alphabet, up to U+007F, -1 for a character the alphabet lacks, and
+     * BASE64_SPACE for the ASCII whitespace FromBase64 skips.
+     */
+    function fillBase64Values() /*:void*/ {
+        var url = BASE64_DIGITS.slice(0, 62) + '-_';
+
+        codes: for(var code = 0; code <= 0x7F; ++code) {
+            BASE64_VALUES[code]    = BASE64_DIGITS.indexOf(String.fromCharCode(code));
+            BASE64URL_VALUES[code] = url.indexOf(String.fromCharCode(code));
+        } // :codes
+
+        spaces: for(var index = 0; index < 5; ++index)
+            BASE64_VALUES[' \t\n\f\r'.charCodeAt(index)] = BASE64URL_VALUES[' \t\n\f\r'.charCodeAt(index)] = BASE64_SPACE;
+    }
 
     /**
      * ValidateUint8Array: the record of a Uint8Array, or a TypeError.
@@ -39918,24 +39939,18 @@
     }
 
     /**
-     * DecodeBase64Chunk: two to four digits as one to three bytes. With
-     * `strict`, bits left over in a partial chunk must be zero.
+     * DecodeBase64Chunk: two to four digits, gathered 6 bits each into `bits`,
+     * as one to three bytes. With `strict`, bits left over in a partial chunk
+     * must be zero.
      *
-     * @param {string} chunk
+     * @param {number} bits
+     * @param {number} length - how many digits
      * @param {boolean} strict
      * @returns {?Array}
      */
-    function decodeChunk(chunk /*:string*/, strict /*:boolean*/) /*:?Array*/ {
-        var length = chunk.length
-            , bits   = 0
-            , bytes;
-
-        chunk = (chunk + 'AA').slice(0, 4);
-
-        counting: for(var index = 0; index < 4; ++index)
-            bits = bits * 64 + BASE64_DIGITS.indexOf(chunk.charAt(index));
-
-        bytes = [(bits >> 16) & 0xFF, (bits >> 8) & 0xFF, bits & 0xFF];
+    function decodeChunk(bits /*:number*/, length /*:number*/, strict /*:boolean*/) /*:?Array*/ {
+        var padded = bits << 6 * (4 - length)
+            , bytes  = [(padded >> 16) & 0xFF, (padded >> 8) & 0xFF, padded & 0xFF];
 
         if(strict && ((length === 2 && bytes[1] !== 0) || (length === 3 && bytes[2] !== 0)))
             return null;
@@ -39954,29 +39969,34 @@
      * @returns {object}
      */
     function fromBase64(text /*:string*/, alphabet /*:string*/, handling /*:string*/, maxLength /*:number*/) /*:object*/ {
-        var read   = 0
-            , bytes  = []
-            , chunk  = ''
-            , index  = 0
-            , error  = function() { return { read: read, bytes: bytes, error: new SyntaxError("Invalid base64 string") }; }
-            , found  = function() { return { read: read, bytes: bytes, error: null }; }
-            , character, decoded;
+        var values  = alphabet === 'base64url' ? BASE64URL_VALUES : BASE64_VALUES
+            , read  = 0
+            , bytes = []
+            , bits  = 0
+            , count = 0
+            , index = 0
+            , error = function() { return { read: read, bytes: bytes, error: new SyntaxError("Invalid base64 string") }; }
+            , found = function() { return { read: read, bytes: bytes, error: null }; }
+            , code, value, decoded;
 
         if(maxLength === 0)
             return found();
 
-        looping: for(;;) {
-            index = skipWhitespace(text, index);
+        if(BASE64_VALUES.length === 0)
+            fillBase64Values();
 
+        // The chunk's digits gather in `bits`, `count` of them; bytes are added in
+        // place, which keeps a long string's decoding linear.
+        looping: for(;;) {
             if(index === text.length) {
-                if(chunk.length > 0) {
+                if(count > 0) {
                     if(handling === 'stop-before-partial')
                         return found();
 
-                    if(handling === 'strict' || chunk.length === 1)
+                    if(handling === 'strict' || count === 1)
                         return error();
 
-                    bytes = bytes.concat(decodeChunk(chunk, false));
+                    bytes.push.apply(bytes, decodeChunk(bits, count, false));
                 }
 
                 read = text.length;
@@ -39984,15 +40004,20 @@
                 return found();
             }
 
-            character = text.charAt(index++);
+            code  = text.charCodeAt(index++);
+            value = code <= 0x7F ? values[code] : -1;
 
-            if(character === '=') {
-                if(chunk.length < 2)
+            // SkipAsciiWhitespace, a character at a time.
+            if(value === BASE64_SPACE)
+                continue looping;
+
+            if(code === 0x3D /* '=' */) {
+                if(count < 2)
                     return error();
 
                 index = skipWhitespace(text, index);
 
-                if(chunk.length === 2) {
+                if(count === 2) {
                     if(index === text.length)
                         return handling === 'stop-before-partial' ? found() : error();
 
@@ -40003,35 +40028,31 @@
                 if(index < text.length)
                     return error();
 
-                decoded = decodeChunk(chunk, handling === 'strict');
+                decoded = decodeChunk(bits, count, handling === 'strict');
 
                 if(decoded == null)
                     return error();
 
-                bytes = bytes.concat(decoded);
-                read  = text.length;
+                bytes.push.apply(bytes, decoded);
+                read = text.length;
 
                 return found();
             }
 
-            if(alphabet === 'base64url') {
-                if(character === '+' || character === '/')
-                    return error();
-
-                character = character === '-' ? '+' : character === '_' ? '/' : character;
-            }
-
-            if(BASE64_DIGITS.indexOf(character) < 0)
+            // A character outside the alphabet: base64url has no "+" or "/", and
+            // base64 no "-" or "_".
+            if(value < 0)
                 return error();
 
-            if((maxLength - bytes.length === 1 && chunk.length === 2) || (maxLength - bytes.length === 2 && chunk.length === 3))
+            if((maxLength - bytes.length === 1 && count === 2) || (maxLength - bytes.length === 2 && count === 3))
                 return found();
 
-            chunk += character;
+            bits = bits << 6 | value;
 
-            if(chunk.length === 4) {
-                bytes = bytes.concat(decodeChunk(chunk, false));
-                chunk = '';
+            if(++count === 4) {
+                bytes.push((bits >> 16) & 0xFF, (bits >> 8) & 0xFF, bits & 0xFF);
+                bits  = 0;
+                count = 0;
                 read  = index;
 
                 if(bytes.length === maxLength)
