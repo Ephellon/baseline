@@ -37,4 +37,4 @@ attempt('quota not finite', () => new QuotaExceededError('', { quota: Infinity }
 attempt('options not an object', () => new QuotaExceededError('', 5));
 attempt('a Symbol message', () => new DOMException(Symbol('x')));
 
-console.log('class string:', Object.prototype.toString.call(made), 'subtle:', typeof crypto.subtle);
+console.log('class string:', Object.prototype.toString.call(made), 'subtle:', Object.prototype.toString.call(crypto.subtle));

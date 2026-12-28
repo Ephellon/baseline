@@ -3,28 +3,28 @@
 Windows Script Host has no `crypto`, `atob` or `btoa`. The `crypto/` folder has them, written in ESX and run through baseline:
 
 - `crypto.getRandomValues()` and `crypto.randomUUID()`, from the W3C Web Cryptography API Level 2 (Editor's Draft, 21 December 2026), §10;
+- `crypto.subtle`, the same standard's SubtleCrypto (§14), with keys (`CryptoKey`, §13): hashes (SHA-1, SHA-256, SHA-384, SHA-512), HMAC, PBKDF2 and HKDF, but no encryption yet ([crypto.subtle](#cryptosubtle));
 - `btoa()` and `atob()`, the Base64 utility methods of the WHATWG HTML Living Standard (Last Updated 21 December 2026), §8.3;
-- `DOMException`, and `QuotaExceededError`, which derives from it, from the WHATWG Web IDL Living Standard (Last Updated 21 December 2026), §4.4 and §2.8.3. These are what the other three throw.
-
-`crypto.subtle` is not here yet: see [What could come next](#what-could-come-next).
+- `DOMException`, and `QuotaExceededError`, which derives from it, from the WHATWG Web IDL Living Standard (Last Updated 21 December 2026), §4.4 and §2.8.3. These are what the others throw.
 
 ## Using it
 
-- **With `xscript` or `run.js`:** do nothing. A file that uses `crypto`, `Crypto`, `atob`, `btoa`, `DOMException` or `QuotaExceededError` gets them, as it gets the console.
+- **With `xscript` or `run.js`:** do nothing. A file that uses `crypto`, `Crypto`, `SubtleCrypto`, `CryptoKey`, `atob`, `btoa`, `DOMException` or `QuotaExceededError` gets them, as it gets the console.
 - **Faster start:** compile the folder once with `xscript //C crypto`, and again after updating `baseline.js`. xscript then uses `crypto\dist`.
-- **From your own module:** `import "./crypto/crypto.esx.js";` (the path relative to your file). Importing it installs each of the six names on the global object when there is none.
+- **From your own module:** `import "./crypto/crypto.esx.js";` (the path relative to your file). Importing it installs each of the eight names on the global object when there is none.
 
 ```js
 const id = crypto.randomUUID();                              // "3b241101-e2bb-4255-8caf-4136c566a962"
 const dice = crypto.getRandomValues(new Uint8Array(4));
 const encoded = btoa("Hello, world!");                       // "SGVsbG8sIHdvcmxkIQ=="
+const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("abc"));   // an ArrayBuffer of 32 bytes
 ```
 
 > `btoa` and `atob` work on "binary strings": one character for each byte, U+0000 to U+00FF. `btoa("€")` throws an `InvalidCharacterError`. To encode text with other characters, turn it into bytes first, as UTF-8 for example.
 
 ## Random values
 
-> The standard asks for "cryptographically secure random bytes". The bytes here come from Windows' own random GUIDs, and Microsoft describes those as unique, not as the output of a cryptographic generator. Use them for IDs, shuffles and games. For keys and other secrets, read [The random source](#the-random-source) first.
+> The standard asks for "cryptographically secure random bytes". The bytes here come from Windows' own random GUIDs, and Microsoft describes those as unique, not as the output of a cryptographic generator. Use them for IDs, shuffles and games. For keys and other secrets, `crypto.subtle.generateKey` among them, read [The random source](#the-random-source) first.
 
 - **`crypto.getRandomValues(array)`** fills an integer typed array (`Int8Array`, `Uint8Array`, `Uint8ClampedArray`, `Int16Array`, `Uint16Array`, `Int32Array`, `Uint32Array`, `BigInt64Array` or `BigUint64Array`) and returns it. Any other typed array, or a `DataView`, is a `TypeMismatchError`. More than 65536 bytes is a `QuotaExceededError`, whose `quota` is 65536 and whose `requested` is the array's byte length. Something that is not a view at all is a `TypeError`, as Web IDL's argument conversion says.
 - **`crypto.randomUUID()`** gives a version 4 UUID, in RFC 4122's form: lower-case hex digits, `xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx`, where `y` is 8, 9, a or b.
@@ -40,6 +40,30 @@ Three sources were measured (2026-12-26), and the GUIDs were chosen for their sp
 | Windows' GUIDs (`Scriptlet.TypeLib`), the one used | no | about 0.9 ms for each 15 bytes then; 0.5 ms since the pool keeps hex digits (2026-12-28) |
 | .NET's `RNGCryptoServiceProvider`, through COM | yes | not registered for COM on Windows 11, so it cannot be made |
 | PowerShell's `RandomNumberGenerator`, as a separate process | yes | about 2 to 3 s a call, nearly all of it PowerShell's start; 65536 bytes cost no more than 16 |
+
+## crypto.subtle
+
+`crypto.subtle` hashes data, signs and checks it with a secret key, and turns a password or other secret into keys. Every method returns a promise, which settles in a task of its own after the call. A mistake in the arguments rejects the promise, as the standard says, rather than throwing.
+
+| Algorithm | What it does | Methods |
+|---|---|---|
+| `SHA-1`, `SHA-256`, `SHA-384`, `SHA-512` | a fingerprint of some bytes (FIPS 180-4) | `digest` |
+| `HMAC` | a signature made and checked with one secret key (RFC 2104) | `sign`, `verify`, `generateKey`, `importKey` and `exportKey` (`raw` or `jwk`) |
+| `PBKDF2` | a key from a password, slow on purpose (RFC 8018) | `importKey` (`raw`), `deriveBits`, `deriveKey` |
+| `HKDF` | keys from a secret that is already random (RFC 5869) | `importKey` (`raw`), `deriveBits`, `deriveKey` |
+
+```js
+const encoder = new TextEncoder();
+const key = await crypto.subtle.importKey("raw", encoder.encode("a secret"), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+const signature = await crypto.subtle.sign("HMAC", key, encoder.encode("a message"));
+const genuine = await crypto.subtle.verify("HMAC", key, signature, encoder.encode("a message"));   // true
+```
+
+- **Keys** are `CryptoKey` objects, with `type` (`"secret"` for all of these), `extractable`, `algorithm` and `usages`. A key does only what its usages allow (`"sign"`, `"deriveBits"` and so on), and `exportKey` gives only an extractable key's bytes. PBKDF2 and HKDF keys are never extractable. `generateKey` makes an HMAC key from the [random source](#the-random-source).
+- **Errors** are the standard's: `NotSupportedError` for an algorithm or format not here, `SyntaxError` for usages the key cannot have, `InvalidAccessError` for a key used for something its usages or algorithm do not allow, `DataError` for key data that does not fit, `OperationError` for a length the algorithm cannot give, and `TypeError` for arguments of the wrong type.
+- **Not here yet:** AES (`encrypt`, `decrypt`), AES-KW (`wrapKey`, `unwrapKey`), RSA, ECDSA, ECDH, Ed25519 and X25519. Their methods reject with a `NotSupportedError` ([What could come next](#what-could-come-next)).
+
+**Speed.** The hashes are written in ESX, since .NET's cannot be reached through COM here. Compiled, SHA-256 of 100 KB takes about 2 s, an HMAC of a short message about 4 ms, and PBKDF2 about 1 s for each 1000 iterations. A password hashed with the hundreds of thousands of iterations guides recommend today takes minutes.
 
 ## Base64
 
@@ -61,9 +85,15 @@ The runtime's `Uint8Array.prototype.toBase64` and `Uint8Array.fromBase64` (ES202
 
 ## Following the standards
 
-- **Secure contexts:** `randomUUID` and `subtle` exist only in a secure context. A script on this computer is taken for one, so `randomUUID` is there.
+- **Secure contexts:** `randomUUID` and `subtle` exist only in a secure context. A script on this computer is taken for one, so both are there.
 - **Attributes (D27):** baseline does not enforce `writable` or `configurable`, so the constants can be assigned, and `Object.getOwnPropertyDescriptor` reports them writable and configurable.
-- **Node, the tests' reference, differs in two places:** it throws a `TypeMismatchError` for a plain array where Web IDL's conversion throws a `TypeError`, and it has no `QuotaExceededError` interface yet: it throws a DOMException of that name.
+- **"In parallel":** `crypto.subtle`'s methods convert their arguments and check the algorithm when called, then do the work in a task of their own (a `setTimeout` of 0), as the standard's parallel steps would, and settle the promise there. Nothing runs at the same time as your code: a long PBKDF2 holds everything else up until it ends.
+- **Node, the tests' reference, differs in these places:**
+  - it throws a `TypeMismatchError` for a plain array where Web IDL's conversion throws a `TypeError`;
+  - it has no `QuotaExceededError` interface yet: it throws a DOMException of that name;
+  - it lists a key's `algorithm` and an exported JWK's members in an order of its own, where Web IDL lists the base dictionary's members first and each dictionary's by name: `name`, `hash`, `length`, and `alg`, `ext`, `k`, `key_ops`, `kty`;
+  - it refuses an HMAC key `length` that is not a whole number of bytes, which Level 2 allows: 255 bits of a 32-byte key keep the first 255 bits;
+  - it rejects `jwk` key data given as bytes with a `DataError`, where the standard says `TypeError`.
 
 ## What could come next
 
@@ -71,10 +101,10 @@ Each of these is a decision for later, not a promise.
 
 1. **The random source stays the GUIDs** (decided 2026-12-26). If keys or other secrets ever need bytes documented as cryptographic, the way there is a cryptographic generator in ESX (ChaCha20, or NIST's HMAC_DRBG) seeded once from PowerShell's: one slow call, then fast ones.
 2. **`crypto.subtle`, in steps,** each step a part of the SubtleCrypto interface, whose methods return promises:
-   1. `digest`, for SHA-1, SHA-256, SHA-384 and SHA-512, in ESX, since .NET's hashes cannot be reached through COM here;
-   2. `importKey` and `exportKey` for raw keys, with HMAC's `sign` and `verify`;
-   3. `deriveBits` and `deriveKey`, for PBKDF2 and HKDF;
-   4. AES-GCM, AES-CBC and AES-CTR's `encrypt` and `decrypt`, with `generateKey`;
+   1. `digest`, for SHA-1, SHA-256, SHA-384 and SHA-512, in ESX, since .NET's hashes cannot be reached through COM here: **done (2026-12-28)**;
+   2. `importKey` and `exportKey` for raw keys, with HMAC's `sign` and `verify`: **done (2026-12-28)**, with `jwk` keys and `generateKey` too;
+   3. `deriveBits` and `deriveKey`, for PBKDF2 and HKDF: **done (2026-12-28)**;
+   4. AES-GCM, AES-CBC and AES-CTR's `encrypt` and `decrypt`, with `generateKey`, next, and AES-KW's `wrapKey` and `unwrapKey` with them;
    5. RSA, ECDSA, Ed25519 and X25519, last: their big-number arithmetic would need its own code, since baseline's BigInts do not do arithmetic (D5).
 3. **`TextEncoder` and `TextDecoder`, done (2026-12-28):** the `encoding` folder ([ENCODING.md](ENCODING.md)), so text can be turned into bytes for `btoa` and `digest`. The `fetch` folder keeps its own UTF-8 encoder and decoder until a compiled folder can import another's.
 4. **Speed, done (2026-12-28):** the pool keeps hex digits, which `setFromHex` writes into the array in one call, and base64's loops work on numbers alone, under `"ban assists"`. Compiled, random bytes got about 1.6 times faster, UUIDs 2.3 times, `btoa` 1.7 times and `atob` 7 times. MSXML's native `bin.base64` was not needed.
@@ -82,4 +112,4 @@ Each of these is a decision for later, not a promise.
 
 ## Tests
 
-`node tests\crypto\run.js [--record] [--compiled] [NAME …]` runs each fixture in `tests/crypto/fixtures/` under Node, whose own `atob`, `btoa`, `crypto` and `DOMException` are the reference, and under `xscript`, and compares the output with `expected/NAME.txt`. `--compiled` compiles the folder first, so xscript uses `crypto\dist`; otherwise a `crypto\dist` is set aside for the run. Where xscript must differ, its run has its own `expected/NAME.wsh.txt`: so far only the constants' attributes (D27). `types.esx.js` checks `QuotaExceededError` and Web IDL's `TypeError`, where Node differs, so it runs under xscript only.
+`node tests\crypto\run.js [--record] [--compiled] [NAME …]` runs each fixture in `tests/crypto/fixtures/` under Node, whose own `atob`, `btoa`, `crypto` and `DOMException` are the reference, and under `xscript`, and compares the output with `expected/NAME.txt`. `--compiled` compiles the folder first, so xscript uses `crypto\dist`; otherwise a `crypto\dist` is set aside for the run. Where xscript must differ, its run has its own `expected/NAME.wsh.txt`: so far only the constants' attributes (D27). `types.esx.js` checks `QuotaExceededError` and Web IDL's `TypeError`, where Node differs, so it runs under xscript only. `subtle.esx.js` checks `crypto.subtle` against FIPS 180-4's examples and the test vectors of RFC 4231 (HMAC), RFC 6070 and RFC 7914 (PBKDF2) and RFC 5869 (HKDF), printing objects with their keys sorted; `subtle-standard.esx.js`, under xscript only, checks where Node differs from the standard. The hashes, HMAC, PBKDF2 and HKDF were also checked against Node's own `crypto` at every message length around the block sizes (640 comparisons).

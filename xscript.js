@@ -1043,7 +1043,7 @@ function stableGuid(text /*:string*/) /*:string*/ {
 function loadHelpersFor(source /*:string*/) /*:void*/ {
     loadFolderFor(source, 'console', /\bconsole\b/);
     loadFolderFor(source, 'fetch', /\b(fetch|Headers|Request|Response|ReadableStream)\b/);
-    loadFolderFor(source, 'crypto', /\b(crypto|Crypto|atob|btoa|DOMException|QuotaExceededError)\b/);
+    loadFolderFor(source, 'crypto', /\b(crypto|Crypto|SubtleCrypto|CryptoKey|atob|btoa|DOMException|QuotaExceededError)\b/);
     loadFolderFor(source, 'encoding', /\b(TextEncoder|TextDecoder)\b/);
 }
 

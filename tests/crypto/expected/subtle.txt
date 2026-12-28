@@ -1,0 +1,98 @@
+SHA-1 of "abc" -> a9993e364706816aba3e25717850c26c9cd0d89d
+SHA-1 of nothing -> da39a3ee5e6b4b0d3255bfef95601890afd80709
+SHA-1 of 1000 bytes -> 0b7427dd0b4f9eaff5b3b341d7687449a5bfa809
+SHA-256 of "abc" -> ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+SHA-256 of nothing -> e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+SHA-256 of 1000 bytes -> 35ebd4ae3f2293cd20834a9b6cfbd3b2ba47668312e7458b641ab90c79af2167
+SHA-384 of "abc" -> cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7
+SHA-384 of nothing -> 38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b
+SHA-384 of 1000 bytes -> 1f820c634b4d6da6b4021d48dd1cfb14a02b5cffbfa450d922968fe0cd5b67148875a18b2570a708d5edcfbd49ed50f0
+SHA-512 of "abc" -> ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f
+SHA-512 of nothing -> cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e
+SHA-512 of 1000 bytes -> c04945a00f0f42340466073c378a78c4b34abaf3685dc52caea3c1e76be94503520d86180c8a53491a31c1ecb34ba14987f82705908f9286e9ba783770107238
+a name in other cases -> ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+an ArrayBuffer -> a9993e364706816aba3e25717850c26c9cd0d89d
+a DataView -> a9993e364706816aba3e25717850c26c9cd0d89d
+a Uint16Array -> 81fe8bfe87576c3ecb22426f8e57847382917acf
+MD5 -> NotSupportedError
+a number for a name -> NotSupportedError
+no name -> TypeError
+a string for data -> TypeError
+no data -> TypeError
+a promise: true rejected, not thrown: true
+HMAC SHA-1 -> effcdf6ae5eb2fa2d27416d5f184df9c259a7c79
+HMAC SHA-256 -> 5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843
+HMAC SHA-384 -> af45d2e376484031617f78d2b58a6b1b9c7ef464f5a01b47e42ec3736322445e8e2240ca5e69e2c78b3239ecfab21649
+HMAC SHA-512 -> 164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737
+key: secret true {"hash":{"name":"SHA-256"},"length":256,"name":"HMAC"} ["sign","verify"] [object CryptoKey]
+the same algorithm and usages each time: true true
+verify -> true
+verify another message -> false
+verify a short MAC -> false
+export raw -> 0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20
+export jwk -> {"alg":"HS256","ext":true,"k":"AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA","key_ops":["sign","verify"],"kty":"oct"}
+import the jwk back -> true
+a jwk of another kty -> DataError
+a jwk for another hash -> DataError
+a jwk whose key_ops leave out a usage -> DataError
+a jwk not extractable, imported extractable -> DataError
+a jwk whose use is "enc" -> DataError
+a jwk without k -> DataError
+a raw key from a jwk -> TypeError
+length 256 of 32 bytes -> 256
+length 248 of 32 bytes -> DataError
+length 0 -> DataError
+an empty key -> DataError
+no usages -> SyntaxError
+the usage encrypt -> SyntaxError
+a usage that is none -> TypeError
+no hash -> TypeError
+the hash MD5 -> NotSupportedError
+the format pem -> TypeError
+the format spki -> NotSupportedError
+verify with a key for sign -> InvalidAccessError
+export a key not extractable -> InvalidAccessError
+export as pkcs8 -> NotSupportedError
+sign with something else -> TypeError
+generated with SHA-1: {"hash":{"name":"SHA-1"},"length":512,"name":"HMAC"} 64 bytes
+generated with SHA-256: {"hash":{"name":"SHA-256"},"length":512,"name":"HMAC"} 64 bytes
+generated with SHA-384: {"hash":{"name":"SHA-384"},"length":1024,"name":"HMAC"} 128 bytes
+generated with SHA-512: {"hash":{"name":"SHA-512"},"length":1024,"name":"HMAC"} 128 bytes
+two keys of 128 bits differ: true 16
+generate with length 0 -> OperationError
+generate with no usages -> SyntaxError
+generate a PBKDF2 key -> NotSupportedError
+PBKDF2 key: {"name":"PBKDF2"} ["deriveKey","deriveBits"] false
+PBKDF2 SHA-1, 1 iteration -> 0c60c80f961f0e71f3a9b524af6012062fe037a6
+PBKDF2 SHA-1, 2 iterations -> ea6c014dc72d6f8ccd1ed92ace1d41f0d8de8957
+PBKDF2 SHA-256, 1 iteration, 64 bytes -> 55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783
+PBKDF2 SHA-512, 3 iterations, 100 bytes -> 6b864c10834bb59c74c9281ee17cb1e2f602d9fc9977c9b21c2ca213a432c864af6a1507fc671440fc0876fc4860efecabc33fe466dd4c9214755ae3a3e70b525950245853b171b30aabd0de8324c5d03655ad0207d30b188ba676793fc31e59723df1ce
+PBKDF2 of 0 bits -> 
+PBKDF2 of 7 bits -> OperationError
+PBKDF2 without a length -> OperationError
+PBKDF2 of 0 iterations -> OperationError
+PBKDF2 of -1 iterations -> TypeError
+PBKDF2 without a salt -> TypeError
+PBKDF2 imported extractable -> SyntaxError
+PBKDF2 for sign -> SyntaxError
+PBKDF2 exported -> NotSupportedError
+sign with a PBKDF2 key -> InvalidAccessError
+derived: {"hash":{"name":"SHA-256"},"length":128,"name":"HMAC"} ae4d0c95af6b46d32d0adff928f06dd0
+derived at the default length -> {"hash":{"name":"SHA-1"},"length":512,"name":"HMAC"}
+derive an HKDF key -> OperationError
+derive with no usages -> SyntaxError
+HKDF case 1 -> 3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865
+HKDF case 3 -> 8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8
+HKDF case 4 -> 085a01ea1b10f36933068b56efa5ad81a4f14b822f5b091568a9cdd4f155fda2c22e422478d305f3f896
+HKDF of 255 blocks -> 5100
+HKDF of more -> OperationError
+HKDF of 4 bits -> OperationError
+HKDF without info -> TypeError
+HKDF for deriveKey only -> InvalidAccessError
+PBKDF2 with an HKDF key -> InvalidAccessError
+class strings: [object SubtleCrypto] the same object: true
+the methods: true
+CryptoKey members: algorithm,extractable,type,usages
+new SubtleCrypto() -> TypeError
+new CryptoKey() -> TypeError
+type of another object -> TypeError

@@ -47,7 +47,7 @@ The guide starts with what everyone needs, and each part after it builds on the 
    |---|---|
    | `console` | `console.log`, `console.table` and the rest |
    | `fetch` | `fetch`, for files and web pages |
-   | `crypto` | `crypto.randomUUID`, `crypto.getRandomValues`, `atob` and `btoa` |
+   | `crypto` | `crypto.randomUUID`, `crypto.getRandomValues`, `crypto.subtle` (hashes, HMAC, PBKDF2, HKDF), `atob` and `btoa` |
    | `encoding` | `TextEncoder` and `TextDecoder`, between text and bytes |
    | `highlight` | your code in color (`xscript //highlight`) |
    | `markdown` | Markdown shown in the console; it needs `console` and `highlight` too |
@@ -216,7 +216,7 @@ A file beside your script is written `./name`, as in `import`; `../`, a full pat
 | BigInt arithmetic | `10n + 5n`, `10n * 5n` and `10n < 5n` throw a `TypeError`, unless the statement uses `~=` in place of `=` (`const total ~= 10n * 5n`, an extra below), and baseline warns of the ones it can see. BigInt values (`-10n` too), `BigInt()`, `===`, `!==`, `toString`, joining to a string (`'total ' + 10n`) and the BigInt methods work. `0n` counts as true in an `if`, so test `n === 0n` instead. |
 | `console` | missing unless the `console` folder is next to `run.js` |
 | `fetch` | missing unless the `fetch` folder is next to `run.js`; there it reads files, web pages and `data:` URLs, without `Blob` or `FormData` |
-| `crypto`, `atob`, `btoa` | missing unless the `crypto` folder is next to `run.js`; there they work, without `crypto.subtle`, and the random values are Windows' random GUIDs ([docs/CRYPTO.md](docs/CRYPTO.md)) |
+| `crypto`, `atob`, `btoa` | missing unless the `crypto` folder is next to `run.js`; there they work, `crypto.subtle` with hashes, HMAC, PBKDF2 and HKDF but no encryption yet, and the random values are Windows' random GUIDs ([docs/CRYPTO.md](docs/CRYPTO.md)) |
 | `TextEncoder`, `TextDecoder` | missing unless the `encoding` folder is next to `run.js`; there they work, for UTF-8, UTF-16 and windows-1252 (which `latin1` names), but not the other legacy encodings ([docs/ENCODING.md](docs/ENCODING.md)) |
 | `Intl`, `structuredClone`, the DOM | missing (they aren't part of the language; Windows objects cover most of what they do) |
 | Getters, setters and Symbol keys | work in your code, but plain JScript code and Windows objects can't see them: pass plain data to `ActiveXObject` methods |

@@ -1,0 +1,14 @@
+length 255: 255 fffe
+generated with 7 bits: 7 1 last bit clear: true
+a jwk given as bytes -> TypeError
+algorithm members: name,hash,length jwk members: alg,ext,k,key_ops,kty
+a long s in SHA-1 -> NotSupportedError
+a bad name and bad data -> TypeError
+digest called on another object -> TypeError
+rejected, not thrown: true
+encrypt with AES-GCM -> NotSupportedError
+decrypt with AES-CBC -> NotSupportedError
+wrapKey with AES-KW -> NotSupportedError
+unwrapKey with AES-KW -> NotSupportedError
+import an AES key -> NotSupportedError
+order: a promise callback, digest
