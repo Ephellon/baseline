@@ -188,6 +188,52 @@ probe('regex-empty-lastIndex', "0", function() {
 
     return pattern.lastIndex;
 });
+probe('regex-lastIndex-nonglobal', "0", function() {
+    var pattern = /a/;
+
+    pattern.exec("ba");
+
+    return pattern.lastIndex;
+});
+probe('regex-lastIndex-negative', "0", function() {
+    var pattern = /a/g;
+
+    pattern.lastIndex = -1;
+
+    var match = pattern.exec("a");
+
+    return match === null ? "null" : match.index;
+});
+probe('regex-space-class', "true", function() {
+    return /\s/.test(String.fromCharCode(0xA0)) && /\s/.test(String.fromCharCode(0xFEFF)) && /\s/.test(String.fromCharCode(0x2028));
+});
+probe('regex-dot', "false", function() {
+    return /./.test("\r") || /./.test(String.fromCharCode(0x2028));
+});
+probe('regex-empty-class', "true", function() {
+    return new RegExp("[^]").test("\n");
+});
+probe('regex-class-escape-range', "true", function() {
+    return new RegExp("[a-\\d]").test("-");
+});
+probe('regex-annex-c', "true", function() {
+    return new RegExp("\\c1").test("\\c1");
+});
+probe('regex-decimal-escape', "null", function() {
+    return String(new RegExp("(a)\\10").exec("aa0"));
+});
+probe('regex-forward-backref', "a,a", function() {
+    return String(new RegExp("\\1(a)").exec("a"));
+});
+probe('regex-word-dotted-i', "false", function() {
+    return /\w/.test(String.fromCharCode(0x130)) || /\b/.test(String.fromCharCode(0x130));
+});
+probe('regex-icase-dotted-i', "false", function() {
+    return /i/i.test(String.fromCharCode(0x130));
+});
+probe('regex-empty-pass', "x", function() {
+    return /(?:x*?)?/.exec("x")[0];
+});
 probe('toString-null', "[object Null]", function() {
     return Object.prototype.toString.call(null);
 });
