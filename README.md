@@ -69,7 +69,7 @@ The guide starts with what everyone needs, and each part after it builds on the 
 
    It prints `Hello, world!`, then `Hello, Sam!`.
 
-That's all. Nothing is installed, and nothing else on the PC changes. The `examples` folder has more to try: `cscript //nologo run.js examples\tour.js`, a Markdown viewer (`markdown.js`), two small games, `Magic-8-Ball.js` and `SCP.js` (with a map of its building, `SCP-map.svg`), and water poured in the console in Braille dots, `fluid.js`. That one does a lot of arithmetic, so run it compiled: `xscript //C //R examples\fluid.js`. It follows Yusuke Endoh's fluid simulator from the 2012 International Obfuscated C Code Contest, and like it, is under the CC BY-SA 4.0 license.
+That's all. Nothing is installed, and nothing else on the PC changes. The `examples` folder has more to try: `cscript //nologo run.js examples\tour.js`, a Markdown viewer (`markdown.js`), two small games, `Magic-8-Ball.js` and `SCP.js` (with a map of its building, `SCP-map.svg`), and water poured in the console in Braille dots, `fluid.js`. That one shows the difference between interpreting a file and compiling it: `xscript examples\fluid.js` draws a frame every several seconds, and `xscript //C //R examples\fluid.js`, compiled, about twenty a second, and the line under the picture says which. It follows Yusuke Endoh's fluid simulator from the 2012 International Obfuscated C Code Contest, and like it, is under the CC BY-SA 4.0 license.
 
 **A shortcut:** download `xscript.bat` into the same folder, and it does the typing for you:
 

@@ -1,13 +1,23 @@
-// fluid.js: water in the console, drawn with Braille dots. It does a lot of
-// arithmetic, so compile it and run the compiled copy:
+// fluid.js: water in the console, drawn with Braille dots. It also shows the
+// difference between baseline's two ways of running a file. Run it as it is,
+//
+//   xscript examples\fluid.js [scene.txt] [seconds]
+//
+// and baseline interprets it, reading and running each step itself: a frame
+// every several seconds. Compile it first, and run the compiled copy,
 //
 //   xscript //C //R examples\fluid.js [scene.txt] [seconds]
 //
-// (or `cscript //nologo compile.js examples\fluid.js`, then `cscript //nologo
-// run.js examples\dist\fluid.js`). A scene is a text file: `#` is a wall, any
-// other character is water, and a space is empty. Without one, a block of water
-// falls in a tank. It runs for 60 seconds, or as many as you give; Ctrl+C stops
-// it sooner. Make the window at least 80 by 25.
+// and the same code runs as JScript itself, a hundred times faster or more:
+// the water flows. (Without xscript: `cscript //nologo run.js examples\fluid.js`,
+// or `cscript //nologo compile.js examples\fluid.js` and then `cscript //nologo
+// run.js examples\dist\fluid.js`.) The line under the picture says which way
+// it runs, and how fast.
+//
+// A scene is a text file: `#` is a wall, any other character is water, and a
+// space is empty. Without one, a block of water falls in a tank. It runs for 60
+// seconds, or as many as you give; Ctrl+C stops it sooner. Make the window at
+// least 80 by 26.
 //
 // After Yusuke Endoh's fluid simulator, a winner of the International Obfuscated
 // C Code Contest in 2012 (https://github.com/ioccc-src/winner/tree/master/2012/endoh1),
@@ -40,11 +50,20 @@ const COLUMNS  = 79
     , ROWS     = 25
     , FRAME_MS = 12;
 
-// Each character cell shows the particles near its four corners: 1 is the top
-// left, 2 the top right, 4 the bottom left and 8 the bottom right, and the glyph
-// for a cell is the one at the sum of its corners. A Braille cell has dots in
-// those places.
-const GLYPHS = Array.from(" ⠁⠈⠉⠄⠇⠌⠏⠠⠡⠸⠹⠤⠧⠼⠿");
+// The picture is drawn from points, one in the middle of each character cell's
+// place, and each cell shows which of the four points at its corners are lit:
+// 1 the top left, 2 the top right, 4 the bottom left and 8 the bottom right; the
+// glyph for a cell is the one at their sum. A wall lights the point nearest it;
+// water lights every point within WATER_REACH of it, so water that has spread
+// out, its particles a little more than a cell apart, still looks whole.
+const WATER_REACH = 1.4;
+
+// The glyphs are Braille with eight dots, two columns of four, so a full cell
+// (⣿) has every dot and cells next to each other join up. One corner is the two
+// dots in its quarter, and two on a side are that half; two across from each
+// other fill the cell, as the water between them would, and three fill all but
+// the dot farthest into the empty corner.
+const GLYPHS = Array.from(" ⠃⠘⠛⡄⡇⣿⡿⢠⣿⢸⢿⣤⣷⣾⣿");
 
 // The scene when none is given: water held up on the left of a tank, about to
 // fall, with a step on the floor. A bigger scene runs more slowly: each
@@ -280,35 +299,72 @@ const step = () => {
 
 /*
  * picture
- * The particles as text: each one marks the corners it sits between, of the
- * four cells around it, and each cell shows the glyph for its corners.
+ * The particles as text. The point at (column, row) stands for the place of
+ * the cell up and left of it, centered at (column - 0.5, row * 2 - 1) in the
+ * particles' units; a wall lights the point of the place it is in, and water
+ * every point within WATER_REACH. Each cell then shows the glyph for its four
+ * corner points.
  */
-const corners = [];
+const lit = [];
 
 const picture = () => {
     const width = COLUMNS + 1;
     let out = '';
 
-    for(let cell = 0; cell < width * ROWS; ++cell)
-        corners[cell] = 0;
+    for(let point = 0; point < width * (ROWS + 1); ++point)
+        lit[point] = 0;
 
-    for(let index = 0; index < x.length; ++index) {
-        const column = x[index] | 0
-            , row    = (y[index] / 2) | 0;
+    particles: for(let index = 0; index < x.length; ++index) {
+        const left = x[index]
+            , top  = y[index];
 
-        if(column >= 0 && column < COLUMNS && row >= 0 && row < ROWS - 2) {
-            const cell = row * width + column;
+        if(wall[index]) {
+            const column = left | 0
+                , row    = (top / 2) | 0;
 
-            corners[cell] |= 8;
-            corners[cell + 1] |= 4;
-            corners[cell + width] |= 2;
-            corners[cell + width + 1] |= 1;
+            if(column >= 0 && column < COLUMNS && row >= 0 && row < ROWS - 1)
+                lit[(row + 1) * width + column + 1] = 1;
+
+            continue particles;
         }
-    }
+
+        // The points near enough: the columns and rows around it (| 0 drops the
+        // fraction, which may take one more than needed), then the distance.
+        let fromColumn = (left - WATER_REACH + 0.5) | 0
+            , toColumn = (left + WATER_REACH + 0.5) | 0
+            , fromRow  = ((top - WATER_REACH + 1) / 2) | 0
+            , toRow    = ((top + WATER_REACH + 1) / 2) | 0;
+
+        if(fromColumn < 0)
+            fromColumn = 0;
+
+        if(toColumn > COLUMNS)
+            toColumn = COLUMNS;
+
+        if(fromRow < 0)
+            fromRow = 0;
+
+        if(toRow > ROWS - 1)
+            toRow = ROWS - 1;
+
+        for(let row = fromRow; row <= toRow; ++row) {
+            const dy = row * 2 - 1 - top;
+
+            for(let column = fromColumn; column <= toColumn; ++column) {
+                const dx = column - 0.5 - left;
+
+                if(dx * dx + dy * dy <= WATER_REACH * WATER_REACH)
+                    lit[row * width + column] = 1;
+            }
+        }
+    } // :particles
 
     for(let row = 0; row < ROWS; ++row) {
-        for(let column = 0; column < COLUMNS; ++column)
-            out += GLYPHS[corners[row * width + column]];
+        for(let column = 0; column < COLUMNS; ++column) {
+            const point = row * width + column;
+
+            out += GLYPHS[lit[point] | lit[point + 1] << 1 | lit[point + width] << 2 | lit[point + width + 1] << 3];
+        }
 
         out += '\n';
     }
@@ -342,9 +398,29 @@ const args    = [...WScript.Arguments].slice(1)
     , out     = WScript.StdOut
     , ESC     = '\x1b';
 
+// Which way this file runs: baseline.debug.functionInfo describes a function
+// the interpreter made, and has nothing to say of a compiled one.
+const interpreted = baseline.debug.functionInfo(readText) !== null
+    , MODE        = interpreted ? "Interpreted" : "Compiled";
+
+/*
+ * status
+ * The line under the picture: which way the file runs, and how many frames a
+ * second so far; interpreted, how to run it compiled.
+ */
+const status = (frames, elapsed) => {
+    const rate = frames * 1000 / Math.max(elapsed, 1);
+
+    if(frames === 0)
+        return MODE + ": working out the first turn";
+
+    return MODE + ": " + (rate < 10 ? rate.toFixed(1) : Math.round(rate)) + " frames a second, " + x.length + " particles" + (interpreted ? ". Compiled: xscript //C //R" : "");
+};
+
 addScene(scene);
 
-// Clear the window once, then draw each frame over the last, from the top.
+// Clear the window once, then draw each frame over the last, from the top,
+// with the status under it (ESC [K clears the rest of its line).
 out.Write(ESC + '[2J');
 
 const started = Date.now();
@@ -353,7 +429,7 @@ let frames = 0;
 frames: while(Date.now() - started < seconds * 1000) {
     const begun = Date.now();
 
-    out.Write(ESC + '[H' + picture());
+    out.Write(ESC + '[H' + picture() + status(frames, begun - started) + ESC + '[K');
     step();
     ++frames;
 
@@ -361,4 +437,5 @@ frames: while(Date.now() - started < seconds * 1000) {
         WScript.Sleep(FRAME_MS - (Date.now() - begun));
 } // :frames
 
-out.WriteLine(x.length + " particles, " + frames + " frames, " + Math.round(frames * 1000 / (Date.now() - started)) + " a second");
+out.WriteLine('');
+out.WriteLine(MODE + ": " + frames + " frames in " + Math.round((Date.now() - started) / 1000) + " seconds");
