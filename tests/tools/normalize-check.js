@@ -48,7 +48,7 @@ const pool = [];
 cps: for(let cp = 0; cp < 0x110000; cp++) {
     const text = String.fromCodePoint(cp);
 
-    if((cp < 0xD800 || cp > 0xDFFF) && (text.normalize('NFKD') !== text || /\p{M}/u.test(text) || (cp >= 0x1100 && cp <= 0x11FF) || (cp >= 0xAC00 && cp < 0xAC00 + 200)))
+    if((cp < 0xD800 || cp > 0xDFFF) && (text.normalize('NFKD') !== text || /\p{M}/u.test(text) || (cp >= 0x1100 /* <HANGUL CHOSEONG KIYEOK> */ && cp <= 0x11FF /* <HANGUL JONGSEONG SSANGNIEUN> */) || (cp >= 0xAC00 /* <HANGUL SYLLABLE GA> */ && cp < 0xAC00 + 200)))
         pool.push(cp, text.normalize('NFD').codePointAt(0));
 }
 

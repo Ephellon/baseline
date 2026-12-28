@@ -88,7 +88,7 @@ function findSites(source) {
     const paused = {};
 
     if(start < 0 || end < start)
-        throw new Error('The runtime section is not where coverage.js expects it');
+        throw new Error("The runtime section is not where coverage.js expects it");
 
     (function walk(node) {
         if(Array.isArray(node)) {
@@ -295,11 +295,11 @@ const INTRINSICS = {
     , '%MapIteratorPrototype%': () => Object.getPrototypeOf(new Map()[Symbol.iterator]())
     , '%SetIteratorPrototype%': () => Object.getPrototypeOf(new Set()[Symbol.iterator]())
     , '%IteratorHelperPrototype%': () => Object.getPrototypeOf([].values().map((x) => x))
-    , '%WrapForValidIteratorPrototype%': () => Object.getPrototypeOf(Iterator.from({ next() {} }))
+    , '%WrapForValidIteratorPrototype%': () => Object.getPrototypeOf(Iterator.from({ next() { /* INTENTIONALLY LEFT BLANK */ } }))
     , '%RegExpStringIteratorPrototype%': () => Object.getPrototypeOf(/a/[Symbol.matchAll](''))
-    , '%GeneratorPrototype%': () => Object.getPrototypeOf((function*() {})())
-    , '%AsyncGeneratorPrototype%': () => Object.getPrototypeOf((async function*() {})())
-    , '%AsyncIteratorPrototype%': () => Object.getPrototypeOf(Object.getPrototypeOf((async function*() {})()))
+    , '%GeneratorPrototype%': () => Object.getPrototypeOf((function*() { /* INTENTIONALLY LEFT BLANK */ })())
+    , '%AsyncGeneratorPrototype%': () => Object.getPrototypeOf((async function*() { /* INTENTIONALLY LEFT BLANK */ })())
+    , '%AsyncIteratorPrototype%': () => Object.getPrototypeOf(Object.getPrototypeOf((async function*() { /* INTENTIONALLY LEFT BLANK */ })()))
 };
 
 /*
@@ -450,6 +450,12 @@ function report(table, evidence, everyRun, stats) {
     return lines.join('\n');
 }
 
+/*
+ * main
+ * Builds the coverage table: instruments baseline.js twice (first to learn where
+ * each built-in comes from, then at those sites only), runs the suite on the copy,
+ * and prints the table, or writes docs/COVERAGE.md with --write.
+ */
 async function main() {
     const options = readOptions(process.argv.slice(2));
     const folder  = fs.mkdtempSync(path.join(os.tmpdir(), 'baseline-coverage-'));
@@ -483,7 +489,7 @@ async function main() {
     }
 
     if(readTable(path.join(folder, 'table.txt')).length !== table.length)
-        throw new Error('The two instrumented copies installed different built-ins');
+        throw new Error("The two instrumented copies installed different built-ins");
 
     console.log(`${table.length} installed properties from ${used.size} runtime functions; running the suite through ${copy}`);
 

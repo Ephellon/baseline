@@ -23,7 +23,7 @@ const ESC = '\x1B';
 /**
  * Runs the inspector window for one session.
  *
- * @param {string} folder - the session's folder
+ * @param {string} folder    - the session's folder
  * @param {object} [options] - { width, height: the size before the first `size` line }
  */
 export function runWindow(folder /*:string*/, options /*:?object*/ = void null) /*:void*/ {

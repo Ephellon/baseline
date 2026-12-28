@@ -16,6 +16,10 @@ const LS = String.fromCharCode(0x2028);
 const PS = String.fromCharCode(0x2029);
 const BACKSLASH = String.fromCharCode(92);
 
+/*
+ * walk
+ * Every file under a folder, leaving out `.git`.
+ */
 function walk(folder, out = []) {
     entries: for(const entry of fs.readdirSync(folder, { withFileTypes: true })) {
         if(entry.name === '.git')

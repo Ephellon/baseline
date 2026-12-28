@@ -32,14 +32,14 @@ function position(source, offset) {
         characters: for(let index = 0; index < source.length; index++) {
             const code = source.charCodeAt(index);
 
-            if(code === 13 && source.charCodeAt(index + 1) === 10)
+            if(code === 13 /* <CR> */ && source.charCodeAt(index + 1) === 10 /* <LF> */)
                 continue characters;
 
             if(false
-                || code === 10
-                || code === 13
-                || code === 0x2028
-                || code === 0x2029
+                || code === 10 /* <LF> */
+                || code === 13 /* <CR> */
+                || code === 0x2028 /* <LS> */
+                || code === 0x2029 /* <PS> */
             )
                 starts.push(index + 1);
         }
@@ -61,6 +61,11 @@ function position(source, offset) {
     return { line: low + 1, column: offset - starts[low] + 1 };
 }
 
+/*
+ * check
+ * Lexes one file and checks the three invariants above, guessing as it goes whether
+ * a `/` starts a regex.
+ */
 function check(file) {
     const source = fs.readFileSync(file, 'utf8');
     const lexer  = new Lexer(source, { module: false, proposals: true });
@@ -129,10 +134,11 @@ function check(file) {
 
         if(token.type === 'template' && !token.tail) {
             // The substitution starts after '${'; continue lexing from there.
+            /* INTENTIONALLY LEFT BLANK */
         }
 
         previous = token;
-    }
+    } // :looping
 
     return count;
 }

@@ -138,7 +138,7 @@ probe('compile-unsupported', "true", function() {
 probe('function-caller-readonly', "true", function() {
     var marker = {};
 
-    function f() {}
+    function f() { /* INTENTIONALLY LEFT BLANK */ }
 
     f.caller = marker;
 

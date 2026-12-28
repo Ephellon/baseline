@@ -359,7 +359,7 @@ check('a breakpoint in an imported module', session('import { twice } from "./li
 }), ['breakpoint twice@2 < (module)@2', '  files lib.js < main.js', '  scripts lib.js main.js', '= 4']);
 
 check('a controller that throws is detached, and the program runs on', (() => {
-    const log = session(PROGRAM, { entry: true, look: () => { throw new Error('a bug in the controller'); } });
+    const log = session(PROGRAM, { entry: true, look: () => { throw new Error("a bug in the controller"); } });
 
     log.push('failure ' + debug.failure.message + ', attached ' + debug.attached());
 

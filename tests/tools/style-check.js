@@ -39,7 +39,7 @@ baseline.warn = () => {
 const ROOT = path.join(__dirname, '..', '..');
 
 // The last phase whose rules baseline's files keep (docs/LINT.md, Phases).
-const CLEAN_PHASE = 2;
+const CLEAN_PHASE = 4;
 
 // What the check reads with no paths: each a file or a folder, and its language.
 // A tool folder's files are ES3 or Node code, as each one shows; an ESX folder's
@@ -113,7 +113,15 @@ const CASE_JUMPS = new Set(['BreakStatement', 'ReturnStatement', 'ContinueStatem
 const HEADER_LINES = 10;
 
 // Numbers a character code is compared with that stand for no character.
-const CODE_LIMITS = new Set([128, 0xFFFF, 0x10000, 0x10FFFF]);
+// The guide's own (128, 0xFFFF, 0x10FFFF), and the bounds of ASCII, Latin-1 and
+// UTF-8's two-byte form.
+const CODE_LIMITS = new Set([128, 0x7F, 0xFF, 0x800, 0xFFFF, 0x10000, 0x10FFFF]);
+
+// The names the guide gives characters that are not printable ASCII.
+const CHARACTER_NAMES = { 0: '<NUL>', 8: '<BS>', 9: '<TAB>', 10: '<LF>', 11: '<VT>', 12: '<FF>', 13: '<CR>', 32: '<SP>', 0x7F: '<DEL>', 0xA0: '<NBSP>', 0x200C: '<ZWNJ>', 0x200D: '<ZWJ>', 0x2028: '<LS>', 0x2029: '<PS>', 0xFEFF: '<ZWNBSP>' };
+
+// Where a citation names no standard: the one a folder's modules implement.
+const STANDARDS = { console: 'Console Standard' };
 
 // Keys of a node that hold no child nodes.
 const SKIPPED_KEYS = new Set(['features', 'flags', 'warnings', 'comments']);
@@ -123,6 +131,9 @@ const CAMEL_CASE  = /^[a-z][a-zA-Z0-9$]*$/;
 const UPPER_CASE  = /^[A-Z][A-Z0-9_]*$/;
 const PASCAL_CASE = /^[A-Z][a-zA-Z0-9]*$/;
 const SHORT_NAME  = /^[$_][\w$]*$/;
+
+// A prefix in capitals and an underscore namespaces a file's globals: COVERAGE_hit.
+const NAMESPACED  = /^[A-Z][A-Z0-9]*_[a-z$][a-zA-Z0-9$]*$/;
 const EXCEPTION   = /^\s*style: allow ([A-Z]+-[A-Z0-9]+-\d+(?:\s*,\s*[A-Z]+-[A-Z0-9]+-\d+)*)\s*(?:\((.*)\))?\s*$/;
 
 // -- Reading the files --
@@ -1816,7 +1827,7 @@ function checkJSDoc(file, report) {
         } // :lines
 
         if(dashes.some((dash) => dash !== dashes[0]))
-            report(comment, "the ` - ` dashes of a block line up");
+            report(comment, "the ` - ` dashes of a block line up", alignDashes(file, comment));
 
         if(true
             && returns
@@ -1825,6 +1836,42 @@ function checkJSDoc(file, report) {
         )
             report(comment, "`@returns` on a function that returns nothing");
     } // :comments
+}
+
+/*
+ * alignDashes
+ * The fix that lines up a JSDoc block's ` - ` dashes: each @param line padded
+ * before its dash to the column of the farthest one.
+ */
+function alignDashes(file, comment) {
+    const body  = file.source.slice(comment.start, comment.end)
+        , lines = body.split(/(\r\n|\n|\r)/)
+        , marks = [];
+
+    let offset = 0;
+
+    lines: for(const line of lines) {
+        const dash = / - /.exec(line);
+
+        if(/^\s*\*\s*@param\b/.test(line) && dash != null)
+            marks.push({ at: offset + dash.index, column: dash.index });
+
+        offset += line.length;
+    } // :lines
+
+    const column = Math.max(...marks.map((mark) => mark.column))
+        , pieces = [];
+
+    let last = 0;
+
+    marks: for(const mark of marks) {
+        pieces.push(body.slice(last, mark.at), " ".repeat(column - mark.column));
+        last = mark.at;
+    } // :marks
+
+    pieces.push(body.slice(last));
+
+    return { start: comment.start, end: comment.end, text: pieces.join('') };
 }
 
 /*
@@ -1884,7 +1931,7 @@ function checkBlanks(file, report) {
             && node.body.length === 0
             && !blankSaid(file, node.start, node.end)
         ) {
-            report(node, "an empty block that does not say /* INTENTIONALLY LEFT BLANK */");
+            report(node, "an empty block that does not say /* INTENTIONALLY LEFT BLANK */", blankFix(file, node));
 
             continue nodes;
         }
@@ -1904,8 +1951,29 @@ function checkBlanks(file, report) {
         const index = file.byStart.get(node.start);
 
         if(index == null || !blankSaid(file, file.tokens[index - 1].end, node.start))
-            report(node, "an empty statement that does not say /* INTENTIONALLY LEFT BLANK */");
+            report(node, "an empty statement that does not say /* INTENTIONALLY LEFT BLANK */", { start: node.start, end: node.start, text: "/* INTENTIONALLY LEFT BLANK */" });
     } // :nodes
+}
+
+/*
+ * blankFix
+ * The fix for an empty block: the words inside it, after any comment that says
+ * why, on a line of their own when the block spans lines.
+ */
+function blankFix(file, block) {
+    const inside = file.comments.filter((comment) => comment.start > block.start && comment.end < block.end)
+        , words  = "/* INTENTIONALLY LEFT BLANK */";
+
+    if(endLine(file, block) === block.line)
+        return inside.length ? null : { start: block.start + 1, end: block.end - 1, text: " " + words + " " };
+
+    const indent = /^ */.exec(file.lines[block.line - 1])[0]
+        , after  = inside.length ? inside[inside.length - 1].end : block.start + 1;
+
+    if(inside.length && lineOf(file, inside[inside.length - 1].start) === block.line)
+        return null;
+
+    return { start: after, end: block.end - 1, text: newline(file) + indent + "    " + words + newline(file) + indent };
 }
 
 /*
@@ -2008,6 +2076,11 @@ function checkCrumbs(file, report) {
         while(body.type === 'LabeledStatement')
             body = body.body;
 
+        // A loop whose body is not a block shares its closing brace with what is
+        // inside it, which writes the breadcrumb.
+        if(LOOP_TYPES.has(body.type) && body.body.type !== 'BlockStatement')
+            continue nodes;
+
         if(file.source.charAt(node.end - 1) !== '}' || !crumbNeeded(file, body))
             continue nodes;
 
@@ -2015,28 +2088,46 @@ function checkCrumbs(file, report) {
             , crumb = file.comments.find((comment) => comment.kind === 'line' && comment.start >= node.end && lineOf(file, comment.start) === line)
             , want  = crumbPath(file, node);
 
+        // The fix writes the breadcrumb at the end of the brace's line, when nothing
+        // but punctuation follows the brace there.
+        const rest = file.source.slice(node.end, file.lineStarts[line] == null ? file.source.length : file.lineStarts[line]).replace(/[\r\n]+$/, '');
+
         if(crumb == null)
-            report({ line, column: file.lines[line - 1].indexOf('}') + 1 }, "a closing brace without its breadcrumb: `// " + want + "`");
+            report({ line, column: file.lines[line - 1].indexOf('}') + 1 }, "a closing brace without its breadcrumb: `// " + want + "`", /^[\s;),]*$/.test(rest) ? { start: node.end + rest.replace(/\s+$/, '').length, end: node.end + rest.length, text: " // " + want } : null);
         else if(crumb.text.trim() !== want)
-            report(crumb, "the breadcrumb reads `//" + crumb.text + "`: `// " + want + "`");
+            report(crumb, "the breadcrumb reads `//" + crumb.text + "`: `// " + want + "`", { start: crumb.start, end: crumb.end, text: "// " + want });
     } // :nodes
 }
 
 /*
  * checkCitations
- * C-CITE-1: a spec citation reads `// ECMA-262 §N Title`.
+ * C-CITE-1: a spec citation reads `// ECMA-262 §N Title`, or names the standard
+ * it cites some other way (`// Console Standard §2.1 Logger`). A citation opens
+ * its comment: a line that goes on from the one above it, or a comment after
+ * code, is prose, where `§N` alone is enough.
  */
 function checkCitations(file, report) {
-    comments: for(const comment of file.comments) {
-        const text = comment.text.trim();
+    const folder   = file.name.split('/')[0]
+        , standard = Object.prototype.hasOwnProperty.call(STANDARDS, folder) ? STANDARDS[folder] : 'ECMA-262';
 
-        if(comment.kind !== 'line')
+    comments: for(const comment of file.comments) {
+        const text    = comment.text.trim()
+            , before  = file.lines[comment.line - 1].slice(0, comment.column - 1)
+            , above   = (file.lines[comment.line - 2] || '').trim()
+            , opening = before.trim() === '' && !(file.commentLines.has(comment.line - 1) && /^\/\//.test(above));
+
+        if(comment.kind !== 'line' || !opening)
             continue comments;
 
-        if(/^ECMA-262\b/.test(text) && !/^ECMA-262 §[\dA-Z]+(\.\d+)* \S/.test(text))
+        if(/^ECMA-262\b/.test(text) && !/^ECMA-262 §[\dA-Z]+(\.\d+)* \S/.test(text)) {
             report(comment, "a spec citation reads `// ECMA-262 §N Title`");
-        else if(/^§\d/.test(text))
-            report(comment, "a spec citation reads `// ECMA-262 §N Title`, with the standard's name");
+
+            continue comments;
+        }
+
+        // The fix names the standard the file's folder implements.
+        if(/^§\d/.test(text))
+            report(comment, "a spec citation reads `// ECMA-262 §N Title`, with the standard's name", { start: comment.start + 2 + comment.text.indexOf('§'), end: comment.start + 2 + comment.text.indexOf('§'), text: standard + " " });
     } // :comments
 }
 
@@ -2069,7 +2160,7 @@ function namedCharacter(value) {
     if(value >= 33 /* '!' */ && value <= 126 /* '~' */)
         return "'" + String.fromCharCode(value) + "'";
 
-    return "<NAME>";
+    return Object.prototype.hasOwnProperty.call(CHARACTER_NAMES, value) ? CHARACTER_NAMES[value] : null;
 }
 
 /*
@@ -2083,9 +2174,9 @@ function checkCharacters(file, report) {
     nodes: for(const node of file.nodes) {
         if(node.type === 'BinaryExpression' && (COMPARISONS.has(node.operator) || node.operator === '-' || node.operator === '+')) {
             if(node.right.type === 'NumericLiteral' && isCharacterCode(node.left))
-                numbers.push(node.right);
+                numbers.push([node.right, node.operator]);
             else if(node.left.type === 'NumericLiteral' && isCharacterCode(node.right))
-                numbers.push(node.left);
+                numbers.push([node.left, node.operator]);
         }
 
         if(true
@@ -2094,24 +2185,29 @@ function checkCharacters(file, report) {
             && node.test.type === 'NumericLiteral'
             && isCharacterCode(file.parents.get(node).discriminant)
         )
-            numbers.push(node.test);
+            numbers.push([node.test, '===']);
     } // :nodes
 
-    numbers: for(const number of numbers) {
+    numbers: for(const [number, operator] of numbers) {
         const value = number.value;
 
+        // Not characters: a limit, a surrogate, 0 as a bound (`cp < 0`, `code >= 0`),
+        // and 1 taken away or added (the code point before or after).
         if(false
             || value < 0
             || value > 0x10FFFF
             || CODE_LIMITS.has(value)
             || (value >= 0xD800 && value <= 0xDFFF)
+            || (value === 0 && /^[<>]=?$/.test(operator))
+            || (value === 1 && (operator === '-' || operator === '+'))
         )
             continue numbers;
 
-        const named = file.comments.some((comment) => comment.kind === 'block' && comment.start >= number.end && /^ *$/.test(file.source.slice(number.end, comment.start)) && /^ .+ $/.test(comment.text));
+        const named = file.comments.some((comment) => comment.kind === 'block' && comment.start >= number.end && /^ *$/.test(file.source.slice(number.end, comment.start)) && /^ .+ $/.test(comment.text))
+            , name  = namedCharacter(value);
 
         if(!named)
-            report(number, "the character code " + textOf(file, number) + " without a comment naming it: /* " + namedCharacter(value) + " */");
+            report(number, "the character code " + textOf(file, number) + " without a comment naming it: /* " + (name || "<NAME>") + " */", name == null ? null : { start: number.end, end: number.end, text: " /* " + name + " */" });
     } // :numbers
 }
 
@@ -2184,11 +2280,11 @@ function checkRegexCallbacks(file, report) {
         if(callback.type !== 'FunctionExpression' && callback.type !== 'ArrowFunctionExpression')
             continue nodes;
 
-        let wanted;
+        let wanted
+            , groups = { count: 0, named: false };
 
         if(pattern.type === 'RegExpLiteral') {
-            const groups = captureGroups(pattern.pattern);
-
+            groups = captureGroups(pattern.pattern);
             wanted = groups.count + 3 + (groups.named ? 1 : 0);
         } else if(pattern.type === 'StringLiteral') {
             wanted = 3
@@ -2197,8 +2293,46 @@ function checkRegexCallbacks(file, report) {
         }
 
         if(callback.params.length !== wanted)
-            report(callback, "a replace callback of " + callback.params.length + " parameters: it takes every one, " + wanted + " here, through `$$, $_`");
+            report(callback, "a replace callback of " + callback.params.length + " parameters: it takes every one, " + wanted + " here, through `$$, $_`", callbackFix(file, callback, groups, wanted));
     } // :nodes
+}
+
+/*
+ * callbackFix
+ * The fix that gives a replace callback the parameters it leaves out, named as
+ * the guide names them: `$1` and on for the groups, `$$` for the offset, `$_`
+ * for the string, and `$groups` for the named groups.
+ */
+function callbackFix(file, callback, groups, wanted) {
+    const params = callback.params
+        , names  = [];
+
+    if(false
+        || params.length === 0
+        || params.length > wanted
+        || params.some((param) => param.type !== 'Identifier')
+    )
+        return null;
+
+    added: for(let index = params.length; index < wanted; ++index) {
+        if(index <= groups.count)
+            names.push('$' + index);
+        else if(index === groups.count + 1)
+            names.push('$$');
+        else if(index === groups.count + 2)
+            names.push('$_');
+        else
+            names.push('$groups');
+    } // :added
+
+    const last    = params[params.length - 1]
+        , wrapped = file.source.charAt(callback.start) === '(' || callback.type === 'FunctionExpression';
+
+    // An arrow's single parameter without parentheses gets them.
+    if(!wrapped)
+        return { start: callback.start, end: last.end, text: "(" + textOf(file, last) + ", " + names.join(', ') + ")" };
+
+    return { start: last.end, end: last.end, text: ", " + names.join(', ') };
 }
 
 // -- Phase 4: the rules that need judgment, as warnings --
@@ -2268,6 +2402,7 @@ function checkNames(file, report) {
                 && !CAMEL_CASE.test(name)
                 && !UPPER_CASE.test(name)
                 && !SHORT_NAME.test(name)
+                && !NAMESPACED.test(name)
                 && !PASCAL_CASE.test(name)
             )
                 report(node, "the name " + name + " is neither camelCase, UPPERCASE, nor a constructor's PascalCase");

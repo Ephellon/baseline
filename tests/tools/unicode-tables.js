@@ -214,7 +214,7 @@ const compatibility = [];
 const points        = (text) => [...text].map((each) => each.codePointAt(0).toString(36)).join(' ');
 
 cps: for(let cp = 0; cp < 0x110000; cp++) {
-    if((cp >= 0xD800 && cp <= 0xDFFF) || (cp >= 0xAC00 && cp <= 0xD7A3))
+    if((cp >= 0xD800 && cp <= 0xDFFF) || (cp >= 0xAC00 /* <HANGUL SYLLABLE GA> */ && cp <= 0xD7A3 /* <HANGUL SYLLABLE HIH> */))
         continue cps;
 
     const text = char(cp), full = [...nfd(text)];
@@ -253,11 +253,11 @@ let text = fs.readFileSync(FILE, 'utf8');
 
 text = text.replace(/\/\*@@ID_START@@\*\/'[^']*'/, `/*@@ID_START@@*/'${encode(ranges(/\p{ID_Start}/u))}'`);
 text = text.replace(/\/\*@@ID_CONTINUE@@\*\/'[^']*'/, `/*@@ID_CONTINUE@@*/'${encode(ranges(/\p{ID_Continue}/u))}'`);
-text = text.replace(/\/\*@@UNICODE_PROPERTIES@@\*\/\{[^}]*\}/, () => '/*@@UNICODE_PROPERTIES@@*/' + tableText);
-text = text.replace(/\/\*@@UNICODE_ALIASES@@\*\/\{[^}]*\}/, () => '/*@@UNICODE_ALIASES@@*/' + aliasText);
-text = text.replace(/\/\*@@COMBINING_CLASSES@@\*\/'[^']*'/, () => `/*@@COMBINING_CLASSES@@*/'${classText}'`);
-text = text.replace(/\/\*@@CANONICAL_DECOMPOSITIONS@@\*\/'[^']*'/, () => `/*@@CANONICAL_DECOMPOSITIONS@@*/'${canonical.join(',')}'`);
-text = text.replace(/\/\*@@COMPATIBILITY_DECOMPOSITIONS@@\*\/'[^']*'/, () => `/*@@COMPATIBILITY_DECOMPOSITIONS@@*/'${compatibility.join(',')}'`);
+text = text.replace(/\/\*@@UNICODE_PROPERTIES@@\*\/\{[^}]*\}/, ($0, $$, $_) => '/*@@UNICODE_PROPERTIES@@*/' + tableText);
+text = text.replace(/\/\*@@UNICODE_ALIASES@@\*\/\{[^}]*\}/, ($0, $$, $_) => '/*@@UNICODE_ALIASES@@*/' + aliasText);
+text = text.replace(/\/\*@@COMBINING_CLASSES@@\*\/'[^']*'/, ($0, $$, $_) => `/*@@COMBINING_CLASSES@@*/'${classText}'`);
+text = text.replace(/\/\*@@CANONICAL_DECOMPOSITIONS@@\*\/'[^']*'/, ($0, $$, $_) => `/*@@CANONICAL_DECOMPOSITIONS@@*/'${canonical.join(',')}'`);
+text = text.replace(/\/\*@@COMPATIBILITY_DECOMPOSITIONS@@\*\/'[^']*'/, ($0, $$, $_) => `/*@@COMPATIBILITY_DECOMPOSITIONS@@*/'${compatibility.join(',')}'`);
 
 fs.writeFileSync(FILE, text);
 console.log(`Unicode ${process.versions.unicode} tables written to baseline.js: ${Object.keys(tables).length} tables, ${Object.keys(aliases).length} names`);

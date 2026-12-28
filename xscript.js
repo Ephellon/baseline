@@ -88,6 +88,7 @@ function readOptions() /*:object*/ {
         environment.Remove("XSCRIPT_OPTIONS");
     } catch(notSet) {
         // It was not set: xscript.js was run without xscript.bat.
+        /* INTENTIONALLY LEFT BLANK */
     }
 
     given: for(var index = 0; index < given.length; ++index)
@@ -128,7 +129,7 @@ function readOptions() /*:object*/ {
                 if(/^\/\/O:/i.test(given[index]))
                     options.format = given[index].slice(4).toLowerCase();
             } break;
-        }
+        } // :given | switch given[index].toUpperCase()
 
     // //C alone compiles; //R comes back with it only when it was given too.
     if(options.compile)
@@ -145,7 +146,7 @@ var xscriptOptions = readOptions()
 // The compiler's warnings (baseline.warn) go to the standard error, as an
 // uncaught error does; under //B, which shows neither, they are dropped.
 if(!interactive)
-    baseline.warn = function() {};
+    baseline.warn = function() { /* INTENTIONALLY LEFT BLANK */ };
 
 /**
  * Writes a line to the standard output stream,
@@ -573,6 +574,13 @@ function moduleExports(path /*:?string*/, visited /*:object*/) /*:object*/ {
     visited[path.toLowerCase()] = true;
     program = parseModule(path);
 
+    /**
+     * What a declaration exports, as an importer sees it: a function, a class, or
+     * any other value.
+     *
+     * @param {?object} node
+     * @returns {string}
+     */
     function kindOf(node /*:?object*/) /*:string*/ {
         if(node == null)
             return 'value';
@@ -584,7 +592,7 @@ function moduleExports(path /*:?string*/, visited /*:object*/) /*:object*/ {
             case 'ClassDeclaration': case 'ClassExpression': {
                 return 'class'
             }
-        }
+        } // :switch node.type
 
         return 'value';
     }
@@ -683,8 +691,8 @@ function moduleExports(path /*:?string*/, visited /*:object*/) /*:object*/ {
                     }
                 }
             } break;
-        }
-    }
+        } // :characters | switch statement.type
+    } // :characters
 
     return exported;
 }
@@ -822,7 +830,7 @@ function installedGlobals() /*:Array*/ {
  * @returns {string}
  */
 function jsLiteral(text /*:string*/) /*:string*/ {
-    return '"' + String(text).replace(/[\\"]|[^ -~]/g, function(character) {
+    return '"' + String(text).replace(/[\\"]|[^ -~]/g, function(character, $$, $_) {
         if(character === '\\' || character === '"')
             return '\\' + character;
 
@@ -1037,9 +1045,9 @@ function readWsf(text /*:string*/) /*:array*/ {
                 case 'reference': {
                     job.references.push(attributes)
                 } break;
-            }
+            } // :looping | switch name
         }
-    }
+    } // :looping
 
     return jobs;
 }
@@ -1070,7 +1078,7 @@ function readAttributes(text /*:string*/) /*:object*/ {
  * @returns {string}
  */
 function decodeEntities(text /*:string*/) /*:string*/ {
-    return text.replace(/&(lt|gt|amp|quot|apos|#x[0-9a-f]+|#\d+);/gi, function(entity, name) {
+    return text.replace(/&(lt|gt|amp|quot|apos|#x[0-9a-f]+|#\d+);/gi, function(entity, name, $$, $_) {
         switch(name.toLowerCase()) {
             case 'lt': {
                 return '<'
@@ -1087,7 +1095,7 @@ function decodeEntities(text /*:string*/) /*:string*/ {
             case 'apos': {
                 return "'"
             }
-        }
+        } // :switch name.toLowerCase()
 
         return String.fromCharCode(name.charAt(1).toLowerCase() === 'x' ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10));
     });

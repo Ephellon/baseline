@@ -23,9 +23,9 @@ var describe = (function() {
         characters: for(var index = 0, code; index < text.length; ++index) {
             code = text.charCodeAt(index);
 
-            if(code === 0x22 || code === 0x5C) {
+            if(code === 0x22 /* '"' */ || code === 0x5C /* '\' */) {
                 out += '\\' + text.charAt(index)
-            } else if(code < 0x20 || code > 0x7E) {
+            } else if(code < 0x20 /* <SP> */ || code > 0x7E /* '~' */) {
                 out += '\\u' + ('0000' + code.toString(16).toUpperCase()).slice(-4)
             } else {
                 out += text.charAt(index)

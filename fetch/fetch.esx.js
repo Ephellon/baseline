@@ -816,6 +816,13 @@ export class Headers {
         slots.list = slots.list.filter((pair) => pair[0].toLowerCase() !== text.toLowerCase());
     }
 
+    /**
+     * Headers.prototype.get: the values of every header of that name, joined with
+     * ", ", or null.
+     *
+     * @param {*} name
+     * @returns {?string}
+     */
     get(name /*:any*/) /*:?string*/ {
         const slots  = slotsOf(HEADERS, this, "Headers.get")
             , text   = byteString(name).toLowerCase()
@@ -845,6 +852,13 @@ export class Headers {
         return slots.list.some((pair) => pair[0].toLowerCase() === text);
     }
 
+    /**
+     * Headers.prototype.set: the first header of that name takes the value, and the
+     * others go; a new name is added at the end.
+     *
+     * @param {*} name
+     * @param {*} value
+     */
     set(name /*:any*/, value /*:any*/) /*:void*/ {
         const slots      = slotsOf(HEADERS, this, "Headers.set")
             , normalized = normalizeValue(value)
@@ -865,6 +879,14 @@ export class Headers {
         }
     }
 
+    /**
+     * Headers.prototype.forEach: calls the callback for each header, sorted and
+     * combined, sorting again at each step so that a change the callback makes is
+     * seen.
+     *
+     * @param {function} callback
+     * @param {void} [thisArg]
+     */
     forEach(callback /*:function*/, thisArg /*:any*/ = void null) /*:void*/ {
         const slots = slotsOf(HEADERS, this, "Headers.forEach");
 
@@ -883,6 +905,12 @@ export class Headers {
         } // :visit
     }
 
+    /**
+     * Headers.prototype.entries: the headers, sorted and combined, as [name, value]
+     * pairs, sorted again at each step.
+     *
+     * @returns {Iterator}
+     */
     *entries() /*:Iterator*/ {
         const slots = slotsOf(HEADERS, this, "Headers.entries");
 
@@ -1285,6 +1313,12 @@ export class Request {
         return bodyUsed(slotsOf(REQUESTS, this, "Request.bodyUsed").body);
     }
 
+    /**
+     * Request.prototype.clone: a copy with headers of its own and the body teed. A
+     * TypeError when the body has been used.
+     *
+     * @returns {Request}
+     */
     clone() /*:Request*/ {
         const slots = slotsOf(REQUESTS, this, "Request.clone");
 
@@ -1498,6 +1532,14 @@ export class Response {
         return responseFrom({ status: code, headers: headersFrom([['Location', location.href]], 'immutable') });
     }
 
+    /**
+     * Response.json: a response whose body is the data's JSON, of the type
+     * application/json.
+     *
+     * @param {*} data
+     * @param {Response} [init]
+     * @returns {Response}
+     */
     static json(data /*:any*/, init /*:any*/ = void null) /*:Response*/ {
         const text = JSON.stringify(data);
 
@@ -1533,6 +1575,12 @@ export class Response {
         return bodyUsed(slotsOf(RESPONSES, this, "Response.bodyUsed").body);
     }
 
+    /**
+     * Response.prototype.clone: a copy with headers of its own and the body teed. A
+     * TypeError when the body has been used.
+     *
+     * @returns {Response}
+     */
     clone() /*:Response*/ {
         const slots = slotsOf(RESPONSES, this, "Response.clone");
 
@@ -1710,6 +1758,13 @@ function fetchHTTP(request /*:object*/, hex /*:?string*/, settle /*:function*/) 
         , timer = null
         , settled = false;
 
+    /**
+     * Settles the fetch, once: stops the timer, then hands on the error or the
+     * response.
+     *
+     * @param {*} error
+     * @param {*} response
+     */
     const finish = (error, response) => {
         if(settled)
             return;
@@ -1758,6 +1813,10 @@ function fetchHTTP(request /*:object*/, hex /*:?string*/, settle /*:function*/) 
         })
     }
 
+    /**
+     * Checks, without waiting, whether the request has its answer. A network error
+     * ends the fetch, and no answer yet checks again later.
+     */
     const poll = () => {
         timer = null;
 

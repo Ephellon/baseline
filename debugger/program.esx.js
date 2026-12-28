@@ -461,8 +461,8 @@ class ProgramSide {
  * timers and promise callbacks it left, and tells the inspector how it ended.
  * The program's own error is thrown again once the inspector has it.
  *
- * @param {string} path - the file to run
- * @param {string} folder - the session's folder
+ * @param {string} path      - the file to run
+ * @param {string} folder    - the session's folder
  * @param {object} [options] - { wait: ms to wait for the inspector, stale: ms of
  *                             silence after which the inspector counts as closed }
  * @returns {*} the program's completion value
@@ -482,7 +482,7 @@ export function debugFile(path /*:string*/, folder /*:string*/, options /*:?obje
     });
 
     if(start === null || start.type !== 'start')
-        throw new Error('The inspector did not start');
+        throw new Error("The inspector did not start");
 
     baseline.debug.attach(side, { pauseOnEntry: true });
 

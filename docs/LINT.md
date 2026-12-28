@@ -1,6 +1,6 @@
 # The style check
 
-`STYLEGUIDE.md` says how baseline's own code is written. `tests/tools/style-check.js` reads that code and reports where it leaves the guide: `node tests/tools/style-check.js`. It is built in phases (below): phases 0 and 1 are done, so the check holds every file to the guide's JScript hazards today, and the layout, comment and naming rules are written and waiting for their phases.
+`STYLEGUIDE.md` says how baseline's own code is written. `tests/tools/style-check.js` reads that code and reports where it leaves the guide: `node tests/tools/style-check.js`. It was built in phases (below), all done: every file it reads keeps every rule, so a finding is always new code. Run it with the other checks (`tests/README.md`).
 
 ## What it reads
 
@@ -25,7 +25,12 @@ Given paths, files or folders, it reads those instead (`node tests/tools/style-c
   - `void null` for a bare `undefined`, and for `void 0`;
   - a second `var` of a name the function already declares (the `var` is dropped, and the value is assigned as before);
   - the broken form of a long condition (`true && a` is `a`, and `false || a` is `a`);
-  - the semicolon of a braced block's only statement.
+  - the semicolon of a braced block's only statement, a blank line, and a one-line body moved to a line of its own;
+  - `/* INTENTIONALLY LEFT BLANK */` in an empty block or body;
+  - the lined-up ` - ` dashes of a JSDoc block, and a breadcrumb written or corrected;
+  - a character's name after its code, where the guide names it (`/* <CR> */`, `/* '~' */`);
+  - the name of the standard before a citation's `§`;
+  - the positional parameters a `replace` callback leaves out (`$$, $_`), which it is given but does not read.
 
 ## The rules
 
@@ -67,9 +72,9 @@ Phase 3, comments and names:
 | C-JSDOC-1 | JSDoc's own tags only; the ` - ` dashes of a block line up; no `@returns` on a `void` function (Documentation Comments) |
 | C-TYPE-1 | `/*:type*/` annotations without spaces (Type Annotation Comments) |
 | C-BLANK-1 | an empty block, body or loop says `/* INTENTIONALLY LEFT BLANK */` (Intentionally Blank Statements) |
-| C-CRUMB-1 | the closing-brace breadcrumb of a labeled statement or a switch, where its conditions hold (Closing Brace Breadcrumbs) |
-| C-CITE-1 | a spec citation reads `// ECMA-262 §N Title` (Spec Citations) |
-| C-CHAR-1 | a number compared with a character code carries its `/* 'x' */` comment (Character Codes) |
+| C-CRUMB-1 | the closing-brace breadcrumb of a labeled statement or a switch, where its conditions hold: the labels, switches and cases from the function's level down (`// :prologue | switch FLAG_WORDS[name]`). A loop whose body is not a block shares its brace with what is inside it, which writes the breadcrumb (Closing Brace Breadcrumbs) |
+| C-CITE-1 | a spec citation reads `// ECMA-262 §N Title`, or names its standard another way (`// Console Standard §2.1 Logger`). A line that goes on from the one above, or a comment after code, is prose (Spec Citations) |
+| C-CHAR-1 | a number compared with a character code, or added to or taken from one, carries its `/* 'x' */` comment; limits, surrogates, `0` as a bound and `1` added or taken away stay bare (Character Codes) |
 | C-REGEX-1 | a `replace` callback takes every positional parameter, through `$$, $_` (Regex Callbacks) |
 
 Phase 4, the rules that need judgment, as warnings only:
@@ -77,16 +82,16 @@ Phase 4, the rules that need judgment, as warnings only:
 | ID | Rule (guide section) |
 |---|---|
 | W-QUOTE-1 | single quotes for symbols, double for messages and generated code (String Quote Convention): a `throw`'s message in single quotes, or a one-word symbol compared in double, is reported |
-| W-NAME-1 | `camelCase` names, `UPPERCASE` constants, and constructors in `PascalCase` (Naming Conventions) |
+| W-NAME-1 | `camelCase` names, `UPPERCASE` constants, constructors in `PascalCase`, and globals namespaced by a prefix in capitals (`COVERAGE_hit`) (Naming Conventions) |
 
 ## Phases
 
 0. **The guide first. Done.** Null & Undefined has the `void 0` exception, and the generated output follows it: `esUndefined()` builds `void null`, and the printer writes it `void 0` only under `minify`. That changed every compiled output's text, not its meaning; every suite passed on it, and interleaved timing showed no change.
 1. **The tool and the hazard rules. Done.** The first run found 116 bare `undefined` in the ESX modules and `baseline.js`, 30 names declared twice in one function (most of them a second `for(var index …)`, the rest `catch(error)` twice), and six calls of `substr` or of `split` by a regex. All are fixed; the probes in `tests/probes/jscript-quirks.js` that measure the quirks carry exceptions.
 2. **Layout. Done**, in a commit of its own that changes no meaning. `--fix` made about 680 of the edits: 319 conditions written in the broken form, the semicolons of braced blocks of one statement, blank lines, and one-line bodies moved to lines of their own. 823 labels were named after what each loop walks (`elements: for(… index < node.elements.length …)`, `files: for(const file of …)`, `node_keys: for(var key in node)`), and each bare `break` and `continue` got its loop's label. 83 case bodies went into braces, the one-line functions and `var` declarations were laid out by hand, and three `if` chains were braced alike. Each step was checked against the code before it: the same tokens, apart from the labels, semicolons and leading `true &&` or `false ||`, the same comments before the same tokens, and the same syntax trees, case braces aside.
-3. **Comments and names**, then the warnings.
+3. **Comments and names, then the warnings. Done.** `--fix` added most of the comments: the words in 13 empty blocks, 27 breadcrumbs, names after 24 character codes (the SGR codes in `console/ansi.esx.js` got their meanings by hand instead, since they are no characters), the standard's name before 30 citations, and the parameters 14 `replace` callbacks left out. 176 functions of more than ten lines got a header written for them, in each file's own style: a JSDoc block with `@param` and `@returns` from the signature's annotations where the file's headers are JSDoc. Two `own_` variables in `baseline.js` became `ownRefs` and `ownNames`, and four thrown messages went into double quotes. Each step was checked against the code before it: the same syntax trees, the added parameters and the renames aside.
 
-Each phase ends with the check clean on every file it reads, and `CLEAN_PHASE` in the tool raised to it, so a new finding is always new code. When phase 2 landed, `--phase=4` found 308 errors and 25 warnings, among them 176 functions of more than ten lines without a header (C-HEADER-1), 38 character codes without their comment (C-CHAR-1), 32 citations in another form (C-CITE-1) and 27 closing braces without their breadcrumb (C-CRUMB-1). Before decisions 3 and 4, L-VAR-1 had found 484 declarations and C-HEADER-1 539 functions.
+Each phase ended with the check clean on every file it reads, and `CLEAN_PHASE` in the tool raised to it; it is 4 now, every rule. When phase 1 landed, `--phase=4` had found 3,043 errors and 25 warnings in all.
 
 ## Decisions
 

@@ -84,10 +84,10 @@ function endsStyle(parameters /*:string*/) /*:boolean*/ {
         const code = parameter === '' ? 0 : parseInt(parameter, 10);
 
         if(false
-            || code === 0
-            || code === 39
-            || code === 49
-            || (code >= 22 && code <= 29)
+            || code === 0 /* reset */
+            || code === 39 /* default foreground */
+            || code === 49 /* default background */
+            || (code >= 22 /* normal intensity */ && code <= 29 /* not crossed out */)
         )
             return true;
     } // :reading

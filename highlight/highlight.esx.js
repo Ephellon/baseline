@@ -261,7 +261,7 @@ function valueMayStart(token /*:?object*/, afterControl /*:boolean*/) /*:boolean
         default: {
             return false
         } break;
-    }
+    } // :switch token.type
 }
 
 /**
@@ -324,7 +324,7 @@ function piecesOf(tokens /*:Array*/, index /*:number*/, source /*:string*/) /*:A
 
             return [{ kind: nameKind(token.value, before, after, tagged, is), start: token.start, end: token.end }];
         } break;
-    }
+    } // :switch token.type
 }
 
 /**
@@ -333,7 +333,7 @@ function piecesOf(tokens /*:Array*/, index /*:number*/, source /*:string*/) /*:A
  * @param {string} name
  * @param {?object} before
  * @param {?object} after
- * @param {boolean} tagged - a template follows, which the name tags
+ * @param {boolean} tagged  - a template follows, which the name tags
  * @param {function} is     - (token, type, value) tests a neighbor
  * @returns {string}
  */
@@ -400,7 +400,7 @@ function sometimesKeyword(name /*:string*/, before /*:?object*/, after /*:?objec
             // get and set before a member's name: `get total() {}`.
             return named && !is(after, 'punct', '{')
         } break;
-    }
+    } // :switch name
 }
 
 /**

@@ -2727,6 +2727,16 @@
         return { type: '', start: token.start, end: token.end, line: token.line, column: token.column };
     };
 
+    /**
+     * Closes a node: sets its type, and its end at the last token read. It also
+     * marks what BigInt statements need: on the right of `~=` an operator or a test
+     * takes BigInts (node.bigint), and elsewhere a BigInt literal beside an
+     * operator draws a warning.
+     *
+     * @param {object} node
+     * @param {string} type
+     * @returns {object}
+     */
     Parser.prototype.finish = function(node /*:object*/, type /*:string*/) /*:object*/ {
         node.type = type;
         node.end  = this.prev.end;
@@ -3823,6 +3833,12 @@
         return this.finish(node, 'WhileStatement');
     };
 
+    /**
+     * Parses a `do ... while (test)` statement. The semicolon after it may be left
+     * out even on the same line (§12.10.1).
+     *
+     * @returns {object}
+     */
     Parser.prototype.parseDoWhile = function() /*:object*/ {
         var token = this.advance()
             , node  = this.begin(token);
@@ -4331,8 +4347,8 @@
      */
     Parser.prototype.parseAssign = function(noIn /*:boolean*/, refs /*:?object*/) /*:object*/ {
         var token = this.token(true)
-            , own_  = refs == null
-            , cover = own_ ? this.newRefs() : refs
+            , ownRefs = refs == null
+            , cover   = ownRefs ? this.newRefs() : refs
             , left, operator, node, mark;
 
         if(this.isName('yield') && this.inGenerator())
@@ -4374,7 +4390,7 @@
                     this.feature('exponent', operator);
             }
 
-            if(own_)
+            if(ownRefs)
                 this.checkCover(cover);
 
             this.advance();
@@ -4386,7 +4402,7 @@
             return this.finish(node, 'AssignmentExpression');
         }
 
-        if(own_)
+        if(ownRefs)
             this.checkCover(cover);
 
         if(operator.type === 'punct' && operator.value === '.=')
@@ -5045,6 +5061,15 @@
         return this.finish(node, chain ? 'OptionalMemberExpression' : 'MemberExpression');
     };
 
+    /**
+     * Parses `base[expression]`, a computed member, as a link of an optional chain
+     * when `chain` says so.
+     *
+     * @param {object} base
+     * @param {boolean} optional
+     * @param {boolean} chain
+     * @returns {object}
+     */
     Parser.prototype.parseComputedMember = function(base /*:object*/, optional /*:boolean*/, chain /*:boolean*/) /*:object*/ {
         var node = this.beginAt(base);
 
@@ -5228,7 +5253,7 @@
                     case '%': {
                         return this.parseTopic(token)
                     } break;
-                } // :switch token.value
+                } // :switch token.type | case 'punct' | switch token.value
 
                 this.unexpected(token);
             } break;
@@ -5382,6 +5407,13 @@
         return this.finish(node, 'NumericLiteral');
     };
 
+    /**
+     * Makes a string literal's node from its token, noting a braced Unicode escape
+     * in it as a feature.
+     *
+     * @param {object} token
+     * @returns {object}
+     */
     Parser.prototype.parseString = function(token /*:object*/) /*:object*/ {
         var node = this.begin(token);
 
@@ -5402,6 +5434,14 @@
         return this.finish(node, 'StringLiteral');
     };
 
+    /**
+     * Makes a regular expression literal's node. parsePattern checks the pattern
+     * and flags, and an invalid one is reported at its place in the source; the
+     * flags JScript lacks are noted as features.
+     *
+     * @param {object} token
+     * @returns {object}
+     */
     Parser.prototype.parseRegex = function(token /*:object*/) /*:object*/ {
         var node   = this.begin(token)
             , parser = this
@@ -7494,6 +7534,14 @@
         }
     }
 
+    /**
+     * Parses a program's text: as a Script unless the options say Module, and again
+     * as a Module when reading it as a Script finds an import or export.
+     *
+     * @param {string} source
+     * @param {object} options
+     * @returns {object}
+     */
     function parseText(source /*:string*/, options /*:object*/) /*:object*/ {
         var parser;
 
@@ -7902,14 +7950,14 @@
 
                         names: for(var position = 0; position < names.length; ++position)
                             this.declare(fnScope, names[position], 'var');
-                    }
+                    } // :switch node.type | case 'VariableDeclaration' | declarations
                 } else if(top) {
                     declarations: for(index = 0; index < node.declarations.length; ++index) {
                         names = boundNamesOf(node.declarations[index].id, []);
 
                         names: for(var item = 0; item < names.length; ++item)
                             this.declare(blockScope, names[item], node.kind === 'await using' ? 'using' : node.kind);
-                    }
+                    } // :switch node.type | case 'VariableDeclaration' | declarations
                 }
             } break;
 
@@ -8057,6 +8105,13 @@
             this.walk(list[index]);
     };
 
+    /**
+     * Walks a node and everything inside it, recording each declaration in its
+     * scope and resolving each name it reads or writes: the scope analysis's main
+     * loop.
+     *
+     * @param {?object} node
+     */
     Analyzer.prototype.walk = function(node /*:?object*/) /*:void*/ {
         var scope, fields, index;
 
@@ -8870,6 +8925,14 @@
         return internally(analyzeProgram, program, source);
     }
 
+    /**
+     * Runs scope analysis over a program, checks a Module's exports, and turns the
+     * legacy RegExp statics on when the program can read them.
+     *
+     * @param {object} program
+     * @param {string} source
+     * @returns {object}
+     */
     function analyzeProgram(program /*:object*/, source /*:string*/) /*:object*/ {
         var result = new Analyzer(program, source).analyze();
 
@@ -9354,6 +9417,12 @@
         return !!this.flags.use.globals && this.program.sourceType !== 'module' && binding.scope === this.program.scope;
     };
 
+    /**
+     * The program's global bindings, by their output names: as string nodes, and as
+     * a set to look them up in.
+     *
+     * @returns {object}
+     */
     Lowerer.prototype.globalNames = function() /*:object*/ {
         var bindings = this.program.scope.bindings
             , result   = { names: [], seen: {} };
@@ -12174,6 +12243,13 @@
             && binding.annexBNodes == null && binding.copyOf == null && binding.name !== 'arguments';
     };
 
+    /**
+     * Whether a node always gives a primitive (a number, string, boolean or null),
+     * so the property layer's checks can be left out around it.
+     *
+     * @param {object} node
+     * @returns {boolean}
+     */
     Lowerer.prototype.isPrimitiveNode = function(node /*:object*/) /*:boolean*/ {
         switch(node.type) {
             case 'NumericLiteral':
@@ -13189,6 +13265,19 @@
         return access;
     };
 
+    /**
+     * The call of a method that the property layer read into `value`. When the read
+     * left the host marker (a COM object's method, which only a direct call
+     * reaches), the method is called on `receiver` directly; otherwise through
+     * `call`. The arguments are worked out once, by statements added to `steps`.
+     *
+     * @param {Array} steps
+     * @param {string} value
+     * @param {string} receiver
+     * @param {*} access
+     * @param {Array} args
+     * @returns {object}
+     */
     Lowerer.prototype.calleeCall = function(steps /*:Array*/, value /*:string*/, receiver /*:string*/, access /*:any*/, args /*:Array*/) /*:object*/ {
         var lowered = this.argumentsOnce(args);
 
@@ -13490,7 +13579,7 @@
                 statics.push(esStatement(this.call('defineField', [esId(ctorName), fieldKey, initializer, isPrivate, fieldNamed, after])));
             else
                 body.push(esStatement(esCall(esMember(esId(fieldsName), 'push'), [record])));
-        }
+        } // :members
 
         this.home = null;
         this.privateScopes.pop();
@@ -14191,7 +14280,7 @@
 
             out  += value.slice(start, index) + escape;
             start = index + 1;
-        }
+        } // :chars
 
         return out + value.slice(start) + quote;
     }
@@ -14987,7 +15076,7 @@
                     return node
                 } break;
             } // :left | switch node.type
-        }
+        } // :left
     };
 
     /**
@@ -15460,6 +15549,16 @@
         return value;
     };
 
+    /**
+     * Assigns `value` to the name's nearest binding, from this environment outward,
+     * or to the global object when no binding has it. In strict code, an undeclared
+     * name is a ReferenceError.
+     *
+     * @param {string} name
+     * @param {*} value
+     * @param {boolean} strict
+     * @returns {*}
+     */
     Env.prototype.assign = function(name /*:string*/, value /*:any*/, strict /*:boolean*/) /*:any*/ {
         var env = this.find(name)
             , key = '$' + name
@@ -15784,6 +15883,15 @@
         return this.advance(kind, value);
     };
 
+    /**
+     * Runs the machine until it suspends or finishes: starts it, or resumes it with
+     * a completion of `kind`. It says what happened: a suspension's kind and value,
+     * or a return; a throw goes on.
+     *
+     * @param {?string} kind
+     * @param {*} value
+     * @returns {object}
+     */
     MachineCoroutine.prototype.advance = function(kind /*:?string*/, value /*:any*/) /*:object*/ {
         var outcome = kind == null ? this.machine.run() : this.machine.resume(kind, value);
 
@@ -17300,6 +17408,16 @@
         return beginDisposal(machine, frame, completion, true);
     }
 
+    /**
+     * Starts disposing a block's resources (`using`) as the block exits with
+     * `completion`. The step that disposes them takes the frame over.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @param {Completion} completion
+     * @param {boolean} fromPending
+     * @returns {?object}
+     */
     function beginDisposal(machine /*:Machine*/, frame /*:object*/, completion /*:Completion*/, fromPending /*:boolean*/) /*:?object*/ {
         frame.handler     = null;
         frame.exit        = completion;
@@ -17312,6 +17430,15 @@
         return disposeStep.call(machine.interpreter, machine, frame);
     }
 
+    /**
+     * Disposes the block's next resource, awaiting it when its disposal is async.
+     * When none is left, it completes the block as it was exiting, or with the
+     * error that disposal raised.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     function disposeStep(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var capability = frame.env.disposables
             , completion;
@@ -17429,6 +17556,14 @@
         this.declareFunctions(program.body, env, !isModule);
     };
 
+    /**
+     * Runs a block: makes its environment when it declares anything, then runs its
+     * statements in turn.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.BlockStatement = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var completion;
 
@@ -17455,6 +17590,13 @@
 
     INTERPRETER_STEPS.DebuggerStatement = INTERPRETER_STEPS.EmptyStatement;
 
+    /**
+     * Runs an expression statement, whose completion value is the expression's.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.ExpressionStatement = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         if(frame.state === 0) {
             frame.state = 1;
@@ -17468,6 +17610,14 @@
         return null;
     };
 
+    /**
+     * Runs a function declaration, which was made with its scope. A sloppy function
+     * declared in a block is copied to its function's var binding here (§B.3.2.1).
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.FunctionDeclaration = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var node = frame.node
             , env, value;
@@ -17489,6 +17639,14 @@
         return null;
     };
 
+    /**
+     * Runs a class declaration: builds the class, then initializes its binding
+     * (`*default*` for `export default class {}`).
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.ClassDeclaration = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         // Only `export default class {}` has no name; it is "default".
         if(frame.state === 0) {
@@ -17504,6 +17662,14 @@
         return null;
     };
 
+    /**
+     * Runs a `var`, `let` or `const` declaration: each declarator's initializer in
+     * turn, then its binding or pattern.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.VariableDeclaration = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var node         = frame.node
             , declarations = node.declarations
@@ -17554,6 +17720,14 @@
         return null;
     };
 
+    /**
+     * Runs `return`: works out the value, then completes the frame with a return
+     * completion.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.ReturnStatement = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var node = frame.node;
 
@@ -17605,6 +17779,13 @@
         return null;
     };
 
+    /**
+     * Runs `if`: the test, then the branch it picks.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.IfStatement = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var node = frame.node;
 
@@ -17640,6 +17821,14 @@
         return null;
     };
 
+    /**
+     * Runs a labeled statement: the statement, with the label added to its labels,
+     * so that a `break` of the label ends here.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.LabeledStatement = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var completion;
 
@@ -17660,6 +17849,14 @@
         return null;
     };
 
+    /**
+     * Runs `with` (sloppy code only): the object, converted to one, becomes an
+     * environment around the body.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.WithStatement = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var env, object;
 
@@ -17727,6 +17924,14 @@
         return completion;
     }
 
+    /**
+     * Runs a `while` loop (§14.7.3.2): the test, then the body, until the test is
+     * false or a break leaves; `continue` goes back to the test.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.WhileStatement = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var node   = frame.node
             , labels = frame.labels || []
@@ -17773,6 +17978,14 @@
         } // :loop
     };
 
+    /**
+     * Runs a `do ... while` loop (§14.7.2.2): the body, then the test, until it is
+     * false or a break leaves.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.DoWhileStatement = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var node   = frame.node
             , labels = frame.labels || []
@@ -17841,6 +18054,14 @@
         return list;
     }
 
+    /**
+     * Runs a `for (init; test; update)` loop. Each turn gets a copy of the `let`
+     * bindings it declares (§14.7.4.4 CreatePerIterationEnvironment).
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.ForStatement = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var node   = frame.node
             , init   = node.init
@@ -17985,7 +18206,7 @@
             frame.state = 2;
 
             if(node.type === 'ForInStatement') {
-                // §14.7.5.6 step 6.a: nothing to enumerate ends the loop at once.
+                // ECMA-262 §14.7.5.6 step 6.a: nothing to enumerate ends the loop at once.
                 if(value == null) {
                     machine.complete(new Completion('normal', void null, null));
 
@@ -18191,6 +18412,16 @@
         return closeAsync(machine, frame, completion, true);
     }
 
+    /**
+     * Closes an async iterator as its `for await` loop exits with `completion`:
+     * awaits its `return()`, then completes the loop as it was exiting.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @param {Completion} completion
+     * @param {boolean} fromPending
+     * @returns {?object}
+     */
     function closeAsync(machine /*:Machine*/, frame /*:object*/, completion /*:Completion*/, fromPending /*:boolean*/) /*:?object*/ {
         var record = frame.record
             , closer, result;
@@ -18242,6 +18473,14 @@
         return null;
     }
 
+    /**
+     * Runs `switch`: the discriminant, then the cases' tests in order until one
+     * matches (or `default`), then the case bodies from there on until a break.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.SwitchStatement = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var node  = frame.node
             , cases = node.cases
@@ -18531,8 +18770,8 @@
                     else
                         runtime.exportAll(exports, ns);
                 } break;
-            } // :switch node.type
-        }
+            } // :characters | switch node.type
+        } // :characters
     };
 
     /**
@@ -18551,6 +18790,14 @@
     INTERPRETER_STEPS.ImportDeclaration = INTERPRETER_STEPS.EmptyStatement;
     INTERPRETER_STEPS.ExportAllDeclaration = INTERPRETER_STEPS.EmptyStatement;
 
+    /**
+     * Runs `export` with a declaration: the declaration itself, whose binding is
+     * already the module's export.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.ExportNamedDeclaration = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         if(frame.state === 0 && frame.node.declaration != null) {
             frame.state = 1;
@@ -18564,6 +18811,14 @@
         return null;
     };
 
+    /**
+     * Runs `export default`. A function declaration was made with the module's
+     * scope; anything else is worked out and stored as the module's default.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.ExportDefaultDeclaration = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var declaration = frame.node.declaration;
 
@@ -18741,6 +18996,14 @@
         throw internalError("a '.=' base outside its chain");
     }
 
+    /**
+     * Works out a template literal: each substitution in turn, through ToString,
+     * joined with the cooked strings.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.TemplateLiteral = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var node = frame.node;
 
@@ -18790,6 +19053,14 @@
         return node.siteObject;
     }
 
+    /**
+     * Calls a tagged template's tag with the site's template object and the
+     * substitutions; a tag that is a method keeps its `this`.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.TaggedTemplateExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var node = frame.node;
 
@@ -18806,6 +19077,14 @@
         return null;
     };
 
+    /**
+     * Builds an array literal: a hole advances the length, and a spread element
+     * appends what its iterator gives.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.ArrayExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var elements = frame.node.elements
             , element;
@@ -18866,6 +19145,14 @@
             frame.array[frame.length++] = record.value;
     }
 
+    /**
+     * Builds an object literal: its properties in source order, methods with the
+     * object as their home, and `__proto__: v` setting the prototype.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.ObjectExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var properties = frame.node.properties
             , property, value;
@@ -18966,6 +19253,14 @@
             runtime.defineAccessor(frame.object, frame.key, kind === 'getter' ? fn : null, kind === 'setter' ? fn : null, true);
     };
 
+    /**
+     * Makes a function expression's function. A named one sees its own name, which
+     * it cannot assign, in an environment of its own.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.FunctionExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var node = frame.node
             , env  = frame.env
@@ -18991,6 +19286,14 @@
         return null;
     };
 
+    /**
+     * Works out a comma expression: each part in turn, the last one's value being
+     * the value.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.SequenceExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var expressions = frame.node.expressions;
 
@@ -19008,6 +19311,13 @@
         return null;
     };
 
+    /**
+     * Works out `test ? a : b`: the test, then the branch it picks.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.ConditionalExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var node = frame.node;
 
@@ -19030,6 +19340,14 @@
         return null;
     };
 
+    /**
+     * Works out `&&`, `||` and `??`: the right side only when the left one does not
+     * decide the value.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.LogicalExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var node = frame.node
             , left;
@@ -19118,6 +19436,14 @@
         throw machine.value;
     };
 
+    /**
+     * Works out a unary operator. `typeof` and `delete` have steps of their own;
+     * for the others, the operand, then the operator.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.UnaryExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var node     = frame.node
             , argument = node.argument
@@ -19302,6 +19628,14 @@
         return null;
     };
 
+    /**
+     * Works out `++` and `--`: reads the target, converts the old value with
+     * ToNumeric, writes the new one, and gives the old or the new value.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.UpdateExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var node     = frame.node
             , argument = node.argument
@@ -19339,6 +19673,14 @@
         return null;
     };
 
+    /**
+     * Works out a binary operator, and the pipe `|>`: both sides in order (the pipe
+     * binds its head as the topic first), then the operator.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.BinaryExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var node = frame.node;
 
@@ -19553,6 +19895,15 @@
         return runtime.instanceOf(value, target);
     };
 
+    /**
+     * Works out an assignment: a destructuring pattern, `=`, the compound operators
+     * (reading the target once), the logical assignments (writing only when they
+     * must) and `.=`.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.AssignmentExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var node     = frame.node
             , left     = node.left
@@ -19895,6 +20246,14 @@
         return true;
     }
 
+    /**
+     * Adds an argument's value to a call's list: the value itself, or for a spread
+     * element every item its iterator gives.
+     *
+     * @param {Array} args
+     * @param {object} argument
+     * @param {*} value
+     */
     function addArgument(args /*:Array*/, argument /*:object*/, value /*:any*/) /*:void*/ {
         var record;
 
@@ -19912,6 +20271,14 @@
 
     var nativeEval = global.eval;
 
+    /**
+     * Works out a call: the callee and its `this`, then the arguments, then the
+     * call. `super(...)` has a step of its own.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.CallExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var node = frame.node;
 
@@ -19941,6 +20308,13 @@
         return null;
     };
 
+    /**
+     * Works out `new`: the constructor, then the arguments, then the construction.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.NewExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var node = frame.node;
 
@@ -20007,6 +20381,14 @@
         return null;
     }
 
+    /**
+     * Works out a member of an optional chain: a null or undefined object ends the
+     * whole chain with undefined.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.OptionalMemberExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var node = frame.node
             , object, key;
@@ -20056,6 +20438,14 @@
         return null;
     };
 
+    /**
+     * Works out a call in an optional chain: a null or undefined callee ends the
+     * chain with undefined, and a member callee keeps its object as `this`.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.OptionalCallExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var node   = frame.node
             , callee = node.callee
@@ -20104,6 +20494,15 @@
         return null;
     };
 
+    /**
+     * Works out `yield` and `yield*`: suspends the generator with the value, and
+     * goes on with what `next`, `throw` or `return` sends back; `yield*` hands the
+     * requests to an inner iterator.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.YieldExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var node = frame.node;
 
@@ -20119,7 +20518,7 @@
         if(node.delegate)
             return this.delegateStep(machine, frame);
 
-        // §15.5.5 Yield: suspend with the value; next(v) resumes with v. In an
+        // ECMA-262 §15.5.5 Yield: suspend with the value; next(v) resumes with v. In an
         // async generator the runtime awaits the value first, and a return(v)
         // resumption awaits v before returning (§27.6.3.7).
         if(frame.state === 1) {
@@ -20143,6 +20542,14 @@
         return null;
     };
 
+    /**
+     * Resumes an async generator after a `yield`: a `return` sent to it awaits its
+     * value before the generator returns.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     function asyncYieldResumed(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var completion = machine.pending;
 
@@ -20330,6 +20737,14 @@
         return null;
     }
 
+    /**
+     * Works out `await`: suspends with the value, which the driver resolves, and
+     * goes on with the result, or throws the reason.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.AwaitExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         // R-ASYNC-1 (§27.7.5.3 Await): the driver resolves the value and resumes
         // with the result, or throws the reason here.
@@ -20351,6 +20766,14 @@
         return null;
     };
 
+    /**
+     * Works out `new.target`, from the enclosing function, and `import.meta`, the
+     * module's own object, made the first time it is read.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.MetaProperty = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var record = this.module;
 
@@ -20371,6 +20794,14 @@
         return null;
     };
 
+    /**
+     * Works out `import(specifier)`: a promise for the module's namespace, which a
+     * failure to load the module rejects.
+     *
+     * @param {Machine} machine
+     * @param {object} frame
+     * @returns {?object}
+     */
     INTERPRETER_STEPS.ImportExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         var interpreter = this
             , specifier;
@@ -20417,6 +20848,13 @@
         return this.evalCode(source, lexEnv, env.strict, varEnvOf(env));
     };
 
+    /**
+     * Runs an indirect eval: a string is evaluated at global scope, as sloppy code;
+     * anything else is given back as it is.
+     *
+     * @param {*} source
+     * @returns {*}
+     */
     Interpreter.prototype.indirectEval = function(source /*:any*/) /*:any*/ {
         var lexEnv;
 
@@ -20942,6 +21380,17 @@
         return env;
     };
 
+    /**
+     * Runs a class field's initializer for `receiver`, in the class's method
+     * environment. An anonymous function it holds is named by the field's key.
+     *
+     * @param {object} expression
+     * @param {Env} classEnv
+     * @param {*} receiver
+     * @param {object} home
+     * @param {*} key
+     * @returns {*}
+     */
     Interpreter.prototype.runInitializer = function(expression /*:object*/, classEnv /*:Env*/, receiver /*:any*/, home /*:object*/, key /*:any*/) /*:any*/ {
         var machine = new Machine(this, null)
             , outcome;
@@ -21327,6 +21776,15 @@
         return false;
     }
 
+    /**
+     * Whether a rejection of `promise` will be caught: one of its reactions handles
+     * rejections, or awaits it in a function that catches. Followed up to 32
+     * promises deep.
+     *
+     * @param {object} promise
+     * @param {number} depth
+     * @returns {boolean}
+     */
     function debugPromiseCatches(promise /*:object*/, depth /*:number*/) /*:boolean*/ {
         var reactions = promise['\x01bl\x01reactions']
             , reaction, awaiter;
@@ -21408,6 +21866,13 @@
         return holds;
     }
 
+    /**
+     * The statements the debugger can stop at, by line: for each line, the first
+     * statement that starts on it.
+     *
+     * @param {object} program
+     * @returns {object}
+     */
     function statementLines(program /*:object*/) /*:object*/ {
         var lines = {}
             , pending = [program]
@@ -21863,6 +22328,15 @@
         return { object: object, key: name, args: null, host: false, method: layerGet(object, name) };
     };
 
+    /**
+     * Makes the call of an assignment target written as a call (`o.Item(1) =
+     * value`). A host method keeps the arguments, for JScript's assignment through
+     * a COM parameterized property; anything else is called, then refused as a
+     * target, as the spec requires.
+     *
+     * @param {object} target
+     * @param {Array} args
+     */
     runtime.callArgs = function(target /*:object*/, args /*:Array*/) /*:void*/ {
         if(target.host) {
             target.args = args;
@@ -22122,6 +22596,14 @@
         return result;
     };
 
+    /**
+     * OrdinaryToPrimitive (§7.1.1.1): calls `valueOf` and `toString`, in the order
+     * the hint gives, until one returns a primitive; a TypeError if neither does.
+     *
+     * @param {object} input
+     * @param {string} hint
+     * @returns {*}
+     */
     function ordinaryToPrimitive(input /*:object*/, hint /*:string*/) /*:any*/ {
         var order = hint === 'string' ? ['toString', 'valueOf'] : ['valueOf', 'toString']
             , method, result;
@@ -22457,6 +22939,18 @@
         return value;
     };
 
+    /**
+     * Defines an accessor property on `object` with the property layer's Accessor,
+     * keeping the other half of one already there. Functions that come from a
+     * literal or a class are named "get x" and "set x".
+     *
+     * @param {object} object
+     * @param {string} key
+     * @param {?function} get
+     * @param {?function} set
+     * @param {boolean} enumerable
+     * @param {?boolean} named
+     */
     runtime.defineAccessor = function(object /*:object*/, key /*:string*/, get /*:?function*/, set /*:?function*/, enumerable /*:boolean*/, named /*:?boolean*/) /*:void*/ {
         var existing = own(object, key) ? object[key] : null;
 
@@ -22609,11 +23103,11 @@
         object_keys: for(var key in object)
             all.push(key);
 
-        var own_ = ownKeys(object);
+        var ownNames = ownKeys(object);
 
-        own_keys: for(var index = 0; index < own_.length; ++index) {
-            seen['$' + own_[index]] = true;
-            keys.push(own_[index]);
+        own_keys: for(var index = 0; index < ownNames.length; ++index) {
+            seen['$' + ownNames[index]] = true;
+            keys.push(ownNames[index]);
         }
 
         inherited: for(index = 0; index < all.length; ++index) {
@@ -22655,6 +23149,13 @@
         var skip = {}
             , keys, index;
 
+        /**
+         * Stores one property: through a proxy's `set` trap, through an accessor,
+         * or as a plain value.
+         *
+         * @param {string} key
+         * @param {*} value
+         */
         function store(key /*:string*/, value /*:any*/) /*:void*/ {
             var current = assign ? target[key] : null;
 
@@ -22950,6 +23451,14 @@
      */
     var THROWING_CALLEE = new Accessor(throwCallee, throwCallee, false);
 
+    /**
+     * An unmapped arguments object, for a strict function or one with non-simple
+     * parameters: a copy of the arguments, with a hidden `length` and @@iterator,
+     * and a `callee` that throws.
+     *
+     * @param {object} args
+     * @returns {object}
+     */
     runtime.unlinkedArguments = function(args /*:object*/) /*:object*/ {
         var copy = {};
 
@@ -23028,6 +23537,15 @@
 
     var NO_SUPER = {};
 
+    /**
+     * Sets a class up once its constructor is made: marks it a class constructor,
+     * links its prototype to the superclass's (or to null), copies the superclass's
+     * statics, and names it.
+     *
+     * @param {function} Class
+     * @param {*} Super
+     * @param {string} name
+     */
     runtime.classSetup = function(Class /*:function*/, Super /*:any*/, name /*:string*/) /*:void*/ {
         var proto;
 
@@ -23164,6 +23682,18 @@
         return runtime.defineData(object, key, runtime.named(fn, key, null));
     };
 
+    /**
+     * Defines a class field on `target`: runs the initializer, names an anonymous
+     * function by a computed key, and defines a private field once, or a public one
+     * as a data property.
+     *
+     * @param {object} target
+     * @param {*} key
+     * @param {?function} initializer
+     * @param {boolean} isPrivate
+     * @param {?boolean} named
+     * @param {?function} after
+     */
     runtime.defineField = function(target /*:object*/, key /*:any*/, initializer /*:?function*/, isPrivate /*:boolean*/, named /*:?boolean*/, after /*:?function*/) /*:void*/ {
         var value = initializer == null ? void null : initializer.call(target);
 
@@ -23293,6 +23823,15 @@
         throw new ReferenceError("Must call super constructor in derived class before accessing 'this'");
     };
 
+    /**
+     * What a derived constructor gives back: an object it returns, or `this` when
+     * it returns undefined (a ReferenceError if `super()` never ran). Anything else
+     * is a TypeError.
+     *
+     * @param {*} value
+     * @param {*} self
+     * @returns {*}
+     */
     runtime.derivedReturn = function(value /*:any*/, self /*:any*/) /*:any*/ {
         if(value instanceof Object || (typeof value === 'function'))
             return value;
@@ -23421,6 +23960,14 @@
      * @returns {function}
      */
     function errorFunction(Native /*:function*/, name /*:string*/) /*:function*/ {
+        /**
+         * An error constructor over JScript's own: the error gets the spec's
+         * message and options, without JScript's own empty message, number and
+         * description showing.
+         *
+         * @param {*} message
+         * @returns {object}
+         */
         var Constructor = function(message /*:any*/) /*:object*/ {
             var self = new Native();
 
@@ -23681,6 +24228,10 @@
     DisposeCapability.prototype.disposeAsync = function(capability /*:object*/) /*:void*/ {
         var self = this;
 
+        /**
+         * Disposes the stack's next resource, awaiting each one, and settles the
+         * promise when none is left.
+         */
         function advance() /*:void*/ {
             if(self.next()) {
                 performThen(promiseResolve(self.value), advance, function(error) {
@@ -23751,6 +24302,14 @@
         }, null, true);
     };
 
+    /**
+     * `export * from`: an accessor on the exports object for each name the other
+     * module exports, except `default`, hidden keys, and names this module exports
+     * itself.
+     *
+     * @param {object} exportsObject
+     * @param {object} from
+     */
     runtime.exportAll = function(exportsObject /*:object*/, from /*:object*/) /*:void*/ {
         from_keys: for(var key in from)
             if(true
@@ -24053,6 +24612,16 @@
         return key.getter.call(object);
     };
 
+    /**
+     * Writes a private member: a field is set, a method refuses, and an accessor
+     * calls its setter, or refuses when it has none. The object must have the
+     * member.
+     *
+     * @param {*} object
+     * @param {PrivateName} key
+     * @param {*} value
+     * @returns {*}
+     */
     runtime.privSet = function(object /*:any*/, key /*:PrivateName*/, value /*:any*/) /*:any*/ {
         if(!(object instanceof Object || typeof object === 'function') || !own(object, key.key))
             throw new TypeError("Cannot write private member #" + key.name + " to an object whose class did not declare it");
@@ -24206,6 +24775,14 @@
         return typeof key === 'string' && key.charCodeAt(0) === 1 /* '\x01' */ && own(symbolsByKey, key) ? symbolsByKey[key] : key;
     }
 
+    /**
+     * The `access` object a decorator gets for an element: `has`, and `get` and
+     * `set` where the element has them, through its private name or the property
+     * layer.
+     *
+     * @param {object} element
+     * @returns {object}
+     */
     function decoratorAccess(element /*:object*/) /*:object*/ {
         var key    = element.key
             , access = {}
@@ -24226,6 +24803,13 @@
             || kind === 'field'
             || kind === 'accessor'
         ) {
+            /**
+             * Sets the element's value on an object: a private one through privSet,
+             * a public one through its accessor or as a plain value.
+             *
+             * @param {*} object
+             * @param {*} value
+             */
             access.set = function(object, value) {
                 var current;
 
@@ -24338,6 +24922,13 @@
         return element.kind === 'getter' ? slot.get : element.kind === 'setter' ? slot.set : { get: slot.get, set: slot.set };
     };
 
+    /**
+     * Puts a decorator's replacement in place of an element's method, getter or
+     * setter: on its private name, or on the class's prototype or the class.
+     *
+     * @param {object} element
+     * @param {*} value
+     */
     Decoration.prototype.replaceValue = function(element /*:object*/, value /*:any*/) /*:void*/ {
         var key = element.key
             , slot;
@@ -24479,6 +25070,13 @@
         this.list     = null;
     }
 
+    /**
+     * Moves to the next value: from an array or a list state directly, or by
+     * calling `next()`. At the end it gives false, and the record is done; a throw
+     * marks it done too.
+     *
+     * @returns {boolean}
+     */
     IteratorRecord.prototype.step = function() /*:boolean*/ {
         var result;
 
@@ -24554,6 +25152,10 @@
         return this.iterator != null || ArrayIterator.prototype['return'] !== void null || ArrayIterator.prototype[PROXY_KEY] !== void null;
     };
 
+    /**
+     * Closes an iterator that has not finished by calling its `return()`, whose
+     * result must be an object (§7.4.11 IteratorClose).
+     */
     IteratorRecord.prototype.close = function() /*:void*/ {
         var closer, result;
 
@@ -24576,6 +25178,10 @@
             throw new TypeError("Iterator return() result is not an object");
     };
 
+    /**
+     * Closes the iterator as an error leaves the loop: calls its `return()` and
+     * ignores what that throws, so that the first error goes on.
+     */
     IteratorRecord.prototype.abort = function() /*:void*/ {
         var closer;
 
@@ -24608,7 +25214,7 @@
      *
      * @param {*} value
      * @param {boolean} lazy
-     * @param {*} [method] - the method, when found
+     * @param {*} [method]      - the method, when found
      * @param {boolean} [found] - whether the method was read already
      * @returns {IteratorRecord}
      */
@@ -25100,6 +25706,13 @@
         return typeof length === 'number' && length === length >>> 0 ? length : lengthOf(state.target);
     }
 
+    /**
+     * Moves a list state to its next element, read through the property layer;
+     * false at the end.
+     *
+     * @param {ListState} state
+     * @returns {boolean}
+     */
     function listAdvance(state /*:ListState*/) /*:boolean*/ {
         var target = state.target
             , position, value;
@@ -25698,6 +26311,16 @@
         kinds: for(var index = 0; index < kinds.length; ++index)
             stackMethods(kinds[index][0], kinds[index][1], kinds[index][2], kinds[index][3], kinds[index][4]);
 
+        /**
+         * Installs a DisposableStack's or an AsyncDisposableStack's methods: `use`,
+         * `adopt`, `defer`, `move` and the disposing one.
+         *
+         * @param {function} Constructor
+         * @param {string} name
+         * @param {string} hint
+         * @param {string} disposer
+         * @param {SymbolValue} symbol
+         */
         function stackMethods(Constructor /*:function*/, name /*:string*/, hint /*:string*/, disposer /*:string*/, symbol /*:SymbolValue*/) /*:void*/ {
             var proto = Constructor.prototype;
 
@@ -26040,6 +26663,14 @@
         return 0;
     }
 
+    /**
+     * Adds two nonnegative BigInts held as arrays of limbs, least significant
+     * first.
+     *
+     * @param {Array} a
+     * @param {Array} b
+     * @returns {Array}
+     */
     function natAdd(a /*:Array*/, b /*:Array*/) /*:Array*/ {
         var out    = []
             , carry  = 0
@@ -26073,6 +26704,14 @@
         return natTrim(out);
     }
 
+    /**
+     * Multiplies two nonnegative BigInts held as arrays of limbs, least significant
+     * first.
+     *
+     * @param {Array} a
+     * @param {Array} b
+     * @returns {Array}
+     */
     function natMultiply(a /*:Array*/, b /*:Array*/) /*:Array*/ {
         var out = []
             , index, inner, carry, value;
@@ -26746,6 +27385,13 @@
         return (value instanceof Object) ? value : Object(value);
     }
 
+    /**
+     * ToIntegerOrInfinity (§7.1.5): NaN as 0, an infinity kept, anything else
+     * rounded toward zero.
+     *
+     * @param {*} value
+     * @returns {number}
+     */
     function toInteger(value /*:any*/) /*:number*/ {
         var number = toNumber(value);
 
@@ -27493,6 +28139,13 @@
      */
     var INTEGRITY = '\x01bl\x01integrity';
 
+    /**
+     * An object's integrity level, as Object.freeze and the others record it: 0 for
+     * none, up to 3 for frozen. A primitive counts as frozen.
+     *
+     * @param {*} object
+     * @returns {number}
+     */
     function integrity(object /*:any*/) /*:number*/ {
         if(!isObject(object))
             return 3;
@@ -27506,6 +28159,14 @@
         return own(object, INTEGRITY) ? object[INTEGRITY] : 0;
     }
 
+    /**
+     * Raises an object's integrity level to `level`: through a proxy's traps, and a
+     * typed array's view, where it has one.
+     *
+     * @param {*} object
+     * @param {number} level
+     * @returns {*}
+     */
     function setIntegrity(object /*:any*/, level /*:number*/) /*:any*/ {
         if(proxyOf(object) != null) {
             proxySetIntegrity(proxyOf(object), level);
@@ -27752,6 +28413,16 @@
      */
     var nativeSplit = StringProto.split;
 
+    /**
+     * RegExp.prototype[Symbol.split] for a native RegExp (§22.2.6.14), on JScript's
+     * matcher: it keeps the empty pieces and captures that JScript's own split
+     * drops.
+     *
+     * @param {string} text
+     * @param {RegExp} separator
+     * @param {number} max
+     * @returns {Array}
+     */
     function nativeRegExpSplit(text /*:string*/, separator /*:RegExp*/, max /*:number*/) /*:Array*/ {
         var out = []
             , pattern, last, match, position;
@@ -27887,6 +28558,13 @@
         return rer.unicode ? simpleFold : legacyUpper;
     }
 
+    /**
+     * A code point's upper case as JScript's toUpperCase gives it, for the `i`
+     * flag's legacy case folding; cached.
+     *
+     * @param {number} cp
+     * @returns {number}
+     */
     function legacyUpper(cp /*:number*/) /*:number*/ {
         var key = '$' + cp
             , upper, result;
@@ -27918,6 +28596,13 @@
         , '$7301': 0x442, '$7302': 0x44A, '$7303': 0x463, '$7304': 0xA64B
     };
 
+    /**
+     * A code point's simple case folding, for the `i` flag of a `u` or `v` pattern;
+     * cached.
+     *
+     * @param {number} cp
+     * @returns {number}
+     */
     function simpleFold(cp /*:number*/) /*:number*/ {
         var key = '$' + cp
             , upper, lower, result;
@@ -27973,6 +28658,15 @@
         this.program = program;
     }
 
+    /**
+     * Compiles a pattern node into a matcher function, for matching forward, or
+     * backward inside a lookbehind.
+     *
+     * @param {object} node
+     * @param {object} rer
+     * @param {boolean} forward
+     * @returns {function}
+     */
     RegexCompiler.prototype.compile = function(node /*:object*/, rer /*:object*/, forward /*:boolean*/) /*:function*/ {
         var compiler = this
             , program  = this.program
@@ -28074,7 +28768,7 @@
             case 'quantifier': {
                 return this.quantifier(node, rer, forward)
             } break;
-        } // :switch kind
+        } // :switch node.kind
 
         throw internalError("the regex compiler received a " + node.kind + " node");
     };
@@ -28117,6 +28811,13 @@
         var program = this.program
             , unicode = rer.unicode;
 
+        /**
+         * Matches one character against `test`, forward or backward from the
+         * state's end, then goes on to the continuation.
+         *
+         * @param {*} x
+         * @param {*} c
+         */
         var matcher = function(x, c) {
             var text = program.text
                 , e    = x.e
@@ -28198,6 +28899,13 @@
         this.tests  = [];
     }
 
+    /**
+     * Whether a code point is in the set: as a single point, in a range, or by one
+     * of its tests.
+     *
+     * @param {number} cp
+     * @returns {boolean}
+     */
     CharSet.prototype.has = function(cp /*:number*/) /*:boolean*/ {
         var index;
 
@@ -28721,6 +29429,16 @@
                 return null;
             };
 
+        /**
+         * Matches the atom from `low` to `high` times, as many as it can, then the
+         * continuation. An empty match ends the repetition.
+         *
+         * @param {object} x
+         * @param {function} c
+         * @param {number} low
+         * @param {number} high
+         * @returns {?object}
+         */
         function repeat(x /*:object*/, c /*:function*/, low /*:number*/, high /*:number*/) /*:?object*/ {
             var captures, start, result;
 
@@ -28925,6 +29643,15 @@
         return true;
     }
 
+    /**
+     * Whether the node holds a capturing group that a match can leave out: an
+     * optional group, or one in an alternative. JScript and the spec give such a
+     * group different values, so the pattern needs the matcher.
+     *
+     * @param {object} node
+     * @param {boolean} optional
+     * @returns {boolean}
+     */
     function riskyGroup(node /*:object*/, optional /*:boolean*/) /*:boolean*/ {
         var index;
 
@@ -29028,6 +29755,13 @@
         return out;
     }
 
+    /**
+     * The ranges of code points that `ranges` leaves out, from 0 to the last code
+     * point.
+     *
+     * @param {Array} ranges
+     * @returns {Array}
+     */
     function rangesComplement(ranges /*:Array*/) /*:Array*/ {
         var merged = rangesUnion(ranges)
             , out    = []
@@ -29046,6 +29780,13 @@
         return out;
     }
 
+    /**
+     * The ranges, with the ASCII letters' other case added, as JScript's `i` flag
+     * matches them.
+     *
+     * @param {Array} ranges
+     * @returns {Array}
+     */
     function rangesCaseless(ranges /*:Array*/) /*:Array*/ {
         var out = ranges.slice(0);
 
@@ -29076,11 +29817,11 @@
     function patternUnit(cp /*:number*/, inClass /*:boolean*/) /*:string*/ {
         var char = fromCharCode(cp);
 
-        if(cp >= 0x20 && cp <= 0x7E)
+        if(cp >= 0x20 /* <SP> */ && cp <= 0x7E /* '~' */)
             return (inClass ? '\\][^-/' : '^$\\.*+?()[]{}|/').indexOf(char) >= 0 ? '\\' + char : char;
 
         if(cp >= 9 /* <TAB> */ && cp <= 13 /* <CR> */)
-            return '\\' + 'tnvfr'.charAt(cp - 9);
+            return '\\' + 'tnvfr'.charAt(cp - 9 /* <TAB> */);
 
         return cp <= 0xFF ? '\\x' + ('0' + cp.toString(16)).slice(-2) : '\\u' + ('0000' + cp.toString(16)).slice(-4);
     }
@@ -29326,6 +30067,15 @@
     var regexPrograms = {}
         , regexProgramCount = 0;
 
+    /**
+     * The compiled form of a pattern and its flags, cached: parsed and compiled for
+     * the matcher, and written out for JScript's own engine when that engine reads
+     * it as the spec does.
+     *
+     * @param {string} source
+     * @param {string} flags
+     * @returns {object}
+     */
     function regexProgram(source /*:string*/, flags /*:string*/) /*:object*/ {
         var key = flags + '/' + source
             , parsed, program, rer, jscript;
@@ -29447,6 +30197,16 @@
 
     EngineRegExp.prototype = NativeRegExp.prototype;
 
+    /**
+     * Makes a RegExp for a pattern and flags: a native one when JScript's engine
+     * reads the pattern as the spec does (recording the source it shows), and one
+     * the matcher runs otherwise. `self` is a subclass's instance to set up.
+     *
+     * @param {string} source
+     * @param {string} flags
+     * @param {?object} self
+     * @returns {object}
+     */
     function createRegExp(source /*:string*/, flags /*:string*/, self /*:?object*/) /*:object*/ {
         var program, regex;
 
@@ -29559,6 +30319,15 @@
      */
     var DOTTED_I = fromCharCode(0x130 /* LATIN CAPITAL LETTER I WITH DOT ABOVE */);
 
+    /**
+     * The matcher's program for a native RegExp whose pattern JScript misreads on
+     * this text: one with the `i` flag and a word class or boundary, when the text
+     * holds U+0130. Null when JScript reads it right.
+     *
+     * @param {object} regex
+     * @param {string} text
+     * @returns {?object}
+     */
     function misreadsDottedI(regex /*:object*/, text /*:string*/) /*:?object*/ {
         var shown, source, flags, program;
 
@@ -30580,6 +31349,12 @@
             ++this.pos;
     };
 
+    /**
+     * Reads one JSON value at the parser's position: an object, an array, a string,
+     * a number or a literal. Anything else is a SyntaxError that names its place.
+     *
+     * @returns {*}
+     */
     JSONParser.prototype.value = function() /*:any*/ {
         var text = this.text
             , char, match, out, key, first;
@@ -31003,6 +31778,15 @@
         return isArrayValue(value) ? serializeJSONArray(state, value) : serializeJSONObject(state, value);
     }
 
+    /**
+     * Enters an object or an array while serializing: refuses a cycle, pushes the
+     * value on the stack and deepens the indent. It gives the indent to step back
+     * to.
+     *
+     * @param {object} state
+     * @param {object} value
+     * @returns {string}
+     */
     function enterJSON(state /*:object*/, value /*:object*/) /*:string*/ {
         if(indexOf(state.stack, value) >= 0)
             throw new TypeError("Converting circular structure to JSON");
@@ -31016,6 +31800,17 @@
         return stepback;
     }
 
+    /**
+     * Leaves an object or an array while serializing: pops it, steps the indent
+     * back, and joins its parts, one a line when there is a gap.
+     *
+     * @param {object} state
+     * @param {Array} parts
+     * @param {string} open
+     * @param {string} close
+     * @param {string} stepback
+     * @returns {string}
+     */
     function joinJSON(state /*:object*/, parts /*:Array*/, open /*:string*/, close /*:string*/, stepback /*:string*/) /*:string*/ {
         state.stack.pop();
         state.indent = stepback;
@@ -31029,6 +31824,14 @@
         return open + '\n' + state.indent + state.gap + parts.join(',\n' + state.indent + state.gap) + '\n' + state.indent + close;
     }
 
+    /**
+     * SerializeJSONObject (§25.5.2.5): each own key's value, or each of the
+     * replacer list's keys', leaving out those with no JSON form.
+     *
+     * @param {object} state
+     * @param {object} value
+     * @returns {string}
+     */
     function serializeJSONObject(state /*:object*/, value /*:object*/) /*:string*/ {
         var stepback = enterJSON(state, value)
             , keys     = state.keys != null ? state.keys : (value instanceof Object ? ownKeys(value) : [])
@@ -31045,6 +31848,14 @@
         return joinJSON(state, parts, '{', '}', stepback);
     }
 
+    /**
+     * SerializeJSONArray (§25.5.2.6): each element's JSON text, `null` for one with
+     * no JSON form.
+     *
+     * @param {object} state
+     * @param {Array} value
+     * @returns {string}
+     */
     function serializeJSONArray(state /*:object*/, value /*:Array*/) /*:string*/ {
         var stepback = enterJSON(state, value)
             , parts    = []
@@ -31174,6 +31985,12 @@
     var WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
         , MONTH_NAMES   = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+    /**
+     * Date.prototype.toUTCString (§21.4.4.43): a date as `Tue, 02 Jan 2024 03:04:05
+     * GMT`, or "Invalid Date".
+     *
+     * @returns {string}
+     */
     function utcString() /*:string*/ {
         var date = thisDate(this, 'toUTCString')
             , year;
@@ -31850,6 +32667,13 @@
             this.owner.size = this.size;
     };
 
+    /**
+     * The position of a key's entry, or -1: found by its slot for a primitive, and
+     * by a scan for an object.
+     *
+     * @param {*} key
+     * @returns {number}
+     */
     Collection.prototype.find = function(key /*:any*/) /*:number*/ {
         var slot = entryKey(key);
 
@@ -31863,6 +32687,13 @@
         return -1;
     };
 
+    /**
+     * Sets a key's value, adding an entry at the end for a new key; -0 is stored as
+     * +0.
+     *
+     * @param {*} key
+     * @param {*} value
+     */
     Collection.prototype.set = function(key /*:any*/, value /*:any*/) /*:void*/ {
         var position = this.find(key)
             , slot;
@@ -31886,6 +32717,13 @@
         this.resized();
     };
 
+    /**
+     * Removes a key's entry, leaving its place empty so that iterators in progress
+     * keep theirs; false when the key is not there.
+     *
+     * @param {*} key
+     * @returns {boolean}
+     */
     Collection.prototype.remove = function(key /*:any*/) /*:boolean*/ {
         var position = this.find(key)
             , slot;
@@ -33780,6 +34618,13 @@
             reached(outcome);
         }
 
+        /**
+         * Handles where the async function's body stopped: a return resolves its
+         * promise, and an await waits for the value, then resumes the body with it,
+         * or throws the reason in.
+         *
+         * @param {object} outcome
+         */
         function reached(outcome /*:object*/) /*:void*/ {
             var rejected;
 
@@ -34175,6 +35020,13 @@
         return record.done;
     };
 
+    /**
+     * Closes an async iterator that a `for await` loop leaves: calls its
+     * `return()`, once, and gives what it returns for the loop to await.
+     *
+     * @param {object} record
+     * @returns {*}
+     */
     runtime.asyncClose = function(record /*:object*/) /*:any*/ {
         var closer;
 
@@ -35143,6 +35995,17 @@
         return x < 0 ? -result : result;
     });
 
+    /**
+     * Rounds a number to a binary floating-point format of `mantissa` bits, to
+     * nearest with ties to even, with subnormals below `minExponent` and infinity
+     * past `max` (Math.fround, and binary16).
+     *
+     * @param {number} x
+     * @param {number} mantissa
+     * @param {number} minExponent
+     * @param {number} max
+     * @returns {number}
+     */
     function roundBinary(x /*:number*/, mantissa /*:number*/, minExponent /*:number*/, max /*:number*/) /*:number*/ {
         var magnitude = Math.abs(x)
             , exponent, quantum, scaled, floor, rounded;
@@ -35489,6 +36352,14 @@
     var DESCRIPTOR_FIELDS = ['enumerable', 'configurable', 'value', 'writable', 'get', 'set']
         , DESCRIPTOR_ORDER  = ['value', 'writable', 'get', 'set', 'enumerable', 'configurable'];
 
+    /**
+     * ToPropertyDescriptor (§6.2.6.5): the fields a descriptor object has, read
+     * through the property layer. A TypeError for a value that is not an object, or
+     * for one that mixes accessor and data fields.
+     *
+     * @param {*} object
+     * @returns {object}
+     */
     function toPropertyDescriptor(object /*:any*/) /*:object*/ {
         var out = {}
             , name;
@@ -35522,6 +36393,13 @@
         return out;
     }
 
+    /**
+     * CompletePropertyDescriptor (§6.2.6.6): a descriptor with its missing fields
+     * given their defaults.
+     *
+     * @param {object} descriptor
+     * @returns {object}
+     */
     function completeDescriptor(descriptor /*:object*/) /*:object*/ {
         var out = fromPropertyDescriptor(descriptor);
 
@@ -35589,6 +36467,13 @@
     // the target, or, with no trap, does the same operation on the target;
     // then checks the trap's result against the target (the invariants).
 
+    /**
+     * A proxy's [[GetPrototypeOf]] (§10.5.1): the trap's result, checked against
+     * the target's prototype when the target is not extensible.
+     *
+     * @param {ProxyRecord} record
+     * @returns {?object}
+     */
     function proxyGetPrototypeOf(record /*:ProxyRecord*/) /*:?object*/ {
         var trap = proxyTrap(record, 'getPrototypeOf')
             , proto;
@@ -35607,6 +36492,14 @@
         return proto;
     }
 
+    /**
+     * A proxy's [[SetPrototypeOf]] (§10.5.2): the trap's answer, checked against a
+     * target that is not extensible.
+     *
+     * @param {ProxyRecord} record
+     * @param {?object} proto
+     * @returns {boolean}
+     */
     function proxySetPrototypeOf(record /*:ProxyRecord*/, proto /*:?object*/) /*:boolean*/ {
         var trap = proxyTrap(record, 'setPrototypeOf');
 
@@ -35622,6 +36515,13 @@
         return true;
     }
 
+    /**
+     * A proxy's [[IsExtensible]] (§10.5.3): the trap's answer, which must be the
+     * target's.
+     *
+     * @param {ProxyRecord} record
+     * @returns {boolean}
+     */
     function proxyIsExtensible(record /*:ProxyRecord*/) /*:boolean*/ {
         var trap = proxyTrap(record, 'isExtensible')
             , result;
@@ -35637,6 +36537,13 @@
         return result;
     }
 
+    /**
+     * A proxy's [[PreventExtensions]] (§10.5.4): the trap's answer, which may be
+     * true only if the target is no longer extensible.
+     *
+     * @param {ProxyRecord} record
+     * @returns {boolean}
+     */
     function proxyPreventExtensions(record /*:ProxyRecord*/) /*:boolean*/ {
         var trap = proxyTrap(record, 'preventExtensions')
             , result;
@@ -35652,6 +36559,14 @@
         return result;
     }
 
+    /**
+     * A proxy's [[GetOwnProperty]] (§10.5.5): the trap's descriptor, checked
+     * against the target's own property and its extensibility.
+     *
+     * @param {ProxyRecord} record
+     * @param {string} name
+     * @returns {?object}
+     */
     function proxyGetOwnProperty(record /*:ProxyRecord*/, name /*:string*/) /*:?object*/ {
         var trap = proxyTrap(record, 'getOwnPropertyDescriptor')
             , result, current;
@@ -35684,6 +36599,15 @@
         return result;
     }
 
+    /**
+     * A proxy's [[DefineOwnProperty]] (§10.5.6): the trap's answer, checked against
+     * the target's property and its extensibility.
+     *
+     * @param {ProxyRecord} record
+     * @param {string} name
+     * @param {object} descriptor
+     * @returns {boolean}
+     */
     function proxyDefine(record /*:ProxyRecord*/, name /*:string*/, descriptor /*:object*/) /*:boolean*/ {
         var trap = proxyTrap(record, 'defineProperty');
 
@@ -35705,6 +36629,15 @@
         return true;
     }
 
+    /**
+     * A proxy's [[HasProperty]] (§10.5.7): the trap's answer, which may not hide a
+     * non-configurable property, nor any property of a target that is not
+     * extensible.
+     *
+     * @param {ProxyRecord} record
+     * @param {string} name
+     * @returns {boolean}
+     */
     function proxyHas(record /*:ProxyRecord*/, name /*:string*/) /*:boolean*/ {
         var trap = proxyTrap(record, 'has')
             , current;
@@ -35723,6 +36656,16 @@
         return false;
     }
 
+    /**
+     * A proxy's [[Get]] (§10.5.8): the trap's value, which must match a
+     * non-writable, non-configurable data property's, and be undefined for a
+     * non-configurable accessor without a getter.
+     *
+     * @param {ProxyRecord} record
+     * @param {string} name
+     * @param {*} receiver
+     * @returns {*}
+     */
     function proxyGet(record /*:ProxyRecord*/, name /*:string*/, receiver /*:any*/) /*:any*/ {
         var trap = proxyTrap(record, 'get')
             , result, current;
@@ -35743,6 +36686,16 @@
         return result;
     }
 
+    /**
+     * A proxy's [[Set]] (§10.5.9): the trap's answer, checked against the target's
+     * non-configurable property.
+     *
+     * @param {ProxyRecord} record
+     * @param {string} name
+     * @param {*} value
+     * @param {*} receiver
+     * @returns {boolean}
+     */
     function proxySet(record /*:ProxyRecord*/, name /*:string*/, value /*:any*/, receiver /*:any*/) /*:boolean*/ {
         var trap = proxyTrap(record, 'set')
             , current;
@@ -35765,6 +36718,15 @@
         return true;
     }
 
+    /**
+     * A proxy's [[Delete]] (§10.5.10): the trap's answer, which may not delete a
+     * non-configurable property, nor any property of a target that is not
+     * extensible.
+     *
+     * @param {ProxyRecord} record
+     * @param {string} name
+     * @returns {boolean}
+     */
     function proxyDelete(record /*:ProxyRecord*/, name /*:string*/) /*:boolean*/ {
         var trap = proxyTrap(record, 'deleteProperty')
             , current;
@@ -35848,6 +36810,15 @@
         return trap == null ? functionApply.call(record.target, self, args) : trap.call(record.handler, record.target, self, args);
     }
 
+    /**
+     * A proxy's [[Construct]] (§10.5.13): the trap's result, which must be an
+     * object. A TypeError when the target is not a constructor.
+     *
+     * @param {ProxyRecord} record
+     * @param {Array} args
+     * @param {function} newTarget
+     * @returns {object}
+     */
     function proxyConstruct(record /*:ProxyRecord*/, args /*:Array*/, newTarget /*:function*/) /*:object*/ {
         var trap = proxyTrap(record, 'construct')
             , result;
@@ -35915,6 +36886,14 @@
         return out;
     }
 
+    /**
+     * A proxy's integrity level, as TestIntegrityLevel asks for it (§7.3.16): found
+     * through the proxy's traps, or the target's recorded level when it has none of
+     * them.
+     *
+     * @param {ProxyRecord} record
+     * @returns {number}
+     */
     function proxyIntegrity(record /*:ProxyRecord*/) /*:number*/ {
         var level = 3
             , keys, descriptor;
@@ -35945,6 +36924,14 @@
         return level;
     }
 
+    /**
+     * SetIntegrityLevel on a proxy (§7.3.15): prevents extensions and redefines
+     * every own property through the traps, or records the level on the target when
+     * the proxy has none of them.
+     *
+     * @param {ProxyRecord} record
+     * @param {number} level
+     */
     function proxySetIntegrity(record /*:ProxyRecord*/, level /*:number*/) /*:void*/ {
         var keys, name, descriptor;
 
@@ -36002,6 +36989,14 @@
      */
     var nativeIsPrototypeOf = Object.prototype.isPrototypeOf;
 
+    /**
+     * OrdinaryHasInstance's walk up the prototype chain (§7.3.21), finding each
+     * proxy's prototype through its trap.
+     *
+     * @param {*} value
+     * @param {object} proto
+     * @returns {boolean}
+     */
     function proxyHasInstance(value /*:any*/, proto /*:object*/) /*:boolean*/ {
         var record;
 
@@ -36051,6 +37046,15 @@
         return record != null ? proxyGet(record, this.name, receiver) : void null;
     };
 
+    /**
+     * A write that lands on a proxy shell's marker: through the proxy's `set` trap,
+     * and a TypeError in strict code when the trap refuses.
+     *
+     * @param {*} receiver
+     * @param {*} value
+     * @param {boolean} strict
+     * @returns {*}
+     */
     ProxyKeyMarker.prototype.write = function(receiver /*:any*/, value /*:any*/, strict /*:boolean*/) /*:any*/ {
         var record = receiver instanceof Object ? receiver[PROXY_KEY] : null;
 
@@ -36097,6 +37101,10 @@
      */
     var SHELL_NAMES = ['constructor', 'hasOwnProperty', 'isPrototypeOf', 'propertyIsEnumerable', 'toLocaleString'];
 
+    /**
+     * Gives the proxy shell's prototype a marker for each name of SHELL_NAMES it
+     * lacks, so that reads and writes of those names reach the traps.
+     */
     function refreshShellMarkers() /*:void*/ {
         var shellPrototype = ProxyShell.prototype;
 
@@ -36212,6 +37220,17 @@
         return own(object, name) && proxyOf(object) == null ? void null : proxyGet(object[PROXY_KEY], name, object);
     };
 
+    /**
+     * A write to an object that is a proxy, or inherits from one: an own property
+     * of a plain object is set directly, and anything else goes through the `set`
+     * trap, a TypeError in strict code when it refuses.
+     *
+     * @param {object} object
+     * @param {*} key
+     * @param {*} value
+     * @param {boolean} strict
+     * @returns {*}
+     */
     runtime.proxyWrite = function(object /*:object*/, key /*:any*/, value /*:any*/, strict /*:boolean*/) /*:any*/ {
         var name = runtime.toKey(key);
 
@@ -36255,6 +37274,13 @@
         return out;
     }
 
+    /**
+     * The keys `for...in` walks on a proxy: its own enumerable string keys, through
+     * the traps, then its prototype's that are not already seen.
+     *
+     * @param {ProxyRecord} record
+     * @returns {Array}
+     */
     function proxyForInKeys(record /*:ProxyRecord*/) /*:Array*/ {
         var all  = keysOfType(proxyOwnKeys(record), false)
             , keys = []
@@ -36418,6 +37444,12 @@
         return this.packed ? (this.data[index >> 2] >>> ((index & 3) << 3)) & 0xFF : this.data[index];
     };
 
+    /**
+     * Writes one byte: in a slot of its own, or packed four to a number.
+     *
+     * @param {number} index
+     * @param {number} byte
+     */
     BufferRecord.prototype.setByte = function(index /*:number*/, byte /*:number*/) /*:void*/ {
         var shift;
 
@@ -36912,6 +37944,14 @@
         return wordBytes(low, high, size);
     }
 
+    /**
+     * The number that 2, 4 or 8 bytes hold, little-endian, as an IEEE 754 binary16,
+     * binary32 or binary64.
+     *
+     * @param {Array} bytes
+     * @param {number} size
+     * @returns {number}
+     */
     function floatValue(bytes /*:Array*/, size /*:number*/) /*:number*/ {
         var format  = FLOAT_FORMATS[size]
             , mantissaBits = format.mantissaBits
@@ -36966,6 +38006,13 @@
         return bytes;
     }
 
+    /**
+     * The BigInt that 8 bytes hold, little-endian, signed or not.
+     *
+     * @param {Array} bytes
+     * @param {boolean} signed
+     * @returns {BigIntValue}
+     */
     function bigintValue(bytes /*:Array*/, signed /*:boolean*/) /*:BigIntValue*/ {
         var bits = ''
             , negative;
@@ -37025,6 +38072,13 @@
         return this.bigint ? toBigInt(value) : toNumber(value);
     };
 
+    /**
+     * A value as this element type's bytes, little-endian: a BigInt's, a float's,
+     * or the low bytes of ToUint32 (clamped for Uint8Clamped).
+     *
+     * @param {*} value
+     * @returns {Array}
+     */
     ElementType.prototype.toBytes = function(value /*:any*/) /*:Array*/ {
         if(this.bigint)
             return bigintBytes(value);
@@ -37037,6 +38091,12 @@
         return this.name === 'Uint8Clamped' ? [toUint8Clamp(value)] : wordBytes(value >>> 0, 0, this.size);
     };
 
+    /**
+     * The value that this element type's bytes hold, little-endian.
+     *
+     * @param {Array} bytes
+     * @returns {*}
+     */
     ElementType.prototype.fromBytes = function(bytes /*:Array*/) /*:any*/ {
         var word;
 
@@ -37051,6 +38111,14 @@
         return this.name.charAt(0) === 'I' && word >= POW2[this.size * 8 - 1 + 1074] ? word - POW2[this.size * 8 + 1074] : word;
     };
 
+    /**
+     * Reads one element at `byteIndex`, in the given byte order.
+     *
+     * @param {BufferRecord} record
+     * @param {number} byteIndex
+     * @param {boolean} littleEndian
+     * @returns {*}
+     */
     ElementType.prototype.read = function(record /*:BufferRecord*/, byteIndex /*:number*/, littleEndian /*:boolean*/) /*:any*/ {
         var bytes = []
             , byte;
@@ -37067,6 +38135,15 @@
         return this.fromBytes(bytes);
     };
 
+    /**
+     * Writes one element at `byteIndex`, in the given byte order: a byte as itself
+     * (clamped for Uint8Clamped), anything wider as its bytes.
+     *
+     * @param {BufferRecord} record
+     * @param {number} byteIndex
+     * @param {*} value
+     * @param {boolean} littleEndian
+     */
     ElementType.prototype.write = function(record /*:BufferRecord*/, byteIndex /*:number*/, value /*:any*/, littleEndian /*:boolean*/) /*:void*/ {
         var bytes;
 
@@ -38051,6 +39128,15 @@
             target.type.write(target.buffer, target.byteOffset + (offset + index) * target.type.size, source.type.read(copy, sourceStart + index * source.type.size, true), true);
     }
 
+    /**
+     * %TypedArray%.prototype.set from an array-like source (§23.2.3.26.2): as many
+     * of its elements as its length says, converted, from `offset` on. A RangeError
+     * when they do not fit.
+     *
+     * @param {ViewRecord} target
+     * @param {number} offset
+     * @param {*} source
+     */
     function setFromArrayLike(target /*:ViewRecord*/, offset /*:number*/, source /*:any*/) /*:void*/ {
         var values, length;
 
@@ -38351,6 +39437,12 @@
 
     // DataView (§25.3)
 
+    /**
+     * The DataView constructor (§25.3.2.1): a view of an ArrayBuffer from a byte
+     * offset, for a byte length, checked against the buffer's.
+     *
+     * @param {*} buffer
+     */
     var DataViewFunction = function(buffer /*:any*/) {
         var record, offset, length;
 
@@ -38768,6 +39860,13 @@
         return options;
     }
 
+    /**
+     * The base64 methods' `alphabet` option: "base64" when it is absent, and a
+     * TypeError for anything but "base64" or "base64url".
+     *
+     * @param {object} options
+     * @returns {string}
+     */
     function alphabetOption(options /*:object*/) /*:string*/ {
         var alphabet = layerGet(options, 'alphabet');
 
@@ -38780,6 +39879,14 @@
         return alphabet;
     }
 
+    /**
+     * The `lastChunkHandling` option of Uint8Array.fromBase64 and setFromBase64:
+     * "loose" when it is absent, and a TypeError for anything but "loose", "strict"
+     * or "stop-before-partial".
+     *
+     * @param {object} options
+     * @returns {string}
+     */
     function lastChunkOption(options /*:object*/) /*:string*/ {
         var handling = layerGet(options, 'lastChunkHandling');
 
@@ -38930,7 +40037,7 @@
                 if(bytes.length === maxLength)
                     return found();
             }
-        }
+        } // :looping
     }
 
     /**
@@ -39462,6 +40569,13 @@
         , dynamicCount  = 0
         , DYNAMIC_LIMIT = 256;
 
+    /**
+     * The Function constructor (§20.2.1.1): compiles the parameters and body into a
+     * function at global scope, cached by their source.
+     *
+     * @param {string} body
+     * @returns {function}
+     */
     var FunctionFunction = function(body /*:string*/) /*:function*/ {
         var parts = dynamicSource(arguments)
             , key   = '$' + parts.source

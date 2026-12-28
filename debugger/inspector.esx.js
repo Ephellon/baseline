@@ -197,6 +197,11 @@ export class Inspector {
     #pending = new Map();
     #scripts = new Map();
 
+    /*
+     * constructor
+     * Makes the inspector's state: how it sends messages, its size and colors, and
+     * empty panes, waiting for the program side.
+     */
     constructor(options /*:object*/) {
         this.#send   = options.send;
         this.#colors = options.colors !== false;
@@ -362,6 +367,12 @@ export class Inspector {
             this.evaluateWatch(watch);
     }
 
+    /*
+     * evaluateWatch
+     * Evaluates a watch expression in the selected frame while the program is
+     * paused; its value, or an error, comes back later. While the program runs, a
+     * watch has no value.
+     */
     evaluateWatch(watch /*:object*/) /*:void*/ {
         if(this.state !== 'paused') {
             watch.value = null;
@@ -650,6 +661,11 @@ export class Inspector {
         return script !== null && script.source !== null ? script.source.split('\n').length : 1;
     }
 
+    /*
+     * sourcesKey
+     * Handles a key in the Sources pane: moving through the file, and setting
+     * breakpoints.
+     */
     sourcesKey(name /*:string*/) /*:void*/ {
         const count = this.lineCount();
         const page = Math.max(1, this.layout().top - 3);
@@ -690,6 +706,11 @@ export class Inspector {
         } // :switch name
     }
 
+    /*
+     * watchKey
+     * Handles a key in the Watch pane: moving between watches, and adding, editing
+     * and removing them.
+     */
     watchKey(name /*:string*/) /*:void*/ {
         switch(name) {
             case 'Up': {
@@ -719,6 +740,10 @@ export class Inspector {
         } // :switch name
     }
 
+    /*
+     * stackKey
+     * Handles a key in the Call Stack pane: selecting a frame.
+     */
     stackKey(name /*:string*/) /*:void*/ {
         switch(name) {
             case 'Up': {
@@ -741,6 +766,11 @@ export class Inspector {
         } // :switch name
     }
 
+    /*
+     * scopeKey
+     * Handles a key in the Scope pane: moving between rows, and unfolding or
+     * folding an object.
+     */
     scopeKey(name /*:string*/) /*:void*/ {
         const rows = this.scopeRows();
         const row = rows[this.rows.scope];
@@ -798,6 +828,11 @@ export class Inspector {
         } // :switch name
     }
 
+    /*
+     * consoleKey
+     * Handles a key in the Console pane: editing the line, walking its history, and
+     * running it.
+     */
     consoleKey(name /*:string*/) /*:void*/ {
         const input = this.input;
 
@@ -973,6 +1008,11 @@ export class Inspector {
         const rows = [];
         const scopes = this.scopes.get(this.frame) || [];
 
+        /*
+         * value
+         * Adds a row for a value and, when the value is unfolded and its members
+         * are known, a row for each member below it.
+         */
         const value = (label, remote, depth, parent, member) => {
             const key = remote != null && remote.handle != null && (remote.type === 'object' || remote.type === 'function') ? 'h' + remote.handle : null;
             const row = { label, remote, depth, parent, key, handle: remote != null ? remote.handle : null, member, getter: false };
@@ -1177,6 +1217,11 @@ export class Inspector {
         });
     }
 
+    /*
+     * scopeLines
+     * The Scope pane's lines: each row indented by its depth, with its fold mark,
+     * its name and its value.
+     */
     scopeLines() /*:Array*/ {
         if(this.paused === null)
             return [];
@@ -1192,6 +1237,11 @@ export class Inspector {
         });
     }
 
+    /*
+     * consoleLines
+     * The Console pane's lines: the last entries that fit, then the input line with
+     * its prompt and cursor.
+     */
     consoleLines(height /*:number*/) /*:Array*/ {
         const rows = height - 2
             , input = this.input
@@ -1247,7 +1297,7 @@ export class Inspector {
 
             const [keys, text] = entry;
 
-            return '  ' + keys.map((key) => this.paint(key, this.terminal && TERMINAL_KEYS.has(key) ? STYLE.hint : STYLE.key)).join(this.paint(' / ', STYLE.hint)) + ' '.repeat(width - named(keys).length) + text.replace(/\*([^*]+)\*/g, (all, word) => this.paint(word, STYLE.keyword));
+            return '  ' + keys.map((key) => this.paint(key, this.terminal && TERMINAL_KEYS.has(key) ? STYLE.hint : STYLE.key)).join(this.paint(' / ', STYLE.hint)) + ' '.repeat(width - named(keys).length) + text.replace(/\*([^*]+)\*/g, (all, word, $$, $_) => this.paint(word, STYLE.keyword));
         });
 
         if(this.terminal)

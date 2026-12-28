@@ -59,6 +59,7 @@ function collect(file, out) {
         }
     } catch(error) {
         // A lexing failure here comes from the '/' guess; keep what was collected.
+        /* INTENTIONALLY LEFT BLANK */
     }
 }
 

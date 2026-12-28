@@ -258,7 +258,7 @@ export function createConsole(sink /*:object*/, options /*:?object*/) /*:object*
         }).join(' ');
     }
 
-    // §2.3 Printer(logLevel, args[, options]), which the standard leaves to the
+    // Console Standard §2.3 Printer(logLevel, args[, options]), which the standard leaves to the
     // implementation. A level with a look gets its label on the line above and its
     // style on the message's own text; inside a group every line is indented one more
     // level than its parent (§1.3).
@@ -281,7 +281,7 @@ export function createConsole(sink /*:object*/, options /*:?object*/) /*:object*
         sink.write(level, text);
     }
 
-    // §2.2 Formatter(args). Two points the standard leaves open are settled the way
+    // Console Standard §2.2 Formatter(args). Two points the standard leaves open are settled the way
     // browsers and Node settle them: text a specifier substitutes is not scanned again,
     // so a logged string can never consume the arguments after it; and "%%" prints one
     // "%". A %c consumes its argument and styles the text after it, up to the next %c,
@@ -340,13 +340,13 @@ export function createConsole(sink /*:object*/, options /*:?object*/) /*:object*
 
                     return RESET + (parameters === '' ? '' : sgr(parameters));
                 }
-            } // switch $0
+            } // :switch $0
         });
 
         return [styled ? text + RESET : text].concat(args.slice(next));
     }
 
-    // §2.1 Logger(logLevel, args)
+    // Console Standard §2.1 Logger(logLevel, args)
     function logger(level /*:string*/, args /*:Array*/) /*:void*/ {
         if(args.length === 0)
             return;
@@ -354,7 +354,7 @@ export function createConsole(sink /*:object*/, options /*:?object*/) /*:object*
         printer(level, args.length === 1 ? args : formatter(args));
     }
 
-    // §2.4 Reporting warnings
+    // Console Standard §2.4 Reporting warnings
     function reportWarning(description /*:string*/) /*:void*/ {
         printer('reportWarning', [description]);
     }
@@ -404,7 +404,7 @@ export function createConsole(sink /*:object*/, options /*:?object*/) /*:object*
     }
 
     const methods = {
-        // §1.1.1 assert(condition, ...data)
+        // Console Standard §1.1.1 assert(condition, ...data)
         assert(condition = false, ...data) {
             const MESSAGE = "Assertion failed";
 
@@ -421,7 +421,7 @@ export function createConsole(sink /*:object*/, options /*:?object*/) /*:object*
             logger('assert', data);
         }
 
-        // §1.1.2 clear()
+        // Console Standard §1.1.2 clear()
         , clear() {
             groups.length = 0;
 
@@ -429,27 +429,27 @@ export function createConsole(sink /*:object*/, options /*:?object*/) /*:object*
                 sink.clear();
         }
 
-        // §1.1.3 debug(...data)
+        // Console Standard §1.1.3 debug(...data)
         , debug(...data) {
             logger('debug', data);
         }
 
-        // §1.1.4 error(...data)
+        // Console Standard §1.1.4 error(...data)
         , error(...data) {
             logger('error', data);
         }
 
-        // §1.1.5 info(...data)
+        // Console Standard §1.1.5 info(...data)
         , info(...data) {
             logger('info', data);
         }
 
-        // §1.1.6 log(...data)
+        // Console Standard §1.1.6 log(...data)
         , log(...data) {
             logger('log', data);
         }
 
-        // §1.1.7 table(tabularData, properties)
+        // Console Standard §1.1.7 table(tabularData, properties)
         , table(...args) {
             const data    = args[0]
                 , columns = args[1] === void null ? null : toStrings(args[1])
@@ -461,19 +461,19 @@ export function createConsole(sink /*:object*/, options /*:?object*/) /*:object*
                 printer('log', [new Formatted(text)]);
         }
 
-        // §1.1.8 trace(...data)
+        // Console Standard §1.1.8 trace(...data)
         , trace(...data) {
             const label = data.length === 0 ? '' : render(formatter(data), '');
 
             printer('trace', [new Formatted("Trace" + (label === '' ? '' : ': ' + label) + '\n' + stackText(methods.trace))]);
         }
 
-        // §1.1.9 warn(...data)
+        // Console Standard §1.1.9 warn(...data)
         , warn(...data) {
             logger('warn', data);
         }
 
-        // §1.1.10 dir(item, options): options are inspection options (inspect.esx.js)
+        // Console Standard §1.1.10 dir(item, options): options are inspection options (inspect.esx.js)
         , dir(...args) {
             const item    = args[0]
                 , options = args[1];
@@ -488,12 +488,12 @@ export function createConsole(sink /*:object*/, options /*:?object*/) /*:object*
             printer('dir', [new Formatted(inspectValue(item, Object.assign({ body: true }, options)))]);
         }
 
-        // §1.1.11 dirxml(...data): there is no DOM, so every item gets optimally useful formatting
+        // Console Standard §1.1.11 dirxml(...data): there is no DOM, so every item gets optimally useful formatting
         , dirxml(...data) {
             logger('dirxml', data.map((item) => new Formatted(inspectValue(item, { depth: 4 }))));
         }
 
-        // §1.2.1 count(label)
+        // Console Standard §1.2.1 count(label)
         , count(label = 'default') {
             const key   = labelOf(label)
                 , total = (counts.get(key) ?? 0) + 1;
@@ -502,7 +502,7 @@ export function createConsole(sink /*:object*/, options /*:?object*/) /*:object*
             logger('count', [key + ': ' + total]);
         }
 
-        // §1.2.2 countReset(label)
+        // Console Standard §1.2.2 countReset(label)
         , countReset(label = 'default') {
             const key = labelOf(label);
 
@@ -512,22 +512,22 @@ export function createConsole(sink /*:object*/, options /*:?object*/) /*:object*
                 logger('countReset', ["Count for \"" + key + "\" does not exist"]);
         }
 
-        // §1.3.1 group(...data)
+        // Console Standard §1.3.1 group(...data)
         , group(...data) {
             openGroup('group', data);
         }
 
-        // §1.3.2 groupCollapsed(...data)
+        // Console Standard §1.3.2 groupCollapsed(...data)
         , groupCollapsed(...data) {
             openGroup('groupCollapsed', data);
         }
 
-        // §1.3.3 groupEnd(): popping an empty stack does nothing
+        // Console Standard §1.3.3 groupEnd(): popping an empty stack does nothing
         , groupEnd() {
             groups.pop();
         }
 
-        // §1.4.1 time(label)
+        // Console Standard §1.4.1 time(label)
         , time(label = 'default') {
             const key = labelOf(label);
 
@@ -537,7 +537,7 @@ export function createConsole(sink /*:object*/, options /*:?object*/) /*:object*
                 timers.set(key, clock());
         }
 
-        // §1.4.2 timeLog(label, ...data): the data is printed, not formatted
+        // Console Standard §1.4.2 timeLog(label, ...data): the data is printed, not formatted
         , timeLog(label = 'default', ...data) {
             const key = labelOf(label);
 
@@ -550,7 +550,7 @@ export function createConsole(sink /*:object*/, options /*:?object*/) /*:object*
             printer('timeLog', [key + ': ' + duration(clock() - timers.get(key))].concat(data));
         }
 
-        // §1.4.3 timeEnd(label)
+        // Console Standard §1.4.3 timeEnd(label)
         , timeEnd(label = 'default') {
             const key   = labelOf(label)
                 , start = timers.get(key);
@@ -566,7 +566,7 @@ export function createConsole(sink /*:object*/, options /*:?object*/) /*:object*
         }
     };
 
-    // §1 The console namespace: its [[Prototype]] is an empty object that inherits from
+    // Console Standard §1 The console namespace: its [[Prototype]] is an empty object that inherits from
     // %Object.prototype%, not %Object.prototype% itself. Web IDL gives a namespace object
     // its identifier as its class string.
     const namespace = Object.create(Object.create(Object.prototype));
@@ -640,7 +640,7 @@ function colorsWanted() /*:boolean*/ {
  * "\u{1F600}"), which any stream takes.
  */
 function asciiText(text /*:string*/) /*:string*/ {
-    return text.replace(/[^\x00-\x7E]/gu, (character) => '\\u{' + character.codePointAt(0).toString(16).toUpperCase() + '}');
+    return text.replace(/[^\x00-\x7E]/gu, (character, $$, $_) => '\\u{' + character.codePointAt(0).toString(16).toUpperCase() + '}');
 }
 
 /*

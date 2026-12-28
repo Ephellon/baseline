@@ -108,6 +108,7 @@ function sweepCopies(base /*:string*/, place /*:string*/) /*:void*/ {
                 inspectorFiles.DeleteFolder(folder.Path, true);
         } catch(error) {
             // A file still open, or another window sweeping too: left for later.
+            /* INTENTIONALLY LEFT BLANK */
         }
     }
 }
@@ -133,6 +134,7 @@ function compiledCopy() /*:string*/ {
         sweepCopies(base, place);
     } catch(error) {
         // The cache can't be written to: the copy still runs.
+        /* INTENTIONALLY LEFT BLANK */
     }
 
     return place + "\\debugger\\window.esx.js";

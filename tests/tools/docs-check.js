@@ -105,7 +105,7 @@ function headings(text) {
  * Text with fenced code blocks blanked out (lengths kept, so indexes still match).
  */
 function withoutCode(text) {
-    return text.replace(/^\s*```[\s\S]*?^\s*```/gm, (block) => block.replace(/[^\n]/g, ' '));
+    return text.replace(/^\s*```[\s\S]*?^\s*```/gm, (block, $$, $_) => block.replace(/[^\n]/g, ' '));
 }
 
 /*
@@ -164,7 +164,7 @@ files: for(const file of DOCS) {
     }
 
     const text   = withoutCode(original)
-        , prose  = text.replace(/`[^`\n]*`/g, (span) => ' '.repeat(span.length))
+        , prose  = text.replace(/`[^`\n]*`/g, (span, $$, $_) => ' '.repeat(span.length))
         , folder = path.posix.dirname(file);
 
     // Relative links and their anchors (not inside inline code: `f(...args)`).
@@ -221,12 +221,12 @@ files: for(const file of DOCS) {
         names: for(const name of expand(match[1].replace(/\s/g, '')))
             if(!defined.has(name))
                 report(file, text, match.index, `cites ${name}, which no document defines`);
-}
+} // :files
 
 // The same identifiers in the code and tests. Unicode numbers its own definitions
 // D1 … D138 (Unicode §3), and the normalization code cites them.
 files: for(const file of [...files].filter((each) => each.endsWith('.js'))) {
-    const text = read(file).replace(/^.*Unicode.*$|§\d+(?:\.\d+)*\s+D\d+/gm, (line) => ' '.repeat(line.length));
+    const text = read(file).replace(/^.*Unicode.*$|§\d+(?:\.\d+)*\s+D\d+/gm, (line, $$, $_) => ' '.repeat(line.length));
 
     matches: for(const match of text.matchAll(IDENTIFIER))
         names: for(const name of expand(match[1].replace(/\s/g, '')))

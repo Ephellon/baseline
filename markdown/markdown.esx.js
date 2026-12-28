@@ -168,7 +168,7 @@ function decodeEntities(text /*:string*/) /*:string*/ {
 
                 return code >= 0 && code <= 0x10FFFF ? String.fromCodePoint(code) : '\uFFFD';
             }
-        } // switch $1
+        } // :switch $1
     });
 }
 
@@ -560,6 +560,11 @@ function renderTable(ctx /*:object*/, header /*:Array*/, rows /*:Array*/, alignm
     const rule = function(left /*:string*/, middle /*:string*/, right /*:string*/) /*:string*/ {
         return styled(ctx, left + widths.map(function(width) { return '─'.repeat(width + 2); }).join(middle) + right, '2');
     };
+    /*
+     * rowLines
+     * A table row's lines: each cell wrapped to its column's width, padded and
+     * aligned, the header's in bold.
+     */
     const rowLines = function(cells /*:Array*/, isHeader /*:boolean*/) /*:Array*/ {
         const wrapped = cells.map(function(cell, column) {
             return wrapLine(cell, widths[column], widths[column]);
@@ -620,6 +625,11 @@ function renderBlocks(lines /*:Array*/, ctx /*:object*/) /*:Array*/ {
         if(out.length > 0 && out[out.length - 1] !== '')
             out.push('');
     };
+    /*
+     * pushFence
+     * Adds a fenced code block: its language, then the code, highlighted where the
+     * language is known, in a drawn box.
+     */
     const pushFence = function(codeLines /*:Array*/, language /*:string*/) {
         ensureBlank();
 
@@ -851,7 +861,7 @@ function renderBlocks(lines /*:Array*/, ctx /*:object*/) /*:Array*/ {
                 }
 
                 ++index;
-            } // :listing
+            } // :blocks | listing
 
             ensureBlank();
 
@@ -991,7 +1001,7 @@ function normalizeOptions(overrides /*:?object*/, width /*:number*/, colors /*:b
 /**
  * Renders Markdown source to styled terminal text (no final newline).
  *
- * @param {*} source - the Markdown text
+ * @param {*} source         - the Markdown text
  * @param {object} [options] - { width: columns, colors: show SGR styles, highlight: syntax-highlight fenced code (default on) }
  * @returns {string} the rendered text
  * @example
@@ -1052,7 +1062,7 @@ function colorsWanted() /*:boolean*/ {
  * "\u{1F600}"), which any stream takes.
  */
 function asciiText(text /*:string*/) /*:string*/ {
-    return text.replace(/[^\x00-\x7E]/gu, (character) => '\\u{' + character.codePointAt(0).toString(16).toUpperCase() + '}');
+    return text.replace(/[^\x00-\x7E]/gu, (character, $$, $_) => '\\u{' + character.codePointAt(0).toString(16).toUpperCase() + '}');
 }
 
 /**
@@ -1164,7 +1174,7 @@ export function hostSink() /*:object*/ {
  * (the sink's when it has one, as hostSink does, and 96 otherwise), the sink's
  * colors, and whether fenced code is syntax-highlighted.
  *
- * @param {object} sink - { write(text), clear(), colors, width }
+ * @param {object} sink      - { write(text), clear(), colors, width }
  * @param {object} [options] - { width: default columns, highlight: syntax-highlight fenced code (default on) }
  * @returns {object} the markdown namespace
  */

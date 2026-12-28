@@ -107,6 +107,11 @@ var STATICS_SOURCES = [
     , ['class C { m() { return () => RegExp.rightContext; } }', true]
 ];
 
+/*
+ * staticsMismatches
+ * The sources of STATICS_SOURCES whose compiling sets baseline.legacyStatics other
+ * than the table says.
+ */
 function staticsMismatches() /*:string*/ {
     var was = baseline.legacyStatics
         , out = [];

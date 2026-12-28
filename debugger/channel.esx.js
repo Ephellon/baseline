@@ -25,7 +25,7 @@ const PREFIXES = { program: 'to-inspector', inspector: 'to-program' };
  * A value as JSON with every character outside printable ASCII escaped.
  */
 function asciiJSON(value /*:any*/) /*:string*/ {
-    return JSON.stringify(value).replace(/[^\x20-\x7e]/g, (character) => '\\u' + ('000' + character.charCodeAt(0).toString(16)).slice(-4));
+    return JSON.stringify(value).replace(/[^\x20-\x7e]/g, (character, $$, $_) => '\\u' + ('000' + character.charCodeAt(0).toString(16)).slice(-4));
 }
 
 /*
@@ -56,7 +56,7 @@ function readText(path /*:string*/) /*:string*/ {
  * Opens one side of a session's channel.
  *
  * @param {string} folder - the session's folder, which both sides share
- * @param {string} side - 'program' or 'inspector'
+ * @param {string} side   - 'program' or 'inspector'
  * @returns {object} { folder, side, send(message), receive(), wait(timeout, idle), beat(), leave(), alive(stale), remove() }
  */
 export function createChannel(folder /*:string*/, side /*:string*/) /*:object*/ {

@@ -42,6 +42,8 @@ Unless a rule says otherwise, it governs the **source** of `baseline.js`. The ru
 - **Semantic constants** (values that never change by design): `UPPERCASE`
 - **Labels**: `snake_case`
 - **Short names** (`$`, `_`, `k`, `v`, `i`, `j`) are acceptable inside tight, self-evident scopes. Verbosity is reserved for broader scopes.
+- **Constructors and classes**: `PascalCase`.
+- **Namespaced globals**: a prefix in capitals and an underscore keeps a file's globals apart from the code it runs beside (`COVERAGE_hit`, in the coverage probe that runs before an instrumented `baseline.js`).
 - **Proof rule IDs**: every lowering rule has an ID of the form `R-FEATURE-N` (e.g. `R-GEN-3`). The ID appears in the rule's header comment and in the matching case of `PROOF.md`, so either can be found from the other.
 
 ### Variable Declarations
@@ -307,7 +309,7 @@ Unless a rule says otherwise, it governs the **source** of `baseline.js`. The ru
   - Any other character is named in angle brackets, as ECMA-262 names white space and line terminators: `<TAB>`, `<LF>`, `<VT>`, `<FF>`, `<CR>`, `<SP>`, `<BS>`, `<NBSP>`, `<ZWNBSP>`, `<ZWNJ>`, `<ZWJ>`, `<LS>`, `<PS>`, `<DEL>`; one with no such name goes by its Unicode name (`<OGHAM SPACE MARK>`, `<REPLACEMENT CHARACTER>`), and a control character with neither by its `\x` escape (`'\x01'`).
 - A range names both ends: `code >= 48 /* '0' */ && code <= 57 /* '9' */`. A surrogate range is named once, after its upper bound: `code >= 0xD800 && code <= 0xDBFF /* lead surrogates */`.
 - Arithmetic names what it takes away: `code - 48 /* '0' */`, `code - 87 /* 'a' - 10 */`.
-- Limits that are not characters (`128`, `0xFFFF`, `0x10FFFF`) and the arithmetic of surrogate pairs stay bare.
+- Limits that are not characters (`128`, `0xFFFF`, `0x10FFFF`, and the bounds of ASCII, Latin-1 and UTF-8's two-byte form, `0x7F`, `0xFF`, `0x800`) and the arithmetic of surrogate pairs stay bare, and so do `0` as a bound (`cp < 0`) and `1` added or taken away (the code point before or after).
 
 ### Intentionally Blank Statements
 - An empty block, function body or loop body that is meant to be empty says so with `/* INTENTIONALLY LEFT BLANK */`, after any comment that explains why:
@@ -338,7 +340,7 @@ Unless a rule says otherwise, it governs the **source** of `baseline.js`. The ru
   ```
 
 ### Spec Citations
-- Code that implements a spec algorithm cites it by section and title on the line above: `// ECMA-262 §13.15.2 Runtime Semantics: Evaluation (AssignmentExpression)`. Cite the edition pinned in `GRAMMAR.md`, ES2025 (tc39.es/ecma262/2025/). A feature it lacks cites the ECMA-262 draft and says so (`ES2027 draft §7.5.4`), or its proposal's page.
+- Code that implements a spec algorithm cites it by section and title on the line above: `// ECMA-262 §13.15.2 Runtime Semantics: Evaluation (AssignmentExpression)`. Cite the edition pinned in `GRAMMAR.md`, ES2025 (tc39.es/ecma262/2025/). A feature it lacks cites the ECMA-262 draft and says so (`ES2027 draft §7.5.4`), or its proposal's page. A module that implements another standard names that one the same way: `// Console Standard §2.1 Logger(logLevel, args)`. In prose, inside a sentence or after code, `§N` alone is enough.
 
 ---
 

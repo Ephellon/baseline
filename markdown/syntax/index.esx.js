@@ -57,8 +57,8 @@ const HIGHLIGHTERS = new Map();
  * Paints code in the syntax colors of one language, or returns it
  * unchanged when the language is not known.
  *
- * @param {*} code - the code text
- * @param {*} language - a fenced block's language name
+ * @param {*} code         - the code text
+ * @param {*} language     - a fenced block's language name
  * @param {boolean} colors - false for plain text
  * @returns {string} the styled code
  */

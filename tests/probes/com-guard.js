@@ -135,7 +135,7 @@ attempt('fso.Drives instanceof Object', function() { return fso.Drives instanceo
 attempt('new ActiveXObject("Scripting.Dictionary") instanceof Object', function() { return new ActiveXObject("Scripting.Dictionary") instanceof Object; });
 attempt('isHost({})', function() { return isHost({}); });
 attempt('isHost([])', function() { return isHost([]); });
-attempt('isHost(function() {})', function() { return isHost(function() {}); });
+attempt('isHost(function() {})', function() { return isHost(function() { /* INTENTIONALLY LEFT BLANK */ }); });
 attempt('isHost(new Date)', function() { return isHost(new Date); });
 attempt('isHost(/x/)', function() { return isHost(/x/); });
 attempt('isHost(Math)', function() { return isHost(Math); });

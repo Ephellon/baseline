@@ -104,7 +104,7 @@ eval(readText(hostBaseline));
 // which go to the standard error, are not part of it. An older build has no
 // baseline.warn to replace.
 if(typeof baseline.warn == 'function')
-    baseline.warn = function() {};
+    baseline.warn = function() { /* INTENTIONALLY LEFT BLANK */ };
 
 if(hostMode === 'eval') {
     if(typeof baseline.eval != 'function') {

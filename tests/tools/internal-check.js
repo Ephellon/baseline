@@ -159,6 +159,10 @@ function checkDeclarations(file) {
         return source.slice(0, node.start).split('\n').length;
     }
 
+    /*
+     * body
+     * Reports each function declared twice in one list of statements.
+     */
     function body(statements) {
         const seen = new Map();
 
@@ -175,6 +179,11 @@ function checkDeclarations(file) {
         }
     }
 
+    /*
+     * walk
+     * Walks a tree, checking the statements of each function's body for functions
+     * declared twice.
+     */
     function walk(node) {
         if(node == null || typeof node !== 'object')
             return;

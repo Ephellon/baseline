@@ -205,7 +205,7 @@ function describe(value /*:any*/, state /*:object*/, depth /*:number*/) /*:strin
         case 'date': {
             return describeDate(new Date(value), state)
         }
-    } // switch typeof value
+    } // :switch typeof value
 
     if(value === null)
         return tint('null', 'null', state);

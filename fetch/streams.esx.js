@@ -222,6 +222,13 @@ export class ReadableStream {
         return streamSlots(this, "ReadableStream.locked").reader !== null;
     }
 
+    /**
+     * ReadableStream.prototype.cancel: cancels the stream with a reason. A
+     * rejection when the stream is locked to a reader.
+     *
+     * @param {Promise} [reason]
+     * @returns {Promise}
+     */
     cancel(reason /*:any*/ = void null) /*:Promise*/ {
         let slots;
 
@@ -237,6 +244,13 @@ export class ReadableStream {
         return cancelStream(slots, reason);
     }
 
+    /**
+     * ReadableStream.prototype.getReader: a default reader; BYOB readers are not
+     * supported here.
+     *
+     * @param {ReadableStreamDefaultReader} [options]
+     * @returns {ReadableStreamDefaultReader}
+     */
     getReader(options /*:?object*/ = void null) /*:ReadableStreamDefaultReader*/ {
         streamSlots(this, "ReadableStream.getReader");
 
@@ -331,6 +345,12 @@ export class ReadableStreamDefaultReader {
         return reader === void null ? Promise.reject(new TypeError("ReadableStreamDefaultReader.closed: Illegal invocation")) : reader.closed;
     }
 
+    /**
+     * ReadableStreamDefaultReader.prototype.read: a promise for the next chunk, or
+     * for the end. A rejection when the reader has been released.
+     *
+     * @returns {Promise}
+     */
     read() /*:Promise*/ {
         const reader = READERS.get(this);
 
@@ -367,6 +387,10 @@ export class ReadableStreamDefaultReader {
         });
     }
 
+    /**
+     * ReadableStreamDefaultReader.prototype.releaseLock: frees the stream,
+     * rejecting the reads that are still waiting.
+     */
     releaseLock() /*:void*/ {
         const reader = READERS.get(this);
 
@@ -416,6 +440,10 @@ export function teeStream(stream /*:ReadableStream*/) /*:ReadableStream[]*/ {
 
     let reading = false;
 
+    /**
+     * Reads the source's next chunk, once for both branches of the tee, and gives
+     * it to each branch that is not canceled.
+     */
     const pull = () => {
         if(reading)
             return Promise.resolve();
@@ -440,6 +468,12 @@ export function teeStream(stream /*:ReadableStream*/) /*:ReadableStream[]*/ {
         });
     };
 
+    /**
+     * One branch of the tee: a stream that pulls through the shared reader, and
+     * cancels the source when both branches are canceled.
+     *
+     * @param {*} index
+     */
     const branch = (index) => new ReadableStream({
         start(controller) {
             branches[index] = controller;
@@ -493,6 +527,9 @@ export function readAll(stream /*:ReadableStream*/) /*:Promise*/ {
     const reader = new ReadableStreamDefaultReader(stream)
         , chunks = [];
 
+    /**
+     * Reads the stream to its end, collecting each chunk as hex.
+     */
     const step = () => reader.read().then((result) => {
         if(result.done) {
             reader.releaseLock();

@@ -116,6 +116,11 @@ function ours(source, module) {
 
 let agree = 0, disagree = 0, skipped = 0;
 
+/*
+ * judge
+ * Compares baseline's verdict on a source with Node's, or with the one expected,
+ * counts the agreements, disagreements and skips, and prints each disagreement.
+ */
 function judge(label, source, module, expected) {
     const theirs = expected != null ? expected : nodeAccepts(source, module);
     const mine   = ours(source, module);

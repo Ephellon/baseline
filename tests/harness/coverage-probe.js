@@ -130,7 +130,7 @@ function COVERAGE_label(key /*:string*/) /*:?string*/ {
     if(key.indexOf('\x01sym\x01') === 0)
         return '[' + key.slice(key.indexOf('\x01', 5) + 1) + ']';
 
-    if(key.charCodeAt(0) === 1)
+    if(key.charCodeAt(0) === 1 /* '\x01' */)
         return null;
 
     return /^[A-Za-z_$][\w$]*$/.test(key) ? '.' + key : '["' + key + '"]';
@@ -157,6 +157,11 @@ function COVERAGE_names() /*:Array*/ {
         return null;
     }
 
+    /*
+     * give
+     * Names an object by where it was found, unless it is a primitive or has a name
+     * already, and its prototype after it.
+     */
     function give(object, name) {
         if(false
             || object == null
