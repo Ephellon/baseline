@@ -170,7 +170,7 @@ Each lemma states what a runtime helper computes, in spec terms. Both engines ca
 
 **R4 — Function objects.**
 - `makeArity(n, impl)` makes a function whose `length` is `n` (§10.2.10 SetFunctionLength) and that forwards to `impl`.
-- `runtime.named` is SetFunctionName (§10.2.9): `name` becomes `"#x"`, `"[description]"`, or `"get x"` / `"set x"`, non-enumerable. An anonymous function gets `""` where it is made (§15.2.5, §15.3.4): `runtime.arrow`, `generator`, `async` and `asyncGenerator` set it, and a plain function expression is wrapped in `named(…, "")`. `install` names each built-in by the key it is first installed under (§10.3.4).
+- `runtime.named` is SetFunctionName (§10.2.9): `name` becomes `"#x"`, `"[description]"`, or `"get x"` / `"set x"`, non-enumerable. Where the compiler knows the name as a string (an identifier, a literal key, `"default"`), it calls `runtime.nameFunction`, which writes `name` the same way without the Symbol and private cases; for an arrow or a method, `runtime.nameArrow` or `nameMethod` also does `runtime.arrow`'s marking, so making a named function is one call. An anonymous function gets `""` where it is made (§15.2.5, §15.3.4): `runtime.arrow`, `generator`, `async` and `asyncGenerator` set it, and a plain function expression is wrapped in `nameFunction(…, "")`. `install` names each built-in by the key it is first installed under (§10.3.4).
 - `NOT_CONSTRUCTOR` marks functions without [[Construct]]: arrows, methods, accessors and coroutines (§10.2.1, §15.5). `runtime.constructor` raises the TypeError that EvaluateNew step 7 requires.
 
 **R5 — Enumeration.**

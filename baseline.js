@@ -10181,14 +10181,33 @@
     };
 
     /**
-     * SetFunctionName for a lowered function value (runtime.named).
+     * SetFunctionName for a lowered function value, by a name the compiler knows
+     * as a string (runtime.nameFunction). An arrow's runtime.arrow call and its
+     * naming become one call, runtime.nameArrow.
      *
      * @param {object} value
      * @param {string} name
      * @returns {object}
      */
     Lowerer.prototype.named = function(value /*:object*/, name /*:string*/) /*:object*/ {
-        return this.call('named', [value, esString(name)]);
+        if(this.isRuntimeCall(value, 'arrow'))
+            return this.call('nameArrow', [value.arguments[0], esString(name)]);
+
+        return this.call('nameFunction', [value, esString(name)]);
+    };
+
+    /**
+     * Whether a node is a one-argument `bl$.name(…)` call the Lowerer made.
+     *
+     * @param {object} node
+     * @param {string} name
+     * @returns {boolean}
+     */
+    Lowerer.prototype.isRuntimeCall = function(node /*:object*/, name /*:string*/) /*:boolean*/ {
+        var callee = node.callee;
+
+        return node.type === 'CallExpression' && node.arguments.length === 1 && callee.type === 'MemberExpression' && !callee.computed
+            && callee.object.type === 'Identifier' && callee.object.name === this.prefix && callee.property.name === name;
     };
 
     /**
@@ -11510,8 +11529,13 @@
             if(property.type === 'ObjectMethod') {
                 value = this.functionValue(property, null, property.kind === 'get' ? 'getter' : property.kind === 'set' ? 'setter' : 'method');
 
+                // A method under a literal key is named by it in the call that
+                // marks it (runtime.nameMethod); a computed key's value is known
+                // only when it runs.
                 if(property.kind === 'get' || property.kind === 'set')
                     list.push(this.call('defineAccessor', [esId(object), key, property.kind === 'get' ? value : esNull(), property.kind === 'set' ? value : esNull(), esBoolean(true), esBoolean(true)]));
+                else if(!property.computed && this.isRuntimeCall(value, 'method'))
+                    list.push(this.call('defineData', [esId(object), key, this.call('nameMethod', [value.arguments[0], esString(key.value)])]));
                 else
                     list.push(this.call('defineNamed', [esId(object), key, value]));
 
@@ -21474,7 +21498,8 @@
 
     // -- Property definitions and enumeration --
 
-    var HIDDEN = '\x01bl\x01hidden';
+    var HIDDEN = '\x01bl\x01hidden'
+        , HIDDEN_NAME = HIDDEN + 'name';
 
     /**
      * Keys the runtime uses internally, and Symbol keys, which for-in and
@@ -21823,14 +21848,37 @@
         fn[NOT_CONSTRUCTOR] = true;
 
         // An anonymous function's own name is "" until NamedEvaluation names it
-        // (§15.3.4 InstantiateArrowFunctionExpression step 1).
-        if(!own(fn, 'name'))
-            runtime.named(fn, '', null);
+        // (§15.3.4 InstantiateArrowFunctionExpression step 1), written as
+        // runtime.named would write it.
+        if(!own(fn, 'name')) {
+            fn.name = '';
+            fn[HIDDEN_NAME] = true;
+        }
 
         return fn;
     };
 
     runtime.method = runtime.arrow;
+
+    /**
+     * runtime.nameArrow / nameMethod
+     * runtime.arrow and runtime.nameFunction in one call, for an arrow or a method
+     * named by a string the compiler knows (CONTRACT.md D19: one call per function
+     * made).
+     *
+     * @param {function} fn
+     * @param {string} name
+     * @returns {function}
+     */
+    runtime.nameArrow = function(fn /*:function*/, name /*:string*/) /*:function*/ {
+        fn[NOT_CONSTRUCTOR] = true;
+        fn.name = name;
+        fn[HIDDEN_NAME] = true;
+
+        return fn;
+    };
+
+    runtime.nameMethod = runtime.nameArrow;
 
     /**
      * R-NEW-1: the callee of `new`, after checking it is a constructor.
@@ -22092,6 +22140,23 @@
 
         fn.name = prefix != null ? prefix + ' ' + name : name;
         hide(fn, 'name');
+
+        return fn;
+    };
+
+    /**
+     * SetFunctionName (§10.2.9) by a name the compiler knows as a string, an
+     * identifier or a literal key, so runtime.named's cases for Symbols, private
+     * names and prefixes never apply: two writes, written as runtime.named writes
+     * them.
+     *
+     * @param {function} fn
+     * @param {string} name
+     * @returns {function}
+     */
+    runtime.nameFunction = function(fn /*:function*/, name /*:string*/) /*:function*/ {
+        fn.name = name;
+        fn[HIDDEN_NAME] = true;
 
         return fn;
     };
