@@ -10,5 +10,7 @@ tests/console/actual/
 tests/actual/
 /fetch/dist.aside/
 /crypto/dist.aside/
+/encoding/dist.aside/
 tests/fetch/actual/
 tests/crypto/actual/
+tests/encoding/actual/

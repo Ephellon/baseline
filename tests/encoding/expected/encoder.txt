@@ -1,0 +1,32 @@
+empty: 
+ASCII: 48 65 6c 6c 6f
+two bytes: c3 a9 df bf
+three bytes: e0 a0 80 e2 82 ac ef bf bf
+four bytes: f0 9f 98 80 f4 8f bf bf
+a lone lead: 61 ef bf bd 62
+a lone trail: ef bf bd
+a lead at the end: 78 ef bf bd
+two leads: ef bf bd f0 90 80 80
+no argument: 0 undefined: 0
+null: 6e 75 6c 6c a number: 31 32 2e 35
+a fresh array each time: true true
+into 0: read 0 written 0 
+into 1: read 1 written 1 61
+into 2: read 1 written 1 61 ee
+into 3: read 2 written 3 61 c3 a9
+into 5: read 2 written 3 61 c3 a9 ee ee
+into 6: read 3 written 6 61 c3 a9 e2 82 ac
+into 9: read 3 written 6 61 c3 a9 e2 82 ac ee ee ee
+into 10: read 5 written 10 61 c3 a9 e2 82 ac f0 9f 98 80
+into 12: read 6 written 11 61 c3 a9 e2 82 ac f0 9f 98 80 62 ee
+into a view: {"read":3,"written":3} 0 0 78 79 7a 0 0 0
+a lone surrogate into: {"read":1,"written":3}
+into an Int8Array -> TypeError
+into a plain array -> TypeError
+into nothing -> TypeError
+encoding: utf-8
+class string: [object TextEncoder]
+members: encode,encodeInto,encoding
+called without new -> TypeError
+encode on another object -> TypeError
+encoding of another object -> TypeError

@@ -76,7 +76,7 @@ Each of these is a decision for later, not a promise.
    3. `deriveBits` and `deriveKey`, for PBKDF2 and HKDF;
    4. AES-GCM, AES-CBC and AES-CTR's `encrypt` and `decrypt`, with `generateKey`;
    5. RSA, ECDSA, Ed25519 and X25519, last: their big-number arithmetic would need its own code, since baseline's BigInts do not do arithmetic (D5).
-3. **`TextEncoder` and `TextDecoder`** (the Encoding Standard), so text can be turned into bytes for `btoa` and `digest`. The `fetch` folder already holds a UTF-8 encoder and decoder that could move into them.
+3. **`TextEncoder` and `TextDecoder`, done (2026-12-28):** the `encoding` folder ([ENCODING.md](ENCODING.md)), so text can be turned into bytes for `btoa` and `digest`. The `fetch` folder keeps its own UTF-8 encoder and decoder until a compiled folder can import another's.
 4. **Speed, done (2026-12-28):** the pool keeps hex digits, which `setFromHex` writes into the array in one call, and base64's loops work on numbers alone, under `"ban assists"`. Compiled, random bytes got about 1.6 times faster, UUIDs 2.3 times, `btoa` 1.7 times and `atob` 7 times. MSXML's native `bin.base64` was not needed.
 5. **Where `DOMException` lives:** if `fetch` gets an `AbortController`, its `AbortError` would want this `DOMException`, so the exceptions could move into a folder of their own that both import.
 

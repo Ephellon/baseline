@@ -1,0 +1,74 @@
+"utf-8" -> utf-8
+"UTF8" -> utf-8
+" unicode-1-1-utf-8\n" -> utf-8
+"utf-16" -> utf-16le
+"UTF-16LE" -> utf-16le
+"ucs-2" -> utf-16le
+"utf-16be" -> utf-16be
+"unicodeFFFE" -> utf-16be
+"latin1" -> windows-1252
+"ASCII" -> windows-1252
+"iso-8859-1" -> windows-1252
+"us-ascii" -> windows-1252
+"windows-1252" -> windows-1252
+"x-user-defined" -> x-user-defined
+no label: utf-8 undefined: utf-8
+a label for no encoding -> RangeError
+the replacement label -> RangeError
+null, as "null" -> RangeError
+options that are a string -> TypeError
+utf-8 ASCII: 48 69
+utf-8 two, three and four bytes: e9 20ac d83d+de00
+utf-8 a stray continuation: fffd 41
+utf-8 C0 and C1, overlong: fffd fffd fffd fffd
+utf-8 E0 overlong: fffd fffd fffd
+utf-8 ED, a surrogate: fffd fffd fffd
+utf-8 F0 overlong: fffd fffd fffd fffd
+utf-8 F4 past U+10FFFF: fffd fffd fffd fffd
+utf-8 F5 and FF: fffd fffd
+utf-8 broken off by ASCII: fffd 41
+utf-8 cut short at the end: 41 fffd
+utf-8 the largest: dbff+dfff
+utf-8 BOM: 41 kept: feff 41 second: feff
+utf-16le BOM: 41 utf-16be BOM: 41 the other order: fffe 41
+windows-1252 keeps it: ef bb bf
+utf-16le a pair: d83d+de00
+utf-16be a pair: d83d+de00
+utf-16le a lone lead, then a letter: fffd 41
+utf-16be a lone lead, then a letter: fffd 41
+utf-16le a lone trail: fffd 41
+utf-16be a lone trail: fffd 41
+utf-16le two leads, then a trail: fffd d800+dc00
+utf-16be two leads, then a trail: fffd d800+dc00
+utf-16le an odd byte at the end: 41 fffd
+utf-16be an odd byte at the end: 41 fffd
+utf-16le a lead at the end: 41 fffd
+utf-16be a lead at the end: 41 fffd
+windows-1252 80-FF: 20ac 81 201a 192 201e 2026 2020 2021 2c6 2030 160 2039 152 8d 17d 8f 90 2018 2019 201c 201d 2022 2013 2014 2dc 2122 161 203a 153 9d 17e 178 a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 aa ab ac ad ae af b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 ba bb bc bd be bf c0 c1 c2 c3 c4 c5 c6 c7 c8 c9 ca cb cc cd ce cf d0 d1 d2 d3 d4 d5 d6 d7 d8 d9 da db dc dd de df e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 ea eb ec ed ee ef f0 f1 f2 f3 f4 f5 f6 f7 f8 f9 fa fb fc fd fe ff
+x-user-defined: 41 f780 f7ff
+fatal: true ignoreBOM: false by default: false false
+fatal, a bad byte -> TypeError
+fatal, cut short -> TypeError
+fatal, after an error -> 41
+fatal, cut short in a stream -> 
+fatal, the end of that stream -> TypeError
+fatal utf-16, an odd byte -> TypeError
+fatal utf-16, a lone trail -> TypeError
+utf-8 split anywhere: 61 e9 20ac d83d+de00 7a true
+utf-16le split anywhere: 61 d83d+de00 7a true
+a stream left unfinished: 41 / fffd / then afresh: fffd fffd
+a BOM after the first chunk stays: 41 feff
+a BOM split over chunks goes: 42
+ArrayBuffer: 30 31 32 33 34 35
+DataView: 31 32
+Uint16Array: 32 33 34 35
+no input: "" undefined: ""
+null -> TypeError
+a number -> TypeError
+a plain array -> TypeError
+options that are a number -> TypeError
+class string: [object TextDecoder]
+members: decode,encoding,fatal,ignoreBOM
+called without new -> TypeError
+decode on another object -> TypeError
+encoding of another object -> TypeError
