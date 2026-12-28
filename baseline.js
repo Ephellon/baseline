@@ -10980,6 +10980,21 @@
     };
 
     /**
+     * Whether a scope is another one, or nested in it at any depth.
+     *
+     * @param {object} scope
+     * @param {object} ancestor
+     * @returns {boolean}
+     */
+    function scopeWithin(scope /*:object*/, ancestor /*:object*/) /*:boolean*/ {
+        climbing: for(; scope != null; scope = scope.parent)
+            if(scope === ancestor)
+                return true;
+
+        return false;
+    }
+
+    /**
      * R-LOOP-1: a closure created inside a loop that reads per-iteration bindings
      * captures the current environment objects, by being created inside an
      * immediately-called function that receives them.
@@ -10992,13 +11007,15 @@
         var envs = []
             , seen = {};
 
+        // Only an environment made outside the function is captured: one made in it,
+        // or in a function nested in it, is that function's own variable.
         this.eachNode(node, function(inner) {
             if(true
                 && inner.type === 'Identifier'
                 && inner.binding != null
                 && inner.binding.env != null
                 && !own(seen, inner.binding.env)
-                && inner.binding.scope.fn !== node.scope
+                && !scopeWithin(inner.binding.scope, node.scope)
             ) {
                 seen[inner.binding.env] = true;
                 envs.push(inner.binding.env);

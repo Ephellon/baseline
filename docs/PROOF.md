@@ -571,6 +571,7 @@ In every other case the check is emitted, so the output throws exactly where E2 
 **R-LOOP-1 — loop bindings captured by closures** (`enterBlock`, `headEnv`, `captureEnvs`).
 - **Lowered to:** a loop-captured binding lives in an environment object, created fresh on each entry to its block. A closure that reads such bindings is created inside an immediately called function that receives the current environment objects. A `for (let …)` head copies its object before the update.
 - **Matches** E6.
+- **A fix (2026-12-28):** only an environment made outside the closure is passed in. One made inside it, in a loop of the closure itself or of a function nested in it, is that function's own variable; passing it in from outside left the function reading an undefined environment (markdown's `renderTable`, compiled for the first time; `nested-loop-env`).
 
 **R-DECL-1 — declarations** (`declaration`).
 - **Lowered to:** each declarator stores its value in order, through R-NAME-2 rules marked as initializing. `let x;` stores undefined.
@@ -935,7 +936,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-NAME-1/2, R-TDZ-1, R-BLOCK-1/2, R-DECL-1 | 05-let-const, block-scope-shadow, const-assignment, temporal-dead-zone, hoisted-function-tdz |
 | R-BLOCK-3, R-FN-1/2/3 | 12-default-params, 13-rest-params, hoisted-function-tdz, 35-function-names |
 | R-FN-4 | parameter-environment, parameter-scope |
-| R-LOOP-1, R-FOR-1 | 20-for-of, for-of-closure, 30-control-flow |
+| R-LOOP-1, R-FOR-1 | 20-for-of, for-of-closure, 30-control-flow, nested-loop-env |
 | labels on loops (R-FOR-1 … 4) | labeled-loops |
 | R-FOR-2 | 33-classes-advanced (for-in over an instance), 35-function-names |
 | R-FOR-3, R-PAT-1/2 | 07-destructuring-objects, 08-destructuring-arrays, 20-for-of, 31-generators-advanced |
