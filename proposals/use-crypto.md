@@ -13,7 +13,7 @@ const token = crypto.getRandomValues(new Uint8Array(32));
 const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
 ```
 
-The bytes then come from NIST's HMAC_DRBG, a cryptographic generator built on HMAC-SHA-256, seeded once from .NET's cryptographic generator through PowerShell. Seeding costs about 1.2 s, once per run; after that a UUID costs about 5 ms instead of 1 ms, and 65,536 bytes about 2 s instead of 3.
+The bytes then come from NIST's HMAC_DRBG, a cryptographic generator built on HMAC-SHA-256, seeded once from .NET's cryptographic generator through PowerShell. Seeding costs about 1.2 s, once per run, when the flag is read; after that a UUID costs about 5 ms instead of 1 ms, and 65,536 bytes about 2 s instead of 3.
 
 ## Motivation
 
@@ -32,16 +32,12 @@ const id = crypto.randomUUID();                     // from the secure generator
 const session = await makeSession();
 ```
 
-Where PowerShell can't run, a value is never quietly made from the GUIDs instead:
+Where PowerShell can't run, the file that asks doesn't run either, rather than quietly getting GUID bytes:
 
 ```javascript
-"use crypto";
+"use crypto";      // OperationError when the file loads: no secure random source
 
-try {
-    crypto.getRandomValues(new Uint8Array(16));
-} catch(error) {
-    error.name;        // "OperationError": no secure random source
-}
+console.log("never");
 ```
 
 ## Syntax
@@ -54,11 +50,12 @@ A flag in the file's directive prologue, as every flag is (GRAMMAR.md §4), and 
 
 ## Meaning
 
-- **For the whole run.** Once any file that carries the flag is loaded, every random byte the `crypto` folder gives from then on comes from the secure generator: `getRandomValues`, `randomUUID`, `generateKey`, and anything else the folder makes from its random source. A file loaded later without the flag gets secure bytes too, since every module shares the one global `crypto`. Nothing turns it off.
-- **From when the file is loaded.** baseline records the flag when it loads the file, before any module the file imports runs, so a library it imports gets secure bytes from its first statement. Bytes handed out before that came from the GUIDs and stay as they were, so the flag belongs in the file a run starts with.
-- **The generator.** HMAC_DRBG with HMAC-SHA-256 (NIST SP 800-90A Rev. 1, §10.1.2), at a security strength of 256 bits, using the folder's own HMAC. It is seeded when the first random value is asked for, not when the flag is read, with 32 bytes of entropy and a 16-byte nonce from PowerShell's `[System.Security.Cryptography.RandomNumberGenerator]`, which Microsoft documents as cryptographically strong. Each request is at most 65,536 bytes, which is both `getRandomValues`' limit and HMAC_DRBG's (2^19 bits), and a run makes far fewer than the 2^48 requests after which the standard asks for a new seed, so it is never reseeded.
-- **No fallback.** If PowerShell can't run, or gives anything but 48 bytes, the call that asked for random bytes throws a `DOMException` named `OperationError`, and so does every later one. The GUIDs are never used once the flag is on.
-- **Without the folder.** A file can carry the flag before the `crypto` folder is loaded; the folder honors it when it is.
+- **For the whole run.** Once any file that carries the flag is loaded, every random byte the `crypto` folder gives from then on comes from the secure generator: `getRandomValues`, `randomUUID`, `generateKey`, and anything else the folder makes from its random source. A file loaded later without the flag gets secure bytes too, since every module shares the one global `crypto`. Nothing turns it off. [`"use spec"`](conformance.md) turns it on with the rest of its members.
+- **From when the file is loaded.** baseline reads the flag when it loads the file, before any module the file imports runs, so a library it imports gets secure bytes from its first statement. Bytes handed out before that came from the GUIDs and stay as they were, so the flag belongs in the file a run starts with.
+- **Seeded when the flag is read.** The first time baseline reads the flag in a run, it asks PowerShell's `[System.Security.Cryptography.RandomNumberGenerator]`, which Microsoft documents as cryptographically strong, for 48 bytes: 32 of entropy and a 16-byte nonce. That is the run's one call to PowerShell, at a known moment, whether or not the run goes on to ask for a random value.
+- **The generator.** HMAC_DRBG with HMAC-SHA-256 (NIST SP 800-90A Rev. 1, §10.1.2), at a security strength of 256 bits, using the folder's own HMAC. Each request is at most 65,536 bytes, which is both `getRandomValues`' limit and HMAC_DRBG's (2^19 bits), and a run makes far fewer than the 2^48 requests after which the standard asks for a new seed, so it is never reseeded.
+- **No fallback.** If PowerShell can't run, or gives anything but 48 bytes, loading the file that carries the flag throws a `DOMException` (open question 1 asks its name), so nothing of it runs and no random value is ever made from the GUIDs.
+- **Without the folder.** A file can carry the flag before the `crypto` folder is loaded: the generator is seeded then, and the folder uses it when it is loaded.
 - **Both engines** use the same folder, so compiled and interpreted code get the same kind of bytes.
 
 ## Vanilla equivalent
@@ -136,12 +133,12 @@ Each is an early `SyntaxError`, as for the other flags:
 
 ## Known issues
 
-- **The first value is slow:** about 1.2 s, once per run. A script that asks for one random byte pays it all.
+- **The flag costs a second at load:** about 1.2 s, once per run, even for a run that never asks for a random value.
 - **A console window under `wscript`.** `WScript.Shell`'s `Exec` starts PowerShell in a console. Under `cscript` it shares the script's console, but a script run by `wscript.exe` gets a window that opens and closes. Running PowerShell hidden would mean writing the seed to a file, where it shouldn't be.
-- **Machines that limit PowerShell.** Where PowerShell is blocked, or runs in its constrained language mode, which allows only some .NET types, the seed can't be had, and every random value throws. That is the point of having no fallback, but such a machine can't run the script at all.
-- **The word.** `"use crypto"` could be read as "load the `crypto` folder", which xscript already does for any file that uses `crypto`.
+- **Machines that limit PowerShell.** Where PowerShell is blocked, or runs in its constrained language mode, which allows only some .NET types, the seed can't be had, and a file with the flag can't run. That is the point of having no fallback, but such a machine can't run the script at all.
+- **The word.** `"use crypto"` could be read as "load the `crypto` folder", which xscript already does for any file that uses `crypto`. The name stays (decided 2026-12-29); the documentation says what it does.
 - **Not reviewed.** HMAC_DRBG is NIST's design, but this is a new implementation of it in ESX. NIST publishes test vectors for it (the DRBG validation system's), which its tests should pass before it's built.
-- **An existing program** that already wrote `"use crypto"`, which did nothing, would now get slower random values, and an error where PowerShell can't run.
+- **An existing program** that already wrote `"use crypto"`, which did nothing, would now take a second longer to start, and fail to start where PowerShell can't run.
 
 ## Decisions
 
@@ -149,19 +146,26 @@ Decided 2026-12-28, when the user put the idea ("forces the slower, actually sec
 
 - **For the whole run, one way:** once any loaded file asks, every random byte after it is secure.
 - **One slow call:** HMAC_DRBG, seeded once from PowerShell's `RandomNumberGenerator`, rather than PowerShell for every value.
-- **No silent fallback:** without PowerShell, the call throws rather than giving GUID bytes.
+- **No silent fallback:** without PowerShell, an error rather than GUID bytes.
 
 The GUIDs stay the default (decided 2026-12-26).
 
+Decided 2026-12-29:
+
+- **The seed is drawn when the flag is read,** so its cost comes at a known moment, and a machine without PowerShell fails before the script does anything.
+- **The name** stays `"use crypto"`.
+- **`"use spec"` turns it on,** since that group drops every workaround it can.
+- **It travels the entire tree:** every file of the run, where `"use spec"`'s other members reach only the file that asks and the modules it loads.
+
 ## Open questions
 
-1. **The error.** A `DOMException` named `OperationError`, the Web Cryptography API's name for an operation that fails (proposed), or a plain `Error`?
-2. **When the seed is drawn.** At the first random value (proposed), so a run that never asks for one never starts PowerShell, or when the flag is read, so the cost comes at a known moment?
-3. **The name.** `"use crypto"`, as put, or one that can't be read as loading the folder, such as `"use secure-random"`?
-4. **In the conformance group.** [`"use spec"`](conformance.md) would turn this flag on with the rest. Is that wanted, given the start-up cost?
+1. **The error's name.** The user named two:
+   - `OperationError` (proposed): the Web Cryptography API's name for an operation that fails, in Web IDL's table of error names, so code written for a browser recognizes it (its `code` is 0, since it has no legacy code);
+   - `EnvironmentError`: says better what went wrong, the computer rather than the call, and Python programmers know it, but it is in no standard's table, so it would be baseline's own name.
+2. **Child processes.** "The entire tree" is read above as every file of the run. Should a run also pass the flag to the scripts it starts (another `cscript` through `WScript.Shell`, say), in an environment variable they inherit?
 
 ## History
 
 - **2026-12-26:** three random sources were measured for the `crypto` folder, and the GUIDs were chosen for their speed. PowerShell's generator was noted as one slow call that a generator in ESX could stretch.
 - **2026-12-28:** the user put `"use crypto"`. It became one switch for the whole run, since every module shares one `crypto`; HMAC_DRBG, since `crypto.subtle` had HMAC by then; and no fallback.
-- **2026-12-29:** drafted, with the generator measured and checked against Node.
+- **2026-12-29:** drafted, with the generator measured and checked against Node. The seed was first drawn at the first random value, so a run that never asked never started PowerShell; the user moved it to when the flag is read. The error was first an `OperationError` at each call; with the seed drawn at load, it comes when the file is loaded.
