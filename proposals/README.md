@@ -8,7 +8,7 @@ This folder holds baseline's own ideas only. Proposals from TC39, the committee 
 
 | Proposal | What it is | Status |
 |---|---|---|
-| [Custom statements](statements.md) | syntax: `gets(json of catalog) { … }`, from a `"use gets.bsl"` library | draft |
+| [Custom statements](statements.md) | syntax: `gets(json of catalog) { … }`, from a `"use gets.bsl"` library | planning |
 | [`enum` loops](enum-loops.md) | a helper, then syntax: `for (const file of enum files)` | planning, in three phases |
 | [`enum` declarations](enum.md) | syntax: `enum Direction { Up, Down }` | planning |
 | [`native` functions](native.md) | syntax: `native function f() {}` | planning |

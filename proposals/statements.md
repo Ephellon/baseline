@@ -1,6 +1,6 @@
 # Proposal: custom statements
 
-**Status:** draft: written, with questions still open. **Kind:** syntax, one of baseline's own forms: statements a library defines, which baseline expands into ordinary code when compiling.
+**Status:** planning: decided, not built yet. **Kind:** syntax, one of baseline's own forms: statements a library defines, which baseline expands into ordinary code when compiling.
 
 ## Summary
 
@@ -35,10 +35,10 @@ baseline's own forms (`|>`, `@"…"` strings, `~=`) are each written into the co
 
 ## Examples
 
-The definition, in `gets.bsl`:
+The definition, in `gets.bsl`. `implements function` asks for each use to be built as a function call:
 
 ```javascript
-native gets(abstract:string=("text"|"json") of promise:object<Promise>) {
+native gets(abstract:string=("text"|"json") of promise:object<Promise>) implements function {
     #promises = new Set();
 
     // While compiling, once for each use.
@@ -80,7 +80,7 @@ gets(xml of notes) {}       // SyntaxError: xml is not one of "text", "json"
 gets(text of notes) {}      // warning: notes is read twice; a response's body can be read only once
 ```
 
-A statement with two abstracts, each named:
+A statement with two abstracts, each named, built in place (the default), so `break` and `continue` in the body work as in any loop:
 
 ```javascript
 native pairs(abstract key, abstract value of map:object<Map>) {
@@ -93,6 +93,9 @@ native pairs(abstract key, abstract value of map:object<Map>) {
 
 ```javascript
 pairs(name, score of scores) {
+    if(score < 0)
+        break;
+
     console.log(`${name}: ${score}`);
 }
 ```
@@ -134,7 +137,7 @@ native squares(abstract name of abstract count:number=(1..12)) {
 
 ```javascript
 squares(sq of 4)
-    console.log(sq);        // written out with `const sq = [1, 4, 9, 16];`
+    console.log(sq);        // written out as { const sq = [1, 4, 9, 16]; console.log(sq); }
 ```
 
 A statement used as a value, and as the target of an assignment:
@@ -169,7 +172,10 @@ A `.bsl` file holds definitions:
 
 ```
 StatementDefinition :
-    native [no LineTerminator here] IdentifierName ( Header ) { DefinitionItem* }
+    native [no LineTerminator here] IdentifierName ( Header ) BuildClause? { DefinitionItem* }
+
+BuildClause :
+    implements function         each use is built as a function call
 
 Header :
     HeaderItem+
@@ -274,7 +280,7 @@ A single abstract slot is named `abstract`. A statement with more than one names
 
 ### Expression slots
 
-An expression slot takes any expression, and the caller's expression runs once, when the use runs, in the order the slots are written. In the public interface, the slot's name is a parameter that holds its value.
+An expression slot takes any expression, and the caller's expression runs once, when the use runs, in the order the slots are written. In the public interface, the slot's name holds its value.
 
 A slot's type is checked when the use runs, before the interface's body: `typeof` for the type name (`Array.isArray` for `array`, which takes typed arrays too), and `instanceof` for a class name (`object<Promise>`). The check is on the value, not on how the caller wrote it: `arr:array` takes `[1, 2, 3]` and `Array.from("abc")` alike. A value that fails is a `TypeError` thrown at the use, even for an async interface. `any` checks nothing.
 
@@ -287,7 +293,7 @@ A range belongs to a `number` slot only: `(1..10)` takes any number from 1 to 10
 Private code sees each abstract as its value (`"json"`, `4`), and each expression slot, and the caller's body as `do`, as these read-only facts:
 
 - `content`: the caller's source text for it;
-- `value`, for an expression slot: its value, where it can be worked out while compiling (a literal, or literals combined, such as `[1, 2]` or `'a' + 'b'`), with `valueOf` applied (open question 1 asks what it is otherwise);
+- `value`, for an expression slot: its value, where it can be worked out while compiling (a literal, or literals combined, such as `[1, 2]` or `'a' + 'b'`), with `valueOf` applied. Where it can't, as for `catalog`, which is a promise only once the script runs, it is `undefined`;
 - `length`: the length of the text;
 - `location`: `[line, column]`, where it starts in the caller's file.
 
@@ -313,25 +319,48 @@ A name of the compiling stage used in public code (an abstract, the definition's
 
 Any other value (a `Map`, a `Set`, a `Date`, a `Promise`, a class's instance, an object that holds itself) is a `SyntaxError` at the use. `#promises` above is a `Set`, so it stays in private code.
 
-### What a use is written out as
+### How a use is built
 
-Each use becomes a call of a function made from the public interface: an arrow function, so `this` and `arguments` are the caller's. Its parameters are the expression slots, and it's called with the caller's expressions. The names the definition brings (its parameters and its own variables) are renamed, so they never hide the caller's names; the abstracts' declarations keep the caller's word, since the body is meant to see them.
+A use is built one of two ways (the [sub-proposal](#sub-proposal-how-a-use-is-built) below compares them):
 
-- **`interface`:** called as a statement.
-- **`async interface`:** an async arrow function. Inside an async function the use awaits it, so the statement after the use runs once the body is done. At the top level of a file, where compiled code has no `await` (CONTRACT.md §5), it's called and not awaited, in both engines, so the statement after it runs first.
-- **`interface*`:** a generator, run with `yield*`, so it yields to the generator around the use. A use outside a generator is a `SyntaxError`.
-- **`get interface`:** the use is an expression, whose value is what the interface returns: `const theme = field(theme of config);`.
-- **`set interface`:** the use is the left side of an assignment, and the interface sees the assigned value as `set`, as a lone abstract is `abstract`: `field(theme of config) = 'dark';`.
+- **In place, the default.** The public interface's code is written out where the use stands, inside a block, as if written there by hand. An expression slot's value goes into a variable of the block, and a `return` of the interface's own becomes a `break` to a label around the block. `break` and `continue` in the body reach the loops around them, the expansion's own (`pairs` above) or the caller's.
+- **As a function call, with `implements function`.** The public interface becomes an arrow function, so `this` and `arguments` are the caller's, whose parameters are the expression slots, called with the caller's expressions.
 
-The [sub-proposal](#sub-proposal-how-a-use-is-built) below would make this the form a definition asks for with `implements function`, and write the others out in place.
+Either way, the names the definition brings (its parameters, its variables, `var` ones included) are renamed, so they never hide the caller's names; the abstracts' declarations keep the caller's word, since the body is meant to see them.
+
+The kinds of interface:
+
+- **`interface`:** written out, or called, as a statement.
+- **`async interface`:** inside an async function, its `await`s are the function's own, written in place, or the use awaits the function it is built as; either way the statement after the use runs once the body is done. At the top level of a file, where compiled code has no `await` (CONTRACT.md §5), it is built as a function and called without being awaited, in both engines, so the statement after it runs first.
+- **`interface*`:** inside a generator, its `yield`s are the generator's own, written in place, or the use runs the generator it is built as with `yield*`. A use outside a generator is a `SyntaxError`.
+- **`get interface`:** the use is an expression, whose value is what the interface returns: `const theme = field(theme of config);`. An expression can't hold statements, so it is built as a function.
+- **`set interface`:** the use is the left side of an assignment, and the interface sees the assigned value as `set`, as a lone abstract is `abstract`: `field(theme of config) = 'dark';`. It is built as a function too.
 
 ### Handling the body
 
-Every interface handles the caller's body: it writes it out with `do;`, or it has a `try` statement (`try…catch`, `try…finally`, or both), inside which it may write the body out or not. An interface with neither is a `SyntaxError` in the definition, since the caller's body would vanish without a word. A `get interface` is free of the rule, since a `get` use has no body.
+Every interface handles the caller's body: it writes it out with `do;`, or it has a `try` statement (`try…catch`, `try…finally`, or both), inside which it may write the body out or not. An interface with neither is a `SyntaxError` in the definition, since the caller's body would vanish without a word. A `get` or `set interface` is free of the rule, since its uses have no body.
 
 ## Vanilla equivalent
 
-The first use above, at the top level, written out by hand. baseline would rename `promise` (to `bl$promise1`, say), so that a `promise` of the caller's is not hidden:
+The `pairs` use above, built in place. baseline would rename `map` (to `bl$map1`, say), so that a `map` of the caller's is not hidden:
+
+```javascript
+{
+    const map = scores;
+
+    if(!(map instanceof Map))
+        throw new TypeError('pairs: map must be a Map');
+
+    for(const [name, score] of map) {
+        if(score < 0)
+            break;
+
+        console.log(`${name}: ${score}`);
+    }
+}
+```
+
+The first `gets` use, built as a function at the top level:
 
 ```javascript
 const catalog = fetch('https://example.com/catalog.json');
@@ -372,50 +401,47 @@ Each is an early `SyntaxError`, found before the script runs:
 - **The directive's place.** `"use PATH.bsl"` only in the file's directive prologue, as flags are, and never beside `"use es3"` or `"ban proposals"`.
 - **One meaning for a name.** Two libraries that define the same name, or a file that declares a loaded statement's name.
 - **A use that doesn't fit:** a header filled wrongly, or an abstract that isn't a literal of its type, or is outside its choices or range.
-- **The body stays inside.** In the caller's body, `break` or `continue` that would leave the body, `await` outside an async interface, and `yield` outside `interface*`.
+- **What the body can't do.** `return`, however the use is built. In a use built as a function, `break` or `continue` that would leave the body. `await` or `yield` where neither the interface nor the code around the use allows it.
 - **A slot an expression could run into.** In a definition, an expression slot followed by a word an expression can continue with (`in`, `instanceof`): `item:any in list:any` would read `item in list` as one expression.
 - **A range on anything but a number.**
-- **An interface that drops the body**, with neither `do;` nor a `try`, unless it's a `get interface`.
+- **An interface that drops the body**, with neither `do;` nor a `try`, unless it's a `get` or `set interface`.
 - **`public` inside a private interface**, which could only do nothing.
 - **A private value that can't be written out** in public code, at the use.
 - **Definitions only in `.bsl` files.** At the top of an ordinary file, `native gets(…) { … }` stays a `SyntaxError`.
+- **`implements` in a definition** is only `implements function`. The [`implements`](implements.md) proposal's clause, which lists what a function uses, isn't written there: a declaration has one or the other, never both.
 
 ## Sub-proposal: how a use is built
 
-Not decided; it needs a close look and case studies before anything here is settled. A definition would say how its uses are built:
+Decided 2026-12-29. Case studies, real definitions worked through in both builds, come before it's built.
 
 ```javascript
-native gets(abstract of promise:object<Promise>) implements function { … }    // as a function
-native repeat(abstract:number=(1..100)) { … }                                    // in place, as a statement
+native gets(abstract of promise:object<Promise>) implements function { … }    // as a function call
+native pairs(abstract key, abstract value of map:object<Map>) { … }            // in place, the default
 ```
-
-- **`implements function`:** each use is a function call, as this proposal describes it now.
-- **Without it:** each use is written out in place, as the statements of the code around it, so the body means what it would mean written there by hand: `break` and `continue` reach a loop around the use. A `return` of the interface's own becomes a `break` to a label around the expansion (`repeat$1: { …; break repeat$1; }`); ES3 has labeled blocks, so this needs no `if(true)`, and it costs no call.
 
 What the body can do in each:
 
 | In the caller's body | built as a function | built in place |
 |---|---|---|
 | `break`, `continue` to a loop around the use | `SyntaxError` | leave or continue that loop |
-| `return` | leaves the function only | returns from the function around the use |
+| `return` | `SyntaxError` | `SyntaxError` |
 | `var` | stays inside | belongs to the function around the use |
 | `this`, `arguments` | the caller's (an arrow function) | the caller's |
-| `await` | inside an async interface | only inside an async function around the use |
-| `yield` | inside `interface*` | only inside a generator around the use |
+| `await` | inside an async interface | inside an async interface, in an async function |
+| `yield` | inside `interface*` | inside `interface*`, in a generator |
 | what a use costs | a call and a closure | nothing more than its statements |
 
-Questions for the case studies:
-
-1. **The default.** As sketched, a definition without `implements function` is built in place, so the first example (`gets`) would need it. Is that the default, or is it the other way round?
-2. **`return` in a body built in place.** It returns from the function around the use. Is that wanted, or refused as surprising?
-3. **An async interface built in place.** Its `await` needs an async function around the use. At the top level, where compiled code has none, is it refused, or built as a function there?
-4. **Names built in place.** The definition's own names are renamed, as for the function form, but a `var` of the definition's would land in the caller's function: renamed too, or refused?
-5. **The word.** [`implements`](implements.md) (planning) says which globals a function uses; here it would say how a use is built. The two never meet (that proposal's targets are names, and `function` is not one), but the word would mean two things.
+- **The default** is in place, so a definition that wants a function call, as `gets` does, says `implements function`.
+- **`return` in the body** is refused in place, as with a function: it would return from the function around the use, which the body's reader can't see.
+- **An async interface at the top level,** where compiled code has no `await`, is built as a function there, even without `implements function`; so are `get` and `set` interfaces, which an expression can't hold as statements.
+- **Names built in place** are all renamed, the definition's `var`s included, so nothing of the definition's lands in the caller's function.
+- **The word.** `implements function` and the [`implements`](implements.md) clause are separate uses of the word; a declaration has one or the other, never both.
 
 ## Known issues
 
-- **A function changes what the body can do.** `break` and `continue` can't reach a loop outside the body, a `var` stays inside the function, and at the top level the code after an async use runs before its body. Each use also costs a call and a closure in JScript. The sub-proposal answers this.
+- **A use built as a function** can't reach a loop outside its body with `break` or `continue`, keeps its `var`s inside, and costs a call and a closure in JScript. At the top level, the code after an async use runs before its body, however the use is built.
 - **Written-out values lose what they had.** A function is written as its source text, so it loses the variables it closed over; a symbol that is neither well-known nor registered becomes a new symbol, so it no longer equals the one private code made.
+- **`implements` means two things,** here and in the [`implements`](implements.md) proposal (planning), though never on one declaration.
 - **`native` means two things.** The [`native` functions](native.md) proposal (planning) uses it for functions whose text reads `[native code]`, and its method form, `native log() { … }` inside a class or object, is spelled like a definition. Definitions live only in `.bsl` files, so the parser never confuses them, but a reader might.
 - **`abstract` means two things,** here and in the deferred [`abstract` classes](abstract.md).
 - **Ranges.** `..` with both ends and `...` without the last matches Ruby; Swift is the reverse (`...` with both ends, `..<` without the last), and Rust's `..` leaves the last end out.
@@ -431,7 +457,6 @@ Decided 2026-12-29; nothing is built yet.
 - **More than one abstract:** yes, each named (`abstract key, abstract value`), which also makes the variables easier to handle.
 - **Slots:** a word with a type is a slot. A bare word is written by the caller as it is.
 - **Private state:** compile-time. `#promises` is a list made while compiling, kept for each file.
-- **A use is a function call,** and `break` and `continue` can't leave the body. The sub-proposal would change this.
 - **The body is written out with `do;`** (or `do` right before `}`), never pasted as text. `do.content`, `do.length` and `do.location` (`[line, column]`) are read-only facts for private code.
 - **Loading:** a `.bsl` file is named in a directive, `"use gets.bsl"`, before its statements are used.
 - **One meaning for a name:** a loaded statement's name is only the statement, and a use that doesn't fit is a `SyntaxError`.
@@ -445,24 +470,29 @@ Decided later the same day:
 - **An expression slot in private code** has `content`, `value` (its value, trying `valueOf`), `length` and `location`.
 - **Private values in public code** are written out as literals, of the kinds in the table above; anything else is a `SyntaxError`.
 - **An async use inside an async function** is awaited.
-- **`return`, and writing a use out in place,** go to the sub-proposal: a flag for how a use is built, `implements function` for a function, and in place, with `break` and `continue`, otherwise. It needs a close look and case studies.
+- **How a use is built** is the sub-proposal: `implements function` for a function call, in place otherwise.
 - **A `get interface`** is free of the rule that every interface handles the body, and a `set interface`'s value is always named `set`.
 - **The types** are the kinds a value can be written out as (`array`, typed arrays included, `bigint`, `boolean`, `function`, `function*`, `null`, `number`, `object`, `regexp`, `string`, `symbol`, `undefined`), and `any`. An abstract slot takes a literal; an expression slot takes any expression whose value has the type (`arr:array` takes `Array.from("abc")`).
 - **Ranges** are for numbers only.
 - **`public` inside a private interface** is refused.
 
+And last:
+
+- **A `value` that can't be worked out while compiling,** such as a promise's, is `undefined`.
+- **A `set interface`** is free of the body rule too.
+- **The sub-proposal:** in place is the default, and `gets` needs `implements function`; `return` in a body built in place is refused; an async interface at the top level is built as a function; every name the definition brings is renamed; `implements function` and the `implements` clause are separate, one or the other.
+
 ## Open questions
 
-1. **`value` that can't be worked out.** For `catalog` in `gets(json of catalog)`, the value exists only when the script runs. Proposed: the slot then has no `value` at all, so `'value' in promise` tells private code whether it's known, and reading it gives `undefined`. Or is reading it a `SyntaxError` at the use?
-2. **`set` and the body.** A `set` use has no body either. Is a `set interface` free of the rule too, as a `get interface` is?
-3. **The sub-proposal's questions,** above.
+None.
 
 ## History
 
 - **First put** on 2026-12-29 as `[gets(abstract of promise:object<Promise>)] { … }`, with a sketch of the code a use is written out as.
 - **The brackets** became `native gets(…)`: `[gets(x)]` with `{` on the next line is valid JavaScript today (an array, then a block), so the brackets alone would have changed what an existing program means.
-- **Pasting text** (`implements do.content`) was set aside for `do;`, which keeps the body's names apart from the definition's and keeps its lines for errors. `implements` has a proposal of its own.
-- **Writing a use out in place,** with renamed names, was weighed and first set aside for a function call, with no `break` or `continue` out of the body. The labeled block that would do it came up as the user asked whether one could; it came back as the sub-proposal, a flag for how a use is built.
+- **Pasting text** (`implements do.content`) was set aside for `do;`, which keeps the body's names apart from the definition's and keeps its lines for errors.
+- **Writing a use out in place,** with renamed names, was weighed and first set aside for a function call, with no `break` or `continue` out of the body. The labeled block that would do it came up as the user asked whether one could; it came back as a flag for how a use is built, and then as the default, with `implements function` for a function call.
 - **Importing a statement** with `import` was weighed. A directive was chosen, since the parser must know a statement before it reads the code that uses it.
 - **A use that doesn't fit, read as a function call,** was turned down: a name has one meaning.
 - **A `public` inside a private interface** was first written as ignored, then refused, as baseline refuses other forms that could only do nothing.
+- **A `value` that can't be worked out** was weighed as a missing property, so `'value' in slot` would tell; `undefined` was chosen.
