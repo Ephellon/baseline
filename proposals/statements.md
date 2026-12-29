@@ -1,6 +1,6 @@
 # Proposal: custom statements
 
-**Status:** draft: written, with questions still open. **Kind:** syntax, one of baseline's own forms: statements a library defines, which baseline expands into ordinary code when compiling.
+**Status:** planning: decided, not built yet. **Kind:** syntax, one of baseline's own forms: statements a library defines, which baseline expands into ordinary code when compiling.
 
 ## Summary
 
@@ -201,8 +201,8 @@ TypeUnion :
     TypeUnion | TypeItem        any of them
 
 TypeItem :
-    TypeName ClassNames?
-    IdentifierReference         a class: an instance of it
+    TypeName
+    object ClassNames           an instance of one of the classes
 
 TypeName : one of
     any array bigint boolean function function* null number object regexp string symbol undefined
@@ -277,7 +277,7 @@ A loaded statement's name belongs to the statement in that file. It can't also b
 
 ### Abstract slots
 
-An abstract slot takes a literal from the caller: a name, such as `json` in `gets(json of catalog)`, or a literal of the slot's type, such as `4` in `squares(sq of 4)`. Its type, its choices and its range are checked while compiling. A `string` slot compares a name as a string, so `json` matches `"json"`; a slot with no type takes any name.
+An abstract slot takes a literal from the caller: a name, such as `json` in `gets(json of catalog)`, or a literal of the slot's type, such as `4` in `squares(sq of 4)`. Its type, its choices and its range are checked while compiling. A `string` slot compares a name as a string, so `json` matches `"json"`; a slot with no type takes any name. Since no literal is an instance of a class, an abstract can't have an `object<…>` type: the definition is a `SyntaxError`, and a value of that kind takes an expression slot.
 
 In the definition's public code, an abstract means two things:
 
@@ -292,7 +292,7 @@ An expression slot takes any expression, and the caller's expression runs once, 
 
 A slot's type is checked when the use runs, before the interface's body: `typeof` for the type name (`Array.isArray` for `array`, which takes typed arrays too), and `instanceof` for a class name (`object<Promise>`). The check is on the value, not on how the caller wrote it: `arr:array` takes `[1, 2, 3]` and `Array.from("abc")` alike. A value that fails is a `TypeError` thrown at the use, even for an async interface. `any` checks nothing.
 
-A type can be a union: `value:string|number` takes either, `source:object<Map|Set>` an instance of either class, and a class name alone, as in `string|File`, an instance of it.
+A type can be a union: `value:string|number` takes either, and `source:object<Map|Set>` an instance of either class. A class is always written inside `object<…>`, so the type says plainly what it takes: `filepath:string|object<URL|File>`, never `string|File`.
 
 ### Ranges
 
@@ -340,7 +340,7 @@ Either way, the names the definition brings (its parameters, its variables, `var
 
 ### The definition's own names
 
-In public code, a name the interface declares with `#`, a variable (`let #file;`) or a parameter (`#r => #r.text()`), is the definition's own, and the caller never sees it. Each is written out as `__` and 21 characters with no vowels, so that none spells a word: a nanoid, new for each name of each use, such as `__x7Kq9vT2mBzL0wN3sJdPh`. The characters come from the 54 that are safe in a name and aren't vowels (consonants of both cases, digits, `_` and `$`; nanoid's usual alphabet has a `-`, which a name can't), so 21 of them hold about 121 bits, and two are all but certain never to match.
+In public code, a name the interface declares with `#`, a variable (`let #file;`) or a parameter (`#r => #r.text()`), is the definition's own, and the caller never sees it. Each is written out as `__` and 21 characters with no vowels, so that none spells a word, in the form of a nanoid, such as `__x7Kq9vT2mBzL0wN3sJdPh`. The characters are not drawn at random: they come from a hash of the definition, the use's text, its line and column, and the name, so each name of each use gets its own, and every compile writes the same ones. A compiled copy changes only when its source does. The characters come from the 54 that are safe in a name and aren't vowels (consonants of both cases, digits, `_` and `$`; nanoid's usual alphabet has a `-`, which a name can't), so 21 of them hold about 121 bits, and two are all but certain never to match.
 
 A `#name` the interface doesn't declare is the definition's state, written out as its value ([Private values in public code](#private-values-in-public-code)).
 
@@ -420,6 +420,9 @@ Each is an early `SyntaxError`, found before the script runs:
 - **What the body can't do.** `return`, however the use is built. In a use built as a function, `break` or `continue` that would leave the body. `await` or `yield` where neither the interface nor the code around the use allows it.
 - **A slot an expression could run into.** In a definition, an expression slot followed by a word an expression can continue with (`in`, `instanceof`): `item:any in list:any` would read `item in list` as one expression.
 - **A range on anything but a number.**
+- **A type an abstract can't hold:** `object<…>` on an abstract slot.
+- **A class outside `object<…>`:** a bare class name in a type (`string|File`), or `<…>` after any other type name (`string<URL>`).
+- **A statement named for a word baseline's grammar already reads:** a reserved word, a word that can begin a statement of its own (`async`, `await`, `let`, `using`, `yield`), or a word of baseline's own forms (`native`). In a file that loaded it, `using x = …` would otherwise stop working.
 - **An interface that drops the body**, with neither `do;` nor a `try`, unless it's a `get` or `set interface`.
 - **`public` inside a private interface**, which could only do nothing.
 - **A private value that can't be written out** in public code, at the use.
@@ -501,15 +504,19 @@ And last:
 With the user's `using` sketch, a proof of concept:
 
 - **`private` still runs while compiling;** the sketch's interface became `public async interface`.
-- **Types get unions:** `string<URL|File>|File`.
+- **Types get unions.**
 - **The definition's own run-time names** are written with `#` (`let #file`, `#r => …`), and written out as `__` and a 21-character nanoid with no vowels.
+
+And then:
+
+- **The nanoid is hashed,** not random, so every compile writes the same names.
+- **`<…>` comes only after `object`,** and a class only inside it: a string "shaped" as a URL or a path (`string<URL|File>`) was weighed and set aside as too much complexity. The sketch's slot is `filepath:string|object<URL|File>`.
+- **An abstract with a type it can't hold** is a `SyntaxError`.
+- **A statement can't be named for a word baseline's grammar already reads,** such as `using`. The sketch's name was only for the proof of concept.
 
 ## Open questions
 
-1. **Random or derived.** A nanoid drawn at random makes each compile's output differ, so a compiled copy changes every time `//C` runs, and nothing that compares compiled text (a test, a diff of two copies) stays still. Proposed: the same 21 characters, from the same alphabet, derived from a hash of the definition, the use's line and column, and the name. They look the same, are as unlikely to match, and come out the same on every compile.
-2. **`string<URL|File>`.** After `object`, `<…>` names the classes the value is an instance of. After `string`, what does it say: a string that names a URL or a file's path, checked by its form, or a value that is a string, a `URL` or a `File`, as `string|URL|File` would be?
-3. **An abstract of an object type.** An abstract takes a literal the caller writes, so `abstract filepath:…|File` can never be a `File`. Does a type an abstract can't hold make the definition a `SyntaxError`, or may an abstract take any expression whose value can be worked out while compiling, as `value` can?
-4. **A statement named for a keyword.** baseline already reads `using` as a declaration (GRAMMAR.md §6.2), from TC39's explicit resource management proposal. A loaded statement owns its name in the file, so `using x = …` would stop working there. Is a name that baseline's grammar already gives meaning to (`using`, `await`, `async`, `let`) refused for a statement?
+None.
 
 ## History
 
@@ -521,4 +528,6 @@ With the user's `using` sketch, a proof of concept:
 - **A use that doesn't fit, read as a function call,** was turned down: a name has one meaning.
 - **A `public` inside a private interface** was first written as ignored, then refused, as baseline refuses other forms that could only do nothing.
 - **A `value` that can't be worked out** was weighed as a missing property, so `'value' in slot` would tell; `undefined` was chosen.
-- **A `using` statement** (load a file from a URL or a path, run the body, close the file) came as a proof of concept, and brought unions and `#` names. It is not one of the examples, since `URL` and `File` aren't there to run it.
+- **A `using` statement** (load a file from a URL or a path, run the body, close the file) came as a proof of concept, and brought unions and `#` names. It is not one of the examples, since `URL` and `File` aren't there to run it, and its name is now refused.
+- **The `#` names** were first nanoids drawn at random; they became hashed, so a compiled copy stays the same from one compile to the next.
+- **`string<URL|File>`,** a string checked by its shape, was weighed and dropped as too complex: `<…>` names classes, after `object` only.
