@@ -1,6 +1,6 @@
 # Proposal: custom statements
 
-**Status:** planning: decided, not built yet. **Kind:** syntax, one of baseline's own forms: statements a library defines, which baseline expands into ordinary code when compiling.
+**Status:** draft: written, with questions still open. **Kind:** syntax, one of baseline's own forms: statements a library defines, which baseline expands into ordinary code when compiling.
 
 ## Summary
 
@@ -194,13 +194,21 @@ ExpressionSlot :
     Identifier SlotType         a word with a type is a slot
 
 SlotType :
-    : TypeName ClassName? Choices?
+    : TypeUnion Choices?
+
+TypeUnion :
+    TypeItem
+    TypeUnion | TypeItem        any of them
+
+TypeItem :
+    TypeName ClassNames?
+    IdentifierReference         a class: an instance of it
 
 TypeName : one of
     any array bigint boolean function function* null number object regexp string symbol undefined
 
-ClassName :
-    < IdentifierReference >
+ClassNames :
+    < IdentifierReference ( | IdentifierReference )* >
 
 Choices :
     = ( Choice ( | Choice )* )
@@ -284,6 +292,8 @@ An expression slot takes any expression, and the caller's expression runs once, 
 
 A slot's type is checked when the use runs, before the interface's body: `typeof` for the type name (`Array.isArray` for `array`, which takes typed arrays too), and `instanceof` for a class name (`object<Promise>`). The check is on the value, not on how the caller wrote it: `arr:array` takes `[1, 2, 3]` and `Array.from("abc")` alike. A value that fails is a `TypeError` thrown at the use, even for an async interface. `any` checks nothing.
 
+A type can be a union: `value:string|number` takes either, `source:object<Map|Set>` an instance of either class, and a class name alone, as in `string|File`, an instance of it.
+
 ### Ranges
 
 A range belongs to a `number` slot only: `(1..10)` takes any number from 1 to 10, both included, and `(1...10)` any from 1 up to 10, 10 left out.
@@ -327,6 +337,12 @@ A use is built one of two ways (the [sub-proposal](#sub-proposal-how-a-use-is-bu
 - **As a function call, with `implements function`.** The public interface becomes an arrow function, so `this` and `arguments` are the caller's, whose parameters are the expression slots, called with the caller's expressions.
 
 Either way, the names the definition brings (its parameters, its variables, `var` ones included) are renamed, so they never hide the caller's names; the abstracts' declarations keep the caller's word, since the body is meant to see them.
+
+### The definition's own names
+
+In public code, a name the interface declares with `#`, a variable (`let #file;`) or a parameter (`#r => #r.text()`), is the definition's own, and the caller never sees it. Each is written out as `__` and 21 characters with no vowels, so that none spells a word: a nanoid, new for each name of each use, such as `__x7Kq9vT2mBzL0wN3sJdPh`. The characters come from the 54 that are safe in a name and aren't vowels (consonants of both cases, digits, `_` and `$`; nanoid's usual alphabet has a `-`, which a name can't), so 21 of them hold about 121 bits, and two are all but certain never to match.
+
+A `#name` the interface doesn't declare is the definition's state, written out as its value ([Private values in public code](#private-values-in-public-code)).
 
 The kinds of interface:
 
@@ -482,9 +498,18 @@ And last:
 - **A `set interface`** is free of the body rule too.
 - **The sub-proposal:** in place is the default, and `gets` needs `implements function`; `return` in a body built in place is refused; an async interface at the top level is built as a function; every name the definition brings is renamed; `implements function` and the `implements` clause are separate, one or the other.
 
+With the user's `using` sketch, a proof of concept:
+
+- **`private` still runs while compiling;** the sketch's interface became `public async interface`.
+- **Types get unions:** `string<URL|File>|File`.
+- **The definition's own run-time names** are written with `#` (`let #file`, `#r => …`), and written out as `__` and a 21-character nanoid with no vowels.
+
 ## Open questions
 
-None.
+1. **Random or derived.** A nanoid drawn at random makes each compile's output differ, so a compiled copy changes every time `//C` runs, and nothing that compares compiled text (a test, a diff of two copies) stays still. Proposed: the same 21 characters, from the same alphabet, derived from a hash of the definition, the use's line and column, and the name. They look the same, are as unlikely to match, and come out the same on every compile.
+2. **`string<URL|File>`.** After `object`, `<…>` names the classes the value is an instance of. After `string`, what does it say: a string that names a URL or a file's path, checked by its form, or a value that is a string, a `URL` or a `File`, as `string|URL|File` would be?
+3. **An abstract of an object type.** An abstract takes a literal the caller writes, so `abstract filepath:…|File` can never be a `File`. Does a type an abstract can't hold make the definition a `SyntaxError`, or may an abstract take any expression whose value can be worked out while compiling, as `value` can?
+4. **A statement named for a keyword.** baseline already reads `using` as a declaration (GRAMMAR.md §6.2), from TC39's explicit resource management proposal. A loaded statement owns its name in the file, so `using x = …` would stop working there. Is a name that baseline's grammar already gives meaning to (`using`, `await`, `async`, `let`) refused for a statement?
 
 ## History
 
@@ -496,3 +521,4 @@ None.
 - **A use that doesn't fit, read as a function call,** was turned down: a name has one meaning.
 - **A `public` inside a private interface** was first written as ignored, then refused, as baseline refuses other forms that could only do nothing.
 - **A `value` that can't be worked out** was weighed as a missing property, so `'value' in slot` would tell; `undefined` was chosen.
+- **A `using` statement** (load a file from a URL or a path, run the body, close the file) came as a proof of concept, and brought unions and `#` names. It is not one of the examples, since `URL` and `File` aren't there to run it.
