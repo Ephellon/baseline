@@ -11,6 +11,8 @@ tests/actual/
 /fetch/dist.aside/
 /crypto/dist.aside/
 /encoding/dist.aside/
+/domparser/dist.aside/
 tests/fetch/actual/
 tests/crypto/actual/
 tests/encoding/actual/
+tests/domparser/actual/

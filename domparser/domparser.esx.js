@@ -47,6 +47,7 @@ const MATH_NS = 'http://www.w3.org/1998/Math/MathML';
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
 const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
 const XLINK_NS = 'http://www.w3.org/1999/xlink';
+const PARSERERROR_NS = 'http://www.mozilla.org/newlayout/xml/parsererror.xml';
 
 // Slots for state that crosses classes (element to document, attribute
 // list to element, and so on), where a private field cannot be named.
@@ -57,11 +58,15 @@ const SLOT_HTML_ELEMENT = Symbol('domparser.htmlElement');
 const SLOT_IS_HTML = Symbol('domparser.isHTML');
 const SLOT_ELEMENT = Symbol('domparser.element');
 const SLOT_PARSE_ERROR = Symbol('domparser.parseError');
+const SLOT_XML_DECLARATION = Symbol('domparser.xmlDeclaration');
+const SLOT_ADOPTED = Symbol('domparser.adopted');
 
-const VOID_ELEMENTS = ['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'];
+const VOID_ELEMENTS = ['area', 'base', 'basefont', 'bgsound', 'br', 'col', 'embed', 'frame', 'hr', 'img', 'input', 'keygen', 'link', 'meta', 'param', 'source', 'track', 'wbr'];
 const HEAD_ELEMENTS = ['base', 'link', 'meta', 'noscript', 'script', 'style', 'template', 'title'];
-const RAW_TEXT_ELEMENTS = ['iframe', 'noembed', 'noframes', 'noscript', 'plaintext', 'script', 'style', 'xmp'];
+// noscript is raw text only where scripts run, never in a parsed document.
+const RAW_TEXT_ELEMENTS = ['iframe', 'noembed', 'noframes', 'plaintext', 'script', 'style', 'xmp'];
 const RCDATA_ELEMENTS = ['textarea', 'title'];
+const RAW_TEXT_PARENTS = ['iframe', 'noembed', 'noframes', 'plaintext', 'script', 'style', 'xmp'];
 const P_CLOSING_TAGS = ['address', 'article', 'aside', 'blockquote', 'center', 'details', 'dialog', 'dir', 'div', 'dl', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hgroup', 'hr', 'main', 'menu', 'nav', 'ol', 'p', 'pre', 'section', 'summary', 'table', 'ul'];
 const HEADING_TAGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'];
 
@@ -76,6 +81,8 @@ const NAMED_ENTITIES = {
     larr: '\u2190', uarr: '\u2191', rarr: '\u2192', darr: '\u2193', harr: '\u2194', minus: '\u2212', lowast: '\u2217', radic: '\u221A', infin: '\u221E', cap: '\u2229', cup: '\u222A', ne: '\u2260', equiv: '\u2261', le: '\u2264', ge: '\u2265', sub: '\u2282', sup: '\u2283', nsub: '\u2284', sube: '\u2286', supe: '\u2287', oplus: '\u2295', otimes: '\u2297', perp: '\u22A5', sdot: '\u22C5', trade: '\u2122', alefsym: '\u2135', spades: '\u2660', clubs: '\u2663', hearts: '\u2665', diams: '\u2666'
 };
 
+const XML_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
 const SVG_TAG_CASE = {
     altglyph: 'altGlyph', altglyphdef: 'altGlyphDef', altglyphitem: 'altGlyphItem', animatecolor: 'animateColor', animatemotion: 'animateMotion', animatetransform: 'animateTransform', clippath: 'clipPath', feblend: 'feBlend', fecolormatrix: 'feColorMatrix', fecomponenttransfer: 'feComponentTransfer', fecomposite: 'feComposite', feconvolvematrix: 'feConvolveMatrix', fediffuselighting: 'feDiffuseLighting', fedisplacementmap: 'feDisplacementMap', fedistantlight: 'feDistantLight', fedropshadow: 'feDropShadow', feflood: 'feFlood', fefunca: 'feFuncA', fefuncb: 'feFuncB', fefuncg: 'feFuncG', fefuncr: 'feFuncR', fegaussianblur: 'feGaussianBlur', feimage: 'feImage', femerge: 'feMerge', femergenode: 'feMergeNode', femorphology: 'feMorphology', feoffset: 'feOffset', fepointlight: 'fePointLight', fespecularlighting: 'feSpecularLighting', fespotlight: 'feSpotLight', fetile: 'feTile', feturbulence: 'feTurbulence', foreignobject: 'foreignObject', glyphref: 'glyphRef', lineargradient: 'linearGradient', radialgradient: 'radialGradient', textpath: 'textPath'
 };
@@ -87,14 +94,29 @@ const SVG_ATTR_CASE = {
 /**
  * Builds an error carrying a DOM exception name, as DOM methods throw.
  *
- * @param {string} name - the exception name, e.g. "SyntaxError"
  * @param {string} message - the message
+ * @param {string} name    - the exception name, e.g. "SyntaxError"
  * @returns {Error} the error, with its name set
  */
-function domError(name /*:string*/, message /*:string*/) /*:Error*/ {
+function domError(message /*:string*/, name /*:string*/) /*:Error*/ {
     const error = new Error(message);
 
     error.name = name;
+
+    return error;
+}
+
+/**
+ * Builds the SyntaxError of malformed XML, marked so that DOMParser gives a
+ * parsererror document for it instead of throwing it.
+ *
+ * @param {string} message - the message
+ * @returns {Error} the error
+ */
+function xmlError(message /*:string*/) /*:Error*/ {
+    const error = domError(message, 'SyntaxError');
+
+    error[SLOT_PARSE_ERROR] = true;
 
     return error;
 }
@@ -104,7 +126,7 @@ function domError(name /*:string*/, message /*:string*/) /*:Error*/ {
  * Whether a character code can start an XML name.
  */
 function isNameStartCode(code /*:number*/) /*:boolean*/ {
-    return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95 /* '_' */ || code === 58 /* ':' */ || code >= 128;
+    return (code >= 65 /* 'A' */ && code <= 90 /* 'Z' */) || (code >= 97 /* 'a' */ && code <= 122 /* 'z' */) || code === 95 /* '_' */ || code === 58 /* ':' */ || code >= 128;
 }
 
 /*
@@ -120,7 +142,7 @@ function isNameCode(code /*:number*/) /*:boolean*/ {
  * Whether a character code is XML whitespace.
  */
 function isWhitespaceCode(code /*:number*/) /*:boolean*/ {
-    return code === 32 /* ' ' */ || code === 9 || code === 10 || code === 13;
+    return code === 32 /* ' ' */ || code === 9 /* <TAB> */ || code === 10 /* <LF> */ || code === 13 /* <CR> */;
 }
 
 /*
@@ -172,9 +194,13 @@ function validateQName(name /*:string*/) {
     checking_parts: for(let partIndex = 0; valid && partIndex < parts.length; ++partIndex) {
         const part = parts[partIndex];
 
-        if(part.length === 0 || part.indexOf(':') >= 0 || !isNameStartCode(part.charCodeAt(0)))
-            valid = false;
-        else {
+        if(false
+            || part.length === 0
+            || part.indexOf(':') >= 0
+            || !isNameStartCode(part.charCodeAt(0))
+        ) {
+            valid = false
+        } else {
             checking_characters: for(let index = 1; index < part.length; ++index) {
                 if(!isNameCode(part.charCodeAt(index))) {
                     valid = false;
@@ -186,7 +212,7 @@ function validateQName(name /*:string*/) {
     }
 
     if(!valid)
-        throw domError('InvalidCharacterError', '"' + name + '" is not a valid qualified name.');
+        throw domError("'" + name + "' is not a valid qualified name.", 'InvalidCharacterError');
 }
 
 /*
@@ -203,11 +229,17 @@ function normalizeLineEndings(text /*:string*/) /*:string*/ {
  * where HTML uses them, an error where XML forbids the code point.
  */
 function codePointString(code /*:number*/, xmlMode /*:boolean*/) /*:string*/ {
-    const valid = code === 9 || code === 10 || code === 13 || (code >= 32 && code <= 0xD7FF) || (code >= 0xE000 && code <= 0xFFFD) || (code >= 0x10000 && code <= 0x10FFFF);
+    const valid = false
+        || code === 9 /* <TAB> */
+        || code === 10 /* <LF> */
+        || code === 13 /* <CR> */
+        || (code >= 32 /* <SP> */ && code <= 0xD7FF /* the last before the surrogates */)
+        || (code >= 0xE000 /* the first after them */ && code <= 0xFFFD /* <REPLACEMENT CHARACTER> */)
+        || (code >= 0x10000 && code <= 0x10FFFF);
 
     if(!valid) {
         if(xmlMode)
-            throw domError('SyntaxError', 'Numeric character reference &#' + code + '; is not a valid XML character.');
+            throw xmlError('Numeric character reference &#' + code + '; is not a valid XML character.');
 
         return '\uFFFD';
     }
@@ -232,14 +264,14 @@ function decodeEntities(text /*:string*/, xmlMode /*:boolean*/) /*:string*/ {
     if(xmlMode) {
         ampersands: for(let index = text.indexOf('&'); index >= 0; index = text.indexOf('&', index + 1)) {
             if(!/^&(?:#(?:[xX][0-9A-Fa-f]+|[0-9]+)|[A-Za-z][A-Za-z0-9]*);/.test(text.slice(index)))
-                throw domError('SyntaxError', 'Bare "&" is not well-formed XML; write &amp;.');
+                throw xmlError("Bare '&' is not well-formed XML; write &amp;.");
         } // :ampersands
     }
 
     return text.replace(/&(#(?:[xX][0-9A-Fa-f]+|[0-9]+)|[A-Za-z][A-Za-z0-9]*)(;?)/g, function($0, $1, $2, offset, whole) {
         if($1.charAt(0) === '#') {
             if(xmlMode && $2 !== ';')
-                throw domError('SyntaxError', 'Numeric character reference requires a semicolon.');
+                throw xmlError("Numeric character reference requires a semicolon.");
 
             const digits = $1.slice(1);
             const code = digits.charAt(0) === 'x' || digits.charAt(0) === 'X' ? parseInt(digits.slice(1), 16) : parseInt(digits, 10);
@@ -247,19 +279,23 @@ function decodeEntities(text /*:string*/, xmlMode /*:boolean*/) /*:string*/ {
             return codePointString(code, xmlMode);
         }
 
-        const value = NAMED_ENTITIES[$1];
+        // XML predefines five entities; HTML knows the table's.
+        const table = xmlMode ? XML_ENTITIES : NAMED_ENTITIES;
+        const value = Object.prototype.hasOwnProperty.call(table, $1) ? table[$1] : void null;
 
         if(value === void null) {
             if(xmlMode)
-                throw domError('SyntaxError', 'Undefined entity &' + $1 + ';.');
+                throw xmlError('Undefined entity &' + $1 + ';.');
 
             return $0;
         }
 
         if(xmlMode && $2 !== ';')
-            throw domError('SyntaxError', 'Entity reference &' + $1 + ' requires a semicolon.');
+            throw xmlError('Entity reference &' + $1 + ' requires a semicolon.');
 
-        if(!xmlMode && $2 === ';') {
+        // A reference without its semicolon, followed by a letter, a digit or "=",
+        // stays as it is, as HTML keeps it in an attribute's value.
+        if(!xmlMode && $2 !== ';') {
             const next = whole.charAt(offset + $0.length);
 
             if(next !== '' && /[A-Za-z0-9=]/.test(next))
@@ -283,7 +319,18 @@ function escapeTextData(text /*:string*/) /*:string*/ {
  * Escapes an attribute value for serialization.
  */
 function escapeAttributeValue(text /*:string*/) /*:string*/ {
-    return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;').replace(/\t/g, '&#9;').replace(/\n/g, '&#10;').replace(/\r/g, '&#13;');
+    return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/\t/g, '&#9;').replace(/\n/g, '&#10;').replace(/\r/g, '&#13;');
+}
+
+/*
+ * escapeHTML
+ * Escapes text or an attribute's value the way HTML serialization does
+ * (HTML Standard §13.3, "escaping a string").
+ */
+function escapeHTML(text /*:string*/, attributeMode /*:boolean*/) /*:string*/ {
+    const escaped = text.replace(/&/g, '&amp;').replace(/\u00A0/g, '&nbsp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+    return attributeMode ? escaped.replace(/"/g, '&quot;') : escaped;
 }
 
 /*
@@ -385,7 +432,11 @@ function matchesTagName(element /*:object*/, name /*:string*/) /*:boolean*/ {
  * A namespace argument as stored: null for the empty namespace.
  */
 function normalizeNamespace(namespace /*:?string*/) /*:?string*/ {
-    if(namespace === null || namespace === void null || namespace === '')
+    if(false
+        || namespace === null
+        || namespace === void null
+        || namespace === ''
+    )
         return null;
 
     return String(namespace);
@@ -431,7 +482,7 @@ function hasClasses(element /*:object*/, names /*:string*/) /*:boolean*/ {
  * undefined when the prefix has no binding at all.
  */
 function lookupPrefix(element /*:object*/, prefix /*:string*/) /*:?string*/ {
-    for(let current = element; current !== null && current.nodeType === ELEMENT_NODE; current = current.parentNode) {
+    climbing: for(let current = element; current !== null && current.nodeType === ELEMENT_NODE; current = current.parentNode) {
         const declared = current.getAttribute(prefix === '' ? 'xmlns' : 'xmlns:' + prefix);
 
         if(declared !== null) {
@@ -440,7 +491,7 @@ function lookupPrefix(element /*:object*/, prefix /*:string*/) /*:?string*/ {
 
             return declared;
         }
-    }
+    } // :climbing
 
     if(prefix === 'xml')
         return XML_NS;
@@ -518,7 +569,7 @@ function makeAttributeList(attributes /*:Array*/) /*:Array*/ {
         setNamedItem: {
             value: function(attribute) {
                 if(attribute.ownerElement !== null && attribute.ownerElement !== list[SLOT_ELEMENT])
-                    throw domError('InuseAttributeError', 'The attribute is already in use by another element.');
+                    throw domError("The attribute is already in use by another element.", 'InUseAttributeError');
 
                 const existing = findAttributeByQName(list, attribute[SLOT_QNAME]);
 
@@ -526,7 +577,7 @@ function makeAttributeList(attributes /*:Array*/) /*:Array*/ {
                     list[list.indexOf(existing)] = attribute;
                     existing.ownerElement = null;
                 } else {
-                    list.push(attribute);
+                    list.push(attribute)
                 }
 
                 attribute.ownerElement = list[SLOT_ELEMENT];
@@ -539,7 +590,7 @@ function makeAttributeList(attributes /*:Array*/) /*:Array*/ {
                 const existing = findAttributeByQName(list, String(name));
 
                 if(existing === null)
-                    throw domError('NotFoundError', 'No attribute named "' + name + '".');
+                    throw domError("No attribute named '" + name + "'.", 'NotFoundError');
 
                 list.splice(list.indexOf(existing), 1);
                 existing.ownerElement = null;
@@ -552,7 +603,7 @@ function makeAttributeList(attributes /*:Array*/) /*:Array*/ {
                 const existing = findAttributeByNS(list, namespace, String(localName));
 
                 if(existing === null)
-                    throw domError('NotFoundError', 'No attribute with that namespace and local name.');
+                    throw domError("No attribute with that namespace and local name.", 'NotFoundError');
 
                 list.splice(list.indexOf(existing), 1);
                 existing.ownerElement = null;
@@ -566,9 +617,17 @@ function makeAttributeList(attributes /*:Array*/) /*:Array*/ {
 }
 
 class Node {
+    /*
+     * constructor
+     * A node of a type, with its name and the document it belongs to.
+     */
     constructor(nodeType /*:number*/, nodeName /*:string*/, ownerDocument /*:?object*/) {
         this.nodeType = nodeType;
-        this.nodeName = nodeName;
+
+        // An element's nodeName is its tagName, which depends on its document.
+        if(nodeType !== ELEMENT_NODE)
+            this.nodeName = nodeName;
+
         this.ownerDocument = ownerDocument || null;
         this.parentNode = null;
         this.childNodes = [];
@@ -645,40 +704,69 @@ class Node {
         return null;
     }
 
+    /*
+     * Symbol.toStringTag
+     * The node's interface, the name Object.prototype.toString shows.
+     */
     get [Symbol.toStringTag]() {
         switch(this.nodeType) {
-            case ELEMENT_NODE: { return 'Element'; }
-            case ATTRIBUTE_NODE: { return 'Attr'; }
-            case TEXT_NODE: { return 'Text'; }
-            case CDATA_SECTION_NODE: { return 'CDATASection'; }
-            case PROCESSING_INSTRUCTION_NODE: { return 'ProcessingInstruction'; }
-            case COMMENT_NODE: { return 'Comment'; }
-            case DOCUMENT_NODE: { return 'Document'; }
-            case DOCUMENT_TYPE_NODE: { return 'DocumentType'; }
-            case DOCUMENT_FRAGMENT_NODE: { return 'DocumentFragment'; }
-            default: { return 'Node'; }
-        }
+            case ELEMENT_NODE: { return 'Element' }
+            case ATTRIBUTE_NODE: { return 'Attr' }
+            case TEXT_NODE: { return 'Text' }
+            case CDATA_SECTION_NODE: { return 'CDATASection' }
+            case PROCESSING_INSTRUCTION_NODE: { return 'ProcessingInstruction' }
+            case COMMENT_NODE: { return 'Comment' }
+            case DOCUMENT_NODE: { return 'Document' }
+            case DOCUMENT_TYPE_NODE: { return 'DocumentType' }
+            case DOCUMENT_FRAGMENT_NODE: { return 'DocumentFragment' }
+            default: { return 'Node' }
+        } // :switch this.nodeType
     }
 
+    /*
+     * nodeValue
+     * An attribute's value or a character node's data; null for any
+     * other node.
+     */
     get nodeValue() {
         if(this.nodeType === ATTRIBUTE_NODE)
             return this.value;
 
-        if(this.nodeType === TEXT_NODE || this.nodeType === CDATA_SECTION_NODE || this.nodeType === COMMENT_NODE || this.nodeType === PROCESSING_INSTRUCTION_NODE)
+        if(false
+            || this.nodeType === TEXT_NODE
+            || this.nodeType === CDATA_SECTION_NODE
+            || this.nodeType === COMMENT_NODE
+            || this.nodeType === PROCESSING_INSTRUCTION_NODE
+        )
             return this.data;
 
         return null;
     }
 
+    /*
+     * nodeValue
+     * Sets an attribute's value or a character node's data; any other
+     * node ignores it.
+     */
     set nodeValue(value) {
         const text = value === null || value === void null ? '' : String(value);
 
         if(this.nodeType === ATTRIBUTE_NODE)
             this.value = text;
-        else if(this.nodeType === TEXT_NODE || this.nodeType === CDATA_SECTION_NODE || this.nodeType === COMMENT_NODE || this.nodeType === PROCESSING_INSTRUCTION_NODE)
+        else if(false
+            || this.nodeType === TEXT_NODE
+            || this.nodeType === CDATA_SECTION_NODE
+            || this.nodeType === COMMENT_NODE
+            || this.nodeType === PROCESSING_INSTRUCTION_NODE
+        )
             this.data = text;
     }
 
+    /*
+     * textContent
+     * The text of a node and of everything under it; null for a
+     * document or a doctype.
+     */
     get textContent() {
         if(this.nodeType === DOCUMENT_NODE || this.nodeType === DOCUMENT_TYPE_NODE)
             return null;
@@ -686,12 +774,22 @@ class Node {
         if(this.nodeType === ATTRIBUTE_NODE)
             return this.value;
 
-        if(this.nodeType === TEXT_NODE || this.nodeType === CDATA_SECTION_NODE || this.nodeType === COMMENT_NODE || this.nodeType === PROCESSING_INSTRUCTION_NODE)
+        if(false
+            || this.nodeType === TEXT_NODE
+            || this.nodeType === CDATA_SECTION_NODE
+            || this.nodeType === COMMENT_NODE
+            || this.nodeType === PROCESSING_INSTRUCTION_NODE
+        )
             return this.data;
 
         return descendantText(this);
     }
 
+    /*
+     * textContent
+     * Puts one text node of the value in place of what is under a
+     * node, or sets an attribute's value or a character node's data.
+     */
     set textContent(value) {
         const text = value === null || value === void null ? '' : String(value);
 
@@ -704,7 +802,12 @@ class Node {
             return;
         }
 
-        if(this.nodeType === TEXT_NODE || this.nodeType === CDATA_SECTION_NODE || this.nodeType === COMMENT_NODE || this.nodeType === PROCESSING_INSTRUCTION_NODE) {
+        if(false
+            || this.nodeType === TEXT_NODE
+            || this.nodeType === CDATA_SECTION_NODE
+            || this.nodeType === COMMENT_NODE
+            || this.nodeType === PROCESSING_INSTRUCTION_NODE
+        ) {
             this.data = text;
 
             return;
@@ -722,34 +825,7 @@ class Node {
      * Attaches a node as the last child, moving a fragment's children.
      */
     appendChild(node) {
-        if(this.nodeType === TEXT_NODE || this.nodeType === CDATA_SECTION_NODE || this.nodeType === COMMENT_NODE || this.nodeType === PROCESSING_INSTRUCTION_NODE || this.nodeType === ATTRIBUTE_NODE || this.nodeType === DOCUMENT_TYPE_NODE)
-            throw domError('HierarchyRequestError', 'This node type cannot have children.');
-
-        if(node === null || typeof node !== 'object' || typeof node.nodeType !== 'number')
-            throw domError('TypeError', 'appendChild requires a node.');
-
-        if(node.nodeType === DOCUMENT_NODE)
-            throw domError('HierarchyRequestError', 'A document cannot be appended.');
-
-        for(let ancestor = this; ancestor !== null; ancestor = ancestor.parentNode) {
-            if(ancestor === node)
-                throw domError('HierarchyRequestError', 'A node cannot be appended to itself or its descendant.');
-        }
-
-        if(node.nodeType === DOCUMENT_FRAGMENT_NODE) {
-            moving: while(node.firstChild !== null)
-                this.appendChild(node.firstChild);
-
-            return node;
-        }
-
-        if(node.parentNode !== null)
-            node.parentNode.removeChild(node);
-
-        node.parentNode = this;
-        this.childNodes.push(node);
-
-        return node;
+        return insertNode(this, node, null);
     }
 
     /*
@@ -757,39 +833,7 @@ class Node {
      * Attaches a node before a reference child, or at the end when null.
      */
     insertBefore(newNode, referenceNode) {
-        if(referenceNode === null || referenceNode === void null)
-            return this.appendChild(newNode);
-
-        if(referenceNode.parentNode !== this)
-            throw domError('NotFoundError', 'The reference node is not a child of this node.');
-
-        if(newNode === referenceNode)
-            return newNode;
-
-        if(newNode.nodeType === DOCUMENT_FRAGMENT_NODE) {
-            if(this.nodeType === TEXT_NODE || this.nodeType === CDATA_SECTION_NODE || this.nodeType === COMMENT_NODE || this.nodeType === PROCESSING_INSTRUCTION_NODE || this.nodeType === ATTRIBUTE_NODE || this.nodeType === DOCUMENT_TYPE_NODE)
-                throw domError('HierarchyRequestError', 'This node type cannot have children.');
-
-            moving: while(newNode.firstChild !== null) {
-                const child = newNode.firstChild;
-
-                child.parentNode.removeChild(child);
-                child.parentNode = this;
-                this.childNodes.splice(this.childNodes.indexOf(referenceNode), 0, child);
-            } // :moving
-
-            return newNode;
-        }
-
-        const node = newNode;
-
-        if(node.parentNode !== null)
-            node.parentNode.removeChild(node);
-
-        node.parentNode = this;
-        this.childNodes.splice(this.childNodes.indexOf(referenceNode), 0, node);
-
-        return node;
+        return insertNode(this, newNode, referenceNode === void null ? null : referenceNode);
     }
 
     /*
@@ -800,7 +844,7 @@ class Node {
         const index = this.childNodes.indexOf(child);
 
         if(index < 0)
-            throw domError('NotFoundError', 'The node to remove is not a child of this node.');
+            throw domError("The node to remove is not a child of this node.", 'NotFoundError');
 
         this.childNodes.splice(index, 1);
         child.parentNode = null;
@@ -813,14 +857,18 @@ class Node {
      * Puts a new node in a child's place and returns the child.
      */
     replaceChild(newNode, oldChild) {
-        if(oldChild.parentNode !== this)
-            throw domError('NotFoundError', 'The node to replace is not a child of this node.');
+        checkInsertion(this, newNode, oldChild, true);
 
         if(newNode === oldChild)
             return oldChild;
 
-        this.insertBefore(newNode, oldChild);
+        let reference = oldChild.nextSibling;
+
+        if(reference === newNode)
+            reference = newNode.nextSibling;
+
         this.removeChild(oldChild);
+        insertNode(this, newNode, reference);
 
         return oldChild;
     }
@@ -846,10 +894,10 @@ class Node {
      * Whether another node is this node or one of its descendants.
      */
     contains(other) {
-        for(let current = other; current !== null && current !== void null; current = current.parentNode) {
+        climbing: for(let current = other; current !== null && current !== void null; current = current.parentNode) {
             if(current === this)
                 return true;
-        }
+        } // :climbing
 
         return false;
     }
@@ -883,7 +931,7 @@ class CharacterData extends Node {
         const amount = Number(count);
 
         if(start < 0 || start > this.data.length)
-            throw domError('IndexSizeError', 'The offset is out of bounds.');
+            throw domError("The offset is out of bounds.", 'IndexSizeError');
 
         return this.data.slice(start, start + Math.max(0, Math.min(amount, this.data.length - start)));
     }
@@ -896,7 +944,7 @@ class CharacterData extends Node {
         const start = Number(offset);
 
         if(start < 0 || start > this.data.length)
-            throw domError('IndexSizeError', 'The offset is out of bounds.');
+            throw domError("The offset is out of bounds.", 'IndexSizeError');
 
         this.data = this.data.slice(0, start) + String(data) + this.data.slice(start);
     }
@@ -906,7 +954,7 @@ class CharacterData extends Node {
         const amount = Number(count);
 
         if(start < 0 || start > this.data.length)
-            throw domError('IndexSizeError', 'The offset is out of bounds.');
+            throw domError("The offset is out of bounds.", 'IndexSizeError');
 
         this.data = this.data.slice(0, start) + this.data.slice(start + Math.max(0, Math.min(amount, this.data.length - start)));
     }
@@ -916,7 +964,7 @@ class CharacterData extends Node {
         const amount = Number(count);
 
         if(start < 0 || start > this.data.length)
-            throw domError('IndexSizeError', 'The offset is out of bounds.');
+            throw domError("The offset is out of bounds.", 'IndexSizeError');
 
         this.data = this.data.slice(0, start) + String(data) + this.data.slice(start + Math.max(0, Math.min(amount, this.data.length - start)));
     }
@@ -927,11 +975,16 @@ class Text extends CharacterData {
         super(TEXT_NODE, '#text', ownerDocument, data);
     }
 
+    /*
+     * splitText
+     * Cuts the text at an offset, puts the part after it in a new text
+     * node right after this one, and returns that node.
+     */
     splitText(offset) {
         const start = Number(offset);
 
         if(start < 0 || start > this.data.length)
-            throw domError('IndexSizeError', 'The offset is out of bounds.');
+            throw domError("The offset is out of bounds.", 'IndexSizeError');
 
         const rest = new Text(this.ownerDocument, this.data.slice(start));
 
@@ -1027,6 +1080,10 @@ class Element extends Node {
     #prefix;
     #htmlElement;
 
+    /*
+     * constructor
+     * An element of a document, in a namespace, with a qualified name.
+     */
     constructor(ownerDocument, namespaceURI, qname) {
         const parsed = parseQName(qname);
 
@@ -1035,13 +1092,23 @@ class Element extends Node {
         this.#qname = qname;
         this.#prefix = parsed.prefix;
         this.#localName = parsed.localName;
-        this.#htmlElement = false;
         this.attributes = makeAttributeList([]);
         this.attributes[SLOT_ELEMENT] = this;
+        this[SLOT_ADOPTED]();
+    }
+
+    // Notes again whether this is an HTML element in an HTML document, after
+    // setOwnerDocument moves it to another document.
+    [SLOT_ADOPTED]() {
+        this.#htmlElement = this.namespaceURI === HTML_NS && this.ownerDocument !== null && this.ownerDocument[SLOT_IS_HTML];
     }
 
     get tagName() {
-        return this.#htmlElement ? this.#qname.toUpperCase() : this.#qname;
+        return this[SLOT_HTML_ELEMENT] ? this.#qname.toUpperCase() : this.#qname;
+    }
+
+    get nodeName() {
+        return this.tagName;
     }
 
     get localName() {
@@ -1064,12 +1131,10 @@ class Element extends Node {
         return this.#prefix;
     }
 
+    // An HTML element in an HTML document, whose names are not case-sensitive
+    // (DOM §4.9, "tagName").
     get [SLOT_HTML_ELEMENT]() {
         return this.#htmlElement;
-    }
-
-    set [SLOT_HTML_ELEMENT](value) {
-        this.#htmlElement = !!value;
     }
 
     get id() {
@@ -1092,7 +1157,11 @@ class Element extends Node {
         return nodeListOf(directElementChildren(this));
     }
 
+    // In an HTML document, HTML serialization; in any other, XML's.
     get innerHTML() {
+        if(this.ownerDocument !== null && this.ownerDocument[SLOT_IS_HTML])
+            return serializeHTMLChildren(this);
+
         const inherited = namespaceDeclarationsFor(this);
         let html = '';
 
@@ -1114,6 +1183,9 @@ class Element extends Node {
     }
 
     get outerHTML() {
+        if(this.ownerDocument !== null && this.ownerDocument[SLOT_IS_HTML])
+            return serializeHTML(this);
+
         return serializeNode(this, namespaceContextForParent(this));
     }
 
@@ -1200,12 +1272,12 @@ class Element extends Node {
 
         if(parsed.prefix !== null) {
             if(parsed.prefix === 'xmlns') {
-                namespace = XMLNS_NS;
+                namespace = XMLNS_NS
             } else {
                 const found = lookupPrefix(this, parsed.prefix);
 
                 if(found === void null)
-                    throw domError('NamespaceError', 'The prefix "' + parsed.prefix + '" is not bound to a namespace.');
+                    throw domError("The prefix '" + parsed.prefix + "' is not bound to a namespace.", 'NamespaceError');
 
                 namespace = found;
             }
@@ -1229,7 +1301,7 @@ class Element extends Node {
         validateQName(wanted);
 
         if(parsed.prefix !== null && ns === null)
-            throw domError('NamespaceError', 'A prefixed attribute requires a namespaceURI.');
+            throw domError("A prefixed attribute requires a namespaceURI.", 'NamespaceError');
 
         const existing = findAttributeByNS(this.attributes, ns, parsed.localName);
 
@@ -1370,10 +1442,10 @@ class Element extends Node {
      * The nearest ancestor, including this element, matching a selector.
      */
     closest(selector) {
-        for(let current = this; current !== null; current = current.parentNode) {
+        climbing: for(let current = this; current !== null; current = current.parentNode) {
             if(current.nodeType === ELEMENT_NODE && matchesSelector(current, selector))
                 return current;
-        }
+        } // :climbing
 
         return null;
     }
@@ -1447,22 +1519,54 @@ class Document extends Node {
         return null;
     }
 
+    // The head and body are children of an html document element, in XHTML too
+    // (HTML Standard §3.1.7).
     get head() {
-        if(!this[SLOT_IS_HTML])
-            return null;
-
-        const found = this.getElementsByTagName('head');
-
-        return found.length > 0 ? found[0] : null;
+        return htmlChildOf(this, ['head']);
     }
 
     get body() {
-        if(!this[SLOT_IS_HTML])
-            return null;
+        return htmlChildOf(this, ['body', 'frameset']);
+    }
 
-        const found = this.getElementsByTagName('body');
+    // The first title element's text, its white space collapsed; an SVG
+    // document's is its svg element's title child (HTML Standard §3.1.7).
+    get title() {
+        const element = titleElementOf(this);
 
-        return found.length > 0 ? found[0] : null;
+        if(element === null)
+            return '';
+
+        let text = '';
+
+        reading: for(let index = 0; index < element.childNodes.length; ++index) {
+            const child = element.childNodes[index];
+
+            if(child.nodeType === TEXT_NODE || child.nodeType === CDATA_SECTION_NODE)
+                text += child.data;
+        } // :reading
+
+        return text.replace(/[\t\n\f\r ]+/g, ' ').replace(/^ | $/g, '');
+    }
+
+    /*
+     * title
+     * Sets the title element's text, adding a title to the head when
+     * there is none.
+     */
+    set title(value) {
+        let element = titleElementOf(this);
+
+        if(element === null) {
+            const head = this.head;
+
+            if(head === null)
+                return;
+
+            element = head.appendChild(this.createElementNS(HTML_NS, 'title'));
+        }
+
+        element.textContent = String(value);
     }
 
     /*
@@ -1474,13 +1578,8 @@ class Document extends Node {
 
         validateQName(wanted);
 
-        if(this[SLOT_IS_HTML]) {
-            const element = new Element(this, HTML_NS, wanted.toLowerCase());
-
-            element[SLOT_HTML_ELEMENT] = true;
-
-            return element;
-        }
+        if(this[SLOT_IS_HTML])
+            return new Element(this, HTML_NS, wanted.toLowerCase());
 
         return new Element(this, null, wanted);
     }
@@ -1497,18 +1596,13 @@ class Document extends Node {
         validateQName(wanted);
 
         if(parsed.prefix !== null && ns === null)
-            throw domError('NamespaceError', 'A prefixed element requires a namespaceURI.');
+            throw domError("A prefixed element requires a namespaceURI.", 'NamespaceError');
 
         if(wanted === 'xmlns' || parsed.prefix === 'xmlns')
             if(ns !== XMLNS_NS)
-                throw domError('NamespaceError', 'The "xmlns" prefix is reserved for the xmlns namespace.');
+                throw domError("The 'xmlns' prefix is reserved for the xmlns namespace.", 'NamespaceError');
 
-        const element = new Element(this, ns, wanted);
-
-        if(this[SLOT_IS_HTML] && ns === HTML_NS)
-            element[SLOT_HTML_ELEMENT] = true;
-
-        return element;
+        return new Element(this, ns, wanted);
     }
 
     /*
@@ -1525,10 +1619,10 @@ class Document extends Node {
      */
     createCDATASection(data) {
         if(this[SLOT_IS_HTML])
-            throw domError('NotSupportedError', 'CDATA sections are not supported in HTML documents.');
+            throw domError("CDATA sections are not supported in HTML documents.", 'NotSupportedError');
 
         if(String(data).indexOf(']]>') >= 0)
-            throw domError('InvalidCharacterError', 'CDATA data must not contain "]]>".');
+            throw domError("CDATA data must not contain ']]>'.", 'InvalidCharacterError');
 
         return new CDATASection(this, data);
     }
@@ -1559,10 +1653,10 @@ class Document extends Node {
         validateQName(wanted);
 
         if(this[SLOT_IS_HTML])
-            throw domError('NotSupportedError', 'Processing instructions are not supported in HTML documents.');
+            throw domError("Processing instructions are not supported in HTML documents.", 'NotSupportedError');
 
         if(String(data).indexOf('?>') >= 0)
-            throw domError('InvalidCharacterError', 'Processing instruction data must not contain "?>".');
+            throw domError("Processing instruction data must not contain '?>'.", 'InvalidCharacterError');
 
         return new ProcessingInstruction(this, wanted, data);
     }
@@ -1604,8 +1698,12 @@ class Document extends Node {
      * Brings a node from another document into this one, as a copy.
      */
     importNode(node, deep) {
-        if(node === null || typeof node !== 'object' || typeof node.nodeType !== 'number')
-            throw domError('TypeError', 'importNode requires a node.');
+        if(false
+            || node === null
+            || typeof node !== 'object'
+            || typeof node.nodeType !== 'number'
+        )
+            throw domError("importNode requires a node.", 'TypeError');
 
         const copy = cloneNodeImpl(node, !!deep);
 
@@ -1690,6 +1788,72 @@ class Document extends Node {
 }
 
 /*
+ * htmlChildOf
+ * The first HTML child of a document's html element with one of the local
+ * names, or null when the document element is not an html element.
+ */
+function htmlChildOf(document /*:object*/, names /*:Array*/) /*:?object*/ {
+    const root = document.documentElement;
+
+    if(false
+        || root === null
+        || root.namespaceURI !== HTML_NS
+        || root[SLOT_LOCAL_NAME] !== 'html'
+    )
+        return null;
+
+    finding: for(let index = 0; index < root.childNodes.length; ++index) {
+        const child = root.childNodes[index];
+
+        if(true
+            && child.nodeType === ELEMENT_NODE
+            && child.namespaceURI === HTML_NS
+            && names.indexOf(child[SLOT_LOCAL_NAME]) >= 0
+        )
+            return child;
+    } // :finding
+
+    return null;
+}
+
+/*
+ * titleElementOf
+ * A document's title element: an svg document element's SVG title child,
+ * otherwise the first HTML title element in the document, or null.
+ */
+function titleElementOf(document /*:object*/) /*:?object*/ {
+    const root = document.documentElement;
+
+    if(true
+        && root !== null
+        && root.namespaceURI === SVG_NS
+        && root[SLOT_LOCAL_NAME] === 'svg'
+    ) {
+        finding_svg: for(let index = 0; index < root.childNodes.length; ++index) {
+            const child = root.childNodes[index];
+
+            if(true
+                && child.nodeType === ELEMENT_NODE
+                && child.namespaceURI === SVG_NS
+                && child[SLOT_LOCAL_NAME] === 'title'
+            )
+                return child;
+        } // :finding_svg
+
+        return null;
+    }
+
+    const elements = descendantElements(document);
+
+    finding: for(let index = 0; index < elements.length; ++index) {
+        if(elements[index].namespaceURI === HTML_NS && elements[index][SLOT_LOCAL_NAME] === 'title')
+            return elements[index];
+    } // :finding
+
+    return null;
+}
+
+/*
  * findById
  * The first descendant element whose id attribute equals the argument.
  */
@@ -1706,13 +1870,142 @@ function findById(root /*:object*/, id /*:string*/) /*:?object*/ {
 }
 
 /*
+ * checkInsertion
+ * Throws what DOM §4.2.3 says putting a node into a parent throws, before
+ * a child or in its place (`replacing`), or at the end when `child` is null.
+ */
+function checkInsertion(parent /*:object*/, node /*:object*/, child /*:?object*/, replacing /*:boolean*/) {
+    if(true
+        && parent.nodeType !== DOCUMENT_NODE
+        && parent.nodeType !== DOCUMENT_FRAGMENT_NODE
+        && parent.nodeType !== ELEMENT_NODE
+    )
+        throw domError("This node type cannot have children.", 'HierarchyRequestError');
+
+    if(false
+        || node === null
+        || typeof node !== 'object'
+        || typeof node.nodeType !== 'number'
+    )
+        throw domError("The argument is not a node.", 'TypeError');
+
+    climbing: for(let ancestor = parent; ancestor !== null; ancestor = ancestor.parentNode) {
+        if(ancestor === node)
+            throw domError("A node cannot be put inside itself or its descendant.", 'HierarchyRequestError');
+    } // :climbing
+
+    if(child !== null && (typeof child !== 'object' || child.parentNode !== parent))
+        throw domError(replacing ? "The node to replace is not a child of this node." : "The reference node is not a child of this node.", 'NotFoundError');
+
+    if(node.nodeType === DOCUMENT_NODE || node.nodeType === ATTRIBUTE_NODE)
+        throw domError("A document or an attribute cannot be a child.", 'HierarchyRequestError');
+
+    if((node.nodeType === TEXT_NODE || node.nodeType === CDATA_SECTION_NODE) && parent.nodeType === DOCUMENT_NODE)
+        throw domError("A document cannot hold text.", 'HierarchyRequestError');
+
+    if(node.nodeType === DOCUMENT_TYPE_NODE && parent.nodeType !== DOCUMENT_NODE)
+        throw domError("Only a document can hold a doctype.", 'HierarchyRequestError');
+
+    if(parent.nodeType !== DOCUMENT_NODE)
+        return;
+
+    // A document holds at most one element and one doctype, the doctype first.
+    const siblings = parent.childNodes;
+    const at = child === null ? siblings.length : siblings.indexOf(child);
+    let elements = node.nodeType === ELEMENT_NODE ? 1 : 0;
+
+    if(node.nodeType === DOCUMENT_FRAGMENT_NODE) {
+        counting: for(let index = 0; index < node.childNodes.length; ++index) {
+            const type = node.childNodes[index].nodeType;
+
+            if(type === TEXT_NODE || type === CDATA_SECTION_NODE)
+                throw domError("A document cannot hold text.", 'HierarchyRequestError');
+
+            if(type === ELEMENT_NODE)
+                ++elements;
+        } // :counting
+
+        if(elements > 1)
+            throw domError("A document can hold only one element.", 'HierarchyRequestError');
+    }
+
+    checking: for(let index = 0; index < siblings.length; ++index) {
+        const sibling = siblings[index];
+
+        if(replacing && sibling === child)
+            continue checking;
+
+        if(elements === 1) {
+            if(sibling.nodeType === ELEMENT_NODE)
+                throw domError("A document can hold only one element.", 'HierarchyRequestError');
+
+            if(sibling.nodeType === DOCUMENT_TYPE_NODE && (replacing ? index > at : index >= at))
+                throw domError("A document's element must come after its doctype.", 'HierarchyRequestError');
+        } else if(node.nodeType === DOCUMENT_TYPE_NODE) {
+            if(sibling.nodeType === DOCUMENT_TYPE_NODE)
+                throw domError("A document can hold only one doctype.", 'HierarchyRequestError');
+
+            if(sibling.nodeType === ELEMENT_NODE && index < at)
+                throw domError("A document's doctype must come before its element.", 'HierarchyRequestError');
+        }
+    } // :checking
+}
+
+/*
+ * insertNode
+ * Puts a node, or a fragment's children, into a parent before a child, or
+ * at the end when it is null, moving them from where they were and into the
+ * parent's document.
+ */
+function insertNode(parent /*:object*/, node /*:object*/, child /*:?object*/) /*:object*/ {
+    checkInsertion(parent, node, child, false);
+
+    const owner = parent.nodeType === DOCUMENT_NODE ? parent : parent.ownerDocument;
+    const nodes = node.nodeType === DOCUMENT_FRAGMENT_NODE ? node.childNodes.slice() : [node];
+    const reference = child === node ? node.nextSibling : child;
+
+    placing: for(let index = 0; index < nodes.length; ++index) {
+        const each = nodes[index];
+
+        if(each.parentNode !== null)
+            each.parentNode.removeChild(each);
+
+        if(owner !== null && each.ownerDocument !== owner)
+            setOwnerDocument(each, owner);
+
+        each.parentNode = parent;
+
+        if(reference === null)
+            parent.childNodes.push(each);
+        else
+            parent.childNodes.splice(parent.childNodes.indexOf(reference), 0, each);
+    } // :placing
+
+    return node;
+}
+
+/*
+ * appendParsed
+ * Appends a node a parser has just made to an element of the tree it is
+ * building. The node is new, in the same document, and goes where the parser
+ * puts it, so none of appendChild's checks can fail.
+ */
+function appendParsed(parent /*:object*/, node /*:object*/) /*:void*/ {
+    node.parentNode = parent;
+    parent.childNodes.push(node);
+}
+
+/*
  * setOwnerDocument
- * Repoints a cloned subtree at a new owner document.
+ * Repoints a subtree at a new owner document, for a clone or a node moved
+ * into another document.
  */
 function setOwnerDocument(node /*:object*/, ownerDocument /*:object*/) {
     node.ownerDocument = ownerDocument;
 
     if(node.nodeType === ELEMENT_NODE) {
+        node[SLOT_ADOPTED]();
+
         setting: for(let index = 0; index < node.attributes.length; ++index)
             node.attributes[index].ownerDocument = ownerDocument;
     } // :setting
@@ -1730,7 +2023,6 @@ function cloneNodeImpl(node /*:object*/, deep /*:boolean*/) /*:object*/ {
 
     if(node.nodeType === ELEMENT_NODE) {
         copy = new Element(node.ownerDocument, node.namespaceURI, node[SLOT_QNAME]);
-        copy[SLOT_HTML_ELEMENT] = node[SLOT_HTML_ELEMENT];
 
         const clonedAttributes = [];
 
@@ -1745,23 +2037,23 @@ function cloneNodeImpl(node /*:object*/, deep /*:boolean*/) /*:object*/ {
         copy.attributes = makeAttributeList(clonedAttributes);
         copy.attributes[SLOT_ELEMENT] = copy;
     } else if(node.nodeType === TEXT_NODE) {
-        copy = new Text(node.ownerDocument, node.data);
+        copy = new Text(node.ownerDocument, node.data)
     } else if(node.nodeType === CDATA_SECTION_NODE) {
-        copy = new CDATASection(node.ownerDocument, node.data);
+        copy = new CDATASection(node.ownerDocument, node.data)
     } else if(node.nodeType === COMMENT_NODE) {
-        copy = new Comment(node.ownerDocument, node.data);
+        copy = new Comment(node.ownerDocument, node.data)
     } else if(node.nodeType === PROCESSING_INSTRUCTION_NODE) {
-        copy = new ProcessingInstruction(node.ownerDocument, node.target, node.data);
+        copy = new ProcessingInstruction(node.ownerDocument, node.target, node.data)
     } else if(node.nodeType === ATTRIBUTE_NODE) {
-        copy = new Attr(node.ownerDocument, node.namespaceURI, node[SLOT_QNAME], node.value);
+        copy = new Attr(node.ownerDocument, node.namespaceURI, node[SLOT_QNAME], node.value)
     } else if(node.nodeType === DOCUMENT_TYPE_NODE) {
-        copy = new DocumentType(node.ownerDocument, node.name, node.publicId, node.systemId);
+        copy = new DocumentType(node.ownerDocument, node.name, node.publicId, node.systemId)
     } else if(node.nodeType === DOCUMENT_FRAGMENT_NODE) {
-        copy = new DocumentFragment(node.ownerDocument);
+        copy = new DocumentFragment(node.ownerDocument)
     } else if(node.nodeType === DOCUMENT_NODE) {
-        copy = new Document(node[SLOT_IS_HTML]);
+        copy = new Document(node[SLOT_IS_HTML])
     } else {
-        copy = new Node(node.nodeType, node.nodeName, node.ownerDocument);
+        copy = new Node(node.nodeType, node.nodeName, node.ownerDocument)
     }
 
     if(deep) {
@@ -1818,7 +2110,7 @@ function namespaceContextForParent(node /*:object*/) /*:object*/ {
  */
 function serializeNode(node /*:object*/, inherited /*:object*/) /*:string*/ {
     if(node.nodeType === DOCUMENT_NODE) {
-        let out = '';
+        let out = node[SLOT_XML_DECLARATION] === void null ? '' : '<?xml ' + node[SLOT_XML_DECLARATION] + '?>';
 
         serializing: for(let index = 0; index < node.childNodes.length; ++index)
             out += serializeNode(node.childNodes[index], {});
@@ -1864,47 +2156,73 @@ function serializeNode(node /*:object*/, inherited /*:object*/) /*:string*/ {
     if(node.nodeType === ELEMENT_NODE) {
         const declarations = Object.assign({}, inherited);
         let out = '<' + node[SLOT_QNAME];
+        let attributes = '';
 
-        writing_attributes: for(let index = 0; index < node.attributes.length; ++index) {
+        // The element's own declarations count first, so none is written twice.
+        noting: for(let index = 0; index < node.attributes.length; ++index) {
             const attribute = node.attributes[index];
-
-            out += ' ' + attribute[SLOT_QNAME] + '="' + escapeAttributeValue(attribute.value) + '"';
 
             if(attribute[SLOT_QNAME] === 'xmlns')
                 declarations[''] = attribute.value;
             else if(attribute[SLOT_PREFIX] === 'xmlns')
                 declarations[attribute[SLOT_LOCAL_NAME]] = attribute.value;
-        } // :writing_attributes
+        } // :noting
 
-        if(node[SLOT_PREFIX] !== null && node[SLOT_PREFIX] !== 'xml' && node.namespaceURI !== null && declarations[node[SLOT_PREFIX]] !== node.namespaceURI) {
+        // A declaration the element needs comes right after its name, before its
+        // attributes (DOM Parsing and Serialization §5.2.1.1).
+        if(true
+            && node[SLOT_PREFIX] !== null
+            && node[SLOT_PREFIX] !== 'xml'
+            && node.namespaceURI !== null
+            && declarations[node[SLOT_PREFIX]] !== node.namespaceURI
+        ) {
             out += ' xmlns:' + node[SLOT_PREFIX] + '="' + escapeAttributeValue(node.namespaceURI) + '"';
             declarations[node[SLOT_PREFIX]] = node.namespaceURI;
         }
 
         if(node[SLOT_PREFIX] === null) {
-            const inheritedDefault = declarations[''] === void null ? null : declarations[''];
+            const inheritedDefault = declarations[''] === void null || declarations[''] === '' ? null : declarations[''];
 
             if(node.namespaceURI !== inheritedDefault) {
                 if(node.namespaceURI !== null)
                     out += ' xmlns="' + escapeAttributeValue(node.namespaceURI) + '"';
-                else if(inheritedDefault !== null)
+                else
                     out += ' xmlns=""';
 
                 declarations[''] = node.namespaceURI === null ? '' : node.namespaceURI;
             }
         }
 
-        declaring_attributes: for(let index = 0; index < node.attributes.length; ++index) {
+        // An attribute's prefix, when nothing above declares it, is declared
+        // just before the attribute.
+        writing_attributes: for(let index = 0; index < node.attributes.length; ++index) {
             const attribute = node.attributes[index];
 
-            if(attribute[SLOT_PREFIX] !== null && attribute[SLOT_PREFIX] !== 'xmlns' && attribute[SLOT_PREFIX] !== 'xml' && attribute.namespaceURI !== null && declarations[attribute[SLOT_PREFIX]] !== attribute.namespaceURI) {
-                out += ' xmlns:' + attribute[SLOT_PREFIX] + '="' + escapeAttributeValue(attribute.namespaceURI) + '"';
+            if(true
+                && attribute[SLOT_PREFIX] !== null
+                && attribute[SLOT_PREFIX] !== 'xmlns'
+                && attribute[SLOT_PREFIX] !== 'xml'
+                && attribute.namespaceURI !== null
+                && declarations[attribute[SLOT_PREFIX]] !== attribute.namespaceURI
+            ) {
+                attributes += ' xmlns:' + attribute[SLOT_PREFIX] + '="' + escapeAttributeValue(attribute.namespaceURI) + '"';
                 declarations[attribute[SLOT_PREFIX]] = attribute.namespaceURI;
             }
-        } // :declaring_attributes
 
-        if(node[SLOT_HTML_ELEMENT] && node.ownerDocument !== null && node.ownerDocument[SLOT_IS_HTML] && VOID_ELEMENTS.indexOf(node[SLOT_LOCAL_NAME]) >= 0)
-            return out + '>';
+            attributes += ' ' + attribute[SLOT_QNAME] + '="' + escapeAttributeValue(attribute.value) + '"';
+        } // :writing_attributes
+
+        out += attributes;
+
+        // With no children, an element outside HTML closes itself; an HTML void
+        // element is written "<br />", and any other HTML element gets its end tag.
+        if(node.childNodes.length === 0) {
+            if(node.namespaceURI !== HTML_NS)
+                return out + '/>';
+
+            if(VOID_ELEMENTS.indexOf(node[SLOT_LOCAL_NAME]) >= 0)
+                return out + ' />';
+        }
 
         out += '>';
 
@@ -1917,14 +2235,109 @@ function serializeNode(node /*:object*/, inherited /*:object*/) /*:string*/ {
     return '';
 }
 
+/*
+ * serializeHTML
+ * The HTML serialization of a node, as innerHTML and outerHTML give it in
+ * an HTML document (HTML Standard §13.3): no namespace declarations, no
+ * end tag for a void element, and raw text left as it is.
+ */
+function serializeHTML(node /*:object*/) /*:string*/ {
+    if(node.nodeType === ELEMENT_NODE) {
+        const byLocalName = node.namespaceURI === HTML_NS || node.namespaceURI === SVG_NS || node.namespaceURI === MATH_NS;
+        const name = byLocalName ? node[SLOT_LOCAL_NAME] : node[SLOT_QNAME];
+        let out = '<' + name;
+
+        writing_attributes: for(let index = 0; index < node.attributes.length; ++index) {
+            const attribute = node.attributes[index];
+
+            out += ' ' + htmlAttributeName(attribute) + '="' + escapeHTML(attribute.value, true) + '"';
+        } // :writing_attributes
+
+        out += '>';
+
+        if(node.namespaceURI === HTML_NS && VOID_ELEMENTS.indexOf(node[SLOT_LOCAL_NAME]) >= 0)
+            return out;
+
+        return out + serializeHTMLChildren(node) + '</' + name + '>';
+    }
+
+    if(node.nodeType === TEXT_NODE || node.nodeType === CDATA_SECTION_NODE) {
+        const parent = node.parentNode;
+
+        if(true
+            && parent !== null
+            && parent.nodeType === ELEMENT_NODE
+            && parent.namespaceURI === HTML_NS
+            && RAW_TEXT_PARENTS.indexOf(parent[SLOT_LOCAL_NAME]) >= 0
+        )
+            return node.data;
+
+        return escapeHTML(node.data, false);
+    }
+
+    if(node.nodeType === COMMENT_NODE)
+        return '<!--' + node.data + '-->';
+
+    if(node.nodeType === PROCESSING_INSTRUCTION_NODE)
+        return '<?' + node.target + ' ' + node.data + '>';
+
+    if(node.nodeType === DOCUMENT_TYPE_NODE)
+        return '<!DOCTYPE ' + node.name + '>';
+
+    if(node.nodeType === DOCUMENT_NODE || node.nodeType === DOCUMENT_FRAGMENT_NODE)
+        return serializeHTMLChildren(node);
+
+    return '';
+}
+
+/*
+ * serializeHTMLChildren
+ * The HTML serialization of a node's children, one after another.
+ */
+function serializeHTMLChildren(node /*:object*/) /*:string*/ {
+    let out = '';
+
+    serializing: for(let index = 0; index < node.childNodes.length; ++index)
+        out += serializeHTML(node.childNodes[index]);
+
+    return out;
+}
+
+/*
+ * htmlAttributeName
+ * An attribute's name in HTML serialization: the local name, or for the
+ * XML, xmlns and XLink namespaces their usual prefix and the local name.
+ */
+function htmlAttributeName(attribute /*:object*/) /*:string*/ {
+    const local = attribute[SLOT_LOCAL_NAME];
+
+    if(attribute.namespaceURI === null)
+        return local;
+
+    if(attribute.namespaceURI === XML_NS)
+        return 'xml:' + local;
+
+    if(attribute.namespaceURI === XMLNS_NS)
+        return local === 'xmlns' ? 'xmlns' : 'xmlns:' + local;
+
+    if(attribute.namespaceURI === XLINK_NS)
+        return 'xlink:' + local;
+
+    return attribute[SLOT_QNAME];
+}
+
 export class XMLSerializer {
     /*
      * serializeToString
      * The XML serialization of a node.
      */
     serializeToString(node /*:object*/) /*:string*/ {
-        if(node === null || typeof node !== 'object' || typeof node.nodeType !== 'number')
-            throw domError('TypeError', 'XMLSerializer.serializeToString requires a node.');
+        if(false
+            || node === null
+            || typeof node !== 'object'
+            || typeof node.nodeType !== 'number'
+        )
+            throw domError("XMLSerializer.serializeToString requires a node.", 'TypeError');
 
         return serializeNode(node, {});
     }
@@ -1948,16 +2361,20 @@ function splitSelectorGroups(selector /*:string*/) /*:Array*/ {
             if(ch === quote)
                 quote = '';
         } else if(ch === '"' || ch === "'") {
-            quote = ch;
+            quote = ch
         } else if(ch === '[') {
-            ++depthBracket;
+            ++depthBracket
         } else if(ch === ']') {
-            --depthBracket;
+            --depthBracket
         } else if(ch === '(') {
-            ++depthParen;
+            ++depthParen
         } else if(ch === ')') {
-            --depthParen;
-        } else if(ch === ',' && depthBracket === 0 && depthParen === 0) {
+            --depthParen
+        } else if(true
+            && ch === ','
+            && depthBracket === 0
+            && depthParen === 0
+        ) {
             groups.push(selector.slice(start, index));
             start = index + 1;
         }
@@ -2003,7 +2420,7 @@ function parseCompoundSelector(text /*:string*/) /*:object*/ {
             const nameMatch = /^[-A-Za-z0-9_]+/.exec(text.slice(index + 1));
 
             if(nameMatch === null)
-                throw domError('SyntaxError', 'Unsupported selector "' + text + '".');
+                throw domError("Unsupported selector '" + text + "'.", 'SyntaxError');
 
             if(ch === '#')
                 selector.id = nameMatch[0];
@@ -2022,20 +2439,20 @@ function parseCompoundSelector(text /*:string*/) /*:object*/ {
                     if(inner === quote)
                         quote = '';
                 } else if(inner === '"' || inner === "'") {
-                    quote = inner;
+                    quote = inner
                 } else if(inner === ']') {
-                    break finding_end;
+                    break finding_end
                 }
             } // :finding_end
 
             if(end >= text.length)
-                throw domError('SyntaxError', 'Unsupported selector "' + text + '".');
+                throw domError("Unsupported selector '" + text + "'.", 'SyntaxError');
 
             const body = text.slice(index + 1, end).trim();
             const attrMatch = /^((?:[A-Za-z_][A-Za-z0-9_-]*|\*)\|)?([A-Za-z_][-A-Za-z0-9_:.]*)\s*(?:([~|^$*!]?=)\s*(?:"([^"]*)"|'([^']*)'|([^\s\]]+)))?$/.exec(body);
 
             if(attrMatch === null)
-                throw domError('SyntaxError', 'Unsupported attribute selector "[' + body + ']".');
+                throw domError("Unsupported attribute selector '[" + body + "]'.", 'SyntaxError');
 
             selector.attributes.push({
                 name: attrMatch[2],
@@ -2044,12 +2461,18 @@ function parseCompoundSelector(text /*:string*/) /*:object*/ {
             });
             index = end + 1;
         } else {
-            throw domError('SyntaxError', 'Unsupported selector "' + text + '".');
+            throw domError("Unsupported selector '" + text + "'.", 'SyntaxError')
         }
     } // :reading
 
-    if(selector.tag === null && selector.id === null && selector.classes.length === 0 && selector.attributes.length === 0 && selector.namespace === null)
-        throw domError('SyntaxError', 'Empty selector.');
+    if(true
+        && selector.tag === null
+        && selector.id === null
+        && selector.classes.length === 0
+        && selector.attributes.length === 0
+        && selector.namespace === null
+    )
+        throw domError("Empty selector.", 'SyntaxError');
 
     return selector;
 }
@@ -2069,11 +2492,11 @@ function parseSelectorGroup(group /*:string*/) /*:object*/ {
         index = skipWhitespace(group, index);
 
         if(index >= group.length)
-            break;
+            break reading;
 
         if(group.charAt(index) === '>') {
             if(compounds.length === 0 || combinator !== null)
-                throw domError('SyntaxError', 'Unsupported selector "' + group + '".');
+                throw domError("Unsupported selector '" + group + "'.", 'SyntaxError');
 
             combinator = '>';
             ++index;
@@ -2082,7 +2505,7 @@ function parseSelectorGroup(group /*:string*/) /*:object*/ {
         }
 
         if(group.charAt(index) === '+' || group.charAt(index) === '~')
-            throw domError('SyntaxError', 'Sibling combinators are not supported in "' + group + '".');
+            throw domError("Sibling combinators are not supported in '" + group + "'.", 'SyntaxError');
 
         let depthBracket = 0;
         let depthParen = 0;
@@ -2096,17 +2519,21 @@ function parseSelectorGroup(group /*:string*/) /*:object*/ {
                 if(ch === quote)
                     quote = '';
             } else if(ch === '"' || ch === "'") {
-                quote = ch;
+                quote = ch
             } else if(ch === '[') {
-                ++depthBracket;
+                ++depthBracket
             } else if(ch === ']') {
-                --depthBracket;
+                --depthBracket
             } else if(ch === '(') {
-                ++depthParen;
+                ++depthParen
             } else if(ch === ')') {
-                --depthParen;
-            } else if(depthBracket === 0 && depthParen === 0 && (isWhitespaceCode(group.charCodeAt(index)) || ch === '>' || ch === '+' || ch === '~')) {
-                break scanning;
+                --depthParen
+            } else if(true
+                && depthBracket === 0
+                && depthParen === 0
+                && (isWhitespaceCode(group.charCodeAt(index)) || ch === '>' || ch === '+' || ch === '~')
+            ) {
+                break scanning
             }
         } // :scanning
 
@@ -2116,7 +2543,7 @@ function parseSelectorGroup(group /*:string*/) /*:object*/ {
     } // :reading
 
     if(combinator !== null || compounds.length === 0)
-        throw domError('SyntaxError', 'Unsupported selector "' + group + '".');
+        throw domError("Unsupported selector '" + group + "'.", 'SyntaxError');
 
     return { compounds: compounds, combinators: combinators };
 }
@@ -2127,7 +2554,7 @@ function parseSelectorGroup(group /*:string*/) /*:object*/ {
  */
 function parseSelector(selector /*:string*/) /*:Array*/ {
     if(typeof selector !== 'string')
-        throw domError('TypeError', 'A selector must be a string.');
+        throw domError("A selector must be a string.", 'TypeError');
 
     const groups = splitSelectorGroups(selector);
     const parsed = [];
@@ -2138,7 +2565,7 @@ function parseSelector(selector /*:string*/) /*:Array*/ {
     } // :parsing
 
     if(parsed.length === 0)
-        throw domError('SyntaxError', 'The selector is empty.');
+        throw domError("The selector is empty.", 'SyntaxError');
 
     return parsed;
 }
@@ -2155,7 +2582,7 @@ function matchesCompound(element /*:object*/, selector /*:object*/) /*:boolean*/
             if(element.namespaceURI !== selector.namespace)
                 return false;
         } else if(bound !== element.namespaceURI) {
-            return false;
+            return false
         }
     }
 
@@ -2180,7 +2607,7 @@ function matchesCompound(element /*:object*/, selector /*:object*/) /*:boolean*/
             if(actual === null)
                 return false;
         } else if(actual === null) {
-            return false;
+            return false
         } else if(condition.operator === '=') {
             if(actual !== condition.value)
                 return false;
@@ -2225,10 +2652,10 @@ function matchSelectorSequence(element /*:object*/, parsed /*:object*/, position
         return parent !== null && parent.nodeType === ELEMENT_NODE && matchSelectorSequence(parent, parsed, position - 1);
     }
 
-    for(let ancestor = element.parentNode; ancestor !== null; ancestor = ancestor.parentNode) {
+    climbing: for(let ancestor = element.parentNode; ancestor !== null; ancestor = ancestor.parentNode) {
         if(ancestor.nodeType === ELEMENT_NODE && matchSelectorSequence(ancestor, parsed, position - 1))
             return true;
-    }
+    } // :climbing
 
     return false;
 }
@@ -2331,11 +2758,11 @@ function parseDoctype(source /*:string*/, start /*:number*/, ownerDocument /*:ob
             if(ch === quote)
                 quote = '';
         } else if(ch === '"' || ch === "'") {
-            quote = ch;
+            quote = ch
         } else if(ch === '[') {
-            ++depth;
+            ++depth
         } else if(ch === ']') {
-            --depth;
+            --depth
         } else if(ch === '>' && depth === 0) {
             ++index;
 
@@ -2352,7 +2779,7 @@ function parseDoctype(source /*:string*/, start /*:number*/, ownerDocument /*:ob
  */
 function makeParserErrorDocument(message /*:string*/) /*:object*/ {
     const document = new Document(false);
-    const root = new Element(document, null, 'parsererror');
+    const root = new Element(document, PARSERERROR_NS, 'parsererror');
 
     document.appendChild(root);
     root.appendChild(new Text(document, message));
@@ -2370,28 +2797,29 @@ function parseXMLDocument(source /*:string*/) /*:object*/ {
     const stack = [];
     const scopes = [{ '': '', xml: XML_NS, xmlns: XMLNS_NS }];
     let rootSeen = false;
-    let index = source.charCodeAt(0) === 0xFEFF ? 1 : 0;
+    let index = source.charCodeAt(0) === 0xFEFF /* <ZWNBSP> */ ? 1 : 0;
 
     function fail(message) {
-        const error = domError('SyntaxError', message);
-
-        error[SLOT_PARSE_ERROR] = true;
-
-        throw error;
+        throw xmlError(message);
     }
 
     function lookupScope(prefix) {
-        for(let depth = scopes.length - 1; depth >= 0; --depth) {
+        searching: for(let depth = scopes.length - 1; depth >= 0; --depth) {
             if(Object.prototype.hasOwnProperty.call(scopes[depth], prefix))
                 return scopes[depth][prefix];
-        }
+        } // :searching
 
         return void null;
     }
 
+    /*
+     * appendNode
+     * Puts a node into the open element, or into the document, which
+     * holds one element only.
+     */
     function appendNode(node) {
         if(stack.length > 0) {
-            stack[stack.length - 1].appendChild(node);
+            appendParsed(stack[stack.length - 1], node)
         } else {
             if(node.nodeType === ELEMENT_NODE) {
                 if(rootSeen)
@@ -2404,6 +2832,11 @@ function parseXMLDocument(source /*:string*/) /*:object*/ {
         }
     }
 
+    /*
+     * appendText
+     * Adds text, its references decoded, to the open element; outside
+     * the root element only white space may stand.
+     */
     function appendText(raw) {
         const text = decodeEntities(normalizeLineEndings(raw), true);
 
@@ -2415,7 +2848,7 @@ function parseXMLDocument(source /*:string*/) /*:object*/ {
         }
 
         if(text !== '')
-            stack[stack.length - 1].appendChild(new Text(document, text));
+            appendParsed(stack[stack.length - 1], new Text(document, text));
     }
 
     scanning: while(index < source.length) {
@@ -2455,7 +2888,7 @@ function parseXMLDocument(source /*:string*/) /*:object*/ {
             if(end < 0)
                 fail('Unterminated CDATA section.');
 
-            stack[stack.length - 1].appendChild(new CDATASection(document, normalizeLineEndings(source.slice(index + 9, end))));
+            appendParsed(stack[stack.length - 1], new CDATASection(document, normalizeLineEndings(source.slice(index + 9, end))));
             index = end + 3;
 
             continue scanning;
@@ -2464,6 +2897,12 @@ function parseXMLDocument(source /*:string*/) /*:object*/ {
         if(source.slice(index, index + 9) === '<!DOCTYPE') {
             if(stack.length > 0)
                 fail('A doctype inside the root element.');
+
+            if(rootSeen)
+                fail('A doctype after the root element.');
+
+            if(document.doctype !== null)
+                fail('A second doctype.');
 
             const info = parseDoctype(source, index, document);
 
@@ -2474,7 +2913,7 @@ function parseXMLDocument(source /*:string*/) /*:object*/ {
         }
 
         if(source.charAt(index + 1) === '!') {
-            fail('Unsupported markup declaration.');
+            fail('Unsupported markup declaration.')
         }
 
         if(source.charAt(index + 1) === '?') {
@@ -2483,7 +2922,11 @@ function parseXMLDocument(source /*:string*/) /*:object*/ {
             if(targetInfo.name === '')
                 fail('A processing instruction needs a target.');
 
-            if(targetInfo.name.toLowerCase() === 'xml' && index !== 0 && !(index === 1 && source.charCodeAt(0) === 0xFEFF))
+            if(true
+                && targetInfo.name.toLowerCase() === 'xml'
+                && index !== 0
+                && !(index === 1 && source.charCodeAt(0) === 0xFEFF /* <ZWNBSP> */)
+            )
                 fail('The XML declaration is only allowed at the start.');
 
             const end = source.indexOf('?>', targetInfo.end);
@@ -2496,7 +2939,12 @@ function parseXMLDocument(source /*:string*/) /*:object*/ {
             if(data.charAt(0) !== '' && isWhitespaceCode(data.charCodeAt(0)))
                 data = data.slice(skipWhitespace(data, 0));
 
-            appendNode(new ProcessingInstruction(document, targetInfo.name, data));
+            // The XML declaration is no node; the document keeps it for XMLSerializer,
+            // as browsers do.
+            if(targetInfo.name === 'xml')
+                document[SLOT_XML_DECLARATION] = data;
+            else
+                appendNode(new ProcessingInstruction(document, targetInfo.name, data));
             index = end + 2;
 
             continue scanning;
@@ -2602,7 +3050,7 @@ function parseXMLDocument(source /*:string*/) /*:object*/ {
 
             rawAttributes.push({ qname: attrInfo.name, prefix: parsedAttr.prefix, localName: parsedAttr.localName, value: decodeEntities(normalized, true) });
             position = valueEnd + 1;
-        } // :reading_attributes
+        } // :scanning | reading_attributes
 
         const declarations = {};
 
@@ -2643,7 +3091,7 @@ function parseXMLDocument(source /*:string*/) /*:object*/ {
 
             if(raw.prefix !== null) {
                 if(raw.prefix === 'xmlns') {
-                    attributeNamespace = XMLNS_NS;
+                    attributeNamespace = XMLNS_NS
                 } else {
                     const found = lookupScope(raw.prefix);
 
@@ -2723,7 +3171,11 @@ function parseHTMLStartTag(source /*:string*/, start /*:number*/) /*:object*/ {
     scanning_name: while(index < source.length) {
         const code = source.charCodeAt(index);
 
-        if(isWhitespaceCode(code) || source.charAt(index) === '/' || source.charAt(index) === '>')
+        if(false
+            || isWhitespaceCode(code)
+            || source.charAt(index) === '/'
+            || source.charAt(index) === '>'
+        )
             break scanning_name;
 
         ++index;
@@ -2738,7 +3190,7 @@ function parseHTMLStartTag(source /*:string*/, start /*:number*/) /*:object*/ {
         index = skipWhitespace(source, index);
 
         if(index >= source.length)
-            break;
+            break reading_attributes;
 
         if(source.charAt(index) === '>') {
             ++index;
@@ -2767,7 +3219,12 @@ function parseHTMLStartTag(source /*:string*/, start /*:number*/) /*:object*/ {
             const code = source.charCodeAt(index);
             const ch = source.charAt(index);
 
-            if(isWhitespaceCode(code) || ch === '=' || ch === '/' || ch === '>')
+            if(false
+                || isWhitespaceCode(code)
+                || ch === '='
+                || ch === '/'
+                || ch === '>'
+            )
                 break scanning_attr_name;
 
             ++index;
@@ -2834,7 +3291,13 @@ function isHTMLIntegrationPoint(element /*:object*/) /*:boolean*/ {
         return element[SLOT_LOCAL_NAME] === 'foreignObject' || element[SLOT_LOCAL_NAME] === 'desc' || element[SLOT_LOCAL_NAME] === 'title';
 
     if(element.namespaceURI === MATH_NS) {
-        if(element[SLOT_LOCAL_NAME] === 'mi' || element[SLOT_LOCAL_NAME] === 'mo' || element[SLOT_LOCAL_NAME] === 'mn' || element[SLOT_LOCAL_NAME] === 'ms' || element[SLOT_LOCAL_NAME] === 'mtext')
+        if(false
+            || element[SLOT_LOCAL_NAME] === 'mi'
+            || element[SLOT_LOCAL_NAME] === 'mo'
+            || element[SLOT_LOCAL_NAME] === 'mn'
+            || element[SLOT_LOCAL_NAME] === 'ms'
+            || element[SLOT_LOCAL_NAME] === 'mtext'
+        )
             return true;
 
         return element[SLOT_LOCAL_NAME] === 'annotation-xml' && (element.getAttribute('encoding') || '').toLowerCase() === 'text/html';
@@ -2851,7 +3314,7 @@ function isHTMLIntegrationPoint(element /*:object*/) /*:boolean*/ {
 function parseHTMLDocument(sourceInput /*:string*/) /*:object*/ {
     let source = normalizeLineEndings(String(sourceInput));
 
-    if(source.charCodeAt(0) === 0xFEFF)
+    if(source.charCodeAt(0) === 0xFEFF /* <ZWNBSP> */)
         source = source.slice(1);
 
     const lowerSource = source.toLowerCase();
@@ -2861,8 +3324,8 @@ function parseHTMLDocument(sourceInput /*:string*/) /*:object*/ {
     const bodyElement = document.createElement('body');
 
     document.appendChild(htmlElement);
-    htmlElement.appendChild(headElement);
-    htmlElement.appendChild(bodyElement);
+    appendParsed(htmlElement, headElement);
+    appendParsed(htmlElement, bodyElement);
 
     let stack = [htmlElement];
     let bodyStarted = false;
@@ -2883,9 +3346,14 @@ function parseHTMLDocument(sourceInput /*:string*/) /*:object*/ {
         if(last !== void null && last.nodeType === TEXT_NODE)
             last.data += text;
         else
-            parent.appendChild(new Text(document, text));
+            appendParsed(parent, new Text(document, text));
     }
 
+    /*
+     * insertText
+     * Adds text where the parser is. Before the body starts, white
+     * space is dropped, and any other text starts the body.
+     */
     function insertText(text) {
         if(text === '')
             return;
@@ -2903,7 +3371,7 @@ function parseHTMLDocument(sourceInput /*:string*/) /*:object*/ {
     function insertComment(data) {
         const parent = !bodyStarted && current() === htmlElement ? headElement : current();
 
-        parent.appendChild(new Comment(document, data));
+        appendParsed(parent, new Comment(document, data));
     }
 
     function mergeAttributes(element, rawAttributes) {
@@ -2913,6 +3381,11 @@ function parseHTMLDocument(sourceInput /*:string*/) /*:object*/ {
         } // :merging
     }
 
+    /*
+     * closeOpenElement
+     * Closes the innermost open element named in `names`, with what is
+     * open inside it, unless one named in `boundaries` comes first.
+     */
     function closeOpenElement(names, boundaries) {
         closing: for(let position = stack.length - 1; position >= 1; --position) {
             const element = stack[position];
@@ -2928,6 +3401,11 @@ function parseHTMLDocument(sourceInput /*:string*/) /*:object*/ {
         } // :closing
     }
 
+    /*
+     * applyImpliedCloses
+     * Closes what a start tag ends without an end tag of its own: an
+     * open li before another li, a p before a block, and the like.
+     */
     function applyImpliedCloses(tag) {
         if(tag === 'li') {
             closeOpenElement(['li'], ['ul', 'ol', 'menu', 'body', 'html']);
@@ -2968,7 +3446,11 @@ function parseHTMLDocument(sourceInput /*:string*/) /*:object*/ {
             return;
         }
 
-        if(tag === 'thead' || tag === 'tbody' || tag === 'tfoot') {
+        if(false
+            || tag === 'thead'
+            || tag === 'tbody'
+            || tag === 'tfoot'
+        ) {
             closeOpenElement(['td', 'th'], ['tr', 'table', 'body', 'html']);
             closeOpenElement(['tr'], ['table', 'thead', 'tbody', 'tfoot', 'body', 'html']);
             closeOpenElement(['thead', 'tbody', 'tfoot'], ['table', 'body', 'html']);
@@ -2988,11 +3470,13 @@ function parseHTMLDocument(sourceInput /*:string*/) /*:object*/ {
             stack.pop();
     }
 
+    /*
+     * makeElement
+     * An element for a start tag, in a namespace, with the tag's
+     * attributes; of two with one name, the first is kept.
+     */
     function makeElement(info, namespace, qname) {
         const element = new Element(document, namespace, qname);
-
-        element[SLOT_HTML_ELEMENT] = namespace === HTML_NS;
-
         const seen = [];
 
         adding_attributes: for(let attrIndex = 0; attrIndex < info.attributes.length; ++attrIndex) {
@@ -3032,6 +3516,13 @@ function parseHTMLDocument(sourceInput /*:string*/) /*:object*/ {
         return element;
     }
 
+    /*
+     * insertElement
+     * Handles a start tag: html, head and body add their attributes to
+     * the document's own and give null; any other tag's element goes
+     * where the parser is, is opened unless it is void or closes itself,
+     * and is returned.
+     */
     function insertElement(info) {
         const tag = info.lowerName;
 
@@ -3089,7 +3580,7 @@ function parseHTMLDocument(sourceInput /*:string*/) /*:object*/ {
 
         const element = makeElement(info, namespace, qname);
 
-        insertParent.appendChild(element);
+        appendParsed(insertParent, element);
 
         const isVoid = namespace === HTML_NS && VOID_ELEMENTS.indexOf(tag) >= 0;
 
@@ -3099,6 +3590,11 @@ function parseHTMLDocument(sourceInput /*:string*/) /*:object*/ {
         return element;
     }
 
+    /*
+     * handleEndTag
+     * Handles an end tag: closes the innermost open element it names.
+     * </br> makes a br, and </p> with no p open an empty p.
+     */
     function handleEndTag(tag) {
         if(tag === 'br') {
             insertElement({ rawName: 'br', lowerName: 'br', attributes: [], selfClosing: false });
@@ -3134,7 +3630,7 @@ function parseHTMLDocument(sourceInput /*:string*/) /*:object*/ {
                 if(!bodyStarted)
                     startBody();
 
-                current().appendChild(makeElement({ attributes: [] }, HTML_NS, 'p'));
+                appendParsed(current(), makeElement({ attributes: [] }, HTML_NS, 'p'));
 
                 return;
             }
@@ -3149,6 +3645,11 @@ function parseHTMLDocument(sourceInput /*:string*/) /*:object*/ {
         } // :closing
     }
 
+    /*
+     * findRawTextEnd
+     * Where the end tag closing a raw-text element starts, searching
+     * from an index; -1 when there is none.
+     */
     function findRawTextEnd(tag, from) {
         const needle = '</' + tag;
         let position = from;
@@ -3162,7 +3663,16 @@ function parseHTMLDocument(sourceInput /*:string*/) /*:object*/ {
             const after = found + needle.length;
             const code = after < lowerSource.length ? lowerSource.charCodeAt(after) : -1;
 
-            if(after >= lowerSource.length || code === 32 /* ' ' */ || code === 9 || code === 10 || code === 12 || code === 13 || code === 47 /* '/' */ || code === 62 /* '>' */)
+            if(false
+                || after >= lowerSource.length
+                || code === 32 /* ' ' */
+                || code === 9 /* <TAB> */
+                || code === 10 /* <LF> */
+                || code === 12 /* <FF> */
+                || code === 13 /* <CR> */
+                || code === 47 /* '/' */
+                || code === 62 /* '>' */
+            )
                 return found;
 
             position = found + 2;
@@ -3243,7 +3753,11 @@ function parseHTMLDocument(sourceInput /*:string*/) /*:object*/ {
             scanning_name: while(position < source.length) {
                 const nameCode = source.charCodeAt(position);
 
-                if(isWhitespaceCode(nameCode) || source.charAt(position) === '/' || source.charAt(position) === '>')
+                if(false
+                    || isWhitespaceCode(nameCode)
+                    || source.charAt(position) === '/'
+                    || source.charAt(position) === '>'
+                )
                     break scanning_name;
 
                 ++position;
@@ -3284,7 +3798,20 @@ function parseHTMLDocument(sourceInput /*:string*/) /*:object*/ {
         const element = insertElement(info);
         const tag = info.lowerName;
 
-        if(element !== null && (RAW_TEXT_ELEMENTS.indexOf(tag) >= 0 || RCDATA_ELEMENTS.indexOf(tag) >= 0) && element.namespaceURI === HTML_NS) {
+        // A line break right after <pre> or <listing> is not part of its text, as
+        // after <textarea> (HTML Standard §13.2.6.4.7).
+        if(true
+            && element !== null
+            && (tag === 'pre' || tag === 'listing')
+            && element.namespaceURI === HTML_NS
+        )
+            index += source.slice(index, index + 2) === '\r\n' ? 2 : source.charAt(index) === '\n' ? 1 : 0;
+
+        if(true
+            && element !== null
+            && (RAW_TEXT_ELEMENTS.indexOf(tag) >= 0 || RCDATA_ELEMENTS.indexOf(tag) >= 0)
+            && element.namespaceURI === HTML_NS
+        ) {
             if(tag === 'plaintext') {
                 appendTextTo(element, source.slice(index));
                 index = source.length;
@@ -3329,22 +3856,28 @@ export class DOMParser {
     /*
      * parseFromString
      * Parses a string into a document. The MIME type selects the
-     * parser: the XML types parse strictly and yield a parsererror
-     * document when malformed; anything else parses as HTML.
+     * parser: "text/html" parses as HTML, the XML types parse strictly
+     * and yield a parsererror document when malformed, and any other
+     * type, a different case included, is a TypeError, as Web IDL's
+     * enumeration DOMParserSupportedType makes it.
      */
     parseFromString(source, mimeType) {
         const text = source === null || source === void null ? '' : String(source);
-        let type = mimeType === null || mimeType === void null ? '' : String(mimeType).toLowerCase();
-
-        type = type.split(';')[0].trim();
-
+        const type = String(mimeType);
         const xmlTypes = ['application/xml', 'text/xml', 'application/xhtml+xml', 'image/svg+xml'];
+
+        if(type !== 'text/html' && xmlTypes.indexOf(type) < 0)
+            throw new TypeError('DOMParser.parseFromString: "' + type + '" is not a supported type.');
 
         if(xmlTypes.indexOf(type) >= 0) {
             try {
                 return parseXMLDocument(text);
             } catch(error) {
-                if(error !== null && typeof error === 'object' && error[SLOT_PARSE_ERROR] === true)
+                if(true
+                    && error !== null
+                    && typeof error === 'object'
+                    && error[SLOT_PARSE_ERROR] === true
+                )
                     return makeParserErrorDocument(error.message);
 
                 throw error;

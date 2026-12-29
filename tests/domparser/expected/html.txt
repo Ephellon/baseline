@@ -1,0 +1,95 @@
+-- a fragment gets html, head and body
+#document
+  HTML
+    HEAD
+    BODY
+      P
+        #text "Hello"
+-- a whole document
+html A & B en 2
+P P p http://www.w3.org/1999/xhtml
+Big Big Big top true
+HTML BODY #document 9
+-- entities
+<>&"'ABC\u00a9\u00a0\u2026\u20ac
+a & b < c
+-- void elements
+BODY
+  P
+    #text "a"
+    BR
+    #text "b"
+    IMG src="x.png" alt=""
+    #text "c"
+  HR
+  #text "d"
+  INPUT disabled=""
+true true checkbox disabled,type
+-- raw text and RCDATA
+if(a < b && c > d) x = "</p>";
+p > b { color: red }
+<b> &
+x < y 2 2
+-- a line break after pre, and noscript
+#document
+  HTML
+    HEAD
+      NOSCRIPT
+    BODY
+      I
+        #text "head"
+      PRE
+        #text "first\u000a"
+      LISTING
+        #text "l"
+      TEXTAREA
+        #text "t"
+      NOSCRIPT
+        B
+          #text "x"
+-- implied end tags
+BODY
+  UL
+    LI
+      #text "one"
+    LI
+      #text "two"
+  P
+    #text "a"
+  P
+    #text "b"
+  DIV
+    #text "c"
+  DL
+    DT
+      #text "t"
+    DD
+      #text "d"
+-- attributes
+a,b,c,d 1 two words x"y 4
+-- comments
+#document
+  HTML
+    HEAD
+    BODY
+      P
+        #text "x"
+        #comment " inside "
+-- innerHTML and outerHTML
+<div id="w" title="say &quot;hi&quot; &amp; go">a &lt; b &amp; c &gt; d&nbsp;e<br><span class="s">f</span><!--c--></div>
+a &lt; b &amp; c &gt; d&nbsp;e<br><span class="s">f</span><!--c-->
+true
+<script>a < b && "c"</script>
+DIV id="w" title="say "hi" & go"
+  B
+    #text "bold"
+  #text " and "
+  I
+    #text "italic"
+    BR
+<div id="w" title="say &quot;hi&quot; &amp; go"><b>bold</b> and <i>italic<br></i></div>
+0 <div id="w" title="say &quot;hi&quot; &amp; go"></div>
+<div id="w" title="say &quot;hi&quot; &amp; go" data-x="&lt;a&gt; &amp; &quot;b&quot;&nbsp;\u0009\u000a">"quoted" 'single'</div>
+-- textContent
+onetwo three 2
+1 #text plain &lt;b&gt;

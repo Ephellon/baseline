@@ -1,0 +1,75 @@
+-- elements keep their case
+#document
+  Root a="1"
+    Child
+      #text "text"
+    empty
+    #text "\u000a  "
+    x:y {urn:x} xmlns:x="urn:x"
+Root Root null 1
+0 1
+-- namespaces
+#document
+  r {urn:d} xmlns="urn:d" xmlns:a="urn:a"
+    a:item {urn:a} a:n="1" m="2"
+      #text "x"
+    plain {urn:d}
+    other xmlns=""
+a item urn:a a:item
+1 2 1 urn:a null
+1 2 1
+-- CDATA, processing instructions, comments
+#document
+  style style "href="a.css""
+  #comment " top "
+  doc
+    #cdata-section "<raw> & "
+    #text "after"
+    pi pi "some data"
+    #comment " in "
+3 <raw> & after
+-- entities
+<>&'"AB\u20ac
+<&"'>
+-- XMLSerializer
+<Root a="1"><Child>text</Child><empty/>\u000a  <x:y xmlns:x="urn:x"/></Root>
+<r xmlns="urn:d" xmlns:a="urn:a"><a:item a:n="1" m="2">x</a:item><plain/><other xmlns=""/></r>
+<?xml version="1.0" encoding="utf-8"?><?style href="a.css"?><!-- top --><doc><![CDATA[<raw> & ]]>after<?pi some data?><!-- in --></doc>
+<t a="&lt;x&gt; &amp; &quot;q&quot;">1 &lt; 2 &amp;&amp; 3 &gt; 2</t>
+<m:made xmlns:m="urn:m" k="v">t<m:inner/><bare/></m:made>
+<m:made xmlns:m="urn:m" k="v" w="tab&#9;here&#10;line&#13;return &lt;&gt;&amp;&quot;'" xmlns:q="urn:q" q:extra="1">t<m:inner/><bare/>a &gt; b ' "</m:made>
+<p xmlns="http://www.w3.org/1999/xhtml">x<br /><img src="i" /></p> <br xmlns="http://www.w3.org/1999/xhtml" />
+-- SVG
+#document
+  svg {http://www.w3.org/2000/svg} xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10"
+    circle {http://www.w3.org/2000/svg} r="4"
+    use {http://www.w3.org/2000/svg} xlink:href="#c"
+0 0 10 10 circle #c
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10"><circle r="4"/><use xlink:href="#c"/></svg>
+-- XHTML
+#document
+  html {http://www.w3.org/1999/xhtml} xmlns="http://www.w3.org/1999/xhtml"
+    body {http://www.w3.org/1999/xhtml}
+      P {http://www.w3.org/1999/xhtml} class="a"
+        #text "x"
+        br {http://www.w3.org/1999/xhtml}
+html body
+-- malformed text
+"<a><b></a>" parsererror
+"<a>" parsererror
+"<a/><b/>" parsererror
+"<a>&nbsp;</a>" parsererror
+"<a b=1/>" parsererror
+"<a b=\"1\" b=\"2\"/>" parsererror
+"" parsererror
+"text only" parsererror
+"<a/><!DOCTYPE a>" parsererror
+"<!DOCTYPE a><!DOCTYPE b><a/>" parsererror
+-- types
+text/xml r
+application/xml r
+image/svg+xml r
+application/xhtml+xml r
+text/html HTML
+text/plain TypeError
+TEXT/HTML TypeError

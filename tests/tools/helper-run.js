@@ -1,8 +1,11 @@
 // helper-run.js
-// Runs the fixtures of one helper folder's tests (crypto, encoding) under Node, whose
-// own built-ins are the reference, and under xscript.bat, which loads the folder for
-// them, and compares each run with the fixture's expected output. Each test folder's
-// run.js calls it with the folder it tests.
+// Runs the fixtures of one helper folder's tests (crypto, encoding, domparser) under
+// Node, whose own built-ins are the reference, and under xscript.bat, which loads the
+// folder for them, and compares each run with the fixture's expected output. Each test
+// folder's run.js calls it with the folder it tests. Where Node has no built-in of its
+// own, the run.js names a module of the folder for Node to load first (`preload`), so
+// Node runs that module natively, the reference for baseline compiling or interpreting
+// it.
 //
 // Usage: node tests\FOLDER\run.js [--record] [--compiled] [NAME …]
 //   --record    write each run's output as the expected output instead of comparing
@@ -18,6 +21,7 @@
 
 const fs           = require('fs');
 const path         = require('path');
+const url          = require('url');
 const childProcess = require('child_process');
 
 const root = path.join(__dirname, '..', '..');
@@ -76,17 +80,19 @@ function compare(folder, record, name, host, output, file) {
 /*
  * runHelperTests
  * Runs the tests in `folder` (tests\NAME) of the helper folder `helper` (NAME), with
- * the command line's options; sets the exit code.
+ * the command line's options; sets the exit code. `options.preload` names a module,
+ * relative to the repository, that Node loads before each fixture.
  */
-async function runHelperTests(folder, helper) {
+async function runHelperTests(folder, helper, options = {}) {
     const fixtures = path.join(folder, 'fixtures')
         , expected = path.join(folder, 'expected')
         , dist     = path.join(root, helper, 'dist')
         , aside    = path.join(root, helper, 'dist.aside')
-        , options  = process.argv.slice(2)
-        , record   = options.includes('--record')
-        , compiled = options.includes('--compiled')
-        , named    = options.filter((option) => !option.startsWith('--'));
+        , switches = process.argv.slice(2)
+        , record   = switches.includes('--record')
+        , compiled = switches.includes('--compiled')
+        , named    = switches.filter((option) => !option.startsWith('--'))
+        , preload  = options.preload ? ['--import', url.pathToFileURL(path.join(root, options.preload)).href] : [];
 
     fs.mkdirSync(expected, { recursive: true });
 
@@ -117,7 +123,7 @@ async function runHelperTests(folder, helper) {
             let nodeOutput = null;
 
             if(!wshOnly) {
-                nodeOutput = await run(process.execPath, ['--no-warnings', full], fixtures, {});
+                nodeOutput = await run(process.execPath, ['--no-warnings', ...preload, full], fixtures, {});
 
                 if(!compare(folder, record, name, 'node', nodeOutput, shared))
                     ++failures;

@@ -49,6 +49,7 @@ The guide starts with what everyone needs, and each part after it builds on the 
    | `fetch` | `fetch`, for files and web pages; it needs `encoding` too |
    | `crypto` | `crypto.randomUUID`, `crypto.getRandomValues`, `crypto.subtle` (AES, hashes, HMAC, PBKDF2, HKDF), `atob` and `btoa` |
    | `encoding` | `TextEncoder` and `TextDecoder`, between text and bytes |
+   | `domparser` | `DOMParser` and `XMLSerializer`, between HTML or XML text and a tree of nodes |
    | `highlight` | your code in color (`xscript //highlight`) |
    | `markdown` | Markdown shown in the console; it needs `console` and `highlight` too |
    | `debugger` | stepping through your code (`xscript //debugger`) |
@@ -218,7 +219,8 @@ A file beside your script is written `./name`, as in `import`; `../`, a full pat
 | `fetch` | missing unless the `fetch` and `encoding` folders are next to `run.js`; there it reads files, web pages and `data:` URLs, without `Blob` or `FormData` |
 | `crypto`, `atob`, `btoa` | missing unless the `crypto` folder is next to `run.js`; there they work, `crypto.subtle` with AES, hashes, HMAC, PBKDF2 and HKDF but no public-key algorithms yet, and the random values are Windows' random GUIDs ([docs/CRYPTO.md](docs/CRYPTO.md)) |
 | `TextEncoder`, `TextDecoder` | missing unless the `encoding` folder is next to `run.js`; there they work, for UTF-8, UTF-16 and windows-1252 (which `latin1` names), but not the other legacy encodings ([docs/ENCODING.md](docs/ENCODING.md)) |
-| `Intl`, `structuredClone`, the DOM | missing (they aren't part of the language; Windows objects cover most of what they do) |
+| `DOMParser`, `XMLSerializer` | missing unless the `domparser` folder is next to `run.js`; there they read HTML and XML into a small DOM and write it out again, without a browser's repairs of broken tables and misnested tags ([docs/DOMPARSER.md](docs/DOMPARSER.md)) |
+| `Intl`, `structuredClone`, a page's `document` and `window` | missing (they aren't part of the language; Windows objects cover most of what they do) |
 | Getters, setters and Symbol keys | work in your code, but plain JScript code and Windows objects can't see them: pass plain data to `ActiveXObject` methods |
 | `Object.freeze`, read-only properties | reported (`Object.isFrozen` says true) but not enforced: writes still go through |
 | `Object.getPrototypeOf` | answers from the object's constructor, so `Object.create(null)` objects report `Object.prototype` |
@@ -266,7 +268,7 @@ A file beside your script is written `./name`, as in `import`; `../`, a full pat
 
 `run.js` *interprets* your script: it reads and runs it on the spot. That costs some start-up time and runs slower than plain JScript. For a script you run often or that does a lot of work, **compile** it once.
 
-> A compiled copy doesn't follow its source. A module's copy runs only while it is newer than the module and than `baseline.js`, so after you change a file, **or update `baseline.js`**, the source runs again, more slowly, until you compile again: your own folders, and the `console`, `fetch`, `crypto` and `encoding` folders if you compiled them.
+> A compiled copy doesn't follow its source. A module's copy runs only while it is newer than the module and than `baseline.js`, so after you change a file, **or update `baseline.js`**, the source runs again, more slowly, until you compile again: your own folders, and the `console`, `fetch`, `crypto`, `encoding` and `domparser` folders if you compiled them.
 
 ```bat
 cscript //nologo C:\baseline\compile.js C:\Scripts\myapp
@@ -445,6 +447,7 @@ The details, for the curious. These documents call modern JavaScript (ES2025) **
 - [docs/FETCH.md](docs/FETCH.md): fetch, and how closely it follows the standard.
 - [docs/CRYPTO.md](docs/CRYPTO.md): crypto, atob and btoa, where the random values come from, and what could come next.
 - [docs/ENCODING.md](docs/ENCODING.md): TextEncoder and TextDecoder, and the encodings they know.
+- [docs/DOMPARSER.md](docs/DOMPARSER.md): DOMParser and XMLSerializer, what they build, and where they differ from a browser.
 - [docs/DEBUGGER.md](docs/DEBUGGER.md): the debugger, its window and keys, and what stops.
 - [docs/COVERAGE.md](docs/COVERAGE.md): which tests exercise each built-in.
 
@@ -458,6 +461,7 @@ node tests\console\run.js
 node tests\fetch\run.js
 node tests\crypto\run.js
 node tests\encoding\run.js
+node tests\domparser\run.js
 node tests\markdown\run.js
 node tests\tools\docs-check.js
 ```

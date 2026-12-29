@@ -56,6 +56,7 @@ const FILES = [
     , ['console', 'esx']
     , ['crypto', 'esx']
     , ['debugger', 'esx']
+    , ['domparser', 'esx']
     , ['encoding', 'esx']
     , ['fetch', 'esx']
     , ['highlight', 'esx']

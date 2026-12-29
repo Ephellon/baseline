@@ -1,0 +1,26 @@
+-- simple selectors
+LI.item.first LI.item LI.item.last | LI.item.first LI.item LI.item.last | 17
+MAIN:Home
+    Doc | P:A bold note. | LI.item.first LI.item LI.item.last | LI.item.last | LI.item.first
+null | true
+-- attributes
+LI.item.first LI.item.last | LI.item.first LI.item.last | LI.item.last | LI.item.last | LI.item.last
+A | LI.item.first | A | A | A
+UL.list.big | UL.list.big | A
+-- combinators
+A A A | A A | A | B B.x |  | B.x
+LI.item.first P.note B P B.x | P.note B P B.x | A A A
+-- from an element
+A A A | LI.item.first LI.item LI.item.last | LI.item.first LI.item LI.item.last | A:Top
+-- matches and closest
+true true false true true
+item last UL true null UL
+-- by class and tag name
+LI LI LI | LI | LI | 
+B B | A A A | 17 | MAIN
+-- bad selectors
+"" SyntaxError
+"a >" SyntaxError
+"[" SyntaxError
+"#" SyntaxError
+"..x" SyntaxError

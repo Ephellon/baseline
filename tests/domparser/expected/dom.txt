@@ -1,0 +1,56 @@
+-- attributes
+A /x string href,data-n,id,class link one two
+false 3 null
+/y 3 href /y
+-- children
+true true true
+P SPAN P 3 3
+true true null null true true
+true true true true
+P SPAN P #text:t 3
+true null P B P #text:t
+true null B P #text:t
+B #text:t P true
+-- fragments
+#document-fragment 11 2
+0 B #text:t P I #text:x
+-- clones
+0 v 1 title false
+v true null
+-- contains and roots
+true false true false
+true true true false
+true true null
+-- text
+#text Hello, world 12 world
+<< world! 9
+<< w orld! 2 true
+set setorld!
+#comment note note 4
+null null null
+-- textContent
+0
+1 3 a<b>
+-- other documents
+Item null true
+Item true true
+target target data 7
+#cdata-section x 4
+true moved
+-- errors
+child into itself HierarchyRequestError
+ancestor into a child HierarchyRequestError
+remove a stranger NotFoundError
+insert before a stranger NotFoundError
+replace a stranger NotFoundError
+element named 1a InvalidCharacterError
+element named a b InvalidCharacterError
+attribute named a b InvalidCharacterError
+prefix without namespace NamespaceError
+xmlns prefix elsewhere NamespaceError
+CDATA in HTML NotSupportedError
+split past the end IndexSizeError
+substring past the end IndexSizeError
+a document as a child HierarchyRequestError
+text into a document HierarchyRequestError
+a second root HierarchyRequestError
