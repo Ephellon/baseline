@@ -44,9 +44,9 @@ const GRAVITY   = 1
 // Particles closer than this act on each other.
 const REACH = 2;
 
-// The picture: 79 columns and 25 rows of characters, and the time a frame takes
+// The picture: 80 columns and 25 rows of characters, and the time a frame takes
 // at the least, in milliseconds.
-const COLUMNS  = 79
+const COLUMNS  = 80
     , ROWS     = 25
     , FRAME_MS = 12;
 
@@ -75,19 +75,17 @@ const WALL_COLOR  = '\x1b[39m'
 // The scene when none is given: water held up on the left of a tank, about to
 // fall, with a step on the floor. A bigger scene runs more slowly: each
 // particle costs time every turn.
-const SCENE = `
-#                                               #
-#                                               #
-#~~~~~~~~~~~~                                   #
-#~~~~~~~~~~~~                                   #
-#~~~~~~~~~~~~                                   #
-#~~~~~~~~~~~~                                   #
-#~~~~~~~~~~~~                                   #
-#~~~~~~~~~~~~                                   #
-#~~~~~~~~~~~~                 ##                #
-#~~~~~~~~~~~~                 ##                #
-#~~~~~~~~~~~~                 ##                #
-#################################################`;
+const SCENE = [
+    @"#            __  ___ _                      _ _           ___  __             #",
+    @"#           / / |  _| |                    | (_)         |_  | \ \            #",
+    @"#          | |  | | | |__   __ _ ___  ___  | |_ _ __   ___ | |  | |           #",
+    @"#         / /   | | | '_ \ / _' / __|/ _ \ | | | '_ \ / _ \| |   \ \          #",
+    @"#         \ \   | | | |_) | (_| \__ \  __/ | | | | | |  __/| |   / /          #",
+    @"#          | |  | |_|_.__/ \__,_|___/\___| |_|_|_| |_|\___|| |  | |           #",
+    @"#           \_\ |___|                                    |___| /_/            #",
+    @"#                                                                             #",
+    @"###############################################################################",
+].join('\n');
 
 // The particles, one entry each in these lists: where they are (x across, in
 // columns; y down, in half rows, so a character cell is two particles tall),
