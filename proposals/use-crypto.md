@@ -54,7 +54,7 @@ A flag in the file's directive prologue, as every flag is (GRAMMAR.md §4), and 
 - **From when the file is loaded.** baseline reads the flag when it loads the file, before any module the file imports runs, so a library it imports gets secure bytes from its first statement. Bytes handed out before that came from the GUIDs and stay as they were, so the flag belongs in the file a run starts with.
 - **Seeded when the flag is read.** The first time baseline reads the flag in a run, it asks PowerShell's `[System.Security.Cryptography.RandomNumberGenerator]`, which Microsoft documents as cryptographically strong, for 48 bytes: 32 of entropy and a 16-byte nonce. That is the run's one call to PowerShell, at a known moment, whether or not the run goes on to ask for a random value.
 - **The generator.** HMAC_DRBG with HMAC-SHA-256 (NIST SP 800-90A Rev. 1, §10.1.2), at a security strength of 256 bits, using the folder's own HMAC. Each request is at most 65,536 bytes, which is both `getRandomValues`' limit and HMAC_DRBG's (2^19 bits), and a run makes far fewer than the 2^48 requests after which the standard asks for a new seed, so it is never reseeded.
-- **No fallback.** If PowerShell can't run, or gives anything but 48 bytes, loading the file that carries the flag throws a `DOMException` (open question 1 asks its name), so nothing of it runs and no random value is ever made from the GUIDs.
+- **No fallback.** If PowerShell can't run, or gives anything but 48 bytes, loading the file that carries the flag throws a `DOMException` named `OperationError`, so nothing of it runs and no random value is ever made from the GUIDs.
 - **Without the folder.** A file can carry the flag before the `crypto` folder is loaded: the generator is seeded then, and the folder uses it when it is loaded.
 - **Both engines** use the same folder, so compiled and interpreted code get the same kind of bytes.
 
@@ -156,16 +156,15 @@ Decided 2026-12-29:
 - **The name** stays `"use crypto"`.
 - **`"use spec"` turns it on,** since that group drops every workaround it can.
 - **It travels the entire tree:** every file of the run, where `"use spec"`'s other members reach only the file that asks and the modules it loads.
+- **The error** is a `DOMException` named `OperationError`. The user named two, `OperationError` or `EnvironmentError`, and the first was taken (2026-12-31): it is the Web Cryptography API's name for an operation that fails, in Web IDL's table of error names, so code written for a browser recognizes it (its `code` is 0, since it has no legacy code). `EnvironmentError` says better what went wrong, the computer rather than the call, but it is in no standard's table, so it would have been baseline's own name.
 
 ## Open questions
 
-1. **The error's name.** The user named two:
-   - `OperationError` (proposed): the Web Cryptography API's name for an operation that fails, in Web IDL's table of error names, so code written for a browser recognizes it (its `code` is 0, since it has no legacy code);
-   - `EnvironmentError`: says better what went wrong, the computer rather than the call, and Python programmers know it, but it is in no standard's table, so it would be baseline's own name.
-2. **Child processes.** "The entire tree" is read above as every file of the run. Should a run also pass the flag to the scripts it starts (another `cscript` through `WScript.Shell`, say), in an environment variable they inherit?
+1. **Child processes.** "The entire tree" is read above as every file of the run. Should a run also pass the flag to the scripts it starts (another `cscript` through `WScript.Shell`, say), in an environment variable they inherit?
 
 ## History
 
 - **2026-12-26:** three random sources were measured for the `crypto` folder, and the GUIDs were chosen for their speed. PowerShell's generator was noted as one slow call that a generator in ESX could stretch.
 - **2026-12-28:** the user put `"use crypto"`. It became one switch for the whole run, since every module shares one `crypto`; HMAC_DRBG, since `crypto.subtle` had HMAC by then; and no fallback.
 - **2026-12-29:** drafted, with the generator measured and checked against Node. The seed was first drawn at the first random value, so a run that never asked never started PowerShell; the user moved it to when the flag is read. The error was first an `OperationError` at each call; with the seed drawn at load, it comes when the file is loaded.
+- **2026-12-31:** the error's name, which the user had answered with the two names, was taken off the open questions: `OperationError`.

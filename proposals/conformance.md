@@ -133,15 +133,15 @@ Decided 2026-12-29:
 - **What it does:** drops every workaround baseline takes against the spec, wherever it can buy the spec back.
 - **The first member:** `"use crypto"`.
 - **Where it reaches:** the file and its children only, except `"use crypto"`, which travels the entire tree.
-- **The list grows,** with no concrete list yet.
+- **The list grows,** with no concrete list yet: the candidates join as each is built, in no set order.
+- **`"use bigint"`,** BigInt arithmetic for a whole file as a flag of its own, besides being a member: maybe. It would be a proposal of its own.
 
 ## Open questions
 
-1. **The next members.** Which of the candidates above join after `"use crypto"`, and in what order?
-2. **`"use bigint"`.** Is BigInt arithmetic for a whole file also a flag of its own, `"use bigint"`, besides being a member? (Maybe, so far.)
-3. **A child with two parents.** Is it enough that whichever file loads a shared module first decides how it runs, or should a `"use spec"` file refuse a child that is already loaded without the flag?
+1. **A child with two parents.** Is it enough that whichever file loads a shared module first decides how it runs, or should a `"use spec"` file refuse a child that is already loaded without the flag?
 
 ## History
 
 - **2026-12-28:** the user put `"use strict"` as a way to enforce every standard where possible. A group of its own was proposed instead, built like the existing flag groups, with `"use crypto"` as one member and the rule that it can't stand beside `"ban assists"`. The user spitballed five names.
 - **2026-12-29:** drafted, with each of CONTRACT.md §6's differences sorted into those the group could close for the file, for the run, and those out of reach. Then the user's answers: `"use spec"`; `"use crypto"` first; a reach of the file and its children, where the draft had the replacements change the runtime for the whole run; a list that grows. The draft's other members became candidates.
+- **2026-12-31:** two questions the user had answered were taken off the open questions: the next members (no list yet) and `"use bigint"` (maybe).
