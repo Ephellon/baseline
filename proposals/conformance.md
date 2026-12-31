@@ -1,6 +1,6 @@
 # Proposal: `"use spec"`, a conformance group
 
-**Status:** draft: written, with questions still open. **Kind:** a flag group, and the checks and replacements it turns on.
+**Status:** planning: decided, not built yet. **Kind:** a flag group, and the checks and replacements it turns on.
 
 ## Summary
 
@@ -58,6 +58,7 @@ A flag in the file's directive prologue (GRAMMAR.md §4), and `{ use: ["spec"] }
 
 - **`"use crypto"` travels the entire tree,** the whole "bloodline" of modules (parents, aunts, nieces, grand-nieces and so on): once any loaded file says `"use spec"`, every random byte of the run is secure, as when a file says `"use crypto"` itself.
 - **Every other member reaches the file and its children,** the user's "child processes": the modules it spawns, and through them the modules they spawn, down to the leaf nodes. A program the run starts is not a child; it is a run of its own. Those are compiled and run as though they carried the flag too; the rest of the run is left as it was. So a member that replaces a built-in, `join` say, can't swap the one the whole run shares: code under the flag calls the spec's version where it calls `join`, and other code keeps JScript's.
+- **A module two files load** runs once, as the first of them to load it had it: under the flag if a `"use spec"` file loaded it first, as written if another file did. The file that loads it second gets it as it is, without an error.
 
 ### The members
 
@@ -118,7 +119,7 @@ Each is an early `SyntaxError`:
 ## Known issues
 
 - **The cost is the file's arithmetic,** once BigInt arithmetic is a member: every `+`, `<` and `if` goes through the runtime, numbers or not, since the compiler can't tell which values are BigInts. A loop-heavy file may run two or three times slower.
-- **A child with two parents.** A module runs once in a run. One that a `"use spec"` file and another file both load runs as the first to load it had it, under the flag or not, and the second gets it that way.
+- **A child with two parents.** Since the first file to load a module decides how it runs, a `"use spec"` file can get a child that ran without the flag, and a plain file one that runs under it, and slower. Which it gets depends on the order of the run's imports, not on the file's own text. Putting the flag in the shared module itself, or loading the `"use spec"` file first, makes sure.
 - **Compiled copies.** `xscript //C` makes one copy of a module. A module that is a child of a `"use spec"` file in one script and not in another would need a copy for each, or would have to be compiled under the flag for both.
 - **The group grows.** As baseline learns to buy back more, a file that says `"use spec"` gets more checks after an update; its results move toward the spec, and its speed may drop.
 - **The name promises more than it gives.** "Out of reach" above stays, and a reader might take `"use spec"` for a promise of full conformance.
@@ -136,12 +137,16 @@ Decided 2026-12-29:
 - **The list grows,** with no concrete list yet: the candidates join as each is built, in no set order.
 - **`"use bigint"`,** BigInt arithmetic for a whole file as a flag of its own, besides being a member: maybe. It would be a proposal of its own.
 
+Decided 2026-12-31:
+
+- **A child with two parents:** whichever file loads a shared module first decides how it runs. The other choice was for a `"use spec"` file to refuse a child already loaded without the flag.
+
 ## Open questions
 
-1. **A child with two parents.** Is it enough that whichever file loads a shared module first decides how it runs, or should a `"use spec"` file refuse a child that is already loaded without the flag?
+None.
 
 ## History
 
 - **2026-12-28:** the user put `"use strict"` as a way to enforce every standard where possible. A group of its own was proposed instead, built like the existing flag groups, with `"use crypto"` as one member and the rule that it can't stand beside `"ban assists"`. The user spitballed five names.
 - **2026-12-29:** drafted, with each of CONTRACT.md §6's differences sorted into those the group could close for the file, for the run, and those out of reach. Then the user's answers: `"use spec"`; `"use crypto"` first; a reach of the file and its children, where the draft had the replacements change the runtime for the whole run; a list that grows. The draft's other members became candidates.
-- **2026-12-31:** two questions the user had answered were taken off the open questions: the next members (no list yet) and `"use bigint"` (maybe). The user then said what "child processes" and "the tree" meant: the modules a file spawns, and the whole bloodline of modules. That bore out the draft's reading of a member's reach as the modules a file loads.
+- **2026-12-31:** two questions the user had answered were taken off the open questions: the next members (no list yet) and `"use bigint"` (maybe). The user then said what "child processes" and "the tree" meant: the modules a file spawns, and the whole bloodline of modules. That bore out the draft's reading of a member's reach as the modules a file loads. Last, the user ruled on a child with two parents: the first file to load it decides. With no questions left, the draft became planning.
