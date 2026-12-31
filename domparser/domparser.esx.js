@@ -3329,6 +3329,7 @@ function parseHTMLDocument(sourceInput /*:string*/) /*:object*/ {
 
     let stack = [htmlElement];
     let bodyStarted = false;
+    let colgroupOpened = false;
     let index = 0;
 
     function current() {
@@ -3407,6 +3408,15 @@ function parseHTMLDocument(sourceInput /*:string*/) /*:object*/ {
      * open li before another li, a p before a block, and the like.
      */
     function applyImpliedCloses(tag) {
+        // A colgroup holds only cols, so any other start tag closes it
+        // (HTML §13.2.6.4.12).
+        if(true
+            && colgroupOpened
+            && tag !== 'col'
+            && current()[SLOT_LOCAL_NAME] === 'colgroup'
+        )
+            stack.pop();
+
         if(tag === 'li') {
             closeOpenElement(['li'], ['ul', 'ol', 'menu', 'body', 'html']);
             closeOpenElement(['p'], ['body', 'html', 'button', 'td', 'th', 'caption']);
@@ -3433,15 +3443,43 @@ function parseHTMLDocument(sourceInput /*:string*/) /*:object*/ {
             return;
         }
 
+        // A row right in a table goes in a tbody the page left out, and a
+        // cell outside a row in a tr too (§13.2.6.4.9, §13.2.6.4.13).
         if(tag === 'tr') {
             closeOpenElement(['td', 'th'], ['tr', 'table', 'body', 'html']);
             closeOpenElement(['tr'], ['table', 'thead', 'tbody', 'tfoot', 'body', 'html']);
+
+            if(current()[SLOT_LOCAL_NAME] === 'table')
+                openWrapper('tbody');
 
             return;
         }
 
         if(tag === 'td' || tag === 'th') {
             closeOpenElement(['td', 'th'], ['tr', 'table', 'body', 'html']);
+
+            const open = current()[SLOT_LOCAL_NAME];
+
+            if(open === 'table')
+                openWrapper('tbody');
+
+            if(false
+                || open === 'table'
+                || open === 'tbody'
+                || open === 'thead'
+                || open === 'tfoot'
+            )
+                openWrapper('tr');
+
+            return;
+        }
+
+        // A col right in a table goes in a colgroup the page left out.
+        if(tag === 'col' || tag === 'colgroup') {
+            colgroupOpened = true;
+
+            if(tag === 'col' && current()[SLOT_LOCAL_NAME] === 'table')
+                openWrapper('colgroup');
 
             return;
         }
@@ -3468,6 +3506,17 @@ function parseHTMLDocument(sourceInput /*:string*/) /*:object*/ {
 
         if(HEADING_TAGS.indexOf(tag) >= 0 && HEADING_TAGS.indexOf(current()[SLOT_LOCAL_NAME]) >= 0)
             stack.pop();
+    }
+
+    /*
+     * openWrapper
+     * Opens an element a page left out, where the parser is.
+     */
+    function openWrapper(name) {
+        const wrapper = makeElement({ attributes: [] }, HTML_NS, name);
+
+        appendParsed(current(), wrapper);
+        stack.push(wrapper);
     }
 
     /*

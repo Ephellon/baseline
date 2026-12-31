@@ -1,7 +1,8 @@
 // html.esx.js
 // DOMParser on text/html: the html, head and body a document gets, the doctype and
 // title, the case of names, entities, void, raw-text and RCDATA elements, implied end
-// tags, and innerHTML and outerHTML. Text outside ASCII prints as \u escapes.
+// tags, the parts of a table a page leaves out, and innerHTML and outerHTML. Text
+// outside ASCII prints as \u escapes.
 
 const show = (value) => String(value).replace(/[^ -~]/g, (ch, $$, $_) => '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0'));
 const parse = (text) => new DOMParser().parseFromString(text, 'text/html');
@@ -96,3 +97,19 @@ const text = parse('<div><p>one</p><p>two <b>three</b></p></div>').body.firstChi
 console.log(text.textContent, text.childNodes.length);
 text.textContent = 'plain <b>';
 console.log(text.childNodes.length, text.firstChild.nodeName, show(text.innerHTML));
+
+console.log('-- the parts of a table a page leaves out');
+const tables = [
+    '<table id="t"><tr><td>a</td></tr></table>'
+    , '<table><td>x<td>y</table>'
+    , '<table><thead><tr><th>h</th></tr></thead><tr><td>b</td></tr></table>'
+    , '<table><col><col><tr><td>c</td></tr></table>'
+    , '<table><caption>c</caption><tr><td>d</td></tr></table>'
+    , '<table><tbody><tr><td>e</td></tr></tbody></table>'
+    , '<table><colgroup><col></colgroup><tr><td>f</td></tr></table>'
+];
+
+tables: for(const html of tables)
+    console.log(parse(html).body.innerHTML);
+
+console.log(parse(tables[0]).querySelectorAll('#t > tbody > tr > td').length, parse(tables[0]).querySelectorAll('#t > tr').length);

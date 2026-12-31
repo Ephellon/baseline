@@ -93,3 +93,12 @@ DIV id="w" title="say "hi" & go"
 -- textContent
 onetwo three 2
 1 #text plain &lt;b&gt;
+-- the parts of a table a page leaves out
+<table id="t"><tbody><tr><td>a</td></tr></tbody></table>
+<table><tbody><tr><td>x</td><td>y</td></tr></tbody></table>
+<table><thead><tr><th>h</th></tr></thead><tbody><tr><td>b</td></tr></tbody></table>
+<table><colgroup><col><col></colgroup><tbody><tr><td>c</td></tr></tbody></table>
+<table><caption>c</caption><tbody><tr><td>d</td></tr></tbody></table>
+<table><tbody><tr><td>e</td></tr></tbody></table>
+<table><colgroup><col></colgroup><tbody><tr><td>f</td></tr></tbody></table>
+1 0

@@ -54,7 +54,7 @@ Sibling combinators (`+`, `~`), pseudo-classes (`:first-child`, `:not(…)`) and
 
 The HTML parser builds the tree more simply than the HTML Standard's tree construction (§13.2.6), so a page the standard repairs comes out otherwise:
 
-- **Tables:** no `tbody` is added around rows, no `tr` around a bare cell, and text inside a table stays there, where a browser moves it before the table.
+- **Tables:** text inside a table stays there, where a browser moves it before the table. The parts a page leaves out are added as a browser adds them: a `tbody` around rows, a `tr` around a bare cell, and a `colgroup` around a `col`.
 - **Misnested formatting:** `<b><i>x</b>y</i>` leaves `y` outside the `i`, where a browser repeats the `i` around it, and a `b` open at a new paragraph does not continue into it.
 - **White space** between the elements of `head` is dropped.
 - **`template`** has no content fragment: its children go into the body.
