@@ -7,8 +7,8 @@
 | Files | Language | Rules |
 |---|---|---|
 | `baseline.js`, `xscript.js`, `run.js`, `compile.js`, `debugger/inspector.js` | hand-written ES3 | all of them |
-| `tests/tools/*.js`, `tests/harness/*.js`, `tests/probes/*.js` | ES3 (cscript), or Node when the file calls `require()` | all of them for the ones cscript runs; the layout, comment and naming rules for the Node ones, since the JScript hazards are no hazard in code JScript never runs |
-| the `.esx.js` modules of `console/`, `crypto/`, `debugger/`, `domparser/`, `encoding/`, `fetch/`, `highlight/`, `markdown/` | ESX | the rules that do not depend on ES3: layout, labels, quotes, comments, `void null` |
+| `tests/tools/*.js`, `tests/harness/*.js`, `tests/probes/*.js`, `tests/all.js` | ES3 (cscript), or Node when the file calls `require()` | all of them for the ones cscript runs; the layout, comment and naming rules for the Node ones, since the JScript hazards are no hazard in code JScript never runs |
+| the `.esx.js` modules of `console/`, `crypto/`, `debugger/`, `domparser/`, `encoding/`, `fetch/`, `highlight/`, `markdown/`, and the bible (`tests/bible/bible.esx.js`) | ESX | the rules that do not depend on ES3: layout, labels, quotes, comments, `void null` |
 | `tests/fixtures/**` | ESX, on purpose | none: fixtures write whatever the case needs |
 
 Given paths, files or folders, it reads those instead (`node tests/tools/style-check.js ..\other-project`), so a project built on baseline that keeps this guide can use it: a `.esx.js` file is read as ESX, and any other `.js` file as Node code when it calls `require()` and as ES3 when it does not; `--es3`, `--esx` or `--node` names the language instead.

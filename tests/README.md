@@ -3,12 +3,32 @@
 ## Running
 
 ```
+node tests/all.js                                        # the bible, then every suite
+node tests/all.js crypto fetch                           # only the suites named so
 node tests/run.js                                        # baseline.js, both modes
 node tests/run.js --filter=regressions/ --jobs=6         # some fixtures, six at a time
 node tests/run.js --baseline=OTHER.js --modes=compiled --preload=A.js;B.js
 ```
 
+`all.js` runs [the bible](#the-bible) first, then each suite below in turn, and ends with a line for each suite: its exit code and how long it took. A suite that fails prints its last lines, and the rest still run. Run it before committing; it takes about ten minutes.
+
 `--baseline` tests another build, and `--preload` loads scripts before it (an older build may need polyfills); `--modes` is `compiled`, `eval` or both. `--format=minify` (or `beautify`, `typify`) compiles each Script fixture with that `outputFormat`, through `harness/wsh-host.js`, which reads it from `BL_OUTPUT_FORMAT`: `node tests/run.js --modes=compiled --format=minify`. A `// @module` fixture compiles as `baseline.importModule` does, in the default layout.
+
+## The bible
+
+`bible/bible.esx.js` is one program that uses every part of baseline at once. A part that breaks another shows up there: the console's groups after a fetch, a decoder reading past a typed array's offset, a decorator beside a private name. The suites below each test one part alone, so they say where the trouble is, and the bible runs before them.
+
+It has twelve books. Each one mixes several parts: the language, its built-ins, baseline's additions, and the console, fetch, crypto, encoding and domparser folders. Each check prints `ok` or `FAIL` with its label, and the last line counts the checks. A run with a failure ends with an error.
+
+`node tests\bible\run.js` answers the bible's web requests from a small server on `127.0.0.1:47917`, and runs it three ways:
+
+1. **Under Node**, the reference for the checks. Node runs none of baseline's additions, so a line that uses one ends with a ref comment: two slashes, `ref:`, and the same line in standard JavaScript, which Node's copy runs instead. Node's `ok` and `FAIL` lines must be those of `bible/expected/bible.txt`, every one `ok`. The rest of what Node prints is its own console's, which writes values its own way.
+2. **Interpreted**, under `xscript.bat`.
+3. **Compiled**, with `xscript //C //R`.
+
+The last two must each print `bible/expected/bible.txt` exactly, the console's own lines included. A character outside ASCII in what cscript prints (a table's borders) counts as `?`, since the code page it is written in is the machine's.
+
+`--record` writes the interpreted run as the expected output; Node's checks must still all pass, and the difference is worth reading before committing it. `--serve` only answers the requests, so the bible can be run by hand: `xscript tests\bible\bible.esx.js`.
 
 Each fixture runs three ways:
 1. **Reference:** the fixture, or its `.ref.js` translation when it uses the additions, under Node (`harness/node-host.js`).

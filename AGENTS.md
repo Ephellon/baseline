@@ -116,6 +116,8 @@ The tests need Node, as the reference, and Windows, for cscript. [tests/README.m
 
 | Run | After changing |
 |---|---|
+| `node tests/all.js` | anything, before committing: the bible, then every suite below (about ten minutes) |
+| `node tests\bible\run.js` | anything: one program that mixes every part, run under Node, interpreted and compiled |
 | `node tests/run.js` | anything in `baseline.js`: every fixture, compiled and interpreted, against Node |
 | `node tests/run.js --modes=compiled --format=minify` (and `beautify`, `typify`) | the printer or the lowerer |
 | `node tests/tools/internal-check.js` | the compiler: no `InternalError`, every output valid ES3 and recognized as compiled |

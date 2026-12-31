@@ -42,8 +42,8 @@ const ROOT = path.join(__dirname, '..', '..');
 const CLEAN_PHASE = 4;
 
 // What the check reads with no paths: each a file or a folder, and its language.
-// A tool folder's files are ES3 or Node code, as each one shows; an ESX folder's
-// modules are its `.esx.js` files, at any depth.
+// A tool file, and each file of a tool folder, is ES3 or Node code, as each one
+// shows; an ESX folder's modules are its `.esx.js` files, at any depth.
 const FILES = [
     ['baseline.js', 'es3']
     , ['xscript.js', 'es3']
@@ -53,6 +53,8 @@ const FILES = [
     , ['tests/tools', 'tool']
     , ['tests/harness', 'tool']
     , ['tests/probes', 'tool']
+    , ['tests/all.js', 'tool']
+    , ['tests/bible', 'esx']
     , ['console', 'esx']
     , ['crypto', 'esx']
     , ['debugger', 'esx']
@@ -215,7 +217,9 @@ function collect(paths, forced) {
         }
 
         if(kind === 'tool') {
-            tools: for(const file of walkFolder(full, false, []))
+            const files = fs.statSync(full).isDirectory() ? walkFolder(full, false, []) : [full];
+
+            tools: for(const file of files)
                 found.push({ path: file, language: languageOf(file) });
 
             continue owned;

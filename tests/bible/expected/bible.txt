@@ -1,0 +1,196 @@
+== the console, with every kind of value
+  Map(2) { "point" => Point { x: 3, y: 4 }, "tags" => Set(2) { "a", "b" } }
+  Array(3) [-0, <1 empty item>, 3] { size: [Getter] } [Object: null prototype] { key: 1 }
+  <ref *1> { name: "loop", self: [Circular *1] }
+  { big: 18446744073709551616n, deep: { a: { b: [Object] } }, tag: Symbol(tag) }
+  Uint8Array(3) [#01 #80 #FF] Float64Array(1) [0.5]
+  the shelf has 2 items and 99% of { ok: true }
+  Point { x: 0, y: 0 } 5
+  +----------------------------------+
+  ? (index) ?   item   ? cost ? hot  ?
+  +---------+----------+------+------?
+  ?    0    ?  "tea"   ? 2.25 ?      ?
+  ?    1    ? "coffee" ? 3.5  ? true ?
+  +----------------------------------+
+  books: 1
+  books: 2
+  books: 1
+  nested
+    inside a nested group
+    { a: [Object] }
+  back in the book
+  ok    a class instance keeps its private field to itself
+  ok    a getter through an instance
+  ok    a static field made from its own class
+== the language, in a tangle
+  ok    each turn of a loop has its own binding
+  ok    logical assignment
+  ok    optional chains
+  ok    an object literal with super, a computed key and a getter
+  ok    parameters with defaults and patterns
+  ok    switch (true)
+  ok    typeof an undeclared name, and delete
+  ok    spread into new and into calls
+  ok    exponents and the comma
+  ok    the registered symbols
+== classes, private names and proxies
+  ok    new.target in the base class
+  ok    a static private count
+  ok    a static block
+  ok    super through a getter
+  ok    the three hints
+  ok    toStringTag
+  ok    #name in
+  ok    a proxy passes plain reads
+  ok    a getter run on a proxy cannot read a private name
+  ok    what the proxy saw
+  ok    a has trap
+  ok    #name in a proxy
+  ok    Reflect.ownKeys
+  ok    a WeakMap keyed by an instance
+  ok    a WeakRef
+  ok    Object.entries leaves out accessors
+== generators, iterators and collections
+  ok    labeled loops close their generators in order
+  ok    destructuring a generator
+  ok    iterator helpers
+  ok    flatMap and reduce on an iterator
+  ok    the Set methods
+  ok    Object.groupBy
+  ok    Map.groupBy
+  ok    the copying methods
+  ok    the original is unchanged
+  ok    findLast and the searches
+  ok    flat and fill
+  ok    a string iterates by code point
+  ok    a Map and back
+== strings, regular expressions and JSON
+  ok    matchAll with named groups
+  ok    replace with named groups
+  ok    replaceAll with a function
+  ok    lookbehind and lookahead
+  ok    Unicode properties
+  ok    a class with set subtraction
+  ok    a sticky tokenizer
+  ok    it stopped where it failed
+  ok    match indices
+  ok    a tagged template sees the raw text
+  ok    String.raw
+  ok    normalize
+  ok    well-formed strings
+  ok    code points
+  ok    padding and the rest
+  ok    RegExp.escape
+  ok    a reviver, and the order it saw the keys
+  ok    stringify with a list of keys, and a lone surrogate
+  ok    stringify with a Date, holes and an indent
+== numbers, BigInts and binary data
+  ok    a DataView writes at its offset
+  ok    a 64-bit field read both ways
+  ok    a subarray shares, a slice copies
+  ok    a clamped array rounds half to even
+  ok    float32 and float16
+  ok    Atomics
+  ok    numbers as text
+  ok    the edges of numbers
+  ok    Math
+  ok    radix-36 and radix fractions
+  ok    BigInt arithmetic after ~=
+  ok    BigInt conversions
+  ok    a BigInt beside a Number
+== promises, timers and the order of things
+  ok    jobs before timers, in order
+  ok    an interval, cleared
+  ok    allSettled
+  ok    any rejects with an AggregateError
+  ok    race
+  ok    Promise.try
+  ok    an async generator
+  ok    an error with a cause
+  ok    using disposes in reverse
+  ok    a DisposableStack
+  ok    a throw from a dispose is suppressed
+  ok    await using
+== encoding, base64 and crypto
+  ok    TextEncoder
+  ok    encodeInto stops before a character that does not fit
+  ok    a decoder streams across split characters
+  ok    a fatal decoder
+  ok    the replacement character
+  ok    a BOM is dropped unless asked
+  ok    UTF-16 and windows-1252
+  ok    btoa of UTF-8 bytes
+  ok    atob back
+  ok    btoa refuses a wide character
+  ok    atob skips spaces and refuses bad padding
+  ok    getRandomValues returns its view
+  ok    and fills only the view
+  ok    a request too large
+  ok    a float array refused
+  ok    randomUUID
+  ok    SHA-256 of a view into a buffer
+  ok    HMAC-SHA-256
+  ok    verify
+  ok    AES-GCM seals
+  ok    and opens
+  ok    a changed byte is refused
+  ok    a JSON Web Key
+  ok    PBKDF2 (RFC 6070)
+== fetch, with JSON, streams and the console
+  requests
+    fetched the ledger: 200 application/json
+    still in the group after an await
+  +-------------------------+
+  ? (index) ?  id  ? cents  ?
+  +---------+------+--------?
+  ?    0    ? "e1" ? 12050  ?
+  ?    1    ? "e2" ? -2025  ?
+  ?    2    ? "e3" ?   75   ?
+  ?    3    ? "e4" ? -10000 ?
+  +-------------------------+
+  ok    JSON through a reviver into classes
+  ok    the reviver made a BigInt and a Date
+  ok    the clone streams the same body
+  ok    a used body cannot be read again
+  ok    a POST and its echo
+  ok    bytes from the network hash as bytes made here
+  ok    a 404 is a response
+  ok    a redirect is followed
+  ok    Headers sort and combine
+  ok    a Request upper-cases its method
+  ok    a GET with a body is refused
+  ok    a Response made here
+  ok    Response.json
+  ok    a timer runs while a request waits
+  the console still writes after 7 requests
+== documents, from the web to XML and back
+  ok    the title, its entity decoded
+  ok    text outside ASCII through fetch and the parser
+  ok    the parser adds a tbody, and selectors find the rows
+  ok    text with entities
+  ok    a child selector and closest
+  ok    a pre drops its first line break
+  ok    a script is raw text
+  ok    prices from the page
+  ok    innerHTML writes void elements
+  <?xml version="1.0"?><inventory xmlns="urn:shop"><item price="3.50" note="a &quot;quoted&quot; &lt;note&gt; &amp; more">Coffee</item><item price="4.75" note="a &quot;quoted&quot; &lt;note&gt; &amp; more">Juice &lt;fresh&gt;</item></inventory>
+  ok    XML made from the page, as a browser writes it
+  ok    the XML hashes the same everywhere
+  ok    bad XML gives a parsererror
+== baseline's additions, mixed with the rest
+  ok    pipes through fetch and JSON
+  ok    ~= with a BigInt from the web, and a catch
+  ok    the catch operator, plain and awaited
+  ok    raw strings
+  ok    .= on a string, then on an array
+  ok    a throw expression
+  ok    a decorated method keeps its private name
+  ok    the decorator saw each call
+== everything at once
+  /ledger.json
+    /ledger.json: 4 values, 24150 in all
+  /page.html
+    /page.html: 3 values, 1050 in all
+  ok    JSON and HTML through one pipeline
+  ok    a fingerprint of the run
+146 checks: all passed

@@ -16,3 +16,4 @@ tests/fetch/actual/
 tests/crypto/actual/
 tests/encoding/actual/
 tests/domparser/actual/
+tests/bible/actual/
