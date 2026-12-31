@@ -1,6 +1,6 @@
 # Proposal: `"use crypto"`
 
-**Status:** draft: written, with questions still open. **Kind:** a flag, and a secure random generator for the `crypto` folder.
+**Status:** planning: decided, not built yet. **Kind:** a flag, and a secure random generator for the `crypto` folder.
 
 ## Summary
 
@@ -155,16 +155,16 @@ Decided 2026-12-29:
 - **The seed is drawn when the flag is read,** so its cost comes at a known moment, and a machine without PowerShell fails before the script does anything.
 - **The name** stays `"use crypto"`.
 - **`"use spec"` turns it on,** since that group drops every workaround it can.
-- **It travels the entire tree:** every file of the run, where `"use spec"`'s other members reach only the file that asks and the modules it loads.
+- **It travels the entire tree:** in the user's words, the whole "bloodline" of modules, parents, aunts, nieces, grand-nieces and so on. That is every module of the run, where `"use spec"`'s other members reach only the file that asks and the modules it spawns, down to the leaf nodes.
 - **The error** is a `DOMException` named `OperationError`. The user named two, `OperationError` or `EnvironmentError`, and the first was taken (2026-12-31): it is the Web Cryptography API's name for an operation that fails, in Web IDL's table of error names, so code written for a browser recognizes it (its `code` is 0, since it has no legacy code). `EnvironmentError` says better what went wrong, the computer rather than the call, but it is in no standard's table, so it would have been baseline's own name.
 
 ## Open questions
 
-1. **Child processes.** "The entire tree" is read above as every file of the run. Should a run also pass the flag to the scripts it starts (another `cscript` through `WScript.Shell`, say), in an environment variable they inherit?
+None.
 
 ## History
 
 - **2026-12-26:** three random sources were measured for the `crypto` folder, and the GUIDs were chosen for their speed. PowerShell's generator was noted as one slow call that a generator in ESX could stretch.
 - **2026-12-28:** the user put `"use crypto"`. It became one switch for the whole run, since every module shares one `crypto`; HMAC_DRBG, since `crypto.subtle` had HMAC by then; and no fallback.
 - **2026-12-29:** drafted, with the generator measured and checked against Node. The seed was first drawn at the first random value, so a run that never asked never started PowerShell; the user moved it to when the flag is read. The error was first an `OperationError` at each call; with the seed drawn at load, it comes when the file is loaded.
-- **2026-12-31:** the error's name, which the user had answered with the two names, was taken off the open questions: `OperationError`.
+- **2026-12-31:** the error's name, which the user had answered with the two names, was taken off the open questions: `OperationError`. The last question asked whether the flag should pass to the programs a run starts, another `cscript` through `WScript.Shell`, reading the user's "child processes" as processes. The user's own words settled it: a child process is a module a file spawns, a leaf node, and the tree is the bloodline of modules. A program the run starts is a run of its own, outside the tree, and gets the flag only if it carries it.

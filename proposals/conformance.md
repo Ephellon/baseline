@@ -56,8 +56,8 @@ A flag in the file's directive prologue (GRAMMAR.md §4), and `{ use: ["spec"] }
 
 ### Where it reaches
 
-- **`"use crypto"` travels the entire tree:** once any loaded file says `"use spec"`, every random byte of the run is secure, as when a file says `"use crypto"` itself.
-- **Every other member reaches the file and its children,** the modules it loads, and through them the modules they load. Those are compiled and run as though they carried the flag too; the rest of the run is left as it was. So a member that replaces a built-in, `join` say, can't swap the one the whole run shares: code under the flag calls the spec's version where it calls `join`, and other code keeps JScript's.
+- **`"use crypto"` travels the entire tree,** the whole "bloodline" of modules (parents, aunts, nieces, grand-nieces and so on): once any loaded file says `"use spec"`, every random byte of the run is secure, as when a file says `"use crypto"` itself.
+- **Every other member reaches the file and its children,** the user's "child processes": the modules it spawns, and through them the modules they spawn, down to the leaf nodes. A program the run starts is not a child; it is a run of its own. Those are compiled and run as though they carried the flag too; the rest of the run is left as it was. So a member that replaces a built-in, `join` say, can't swap the one the whole run shares: code under the flag calls the spec's version where it calls `join`, and other code keeps JScript's.
 
 ### The members
 
@@ -132,7 +132,7 @@ Decided 2026-12-29:
 - **The name:** `"use spec"`, out of `"use tc39"`, `"use stdlib"`, `"use spec"`, `"use baseline"` and `"use mandate"`.
 - **What it does:** drops every workaround baseline takes against the spec, wherever it can buy the spec back.
 - **The first member:** `"use crypto"`.
-- **Where it reaches:** the file and its children only, except `"use crypto"`, which travels the entire tree.
+- **Where it reaches:** the file and its children only, except `"use crypto"`, which travels the entire tree. The user's words for them (2026-12-31): a child process is a module the file spawns, a leaf node; the tree is the entire bloodline.
 - **The list grows,** with no concrete list yet: the candidates join as each is built, in no set order.
 - **`"use bigint"`,** BigInt arithmetic for a whole file as a flag of its own, besides being a member: maybe. It would be a proposal of its own.
 
@@ -144,4 +144,4 @@ Decided 2026-12-29:
 
 - **2026-12-28:** the user put `"use strict"` as a way to enforce every standard where possible. A group of its own was proposed instead, built like the existing flag groups, with `"use crypto"` as one member and the rule that it can't stand beside `"ban assists"`. The user spitballed five names.
 - **2026-12-29:** drafted, with each of CONTRACT.md §6's differences sorted into those the group could close for the file, for the run, and those out of reach. Then the user's answers: `"use spec"`; `"use crypto"` first; a reach of the file and its children, where the draft had the replacements change the runtime for the whole run; a list that grows. The draft's other members became candidates.
-- **2026-12-31:** two questions the user had answered were taken off the open questions: the next members (no list yet) and `"use bigint"` (maybe).
+- **2026-12-31:** two questions the user had answered were taken off the open questions: the next members (no list yet) and `"use bigint"` (maybe). The user then said what "child processes" and "the tree" meant: the modules a file spawns, and the whole bloodline of modules. That bore out the draft's reading of a member's reach as the modules a file loads.
