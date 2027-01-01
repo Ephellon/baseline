@@ -12059,8 +12059,12 @@
         try {
             regexProgram(node.pattern, node.flags);
         } catch(error) {
-            if(error instanceof UnsupportedError || error instanceof SyntaxError)
-                throw inputError(error instanceof UnsupportedError ? UnsupportedError : SyntaxError, error.message, source, node.start, node.line, node.column);
+            // baseline's error types are native Errors with their own names.
+            if(error != null && error.name === 'UnsupportedError')
+                throw inputError(UnsupportedError, error.message, source, node.start, node.line, node.column);
+
+            if(error instanceof SyntaxError)
+                throw inputError(SyntaxError, error.message, source, node.start, node.line, node.column);
 
             throw error;
         }

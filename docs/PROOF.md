@@ -1101,6 +1101,7 @@ Running the proposals' vanilla equivalents (2026-12-24) found one more: `Object.
 The on-hold round (2027-01-01) found these, fixed, each failing on the build before:
 - The matcher's case-insensitive matching used JScript's case mapping, which predates many letters and pairs a few otherwise: `/σ/i` missed `ς`, `/ș/i` missed `Ș`, `/ɘ/i` matched `Ǝ`, no astral letter folded under `u`, and a backreference under `u` compared code units. The matcher now reads Unicode 17.0 tables, and a backreference compares code points (R13; `regex-engine`, `case-check`, `regex-icase-final-sigma`).
 - A sloppy Script's own top-level `arguments` went wrong in compiled code (D31): its arrows read their own arguments object, `delete arguments` removed it, `'arguments' in globalThis` was false, and a function of that name threw when called. It is now the global object's property throughout the Script (R-GLOBAL-2; `arguments-script-var`, `arguments-script-function`, `arguments-script-let`, `eval-arguments-write`).
+- A regex literal the matcher cannot run yet (a `\q{…}` in a `v` class) raised its UnsupportedError without the literal's line and column, so xscript's pointer could not show it: the feature check tested the error with `instanceof UnsupportedError`, which never holds, since baseline's error types make native Errors with their own names. It tests the name now (`xscript-check`).
 
 ---
 

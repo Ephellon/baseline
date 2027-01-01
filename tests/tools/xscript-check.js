@@ -57,6 +57,7 @@ fs.writeFileSync(path.join(folder, 'pointer.js'), lines('// line 1', 'const a = 
 fs.mkdirSync(path.join(folder, 'broken'));
 fs.writeFileSync(path.join(folder, 'broken', 'bad.js'), lines('export const y = 1;', 'export const z = ;'));
 fs.writeFileSync(path.join(folder, 'imports-bad.js'), lines('import { y } from "./broken/bad.js";', 'WScript.Echo(y);'));
+fs.writeFileSync(path.join(folder, 'strings.js'), lines('const ok = 1;', 'const words = /[' + String.fromCharCode(92) + 'q{abc}]/v;'));
 
 // //C following imports: app imports a module of another folder twice, by two
 // spellings; that one imports a third, and import()s a fourth late. Each copy's
@@ -243,12 +244,12 @@ function check(label, args, expected, status = 0, { command = XSCRIPT, has = fal
 
 /*
  * checkPattern
- * Runs xscript with the arguments and matches the last line it wrote against a
- * pattern, and its exit code against the expected one.
+ * Runs xscript with the arguments and matches the last line it wrote (with
+ * `any`, any line) against a pattern, and its exit code against the expected one.
  */
-function checkPattern(label, args, pattern, status = 0) {
+function checkPattern(label, args, pattern, status = 0, { any = false } = {}) {
     const result = run(XSCRIPT, args);
-    const got    = result.lines[result.lines.length - 1];
+    const got    = any ? (result.lines.find((line) => pattern.test(line)) ?? result.lines.join(' | ')) : result.lines[result.lines.length - 1];
 
     if(!pattern.test(got) || result.status !== status) {
         failures++;
@@ -448,6 +449,14 @@ checkLines("shows an imported module's own lines", ['imports-bad.js'], [
     ' 3|'
 ], 1);
 checkLines('shows nothing under //B, exit 0', ['//B', 'pointer.js'], [''], 0);
+
+// A regex literal the matcher cannot run yet is refused at the literal. Its
+// message holds a character outside ASCII, which the console's code page prints
+// its own way, so the line is matched around it.
+const AT_LITERAL = /^  \| {14}\^ Uncaught UnsupportedError: Strings in v-flag classes \(\\q\{.+\}\) are not supported yet .* \(at strings\.js:2:15\)$/;
+
+checkPattern('points at a regex literal the matcher cannot run yet', ['strings.js'], AT_LITERAL, 1, { any: true });
+checkPattern('points at it when compiling too', ['//C', 'strings.js'], AT_LITERAL, 1, { any: true });
 
 const PLAIN = ['// greet', 'const name = "Ada";', 'console.log(`hi ${name}`);'];
 const SHINE = PLAIN.map((text, index) => ' ' + (index + 1) + '|' + text);
