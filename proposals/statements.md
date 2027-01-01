@@ -1,6 +1,6 @@
 # Proposal: custom statements
 
-**Status:** planning: decided, not built yet. **Kind:** syntax, one of baseline's own forms: statements a library defines, which baseline expands into ordinary code when compiling.
+**Status:** draft: the slots were rewritten on 2027-01-01, and one question is open. Nothing is built yet. **Kind:** syntax, one of baseline's own forms: statements a library defines, which baseline expands into ordinary code when compiling.
 
 ## Summary
 
@@ -35,10 +35,10 @@ baseline's own forms (`|>`, `@"…"` strings, `~=`) are each written into the co
 
 ## Examples
 
-The definition, in `gets.bsl`. `implements function` asks for each use to be built as a function call:
+The definition, in `gets.bsl`. Each slot, a place in the header the caller fills, is `abstract` and a name, then what the caller may write there: `type(text|json)` takes the word `text` or `json`, and `promise:object<Promise>` any expression whose value is a `Promise`. The word `of` is written by the caller as it is. `implements function` asks for each use to be built as a function call:
 
 ```javascript
-native gets(abstract:string=("text"|"json") of promise:object<Promise>) implements function {
+native gets(abstract type(text|json) of abstract promise:object<Promise>) implements function {
     #promises = new Set();
 
     // While compiling, once for each use.
@@ -55,13 +55,13 @@ native gets(abstract:string=("text"|"json") of promise:object<Promise>) implemen
 
     // Written out, once for each use.
     public async interface {
-        const abstract = await promise.then(r => r[abstract]());
+        const type = await promise.then(r => r.type());
         do;
     }
 }
 ```
 
-Its uses:
+In the public interface, `type` stands for the caller's word: `const type` declares `json`, and `r.type()` calls `r.json()`. Its uses:
 
 ```javascript
 "use gets.bsl";
@@ -76,14 +76,14 @@ gets(json of catalog) {
 gets(text of notes)
     console.log(text);
 
-gets(xml of notes) {}       // SyntaxError: xml is not one of "text", "json"
+gets(xml of notes) {}       // SyntaxError: xml is not one of: text, json
 gets(text of notes) {}      // warning: notes is read twice; a response's body can be read only once
 ```
 
-A statement with two abstracts, each named, built in place (the default). Its loop is labeled `do:`, so `break` and `continue` in the body end it or go on to its next turn, as in any loop:
+A statement with two slots of the type `void`, which take a name whose value is never read: here, the names the loop declares. The statement is built in place, the default. Its loop is labeled `do:`, so `break` and `continue` in the body end it or go on to its next turn, as in any loop:
 
 ```javascript
-native pairs(abstract key, abstract value of map:object<Map>) {
+native pairs(abstract key:void, abstract value:void of abstract map:object<Map>) {
     public interface {
         do: for(const [key, value] of map)
             do;
@@ -100,20 +100,39 @@ pairs(name, score of scores) {
 }
 ```
 
-A choice that picks its output while compiling, with an error at the use for a kind it doesn't know:
+A header can hold punctuators as well as words. Java writes its `for…of` as `for (char c : text)`, and `each` takes the same `:`:
 
 ```javascript
-native read(abstract of promise:object<Promise>) {
+native each(abstract iterator:void : abstract iterable:array|string) {
+    public interface {
+        do: for(const iterator of iterable)
+            do;
+    }
+}
+```
+
+```javascript
+"use each.bsl";
+
+each(char : "abc")
+    console.log(char);
+```
+
+A choice that picks its output while compiling. A body read as bytes has no method of its own, so `read` writes other code for it:
+
+```javascript
+native read(abstract kind(text|json|bytes) of abstract promise:object<Promise>) {
     public async interface {
-        private switch(abstract) {
-            case 'text':
-            case 'json': public {
-                const abstract = await promise.then(r => r[abstract]());
+        private switch(kind.content) {
+            case 'bytes': public {
+                const kind = new Uint8Array(await promise.then(r => r.arrayBuffer()));
                 do;
             } break;
 
-            default:
-                throw new SyntaxError(`read: "${abstract}" is not text or json`);
+            default: public {
+                const kind = await promise.then(r => r.kind());
+                do;
+            }
         }
     }
 }
@@ -122,11 +141,11 @@ native read(abstract of promise:object<Promise>) {
 A value worked out while compiling, and written into the output:
 
 ```javascript
-native squares(abstract name of abstract count:number=(1..12)) {
+native squares(abstract name:void of abstract count:number=(1..12)) {
     public interface {
         private const list = [];
 
-        private for(let n = 1; n <= count; ++n)
+        private for(let n = 1; n <= count.value; ++n)
             list.push(n * n);
 
         const name = list;
@@ -140,16 +159,18 @@ squares(sq of 4)
     console.log(sq);        // written out as { const sq = [1, 4, 9, 16]; console.log(sq); }
 ```
 
+What `squares(sq of total)` does, where `total` is known only when the script runs, is [the open question](#open-questions).
+
 A statement used as a value, and as the target of an assignment:
 
 ```javascript
-native field(abstract key of record:object) {
+native field(abstract key:void of abstract record:object) {
     public get interface {
-        return record[key];
+        return record.key;
     }
 
     public set interface {
-        record[key] = set;
+        record.key = set;
     }
 }
 ```
@@ -181,20 +202,19 @@ Header :
     HeaderItem+
 
 HeaderItem :
-    AbstractSlot
-    ExpressionSlot
+    Slot
     IdentifierName              a word the caller writes as it is, such as `of`
-    ,                           written as it is too
+    Punctuator                  written as it is too, such as `,` or `:`; not a bracket
 
-AbstractSlot :
-    abstract SlotType?          named `abstract`
-    abstract Identifier SlotType?
+Slot :
+    abstract Identifier Words? SlotType? Values?
 
-ExpressionSlot :
-    Identifier SlotType         a word with a type is a slot
+Words :
+    ( IdentifierName ( | IdentifierName )* )    the caller writes one of these words
 
 SlotType :
-    : TypeUnion Choices?
+    : void                      a name, whose value is never read
+    : TypeUnion
 
 TypeUnion :
     TypeItem
@@ -210,7 +230,7 @@ TypeName : one of
 ClassNames :
     < IdentifierReference ( | IdentifierReference )* >
 
-Choices :
+Values :
     = ( Choice ( | Choice )* )
     = ( NumericLiteral .. NumericLiteral )       a number's range, both ends included
     = ( NumericLiteral ... NumericLiteral )      a number's range, the last end left out
@@ -228,6 +248,8 @@ DefinitionItem :
 InterfaceKind : one of
     async get set
 ```
+
+A slot's shape ends at the first token that can't go on with it: in `abstract type(text|json) of`, at the word `of`; in `abstract iterator:void : abstract iterable`, at the second `:`, since a slot has one type. So a `:` written as it is, right after a slot with no type, would start that slot's type instead, and the slot needs one first: `abstract x:any : …`. `abstract` alone is not a slot: `abstract of` names a slot `of`.
 
 Inside an interface, `private` or `public` before a statement or a block says which stage it belongs to, and the statements inside it keep that stage until another word changes it:
 
@@ -259,7 +281,7 @@ CustomStatement :
     IdentifierName ( Filled header ) Statement
 ```
 
-The header is filled in as the definition wrote it: a literal in each abstract slot, an expression in each expression slot, and the words and commas as they are. The body is any statement, a block or a single one. A `get` use is an expression, and a `set` use the left side of `=`; neither has a body.
+The header is filled in as the definition wrote it: each slot with what its shape takes, and the words and punctuators as they are. The body is any statement, a block or a single one. A `get` use is an expression, and a `set` use the left side of `=`; neither has a body.
 
 `"use gets.bsl"` is an ordinary directive today, since a name with a dot is not a flag's (GRAMMAR.md §4). `native` followed by a name on the same line is a `SyntaxError` today, so no running program changes meaning in a `.bsl` file. In an ordinary file, the uses are `SyntaxError`s today too: `gets(json of catalog)` is not an expression.
 
@@ -272,7 +294,7 @@ A definition runs in two stages:
 - **While compiling.** The `private` parts run inside baseline, in its interpreter, once for each use. Nothing of them is written out. Their errors and warnings belong to the use.
 - **When the script runs.** The `public` parts are written out, once for each use, and run as ordinary code.
 
-The private interface runs first. Then the public interface is written out: its public statements are copied, and its private statements run while that happens, deciding what is copied. `private switch(abstract)` above copies one case.
+The private interface runs first. Then the public interface is written out: its public statements are copied, and its private statements run while that happens, deciding what is copied. `private switch(kind.content)` above copies one case.
 
 ### Loading a library
 
@@ -282,24 +304,35 @@ The private interface runs first. Then the public interface is written out: its 
 
 A loaded statement's name belongs to the statement in that file. It can't also be a variable, a function or a parameter there, and every statement that starts with it is a use: one that doesn't fill the header as written is a `SyntaxError` that shows the header.
 
-### Abstract slots
+### Slots
 
-An abstract slot takes a literal from the caller: a name, such as `json` in `gets(json of catalog)`, or a literal of the slot's type, such as `4` in `squares(sq of 4)`. Its type, its choices and its range are checked while compiling. A `string` slot compares a name as a string, so `json` matches `"json"`; a slot with no type takes any name. Since no literal is an instance of a class, an abstract can't have an `object<…>` type: the definition is a `SyntaxError`, and a value of that kind takes an expression slot.
+Every slot is `abstract` and a name, then its shape: what the caller may write there, and what its value must be.
 
-In the definition's public code, an abstract means two things:
+| Shape | The caller writes | Example |
+|---|---|---|
+| none | any expression | `abstract count` |
+| words | one of the words, as it is | `abstract type(text\|json)` |
+| `:void` | a name, any name | `abstract key:void` |
+| a type | an expression whose value has the type | `abstract promise:object<Promise>` |
+| values | an expression whose value is one of them, or in the range | `abstract mode=("r"\|"w")`, `abstract count:number=(1..12)` |
 
-- **Where a name is declared** (`const abstract = …`, a parameter, a destructuring pattern), it declares the caller's word: `const json = …`. The caller's body sees that variable.
-- **Anywhere else,** it is the caller's word as a string, or the literal as written: `r[abstract]()` is written out as `r["json"]()`, which baseline prints as `r.json()`.
+Words, a type and values can be combined, in that order. `abstract level(low|high):number` takes the word `low` or `high`, and the variable that word names must hold a number.
 
-A single abstract slot is named `abstract`. A statement with more than one names each: `abstract key, abstract value`.
+A slot filled with a name, one of its words or a `void` slot's name, is a **name slot**. In public code, its name stands for the caller's word wherever the code writes it as a name: where it is declared, where it is read or assigned, and as a property's name, after a dot or in an object literal. So `const type = …` declares `json`, and `r.type()` calls `r.json()`. A string is left alone: `r['type']` is still the property `type`. A name slot is not read as a value, unless it has a type or values to check, so `json` need not be a variable anywhere.
 
-### Expression slots
+Any other slot takes an expression, which runs once, when the use runs, in the order the slots are written. In public code, the slot's name holds its value, as a variable would, so `r.promise` is still the property `promise`. An expression the caller wrote as a literal, such as `3`, is written out where the slot is used, since reading a literal twice changes nothing.
 
-An expression slot takes any expression, and the caller's expression runs once, when the use runs, in the order the slots are written. In the public interface, the slot's name holds its value.
+### Types
 
-A slot's type is checked when the use runs, before the interface's body: `typeof` for the type name, and `instanceof` for a class name (`object<Promise>`). Three types are narrower than `typeof`: `array` takes arrays (`Array.isArray`) and typed arrays; `null` takes `null`; and `object` takes any other value `typeof` calls `"object"`, so neither `null`, nor an array or a typed array, nor a function, whose type is `function`. The check is on the value, not on how the caller wrote it: `arr:array` takes `[1, 2, 3]` and `Array.from("abc")` alike. A value that fails is a `TypeError` thrown at the use, even for an async interface. `any` checks nothing.
+A type is checked with `typeof` for the type name, and `instanceof` for a class name (`object<Promise>`). Three types are narrower than `typeof`: `array` takes arrays (`Array.isArray`) and typed arrays; `null` takes `null`; and `object` takes any other value `typeof` calls `"object"`, so neither `null`, nor an array or a typed array, nor a function, whose type is `function`. The check is on the value, not on how the caller wrote it: `arr:array` takes `[1, 2, 3]` and `Array.from("abc")` alike. `any` checks nothing.
 
 A type can be a union: `value:string|number` takes either, and `source:object<Map|Set>` an instance of either class. A class is always written inside `object<…>`, so the type says plainly what it takes: `filepath:string|object<URL|File>`, never `string|File`.
+
+`void` stands alone: it takes no values, and is in no union, since its value is never read.
+
+### When the checks run
+
+A type and values are checked while compiling when the caller's value can be worked out then: a literal, or literals combined, such as `[1, 2]` or `'a' + 'b'`. So `squares(sq of 20)` is a `SyntaxError` at the use. Otherwise they are checked when the use runs, before the interface's body: a value that fails is a `TypeError` thrown at the use, or a `RangeError` for a value outside its values or range, even for an async interface. Words and `void` are always checked while compiling, since they are about what the caller wrote.
 
 ### Ranges
 
@@ -307,10 +340,10 @@ A range belongs to a `number` slot only: `(1..10)` takes any number from 1 to 10
 
 ### Private code
 
-Private code sees each abstract as its value (`"json"`, `4`), and each expression slot, and the caller's body as `do`, as these read-only facts:
+Private code sees each slot, and the caller's body as `do`, as these read-only facts:
 
-- `content`: the caller's source text for it;
-- `value`, for an expression slot: its value, where it can be worked out while compiling (a literal, or literals combined, such as `[1, 2]` or `'a' + 'b'`), with `valueOf` applied. Where it can't, as for `catalog`, which is a promise only once the script runs, it is `undefined`;
+- `content`: the caller's source text for it, such as `"json"` or `"catalog"`;
+- `value`: its value, where it can be worked out while compiling (a literal, or literals combined), with `valueOf` applied. Where it can't, as for `catalog`, which is a promise only once the script runs, or for a name slot, it is `undefined`;
 - `length`: the length of the text;
 - `location`: `[line, column]`, where it starts in the caller's file.
 
@@ -322,7 +355,7 @@ In private code, `throw` is a `SyntaxError` at the use, with the thrown message,
 
 ### Private values in public code
 
-A name of the compiling stage used in public code (an abstract, the definition's state, a private variable) is written out as a literal of its value:
+A name of the compiling stage used in public code (the definition's state, a private variable) is written out as a literal of its value:
 
 | Value | Written out as |
 |---|---|
@@ -340,10 +373,10 @@ Any other value (a `Map`, a `Set`, a `Date`, a `Promise`, a class's instance, an
 
 A use is built one of two ways (the [sub-proposal](#sub-proposal-how-a-use-is-built) below compares them):
 
-- **In place, the default.** The public interface's code is written out where the use stands, inside a block, as if written there by hand. An expression slot's value goes into a variable of the block, and a `return` of the interface's own becomes a `break` to a label around the block. `break` and `continue` in the body pass the definition's loops by and reach the caller's, unless the definition labels a loop `do:` ([The body's `break` and `continue`](#the-bodys-break-and-continue)).
-- **As a function call, with `implements function`.** The public interface becomes an arrow function, so `this` and `arguments` are the caller's, whose parameters are the expression slots, called with the caller's expressions.
+- **In place, the default.** The public interface's code is written out where the use stands, inside a block, as if written there by hand. A slot's value goes into a variable of the block, and a `return` of the interface's own becomes a `break` to a label around the block. `break` and `continue` in the body pass the definition's loops by and reach the caller's, unless the definition labels a loop `do:` ([The body's `break` and `continue`](#the-bodys-break-and-continue)).
+- **As a function call, with `implements function`.** The public interface becomes an arrow function, so `this` and `arguments` are the caller's, whose parameters are the slots that take an expression, called with the caller's expressions.
 
-Either way, the names the definition brings (its parameters, its variables, `var` ones included) are renamed, so they never hide the caller's names; the abstracts' declarations keep the caller's word, since the body is meant to see them.
+Either way, the names the definition brings (its parameters, its variables, `var` ones included) are renamed, so they never hide the caller's names; a name slot keeps the caller's word, since the body is meant to see it.
 
 ### The definition's own names
 
@@ -357,7 +390,7 @@ The kinds of interface:
 - **`async interface`:** inside an async function, its `await`s are the function's own, written in place, or the use awaits the function it is built as; either way the statement after the use runs once the body is done. At the top level of a file, where compiled code has no `await` (CONTRACT.md §5), it is built as a function and called without being awaited, in both engines, so the statement after it runs first. So it is inside a function that isn't async, with a warning at the use (CONTRACT.md §3) that the code after it runs first.
 - **`interface*`:** inside a generator, its `yield`s are the generator's own, written in place, or the use runs the generator it is built as with `yield*`. A use outside a generator is a `SyntaxError`.
 - **`get interface`:** the use is an expression, whose value is what the interface returns: `const theme = field(theme of config);`. An expression can't hold statements, so it is built as a function, unless the interface is only `return` of an expression: then the use is written in place as one expression, its slots' checks included.
-- **`set interface`:** the use is the left side of an assignment, and the interface sees the assigned value as `set`, as a lone abstract is `abstract`: `field(theme of config) = 'dark';`. It is built as a function too.
+- **`set interface`:** the use is the left side of an assignment, and the interface sees the assigned value as `set`: `field(theme of config) = 'dark';`. It is built as a function too.
 
 ### Handling the body
 
@@ -365,7 +398,7 @@ Every interface handles the caller's body: it writes it out with `do;`, or it ha
 
 ### The body's `break` and `continue`
 
-A definition's loops are its own. A `break` or `continue` in the caller's body, without a label, passes them by and reaches the caller's loops around the use, as if the definition's code weren't there: in `retry` below, the body's `continue` goes on to the caller's next mirror, not to another attempt. A statement that is itself a loop labels it `do:`, as `pairs` does, and then the body's `break` ends that loop and its `continue` goes on to its next turn. `do` can't be a label in JavaScript, so the spelling means only this. A label the caller writes (`break outer;`) always names the caller's loop.
+A definition's loops are its own. A `break` or `continue` in the caller's body, without a label, passes them by and reaches the caller's loops around the use, as if the definition's code weren't there: in `retry` below, the body's `continue` goes on to the caller's next mirror, not to another attempt. A statement that is itself a loop labels it `do:`, as `pairs` and `each` do, and then the body's `break` ends that loop and its `continue` goes on to its next turn. `do` can't be a label in JavaScript, so the spelling means only this. A label the caller writes (`break outer;`) always names the caller's loop.
 
 Built in place, baseline gives the caller's loop a label and writes such a `break` or `continue` with it. Built as a function, one that would reach the caller's loops is a `SyntaxError`, as before, and one to a `do:` loop works, since that loop is inside the function.
 
@@ -429,11 +462,13 @@ Each is an early `SyntaxError`, found before the script runs:
 
 - **The directive's place.** `"use PATH.bsl"` only in the file's directive prologue, as flags are, and never beside `"use es3"` or `"ban proposals"`.
 - **One meaning for a name.** Two libraries that define the same name, or a file that declares a loaded statement's name.
-- **A use that doesn't fit:** a header filled wrongly, or an abstract that isn't a literal of its type, or is outside its choices or range.
+- **A use that doesn't fit:** a header filled wrongly, a word that isn't one of a slot's words, something other than a name in a `void` slot, or a value worked out while compiling that fails its slot's type, values or range.
 - **What the body can't do.** `return`, however the use is built. In a use built as a function, `break` or `continue` that would leave the body. `await` or `yield` where neither the interface nor the code around the use allows it.
-- **A slot an expression could run into.** In a definition, an expression slot followed by a word an expression can continue with (`in`, `instanceof`): `item:any in list:any` would read `item in list` as one expression.
+- **A slot an expression could run into.** In a definition, a slot that takes an expression, followed by a word or a punctuator an expression can go on with (`in`, `instanceof`, `+`, `.`, `?`): `abstract item in abstract list` would read `item in list` as one expression. A `,`, a `:`, a `;` and a word such as `of` are fine, since an expression ends before them.
+- **Brackets written as they are.** `(`, `)`, `[`, `]`, `{` and `}` in a header are only the slots' own, so the header's parentheses always pair.
+- **Two slots with one name.**
 - **A range on anything but a number.**
-- **A type an abstract can't hold:** `object<…>` on an abstract slot.
+- **`void` with anything else:** in a union, or with values.
 - **A class outside `object<…>`:** a bare class name in a type (`string|File`), or `<…>` after any other type name (`string<URL>`).
 - **A statement named for a word baseline's grammar already reads:** a reserved word, a word that can begin a statement of its own (`async`, `await`, `let`, `using`, `yield`), or a word of baseline's own forms (`native`). In a file that loaded it, `using x = …` would otherwise stop working.
 - **An interface that drops the body**, with neither `do;` nor a `try`, unless it's a `get` or `set interface`.
@@ -448,8 +483,8 @@ Each is an early `SyntaxError`, found before the script runs:
 Decided 2026-12-29. The [case studies](#case-studies) below work real definitions through both builds; the four questions they raised were decided 2027-01-01.
 
 ```javascript
-native gets(abstract of promise:object<Promise>) implements function { … }    // as a function call
-native pairs(abstract key, abstract value of map:object<Map>) { … }            // in place, the default
+native gets(abstract type(text|json) of abstract promise:object<Promise>) implements function { … }   // as a function call
+native pairs(abstract key:void, abstract value:void of abstract map:object<Map>) { … }                 // in place, the default
 ```
 
 What the body can do in each:
@@ -488,7 +523,7 @@ A function call, with the closure it makes, costs about 8 µs a use in JScript: 
 #### `timed`: a checked slot, and `try`/`finally`
 
 ```javascript
-native timed(label:string) {
+native timed(abstract label:string) {
     public interface {
         const #started = Date.now();
 
@@ -574,7 +609,7 @@ for(const mirror of mirrors) {
 
 Under the rule as written, `break` and `continue` in the body reach the nearest loop around them, and the nearest is `retry`'s own, the `for` of the attempts, in either build. So `continue` starts another attempt, without a failure to count, and runs forever while the text stays empty; and `break` ends the attempts, after which the mirror loop goes on to the next mirror, the opposite of what the caller wrote. Nothing in the use shows that `retry` has a loop inside.
 
-That was the first question the case studies raised. As decided, the attempts loop is `retry`'s own, so both go to the mirror loop, which baseline labels when it builds the use in place:
+That was the first question the case studies raised. As decided, the attempts loop is `retry`'s own, so both go to the mirror loop, which baseline labels when it builds the use in place. The caller wrote `3`, a literal, so it is written where `count` is used:
 
 ```javascript
 mirrors$: for(const mirror of mirrors) {
@@ -640,10 +675,12 @@ That takes 1.7 µs, and leaves the same value and the same error. That was the t
 ## Known issues
 
 - **A use built as a function** can't reach a loop outside its body with `break` or `continue`, keeps its `var`s inside, and costs a call and a closure in JScript: about 8 µs a use, and for an async interface more than twice what it costs in place ([Case studies](#case-studies)). At the top level, the code after an async use runs before its body, however the use is built.
+- **A name slot takes its name from public code.** With a slot named `type`, every `type` that public code writes as a name is the caller's word, property names included, so a definition that needs a real property named `type`, as a fetched `Response` has, writes `r['type']`.
 - **Written-out values lose what they had.** A function is written as its source text, so it loses the variables it closed over; a symbol that is neither well-known nor registered becomes a new symbol, so it no longer equals the one private code made.
 - **`implements` means two things,** here and in the [`implements`](implements.md) proposal (planning), though never on one declaration.
 - **`native` means two things.** The [`native` functions](native.md) proposal (planning) uses it for functions whose text reads `[native code]`, and its method form, `native log() { … }` inside a class or object, is spelled like a definition. Definitions live only in `.bsl` files, so the parser never confuses them, but a reader might.
 - **`abstract` means two things,** here and in the deferred [`abstract` classes](abstract.md).
+- **`void` means two things:** a type here, and an operator in JavaScript (`void 0`). A type is written only after a slot's `:`, where the operator can't stand.
 - **Ranges.** `..` with both ends and `...` without the last matches Ruby; Swift is the reverse (`...` with both ends, `..<` without the last), and Rust's `..` leaves the last end out.
 - **Compile time.** Private code runs in baseline's interpreter once for each use, which makes compiling slower for a file with many uses.
 - **Compiled copies.** A file's compiled copy depends on its `.bsl` files, so `xscript` would have to compare a copy's time with theirs too, and not only with its source's and `baseline.js`'s.
@@ -651,11 +688,11 @@ That takes 1.7 µs, and leaves the same value and the same error. That was the t
 
 ## Decisions
 
-Decided 2026-12-29; nothing is built yet.
+Decided 2026-12-29; nothing is built yet. Where a later decision changed one, it says so.
 
-- **An abstract where a name is declared** declares the caller's word; anywhere else it is the word as a string.
-- **More than one abstract:** yes, each named (`abstract key, abstract value`), which also makes the variables easier to handle.
-- **Slots:** a word with a type is a slot. A bare word is written by the caller as it is.
+- **A name in a slot** declares the caller's word where the definition declares the slot. (Since 2027-01-01 it stands for the word wherever public code writes the slot's name as a name, not only where it is declared.)
+- **More than one slot:** yes, each named, which also makes the variables easier to handle. (Since 2027-01-01 every slot is named.)
+- **Slots** were a word with a type, and a bare word was written by the caller as it is. (Since 2027-01-01 a slot is `abstract` and a name; a bare word, or a punctuator, is still written as it is.)
 - **Private state:** compile-time. `#promises` is a list made while compiling, kept for each file.
 - **The body is written out with `do;`** (or `do` right before `}`), never pasted as text. `do.content`, `do.length` and `do.location` (`[line, column]`) are read-only facts for private code.
 - **Loading:** a `.bsl` file is named in a directive, `"use gets.bsl"`, before its statements are used.
@@ -663,22 +700,22 @@ Decided 2026-12-29; nothing is built yet.
 - **The header:** `native gets(…) { … }`.
 - **`get`, `set` and `*`:** the use as a value, the use as an assignment's target, and an expansion that yields to the generator around it.
 - **Handling the body:** every interface writes it out with `do;`, or handles it in a `try`.
-- **Types:** an expression slot's type is checked when the use runs, with `instanceof` for a class name. `..` includes both ends, `...` leaves out the last.
+- **Types:** a slot's type is checked when the use runs, with `instanceof` for a class name, or while compiling when the value is known then (2027-01-01). `..` includes both ends, `...` leaves out the last.
 
 Decided later the same day:
 
-- **An expression slot in private code** has `content`, `value` (its value, trying `valueOf`), `length` and `location`.
+- **A slot in private code** has `content`, `value` (its value, trying `valueOf`), `length` and `location`.
 - **Private values in public code** are written out as literals, of the kinds in the table above; anything else is a `SyntaxError`.
 - **An async use inside an async function** is awaited.
 - **How a use is built** is the sub-proposal: `implements function` for a function call, in place otherwise.
 - **A `get interface`** is free of the rule that every interface handles the body, and a `set interface`'s value is always named `set`.
-- **The types** are the kinds a value can be written out as (`array`, typed arrays included, `bigint`, `boolean`, `function`, `function*`, `null`, `number`, `object`, `regexp`, `string`, `symbol`, `undefined`), and `any`. An abstract slot takes a literal; an expression slot takes any expression whose value has the type (`arr:array` takes `Array.from("abc")`).
+- **The types** are the kinds a value can be written out as (`array`, typed arrays included, `bigint`, `boolean`, `function`, `function*`, `null`, `number`, `object`, `regexp`, `string`, `symbol`, `undefined`), and `any`; `void` came on 2027-01-01. A slot's value has the type however the caller wrote it (`arr:array` takes `Array.from("abc")`).
 - **Ranges** are for numbers only.
 - **`public` inside a private interface** is refused.
 
 And last:
 
-- **A `value` that can't be worked out while compiling,** such as a promise's, is `undefined`.
+- **A `value` that can't be worked out while compiling,** such as a promise's, is `undefined`. (Open again: see [Open questions](#open-questions).)
 - **A `set interface`** is free of the body rule too.
 - **The sub-proposal:** in place is the default, and `gets` needs `implements function`; `return` in a body built in place is refused; an async interface at the top level is built as a function; every name the definition brings is renamed; `implements function` and the `implements` clause are separate, one or the other.
 
@@ -692,7 +729,6 @@ And then:
 
 - **The nanoid is hashed,** not random, so every compile writes the same names.
 - **`<…>` comes only after `object`,** and a class only inside it: a string "shaped" as a URL or a path (`string<URL|File>`) was weighed and set aside as too much complexity. The sketch's slot is `filepath:string|object<URL|File>`.
-- **An abstract with a type it can't hold** is a `SyntaxError`.
 - **A statement can't be named for a word baseline's grammar already reads,** such as `using`. The sketch's name was only for the proof of concept.
 
 Decided 2027-01-01, from the [case studies](#case-studies):
@@ -702,9 +738,20 @@ Decided 2027-01-01, from the [case studies](#case-studies):
 - **A `get interface` that is only `return` of an expression** is written in place as one expression.
 - **`object`** takes no `null`, and no array or typed array, since arrays have a type of their own (the user's addition). Functions are `function`.
 
+Decided 2027-01-01, when the user re-read the examples:
+
+- **The examples' types were wrong.** `gets(json of catalog)` filled a `string` slot with a name; by its type, the use would be `gets('json' of catalog)`. The rule that let a name match a string is gone, and `gets` takes words instead: `abstract type(text|json)`.
+- **Every slot is `abstract` and a name, then its shape:** words `(y|z)`, a type `:y`, a class `:object<z>`, and values `=(y|z)`, in that order, as many as it needs; with no shape, any expression. A bare word or a punctuator in the header is written by the caller as it is, and a slot's shape ends at the first token that can't go on with it.
+- **`void`** is the type of a slot whose value is never read: the caller's name is all it wants, "as a pointer".
+- **A name slot stands for the caller's word** wherever public code writes its name as a name, after a dot too: `r.type()` is `r.json()`.
+
 ## Open questions
 
-None.
+1. **A value private code needs, which only the running script has.** `squares(sq of total)`, where `total` is known only when the script runs: `count.value` is `undefined` while compiling, so the private loop runs no turns, and the use is written out as `const sq = []` without a word; `count`'s range is checked only when the use runs, after the wrong list is made. Either:
+   - **(a) as decided so far:** `value` is `undefined`, and a definition that needs it checks, throwing its own `SyntaxError` (`private if(count.value === undefined) throw …`);
+   - **(b) reading `value` where it can't be worked out is a `SyntaxError` at the use,** such as "squares: count must be known while compiling, such as 4". A definition that can do without it tests in a `try`.
+
+   Recommended: **(b)**. A definition that reads a slot's value needs it, and under (a) the mistake stays silent unless every definition remembers to check. The decision for `undefined` was made when a literal-only slot was a kind of its own, so a definition that needed a value asked for that kind; now any slot can be filled either way.
 
 ## History
 
@@ -720,3 +767,4 @@ None.
 - **The `#` names** were first nanoids drawn at random; they became hashed, so a compiled copy stays the same from one compile to the next.
 - **`string<URL|File>`,** a string checked by its shape, was weighed and dropped as too complex: `<…>` names classes, after `object` only.
 - **The case studies** (2027-01-01) wrote five definitions out both ways by hand and timed them compiled. They bore out in place as the default, and raised four questions: `retry`, whose loop is not the caller's, took the caller's `break` and `continue`; no rule covered an async use in a function that isn't async; a one-`return` `get` could be an expression; and `object` left `null` open. The proposal went back to draft for them. The user took all four recommendations the same day, with one change: `object` was to take arrays, and takes none, since arrays have a type of their own. It was planning again.
+- **Slots, first written two ways.** An abstract slot took a literal, checked while compiling; a lone one was named `abstract`, and a `string` one took a name as the string it spells, so `json` filled `abstract:string=("text"|"json")`. A word with a type, such as `promise:object<Promise>`, took an expression. Outside a declaration, an abstract was the caller's word as a string, so `gets` read the body with `r[abstract]()`. Re-reading the examples (2027-01-01), the user found their types wrong: by its type, `gets(json of catalog)` should have been `gets('json' of catalog)`. The user first put `enum(text|json)` for a slot of words, then the form the file follows now: every slot `abstract` and named, with words, a type, a class and values as its shape, and `void` for a name whose value is never read. The lone unnamed `abstract` went with it, since `abstract of` would now name a slot `of`. The proposal went back to draft for the one question the change raised.
