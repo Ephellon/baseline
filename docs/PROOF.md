@@ -529,7 +529,7 @@ For each rule, the argument is that running the output under JScript produces th
   - R-ARRAY-1 removes trailing holes;
   - quoting removes reserved-word properties;
   - comments starting with `@` are defused.
-- **L6 — Statement placement.** The printer puts each statement on its source line where it can (`Printer`). Placement changes only layout, never evaluation.
+- **L6 — Statement placement.** The printer puts each statement on its source line where it can (`Printer`). Placement changes only layout, never evaluation. Minified output's helper aliases change only how a helper is reached (`Lowerer.prototype.helperAliases`): each alias is read from the runtime once, in the prelude, before any of the program runs, and the helpers in `HELPER_ALIASES` are never replaced and ignore their own `this`. So `$a(o, k)` calls the same function with the same arguments as `$.proxyRead(o, k)`.
 - **L7 — Strictness.** JScript runs everything sloppy. So each observable effect of strict mode is implemented explicitly:
   - `this` (R-STRICT-1);
   - `arguments` (R-STRICT-2);

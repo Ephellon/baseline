@@ -284,7 +284,7 @@ cscript //nologo C:\baseline\run.js C:\Scripts\myapp\dist\main.js
 
 | `//O:` | Gives |
 |---|---|
-| `minify` | the smallest file: no comments, no line breaks, only the spaces it needs, shorter names for baseline's own variables, and `!0` / `!1` for `true` / `false`. Line numbers no longer point at your code. |
+| `minify` | the smallest file: no comments, no line breaks, only the spaces it needs, shorter names for baseline's own variables and for the runtime functions your code calls most, and `!0` / `!1` for `true` / `false`. Line numbers no longer point at your code. |
 | `beautify` | code to read: one statement to a line, indented, with a blank line where yours had one, and your comments. Line numbers follow this layout, not your source. |
 | `typify` | your layout: each statement on its own source line, statements you wrote on one line still on one line, your blank lines kept; where compiled code needs more lines than yours, the rest moves down together. |
 

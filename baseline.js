@@ -9188,13 +9188,14 @@
     };
 
     /**
-     * A reference to a runtime helper: `bl$.name` (section 9).
+     * A reference to a runtime helper: `bl$.name` (section 9), counted for
+     * minified output's aliases (helperAliases).
      *
      * @param {string} name
      * @returns {object}
      */
     Lowerer.prototype.runtime = function(name /*:string*/) /*:object*/ {
-        this.used[name] = true;
+        this.used['$' + name] = (this.used['$' + name] || 0) + 1;
 
         return esMember(esId(this.prefix), name);
     };
@@ -9208,6 +9209,72 @@
      */
     Lowerer.prototype.call = function(name /*:string*/, args /*:Array*/) /*:object*/ {
         return esCall(this.runtime(name), args);
+    };
+
+    /**
+     * HELPER_ALIASES
+     * The runtime helpers minified output can call by a short name, declared
+     * once in the prelude (`$a=$.proxyRead`, then `$a(o,k)`): a local read is
+     * shorter than `$.proxyRead`, and faster in JScript. Each keeps its letters in
+     * every program, as `$A` is always Accessor, so two Scripts sharing a global
+     * agree on them. The commonest come first, to get one letter; new ones go
+     * at the end, so no name changes. Only members compiled code never writes,
+     * that the runtime never replaces, and that ignore their own `this` belong here.
+     */
+    var HELPER_ALIASES = [
+        'proxyRead', 'UNINIT', 'arrow', 'add', 'stringIndex', 'constructor', 'toOperand', 'nameFunction'
+        , 'tdz', 'get', 'proxyWrite', 'method', 'iterator', 'defineData', 'defineMethod', 'nameArrow'
+        , 'looseEqual', 'bigint', 'typeOf', 'exportLive', 'nameMethod', 'regexShown', 'spreadInto', 'classCheck'
+        , 'initFields', 'classSetup', 'SYMBOL_TO_STRING', 'regex', 'importModule', 'instanceOf', 'regexField', 'defineAccessor'
+        , 'async', 'privGet', 'toKey', 'noSuper', 'toString', 'pow', 'moduleExports', 'typeOfMember'
+        , 'rest', 'superConstruct', 'privateName', 'generator', 'defineNamed', 'proxyHas', 'coercible', 'unlinkedArguments'
+        , 'privSet', 'superCalled', 'thisTDZ', 'derivedReturn', 'strictThis', 'attempt', 'defineField', 'disposalStack'
+        , 'copyData', 'raise', 'proxyDelete', 'applyMethod', 'forInKeys', 'hasKey', 'superGet', 'asyncIterator'
+        , 'asyncDone', 'asyncNext', 'asyncClose', 'decorations', 'template', 'apply', 'asyncGenerator', 'truthy'
+    ];
+
+    /**
+     * The letters of the index-th helper alias: a to z, then aa to zz. No other
+     * generated name is one or two lowercase letters after the prefix.
+     *
+     * @param {number} index
+     * @returns {string}
+     */
+    function aliasLetters(index /*:number*/) /*:string*/ {
+        var letters = 'abcdefghijklmnopqrstuvwxyz';
+
+        return index < letters.length ? letters.charAt(index) : letters.charAt(Math.floor(index / letters.length) - 1) + letters.charAt(index % letters.length);
+    }
+
+    /**
+     * Declares, in minified output's prelude, the alias of each helper the
+     * program calls often enough to pay for it: `,$a=$.proxyRead` costs its length
+     * once, and each `$a` saves the difference. The printer writes the alias for
+     * every read of the helper (Printer.prototype.helperAlias).
+     *
+     * @param {Array} prelude - the program's first `var` declarators, added to
+     * @returns {object} each alias, keyed by "$" and the helper's name
+     */
+    Lowerer.prototype.helperAliases = function(prelude /*:Array*/) /*:object*/ {
+        var aliases = {}
+            , prefix  = this.prefix
+            , name, alias, uses, source;
+
+        helpers: for(var index = 0; index < HELPER_ALIASES.length; ++index) {
+            name  = HELPER_ALIASES[index];
+            alias = prefix + aliasLetters(index);
+            uses  = this.used['$' + name] || 0;
+
+            if(uses * (prefix.length + 1 + name.length - alias.length) <= alias.length + prefix.length + name.length + 3)
+                continue helpers;
+
+            source = esMember(esId(prefix), name);
+            source.unaliased = true;
+            prelude.push(esDeclarator(alias, source));
+            aliases['$' + name] = alias;
+        }
+
+        return aliases;
     };
 
     /**
@@ -9344,6 +9411,7 @@
         var program = this.program
             , fn      = this.enterFunction(program.scope, false)
             , body    = []
+            , aliases = null
             , prelude, globals;
 
         fn.strict = !!program.strict;
@@ -9375,6 +9443,9 @@
         if(this.usesSymbolKey)
             prelude.push(esDeclarator(this.prefix + 'SK', esMember(esId(this.prefix), 'SYMBOL_KEY')));
 
+        if(this.flags.outputFormat === 'minify')
+            aliases = this.helperAliases(prelude);
+
         temps: for(var index = 0; index < fn.temps.length; ++index)
             prelude.push(esDeclarator(fn.temps[index], null));
 
@@ -9400,7 +9471,7 @@
 
         this.exitFunction();
 
-        return { type: 'Program', body: [esVar(prelude)].concat(fn.prologue, body), comments: program.comments, prefix: this.prefix };
+        return { type: 'Program', body: [esVar(prelude)].concat(fn.prologue, body), comments: program.comments, prefix: this.prefix, aliases: aliases };
     };
 
     /**
@@ -14305,7 +14376,8 @@
      * - by default, each statement goes on its source line once the output reaches
      *   it, so an error's line number stays useful, and comments are kept;
      * - "minify": no comments, no line breaks, only the spaces two tokens need
-     *   (and `!0` / `!1` for `true` / `false`);
+     *   (and `!0` / `!1` for `true` / `false`, and the helpers the prelude aliased by
+     *   their aliases);
      * - "beautify": every statement on a line of its own, indented, with one blank
      *   line where the source had any, and comments kept;
      * - "typify": the source's layout. A running offset keeps each statement on
@@ -14330,6 +14402,8 @@
         this.lineEmpty = true;
         this.lastChar = '';
         this.starts   = [0];
+        this.prefix   = null;
+        this.aliases  = null;
 
         characters: for(var index = 0; index < source.length; ++index) {
             var code = source.charCodeAt(index);
@@ -14561,6 +14635,8 @@
      * @returns {string}
      */
     Printer.prototype.print = function(program /*:object*/) /*:string*/ {
+        this.prefix  = program.prefix || null;
+        this.aliases = program.aliases || null;
         this.statements(program.body);
         this.flushComments(this.source.length + 1);
 
@@ -15311,22 +15387,10 @@
             } break;
 
             case 'MemberExpression': {
-                if(node.object.type === 'NumericLiteral') {
-                    this.write('(');
-                    this.expression(node.object, 0);
-                    this.write(')');
+                if(this.helperAlias(node) != null) {
+                    this.write(this.helperAlias(node))
                 } else {
-                    this.expression(node.object, PRECEDENCE.CallExpression)
-                }
-
-                if(node.computed) {
-                    this.write('[');
-                    this.expression(node.property, 0);
-                    this.write(']');
-                } else if(isES3Name(node.property.name)) {
-                    this.write('.' + node.property.name)
-                } else {
-                    this.write('[' + quoteString(node.property.name, '"') + ']')
+                    this.memberExpression(node)
                 }
             } break;
 
@@ -15334,6 +15398,54 @@
                 throw internalError("the printer received a non-ES3 expression: " + node.type)
             } break;
         } // :switch node.type
+    };
+
+    /**
+     * The alias minified output writes for `node`, a read of a runtime helper
+     * the prelude declared by a short name (Lowerer.prototype.helperAliases),
+     * or null. The declaration's own `$.name` is left as it is.
+     *
+     * @param {object} node - a MemberExpression
+     * @returns {?string}
+     */
+    Printer.prototype.helperAlias = function(node /*:object*/) /*:?string*/ {
+        if(false
+            || this.aliases == null
+            || node.computed
+            || node.unaliased
+            || node.object.type !== 'Identifier'
+            || node.object.name !== this.prefix
+            || !own(this.aliases, '$' + node.property.name)
+        )
+            return null;
+
+        return this.aliases['$' + node.property.name];
+    };
+
+    /**
+     * `object.name`, or `object[key]` where the key is an expression or a name ES3
+     * can't write after a dot.
+     *
+     * @param {object} node - a MemberExpression
+     */
+    Printer.prototype.memberExpression = function(node /*:object*/) /*:void*/ {
+        if(node.object.type === 'NumericLiteral') {
+            this.write('(');
+            this.expression(node.object, 0);
+            this.write(')');
+        } else {
+            this.expression(node.object, PRECEDENCE.CallExpression)
+        }
+
+        if(node.computed) {
+            this.write('[');
+            this.expression(node.property, 0);
+            this.write(']');
+        } else if(isES3Name(node.property.name)) {
+            this.write('.' + node.property.name)
+        } else {
+            this.write('[' + quoteString(node.property.name, '"') + ']')
+        }
     };
 
     /**
