@@ -2,6 +2,7 @@
 rem xscript runs a modern JavaScript file on Windows Script Host, as cscript runs an older one:
 rem
 rem     xscript hello.js [arguments]   runs it, through xscript.js
+rem     xscript //Cache hello.js       runs it compiled, keeping the copy for later runs
 rem     xscript //C app                compiles every .js file in app, into app\dist
 rem     xscript //C //R app\main.js    compiles one file, then runs the compiled copy
 rem     xscript //highlight hello.js   prints it with its syntax in color (//highlight:lines numbers it)
@@ -15,10 +16,11 @@ rem lets you type xscript anywhere.
 rem
 rem cscript takes every switch that starts with //, wherever it is on the line, and refuses
 rem one it does not know. So this file sorts them. xscript's own (//C, //R, //S, //H, //Job,
-rem //O, //Logo, //NoLogo, //highlight, //highlight:lines, //debugger, //repl, //Stats, //?) stay here; cscript's (//B, //I, //D, //X, //T:nn, //U) go to cscript;
+rem //O, //Logo, //NoLogo, //highlight, //highlight:lines, //debugger, //repl, //Stats, //Cache, //?) stay here; cscript's (//B, //I, //D, //X, //T:nn, //U) go to cscript;
 rem xscript.js learns all of them from XSCRIPT_OPTIONS. //E is refused: it would choose the
-rem engine for xscript.js itself. //S saves the switches given with it in
-rem %APPDATA%\xscript\options.txt, and later runs take those first.
+rem engine for xscript.js itself. //S saves the switches given with it that choose how a
+rem run goes (//Cache, //Logo, //NoLogo, //H and cscript's) in %APPDATA%\xscript\options.txt,
+rem and later runs take those first.
 rem Quote an argument that holds & | < > or ^.
 setlocal
 set "HERE=%~dp0"
@@ -84,6 +86,7 @@ if /i "%OPT%"=="//highlight:lines" goto own
 if /i "%OPT%"=="//debugger" goto own
 if /i "%OPT%"=="//repl" goto own
 if /i "%OPT%"=="//Stats" goto own
+if /i "%OPT%"=="//Cache" goto saveable
 if /i "%OPT:~0,6%"=="//Job:" goto own
 if /i "%OPT:~0,4%"=="//O:" goto own
 if /i "%OPT%"=="//Logo" goto logo

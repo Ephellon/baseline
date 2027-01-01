@@ -11,6 +11,8 @@
 //   nothing handled;
 // - //highlight and //highlight:lines, with colors and without, and from a copy
 //   of xscript without the highlight folder;
+// - //Cache: copies kept for a file and its imports, used again, made again for
+//   a changed file, none for a file the compiler refuses, and what it refuses;
 // - //Stats with //C, and without it; //repl, fed its entries on the standard
 //   input (declarations kept between them, an unfinished entry going on, .es3,
 //   .break, an error), and refusing a file;
@@ -274,6 +276,19 @@ function checkRepl(label, input, expected) {
 }
 
 /*
+ * checkThat
+ * Checks something a run left behind, and says what it found when it fails.
+ */
+function checkThat(label, holds, found) {
+    if(!holds) {
+        failures++;
+        console.log(`FAIL  ${label}: found ${found}`);
+    } else {
+        console.log(`ok    ${label}`)
+    }
+}
+
+/*
  * checkFile
  * Checks the first line of a file a run wrote.
  */
@@ -330,6 +345,48 @@ check('compiles again', ['//C', 'tree\\app\\main.js'], 'compiled ' + path.join(t
 fs.writeFileSync(path.join(tree, 'lib', 'deep.js'), lines('export const deep = "deep3";'));
 fs.utimesSync(path.join(tree, 'lib', 'deep.js'), new Date(Date.now() - 3600000), new Date(Date.now() - 3600000));
 check('runs an up-to-date copy in place of its source', ['tree\\app\\main.js'], 'util+deep2, from its source, one module', 0, { has: true });
+
+// //Cache: a run compiles the file and what it imports once, keeps the copies in
+// XSCRIPT_CACHE (a scratch folder here), and runs them again while the files and
+// baseline.js are as they were; a file the compiler refuses runs from its source.
+const cache    = path.join(folder, 'cache')
+    , cacheEnv = { env: { XSCRIPT_CACHE: cache } }
+    , copies   = () => fs.existsSync(cache) ? fs.readdirSync(cache).filter((name) => /\.js$/i.test(name)).sort() : []
+    , stamps   = () => copies().map((name) => fs.statSync(path.join(cache, name)).mtimeMs).join();
+
+fs.mkdirSync(path.join(folder, 'cached'));
+fs.writeFileSync(path.join(folder, 'cached', 'main.js'), lines(
+    'import { twice } from "./twice.js";',
+    'const slash = String.fromCharCode(92);',
+    'WScript.Echo(`${twice(21)}, ${import.meta.url.toLowerCase().endsWith(slash + "cached" + slash + "main.js") ? "from its source" : import.meta.url}`);'));
+fs.writeFileSync(path.join(folder, 'cached', 'twice.js'), lines('export const twice = (n) => n * 2;'));
+fs.writeFileSync(path.join(folder, 'cached', 'awaits.js'), lines('const value = await Promise.resolve(4);', 'WScript.Echo(`awaited ${value}`);'));
+
+check('runs a file as it is without //Cache', ['cached\\main.js'], '42, from its source', 0, cacheEnv);
+checkThat('keeps no copy without //Cache', !fs.existsSync(cache), 'the cache folder was made');
+check('runs a file compiled with //Cache', ['//Cache', 'cached\\main.js'], '42, from its source', 0, cacheEnv);
+
+const kept = copies(), keptStamps = stamps();
+
+checkThat('keeps a copy of the file and of what it imports', kept.length === 2 && kept[0].startsWith('main.js.') && kept[1].startsWith('twice.js.'), kept.join(', '));
+check('runs the kept copies again, the switch in any case', ['//cache', 'cached\\main.js'], '42, from its source', 0, cacheEnv);
+checkThat('runs them without compiling again', copies().join() === kept.join() && stamps() === keptStamps, copies().join(', '));
+fs.writeFileSync(path.join(folder, 'cached', 'twice.js'), lines('export const twice = (n) => n * 3;'));
+check('compiles a changed file again', ['//Cache', 'cached\\main.js'], '63, from its source', 0, cacheEnv);
+checkThat('replaces that file\'s copy, and keeps the other', copies().length === 2 && copies()[0] === kept[0] && copies()[1] !== kept[1], copies().join(', '));
+check('runs a file the compiler refuses from its source', ['//Cache', 'cached\\awaits.js'], 'awaited 4', 0, cacheEnv);
+checkThat('keeps no copy of it', !copies().some((name) => name.startsWith('awaits.js.')), copies().join(', '));
+check('refuses //Cache with //C', ['//Cache', '//C', 'cached\\main.js'], 'Uncaught Error: //Cache keeps the copies of an ordinary run; //C writes them to dist instead', 1, cacheEnv);
+check('refuses //Cache with //debugger', ['//Cache', '//debugger', 'cached\\main.js'], 'Uncaught Error: //debugger runs a file as it is; leave out //Cache', 1, cacheEnv);
+
+// //S keeps //Cache for later runs; an APPDATA of their own keeps it from the rest.
+const savedEnv = { env: { APPDATA: path.join(folder, 'appdata-cache'), XSCRIPT_CACHE: path.join(folder, 'cache-saved') } };
+
+fs.mkdirSync(savedEnv.env.APPDATA);
+check('saves //Cache with //S', ['//S', '//Cache', 'cached\\main.js'], '63, from its source', 0, savedEnv);
+fs.rmSync(savedEnv.env.XSCRIPT_CACHE, { recursive: true, force: true });
+check('runs a later file compiled, by the saved //Cache', ['cached\\main.js'], '63, from its source', 0, savedEnv);
+checkThat('keeps its copies', fs.existsSync(savedEnv.env.XSCRIPT_CACHE) && fs.readdirSync(savedEnv.env.XSCRIPT_CACHE).some((name) => name.startsWith('main.js.')), 'no copy of main.js');
 check('refuses a file with //repl', ['//repl', 'app\\main.js'], 'Uncaught Error: //repl reads code from the console; it takes no file', 1);
 checkRepl('runs entries with //repl, keeping what they declare', [
     'let x = 2', 'x', '.es3', 'x * 21', 'const list = [1,', '2]', 'list.length', 'nope(', '.break', 'missing', '.nothing', '.exit'

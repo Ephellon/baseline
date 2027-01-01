@@ -280,6 +280,13 @@ cscript //nologo C:\baseline\run.js C:\Scripts\myapp\dist\main.js
 - **Imports from compiled code:** a copy's first line names the file it was made from, and its imports and `import.meta.url` start from that file's folder, so a copy in `dist` finds modules in other folders, and a module reached two ways is still one module. Each import then runs that module's own copy, while it is up to date, or else its source.
 - **What `//C` can't follow:** `import()` of something other than a string, since what it loads is known only when it runs. `//C` prints a note for each one; that module runs from its source, unless you compile it too. A `script:` import names a component, which `//C:wsc` makes. With `xscript.bat`, the same two steps are `xscript //C C:\Scripts\myapp` and `xscript C:\Scripts\myapp\dist\main.js`, and `xscript //C //R C:\Scripts\myapp\main.js` does both for one file. Compile the console and fetch folders the same way, to make scripts that use them start faster: `cscript //nologo compile.js console` and `cscript //nologo compile.js fetch`.
 
+**Or let xscript keep the copies:** `xscript //Cache C:\Scripts\myapp\main.js` compiles the file and each module it imports the first time, and keeps the copies in `%LOCALAPPDATA%\xscript\cache`, or in the folder the `XSCRIPT_CACHE` variable names. Later runs use them again, with nothing to compile, and nothing is written beside your scripts.
+- **When a copy is made again:** there is one copy for each file. It is made again when the file's text changes, or when `baseline.js` changes.
+- **What still runs interpreted:** a file with a top-level `await` or a direct `eval`, which only the interpreter runs. It runs as it is.
+- **Making it the default:** `xscript //S //Cache` turns it on for every later run, and `xscript //S` alone turns it off again.
+- **What it costs and saves:** reading and hashing each file costs about 20 ms, which shows only on a script that does almost nothing. The first run after `baseline.js` changes also hashes `baseline.js`, about 2 s, once. On one that does a lot, it saves far more: the markdown example takes about 2.5 s with its copies kept, against 10 s interpreted.
+- **Where compiled code differs:** in a few rare places, compiled code behaves otherwise than interpreted code. `docs/CONTRACT.md` lists them under the letter C.
+
 **How the compiled code looks:** by default, each statement stays on its source line where it can, so an error's line number points near your code, and your comments are kept. `//O:` (or the `outputFormat` option) chooses another layout:
 
 | `//O:` | Gives |
@@ -298,6 +305,7 @@ xscript takes switches the way cscript does, anywhere on the line; `xscript //?`
 |---|---|
 | `//R` | run the file, the default; with `//C`, run the compiled copy |
 | `//C` | compile instead of running (see [Making scripts start faster](#making-scripts-start-faster)) |
+| `//Cache` | run compiled copies of the file and of what it imports, kept in `%LOCALAPPDATA%\xscript\cache` and made again when a file or `baseline.js` changes (see [Making scripts start faster](#making-scripts-start-faster)) |
 | `//highlight` | print the file with its syntax in color, instead of running it; every other switch is ignored. `//highlight:lines` numbers its lines too |
 | `//debugger` | run the file under baseline's debugger, with the inspector in a window of its own |
 | `//repl` | read code from the console an entry at a time, show what it compiles to, and run it (see [Seeing and stepping through your code](#seeing-and-stepping-through-your-code)) |
@@ -307,7 +315,7 @@ xscript takes switches the way cscript does, anywhere on the line; `xscript //?`
 | `//Logo` | show cscript's banner and baseline's (`{ [base line] }`, in rainbow colors when the window shows colors); `//NoLogo`, the default, hides them |
 | `//B` | batch mode: errors and prompts show nothing, and the exit code is 0, as with cscript |
 | `//I` | interactive mode, the default |
-| `//S` | save the other switches you give with it, for every later run (in `%APPDATA%\xscript\options.txt`); `xscript //S` alone clears them |
+| `//S` | save the switches you give with it that choose how a run goes (`//Cache`, `//Logo`, `//NoLogo`, `//H` and cscript's), for every later run (in `%APPDATA%\xscript\options.txt`); `xscript //S` alone clears them |
 | `//O:format` | lay compiled code out as `minify`, `beautify` or `typify` (see [Making scripts start faster](#making-scripts-start-faster)) |
 | `//H:WScript` | run with `wscript.exe` this time (output then shows in pop-up windows); `//H:CScript` is the default. Unlike cscript's `//H`, it changes no setting |
 | `//D`, `//X` | cscript's debugger switches: allow `debugger` statements, or start the script in the debugger |

@@ -42269,6 +42269,7 @@
         , parsePattern: parsePattern
         , isIdentifierStart: isIdentifierStart
         , isIdentifierPart: isIdentifierPart
+        , hashText: hashText
     };
 
     global.baseline = baseline;

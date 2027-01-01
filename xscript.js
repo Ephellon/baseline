@@ -3,6 +3,7 @@
  * Call it through xscript.bat, which takes cscript's switches as well as its own:
  *
  *     xscript hello.js [arguments]    runs it
+ *     xscript //Cache hello.js        runs it compiled, keeping the copy for later runs (see cachedCopy)
  *     xscript //C app                 compiles every .js file in app, into app\dist
  *     xscript //C //R app\main.js     compiles one file, then runs the compiled copy
  *     xscript //Job:main tools.wsf    runs a job of a Windows Script File (see runWsf)
@@ -22,7 +23,8 @@
  * Keep it next to baseline.js.
  *
  * A file runs as a module, so it can import other files and use `await` at its top level.
- * A file that compiling made runs at JScript's own speed; any other file is interpreted.
+ * A file that compiling made runs at JScript's own speed; any other file is interpreted,
+ * unless //Cache is given: then it is compiled once, and its copy kept for later runs.
  * An error nothing catches is printed, and the run ends with exit code 1,
  * so a batch file or a scheduled task can tell that it failed.
  * Under //B, as under cscript, errors print nothing and the exit code is 0.
@@ -96,14 +98,167 @@ function freshCopy(path /*:string*/) /*:?string*/ {
 baseline.compiledCopy = freshCopy;
 
 /**
+ * //Cache: the folder that keeps the compiled copies of what ordinary runs
+ * import, one copy for each source file: XSCRIPT_CACHE when it is set, or
+ * else xscript\cache in the user's local application data.
+ *
+ * @returns {string}
+ */
+function cacheFolder() /*:string*/ {
+    var shell   = new ActiveXObject("WScript.Shell")
+        , given = shell.Environment("Process")("XSCRIPT_CACHE");
+
+    return given ? fileSystem.GetAbsolutePathName(given) : shell.ExpandEnvironmentStrings("%LOCALAPPDATA%") + "\\xscript\\cache";
+}
+
+/**
+ * Makes a folder, and the ones above it that are missing.
+ *
+ * @param {string} path
+ */
+function makeFolder(path /*:string*/) /*:void*/ {
+    if(fileSystem.FolderExists(path))
+        return;
+
+    makeFolder(fileSystem.GetParentFolderName(path));
+    fileSystem.CreateFolder(path);
+}
+
+/**
+ * Writes a file as UTF-8, replacing what is there.
+ *
+ * @param {string} path
+ * @param {string} text
+ */
+function writeText(path /*:string*/, text /*:string*/) /*:void*/ {
+    var stream = new ActiveXObject("ADODB.Stream");
+
+    stream.Type    = 2;
+    stream.Charset = "utf-8";
+    stream.Open();
+    stream.WriteText(text);
+    stream.SaveToFile(path, 2);
+    stream.Close();
+}
+
+// The runtime's hash, once cacheRuntimeKey has found it for this run.
+var runtimeKey = null;
+
+/**
+ * The hash of baseline.js's text, which every cached copy's name holds, so that a
+ * changed runtime passes its old copies over. It is kept in the cache folder with
+ * baseline.js's size and time, and baseline.js is hashed again only when those
+ * change; a file for each baseline.js, by its folder, lets two of them share it.
+ *
+ * @param {string} folder - the cache folder
+ * @returns {string}
+ */
+function cacheRuntimeKey(folder /*:string*/) /*:string*/ {
+    if(runtimeKey != null)
+        return runtimeKey;
+
+    var hash     = baseline.internals.hashText
+        , file   = fileSystem.GetFile(here + "\\baseline.js")
+        , stamp  = file.Size + " " + new Date(file.DateLastModified).getTime()
+        , record = folder + "\\runtime-" + hash(here.toLowerCase()) + ".txt"
+        , kept   = fileSystem.FileExists(record) ? String(baseline.loader(record)).split(" ") : [];
+
+    if(kept.length === 3 && kept[0] + " " + kept[1] === stamp)
+        return runtimeKey = kept[2];
+
+    runtimeKey = hash(String(baseline.loader(here + "\\baseline.js")));
+    writeText(record, stamp + " " + runtimeKey);
+
+    return runtimeKey;
+}
+
+// The copies this run has found or made, by full path in lower case.
+var cachedCopies = {};
+
+/**
+ * //Cache: the compiled copy of a module in the cache folder, compiled now when
+ * it is missing or out of date, or null for a file already compiled, which runs
+ * as it is, and for one the compiler refuses (`with`, direct eval, top-level
+ * await), which runs from its source. A copy's name holds a hash of the file's
+ * path, then one of its text, the output format and the runtime, so a change to
+ * any of them makes a new copy, and the one it replaces is removed.
+ *
+ * @param {string} path - the module's resolved path
+ * @returns {?string} the copy's path, or null
+ */
+function cachedCopy(path /*:string*/) /*:?string*/ {
+    var key    = path.toLowerCase()
+        , hash = baseline.internals.hashText
+        , folder, source, stem, copy, result;
+
+    if(own(cachedCopies, key))
+        return cachedCopies[key];
+
+    source = String(baseline.loader(path));
+
+    if(/^\/\* @baseline [0-9a-f]{16} /.test(source))
+        return cachedCopies[key] = null;
+
+    folder = cacheFolder();
+    makeFolder(folder);
+    stem   = fileSystem.GetFileName(path) + "." + hash(key).slice(0, 8) + ".";
+    copy   = folder + "\\" + stem + hash(source + "\n" + (xscriptOptions.format || "") + "\n" + cacheRuntimeKey(folder)) + ".js";
+
+    if(!fileSystem.FileExists(copy)) {
+        try {
+            result = baseline(source, withFormat({ use: ['module'], path: path, output: copy }));
+        } catch(error) {
+            // baseline's error types make native Errors with their own names.
+            if(error != null && error.name === 'UnsupportedError')
+                return cachedCopies[key] = null;
+
+            throw error;
+        }
+
+        removeCopies(folder, stem);
+        writeText(copy, result.output);
+    }
+
+    return cachedCopies[key] = copy;
+}
+
+/**
+ * Removes the cached copies of one file, by the start of their names.
+ *
+ * @param {string} folder
+ * @param {string} stem - the file's name and its path's hash, with a dot after
+ */
+function removeCopies(folder /*:string*/, stem /*:string*/) /*:void*/ {
+    var stale = [];
+
+    copies: for(var each = new Enumerator(fileSystem.GetFolder(folder).Files); !each.atEnd(); each.moveNext())
+        if(each.item().Name.slice(0, stem.length).toLowerCase() === stem.toLowerCase())
+            stale.push(each.item().Path);
+
+    removing: for(var index = 0; index < stale.length; ++index)
+        fileSystem.DeleteFile(stale[index], true);
+}
+
+/**
+ * //Cache's hook for baseline.importModule: a fresh copy that //C put in the
+ * dist folder, as without //Cache, or else the cached one.
+ *
+ * @param {string} path - the module's resolved path
+ * @returns {?string} the copy's path, or null
+ */
+function freshOrCachedCopy(path /*:string*/) /*:?string*/ {
+    return freshCopy(path) || cachedCopy(path);
+}
+
+/**
  * The switches this run was given: by run.js or compile.js (`XSCRIPT_ENTRY`),
  * or by xscript.bat (`XSCRIPT_OPTIONS`).
  *
- * @returns {object} `{ compile, component, run, logo, help, highlight, lines, debug, repl, stats }`,
+ * @returns {object} `{ compile, component, run, logo, help, highlight, lines, debug, repl, stats, cache }`,
  *     each a boolean; `job`, the job //Job names, and `format`, the output format //O names, or null
  */
 function readOptions() /*:object*/ {
-    var options = { compile: false, component: false, run: true, logo: false, help: false, job: null, format: null, highlight: false, lines: false, debug: false, repl: false, stats: false }
+    var options = { compile: false, component: false, run: true, logo: false, help: false, job: null, format: null, highlight: false, lines: false, debug: false, repl: false, stats: false, cache: false }
         , environment, given;
 
     if(typeof XSCRIPT_ENTRY == 'string') {
@@ -160,6 +315,9 @@ function readOptions() /*:object*/ {
             case '//STATS': {
                 options.stats = true
             } break;
+            case '//CACHE': {
+                options.cache = true
+            } break;
             default: {
                 if(/^\/\/JOB:/i.test(given[index]))
                     options.job = given[index].slice(6);
@@ -180,6 +338,9 @@ var xscriptOptions = readOptions()
     , xscriptGlobal  = this
     , interactive  = WScript.Interactive
     , runFailed    = false;
+
+if(xscriptOptions.cache)
+    baseline.compiledCopy = freshOrCachedCopy;
 
 // The compiler's warnings (baseline.warn) go to the standard error, as an
 // uncaught error does; under //B, which shows neither, they are dropped.
@@ -372,6 +533,7 @@ function printUsage() /*:void*/ {
         "Runs or compiles a modern JavaScript file on Windows Script Host.",
         "",
         "    xscript FILE [arguments]       runs it",
+        "    xscript //Cache FILE           runs it compiled, keeping the copy for later runs",
         "    xscript //C FOLDER             compiles every .js file in it, into FOLDER\\dist",
         "    xscript //C FILE               compiles one file, into its folder's dist",
         "    xscript //C //R FILE           compiles one file, then runs the compiled copy",
@@ -387,6 +549,8 @@ function printUsage() /*:void*/ {
         "    //B           batch mode: errors and prompts print nothing, and the exit code is 0",
         "    //C           compile instead of running",
         "    //C:wsc       compile a module into a Windows Script Component, in dist",
+        "    //Cache       run compiled copies, kept in %LOCALAPPDATA%\\xscript\\cache, each",
+        "                  compiled again when its file or baseline.js changes",
         "    //D           turn on the script debugger for `debugger` statements",
         "    //H:WScript   run with wscript.exe (or //H:CScript, the default) for this run only",
         "    //I           interactive mode, the default",
@@ -395,7 +559,8 @@ function printUsage() /*:void*/ {
         "    //Logo        show the logos; //NoLogo, the default, hides them",
         "    //O:format    lay compiled code out as minify, beautify or typify",
         "    //R           run the file, the default; with //C, run the compiled copy",
-        "    //S           save the other switches given for later runs (in %APPDATA%\\xscript)",
+        "    //S           save //Cache, //Logo, //NoLogo, //H and cscript's switches given with",
+        "                  it for later runs (in %APPDATA%\\xscript); //S alone clears them",
         "    //Stats       with //C, say each file's size before and after, its time and its tokens",
         "    //T:nn        stop the run after nn seconds",
         "    //U           use Unicode for redirected input and output",
@@ -451,17 +616,10 @@ function compileFile(path /*:string*/, folder /*:string*/) /*:string*/ {
         , source = baseline.loader(path)
         , result = baseline(source, withFormat({ use: ['module'], path: path, output: copy }))
         , output = result.output
-        , stream = new ActiveXObject("ADODB.Stream")
         , tokens;
 
     compiledFiles[key] = copy;
-
-    stream.Type    = 2;
-    stream.Charset = "utf-8";
-    stream.Open();
-    stream.WriteText(output);
-    stream.SaveToFile(copy, 2);
-    stream.Close();
+    writeText(copy, output);
 
     WScript.Echo("compiled " + path);
 
@@ -1513,8 +1671,9 @@ function runFile(path /*:string*/) /*:void*/ {
     loadHelpersFor(source);
 
     // A compiled file starts with baseline's header;
-    // importModule checks its hash and runs it natively.
-    if(/^\/\* @baseline [0-9a-f]{16} /.test(source))
+    // importModule checks its hash and runs it natively, as it runs the copy
+    // //Cache keeps of any other file.
+    if(/^\/\* @baseline [0-9a-f]{16} /.test(source) || (xscriptOptions.cache && baseline.compiledCopy(path) != null))
         baseline.importModule(path);
     else
         baseline.eval(source, withFormat({ use: ['module'], path: path }));
@@ -1718,6 +1877,12 @@ try {
 
     if(xscriptOptions.stats && !xscriptOptions.compile)
         throw new Error("//Stats says how compiling went; add //C");
+
+    if(xscriptOptions.cache && xscriptOptions.compile)
+        throw new Error("//Cache keeps the copies of an ordinary run; //C writes them to dist instead");
+
+    if(xscriptOptions.cache && xscriptOptions.debug)
+        throw new Error("//debugger runs a file as it is; leave out //Cache");
 
     if(xscriptOptions.stats && xscriptOptions.component)
         throw new Error("//Stats counts what //C compiles; //C:wsc makes a component instead");
