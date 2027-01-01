@@ -1,6 +1,6 @@
 # Proposal: custom statements
 
-**Status:** draft: written, with questions still open. **Kind:** syntax, one of baseline's own forms: statements a library defines, which baseline expands into ordinary code when compiling.
+**Status:** planning: decided, not built yet. **Kind:** syntax, one of baseline's own forms: statements a library defines, which baseline expands into ordinary code when compiling.
 
 ## Summary
 
@@ -80,12 +80,12 @@ gets(xml of notes) {}       // SyntaxError: xml is not one of "text", "json"
 gets(text of notes) {}      // warning: notes is read twice; a response's body can be read only once
 ```
 
-A statement with two abstracts, each named, built in place (the default), so `break` and `continue` in the body work as in any loop:
+A statement with two abstracts, each named, built in place (the default). Its loop is labeled `do:`, so `break` and `continue` in the body end it or go on to its next turn, as in any loop:
 
 ```javascript
 native pairs(abstract key, abstract value of map:object<Map>) {
     public interface {
-        for(const [key, value] of map)
+        do: for(const [key, value] of map)
             do;
     }
 }
@@ -245,6 +245,13 @@ BodyStatement :
     do                          right before `}`
 ```
 
+A loop of the definition's that the body's `break` and `continue` mean is labeled:
+
+```
+BodyLoop :
+    do : IterationStatement
+```
+
 A use, in a file that names the library:
 
 ```
@@ -290,7 +297,7 @@ A single abstract slot is named `abstract`. A statement with more than one names
 
 An expression slot takes any expression, and the caller's expression runs once, when the use runs, in the order the slots are written. In the public interface, the slot's name holds its value.
 
-A slot's type is checked when the use runs, before the interface's body: `typeof` for the type name (`Array.isArray` for `array`, which takes typed arrays too), and `instanceof` for a class name (`object<Promise>`). The check is on the value, not on how the caller wrote it: `arr:array` takes `[1, 2, 3]` and `Array.from("abc")` alike. A value that fails is a `TypeError` thrown at the use, even for an async interface. `any` checks nothing.
+A slot's type is checked when the use runs, before the interface's body: `typeof` for the type name, and `instanceof` for a class name (`object<Promise>`). Three types are narrower than `typeof`: `array` takes arrays (`Array.isArray`) and typed arrays; `null` takes `null`; and `object` takes any other value `typeof` calls `"object"`, so neither `null`, nor an array or a typed array, nor a function, whose type is `function`. The check is on the value, not on how the caller wrote it: `arr:array` takes `[1, 2, 3]` and `Array.from("abc")` alike. A value that fails is a `TypeError` thrown at the use, even for an async interface. `any` checks nothing.
 
 A type can be a union: `value:string|number` takes either, and `source:object<Map|Set>` an instance of either class. A class is always written inside `object<…>`, so the type says plainly what it takes: `filepath:string|object<URL|File>`, never `string|File`.
 
@@ -333,7 +340,7 @@ Any other value (a `Map`, a `Set`, a `Date`, a `Promise`, a class's instance, an
 
 A use is built one of two ways (the [sub-proposal](#sub-proposal-how-a-use-is-built) below compares them):
 
-- **In place, the default.** The public interface's code is written out where the use stands, inside a block, as if written there by hand. An expression slot's value goes into a variable of the block, and a `return` of the interface's own becomes a `break` to a label around the block. `break` and `continue` in the body reach the loops around them, the expansion's own (`pairs` above) or the caller's.
+- **In place, the default.** The public interface's code is written out where the use stands, inside a block, as if written there by hand. An expression slot's value goes into a variable of the block, and a `return` of the interface's own becomes a `break` to a label around the block. `break` and `continue` in the body pass the definition's loops by and reach the caller's, unless the definition labels a loop `do:` ([The body's `break` and `continue`](#the-bodys-break-and-continue)).
 - **As a function call, with `implements function`.** The public interface becomes an arrow function, so `this` and `arguments` are the caller's, whose parameters are the expression slots, called with the caller's expressions.
 
 Either way, the names the definition brings (its parameters, its variables, `var` ones included) are renamed, so they never hide the caller's names; the abstracts' declarations keep the caller's word, since the body is meant to see them.
@@ -347,14 +354,20 @@ A `#name` the interface doesn't declare is the definition's state, written out a
 The kinds of interface:
 
 - **`interface`:** written out, or called, as a statement.
-- **`async interface`:** inside an async function, its `await`s are the function's own, written in place, or the use awaits the function it is built as; either way the statement after the use runs once the body is done. At the top level of a file, where compiled code has no `await` (CONTRACT.md §5), it is built as a function and called without being awaited, in both engines, so the statement after it runs first.
+- **`async interface`:** inside an async function, its `await`s are the function's own, written in place, or the use awaits the function it is built as; either way the statement after the use runs once the body is done. At the top level of a file, where compiled code has no `await` (CONTRACT.md §5), it is built as a function and called without being awaited, in both engines, so the statement after it runs first. So it is inside a function that isn't async, with a warning at the use (CONTRACT.md §3) that the code after it runs first.
 - **`interface*`:** inside a generator, its `yield`s are the generator's own, written in place, or the use runs the generator it is built as with `yield*`. A use outside a generator is a `SyntaxError`.
-- **`get interface`:** the use is an expression, whose value is what the interface returns: `const theme = field(theme of config);`. An expression can't hold statements, so it is built as a function.
+- **`get interface`:** the use is an expression, whose value is what the interface returns: `const theme = field(theme of config);`. An expression can't hold statements, so it is built as a function, unless the interface is only `return` of an expression: then the use is written in place as one expression, its slots' checks included.
 - **`set interface`:** the use is the left side of an assignment, and the interface sees the assigned value as `set`, as a lone abstract is `abstract`: `field(theme of config) = 'dark';`. It is built as a function too.
 
 ### Handling the body
 
 Every interface handles the caller's body: it writes it out with `do;`, or it has a `try` statement (`try…catch`, `try…finally`, or both), inside which it may write the body out or not. An interface with neither is a `SyntaxError` in the definition, since the caller's body would vanish without a word. A `get` or `set interface` is free of the rule, since its uses have no body.
+
+### The body's `break` and `continue`
+
+A definition's loops are its own. A `break` or `continue` in the caller's body, without a label, passes them by and reaches the caller's loops around the use, as if the definition's code weren't there: in `retry` below, the body's `continue` goes on to the caller's next mirror, not to another attempt. A statement that is itself a loop labels it `do:`, as `pairs` does, and then the body's `break` ends that loop and its `continue` goes on to its next turn. `do` can't be a label in JavaScript, so the spelling means only this. A label the caller writes (`break outer;`) always names the caller's loop.
+
+Built in place, baseline gives the caller's loop a label and writes such a `break` or `continue` with it. Built as a function, one that would reach the caller's loops is a `SyntaxError`, as before, and one to a `do:` loop works, since that loop is inside the function.
 
 ## Vanilla equivalent
 
@@ -425,13 +438,14 @@ Each is an early `SyntaxError`, found before the script runs:
 - **A statement named for a word baseline's grammar already reads:** a reserved word, a word that can begin a statement of its own (`async`, `await`, `let`, `using`, `yield`), or a word of baseline's own forms (`native`). In a file that loaded it, `using x = …` would otherwise stop working.
 - **An interface that drops the body**, with neither `do;` nor a `try`, unless it's a `get` or `set interface`.
 - **`public` inside a private interface**, which could only do nothing.
+- **`do:` anywhere but on a loop in public code that holds `do;`**, which could only do nothing too.
 - **A private value that can't be written out** in public code, at the use.
 - **Definitions only in `.bsl` files.** At the top of an ordinary file, `native gets(…) { … }` stays a `SyntaxError`.
 - **`implements` in a definition** is only `implements function`. The [`implements`](implements.md) proposal's clause, which lists what a function uses, isn't written there: a declaration has one or the other, never both.
 
 ## Sub-proposal: how a use is built
 
-Decided 2026-12-29. The [case studies](#case-studies) below work real definitions through both builds; they raised open questions 1 to 4.
+Decided 2026-12-29. The [case studies](#case-studies) below work real definitions through both builds; the four questions they raised were decided 2027-01-01.
 
 ```javascript
 native gets(abstract of promise:object<Promise>) implements function { … }    // as a function call
@@ -443,6 +457,7 @@ What the body can do in each:
 | In the caller's body | built as a function | built in place |
 |---|---|---|
 | `break`, `continue` to a loop around the use | `SyntaxError` | leave or continue that loop |
+| `break`, `continue` with the definition's loops around | pass them by, unless one is a `do:` loop, which takes them | the same |
 | `return` | `SyntaxError` | `SyntaxError` |
 | `var` | stays inside | belongs to the function around the use |
 | `this`, `arguments` | the caller's (an arrow function) | the caller's |
@@ -452,7 +467,7 @@ What the body can do in each:
 
 - **The default** is in place, so a definition that wants a function call, as `gets` does, says `implements function`.
 - **`return` in the body** is refused in place, as with a function: it would return from the function around the use, which the body's reader can't see.
-- **An async interface at the top level,** where compiled code has no `await`, is built as a function there, even without `implements function`; so are `get` and `set` interfaces, which an expression can't hold as statements.
+- **An async interface at the top level,** where compiled code has no `await`, is built as a function there, even without `implements function`, and so is one inside a function that isn't async, with a warning; so are `get` and `set` interfaces, which an expression can't hold as statements, but for a `get` that is only `return` of an expression, which is written in place as one.
 - **Names built in place** are all renamed, the definition's `var`s included, so nothing of the definition's lands in the caller's function.
 - **The word.** `implements function` and the [`implements`](implements.md) clause are separate uses of the word; a declaration has one or the other, never both.
 
@@ -557,11 +572,37 @@ for(const mirror of mirrors) {
 }
 ```
 
-Under the rule as written, `break` and `continue` in the body reach the nearest loop around them, and the nearest is `retry`'s own, the `for` of the attempts, in either build. So `continue` starts another attempt, without a failure to count, and runs forever while the text stays empty; and `break` ends the attempts, after which the mirror loop goes on to the next mirror, the opposite of what the caller wrote. Nothing in the use shows that `retry` has a loop inside. This is open question 1.
+Under the rule as written, `break` and `continue` in the body reach the nearest loop around them, and the nearest is `retry`'s own, the `for` of the attempts, in either build. So `continue` starts another attempt, without a failure to count, and runs forever while the text stays empty; and `break` ends the attempts, after which the mirror loop goes on to the next mirror, the opposite of what the caller wrote. Nothing in the use shows that `retry` has a loop inside.
+
+That was the first question the case studies raised. As decided, the attempts loop is `retry`'s own, so both go to the mirror loop, which baseline labels when it builds the use in place:
+
+```javascript
+mirrors$: for(const mirror of mirrors) {
+    {
+        for(let attempt$ = 1; ; ++attempt$) {
+            try {
+                const text = download(mirror);
+
+                if(text === '')
+                    continue mirrors$;
+
+                save(text);
+
+                break mirrors$;
+
+                break;              // the definition's own, after the body
+            } catch(error$) {
+                if(attempt$ >= 3)
+                    throw error$;
+            }
+        }
+    }
+}
+```
 
 #### `pairs`: a loop that is the statement
 
-`pairs` (in [Examples](#examples)) is the other side of the same rule: its loop is the statement, and `break` in its body is meant to end it. Whatever open question 1 settles has to let `pairs` say so. Built as a function, its `break` to its own loop still works, since the loop is inside the function; only a `break` to a loop of the caller's is refused. The two builds cost the same here: the `for…of` and its pattern are most of the time.
+`pairs` (in [Examples](#examples)) is the other side of the same rule: its loop is the statement, and `break` in its body is meant to end it. It says so by labeling that loop `do:`. Built as a function, its `break` to its own loop still works, since the loop is inside the function; only a `break` to a loop of the caller's is refused. The two builds cost the same here: the `for…of` and its pattern are most of the time.
 
 #### `gets`: async
 
@@ -584,7 +625,7 @@ async function report(catalog) {
 }
 ```
 
-Built as a function, it is the form in [Vanilla equivalent](#vanilla-equivalent): the same order, at 2.5 times the cost. At the top level both are built as a function, not awaited. A use inside a function that is neither async nor the top level, `function report() { gets(json of catalog) { … } }`, has no rule yet: the `await` can't go in place, and nothing says whether to build a function there or refuse the use. This is open question 2.
+Built as a function, it is the form in [Vanilla equivalent](#vanilla-equivalent): the same order, at 2.5 times the cost. At the top level both are built as a function, not awaited. A use inside a function that is neither async nor the top level, `function report() { gets(json of catalog) { … } }`, had no rule: the `await` can't go in place. That was the second question; as decided, it is built as a function there and not awaited, as at the top level, with a warning at the use that the code after it runs first.
 
 #### `field`: a `get` and a `set`
 
@@ -594,7 +635,7 @@ A `get` use is built as a function, since an expression can't hold statements: 6
 const theme = (record$ = config, typeof record$ !== 'object' || record$ === null ? fieldFails() : record$.theme);
 ```
 
-That takes 1.7 µs, and leaves the same value and the same error. This is open question 3. The check above reads `record:object` as not taking `null`, which the spec's `typeof null === 'object'` would let through; nothing yet says which. This is open question 4.
+That takes 1.7 µs, and leaves the same value and the same error. That was the third question; as decided, a `get` of that shape is written so. The check above reads `record:object` as not taking `null`, which `typeof null === 'object'` would let through. That was the fourth: as decided, `object` takes no `null`, and no array or typed array either, since those are `array`, so the check baseline writes tests for them too.
 
 ## Known issues
 
@@ -654,18 +695,16 @@ And then:
 - **An abstract with a type it can't hold** is a `SyntaxError`.
 - **A statement can't be named for a word baseline's grammar already reads,** such as `using`. The sketch's name was only for the proof of concept.
 
+Decided 2027-01-01, from the [case studies](#case-studies):
+
+- **The body's `break` and `continue`** pass the definition's loops by and reach the caller's, unless the definition labels a loop `do:`, which takes them.
+- **An async use inside a function that isn't async** is built as a function and not awaited, as at the top level, with a warning at the use.
+- **A `get interface` that is only `return` of an expression** is written in place as one expression.
+- **`object`** takes no `null`, and no array or typed array, since arrays have a type of their own (the user's addition). Functions are `function`.
+
 ## Open questions
 
-From the [case studies](#case-studies):
-
-1. **Where the body's `break` and `continue` go.** Today they reach the nearest loop around them, the definition's own included, which makes `retry` loop forever on `continue`. Either:
-   - (a) keep it so, and let each definition document its loops; or
-   - (b) a definition's loops are its own, and the body's `break` and `continue` pass through them to the caller's loops, unless the definition labels its loop `do:` (`do: for(const [key, value] of map) do;`), which gives it the body's `break` and `continue`, as `pairs` needs. `do` can't be a label in JavaScript, so the spelling is free.
-
-   I'd take (b): a use then reads as what it looks like, and only a statement that is a loop, and says so, takes them.
-2. **An async use inside a function that isn't async.** Either build it as a function and not await it, as at the top level, so the code after it runs first, or refuse it with a `SyntaxError`, as JavaScript refuses `await` there. I'd take the first, with a warning at the use (CONTRACT.md §3), since the top level already works that way and a warning still points out the order.
-3. **A `get` interface as an expression.** A `get interface` that is only `return` of an expression could be written in place as one expression, checks included (1.7 µs a read against 6). I'd do it for that shape only, and keep building any other `get` or `set` as a function.
-4. **What `object` takes.** `typeof` calls `null` an object, and a function not one. Since `null` and `function` are types of their own here, I'd have `object` take any value `typeof` calls `"object"` except `null`, arrays included.
+None.
 
 ## History
 
@@ -680,4 +719,4 @@ From the [case studies](#case-studies):
 - **A `using` statement** (load a file from a URL or a path, run the body, close the file) came as a proof of concept, and brought unions and `#` names. It is not one of the examples, since `URL` and `File` aren't there to run it, and its name is now refused.
 - **The `#` names** were first nanoids drawn at random; they became hashed, so a compiled copy stays the same from one compile to the next.
 - **`string<URL|File>`,** a string checked by its shape, was weighed and dropped as too complex: `<…>` names classes, after `object` only.
-- **The case studies** (2027-01-01) wrote five definitions out both ways by hand and timed them compiled. They bore out in place as the default, and raised four questions: `retry`, whose loop is not the caller's, took the caller's `break` and `continue`; no rule covered an async use in a function that isn't async; a one-`return` `get` could be an expression; and `object` left `null` open. The proposal went back to draft for them.
+- **The case studies** (2027-01-01) wrote five definitions out both ways by hand and timed them compiled. They bore out in place as the default, and raised four questions: `retry`, whose loop is not the caller's, took the caller's `break` and `continue`; no rule covered an async use in a function that isn't async; a one-`return` `get` could be an expression; and `object` left `null` open. The proposal went back to draft for them. The user took all four recommendations the same day, with one change: `object` was to take arrays, and takes none, since arrays have a type of their own. It was planning again.
