@@ -89,14 +89,6 @@ function check(file) {
         ) {
             braces.pop();
             token = lexer.continueTemplate({ pos: previous.end, line: previous.endLine, lineStart: previous.endLineStart }, previous.start);
-        } else if(true
-            && previous
-            && previous.type === 'punct'
-            && previous.value === '~='
-            && /^\s*['"]/.test(source.slice(state.pos))
-        ) {
-            // A quote after '~=' starts its raw string, as the parser reads it (GRAMMAR.md §6.4).
-            token = lexer.readRawString(state)
         } else {
             token = lexer.next(state, regexAllowed)
         }

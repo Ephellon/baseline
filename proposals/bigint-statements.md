@@ -1,6 +1,6 @@
 # Proposal: `~=` for BigInt arithmetic
 
-**Status:** built (2026-12-27). `docs/GRAMMAR.md` §6.8 describes it, `docs/CONTRACT.md` D5 its reach, and `docs/PROOF.md` R-BIGINT-2 how it is compiled; the fixtures are `42-bigint-statements` and the `bigint-*` errors, and `tests/tools/bigint-check.js` checks the arithmetic against Node's. **Kind:** syntax, one of baseline's own forms, and the runtime's BigInt arithmetic.
+**Status:** built (2026-12-27), with `~:` for an object literal's properties since 2027-01-01. `docs/GRAMMAR.md` §6.8 describes it, `docs/CONTRACT.md` D5 its reach, and `docs/PROOF.md` R-BIGINT-2 how it is compiled; the fixtures are `42-bigint-statements` and the `bigint-*` errors, and `tests/tools/bigint-check.js` checks the arithmetic against Node's. **Kind:** syntax, one of baseline's own forms, and the runtime's BigInt arithmetic.
 
 ## Summary
 
@@ -8,9 +8,10 @@ A BigInt is JavaScript's type for whole numbers of any size, written with an `n`
 
 ```javascript
 const b ~= 24n + 45n;       // 69n
+const sizes = { kib ~: 2n ** 10n };
 ```
 
-On the right of `~=`, in a declaration, an assignment or a class field, the operators follow the spec for BigInts: `+`, `-`, `*`, `/`, `%`, `**`, the shifts and bitwise operators, unary `-` and `~`, `++` and `--`, the comparisons, and the tests of conditions, where `0n` is false. So do the operators of a function written there, wherever it is called. Everywhere else, baseline's operators stay JScript's own, a BigInt operand throws a `TypeError`, as before (`docs/CONTRACT.md` D5), and a BigInt literal beside such an operator draws a warning when compiling. In a standard engine, `~=` would simply be `=`: the mark changes no result, it only tells baseline where to compile operators that can take BigInts.
+On the right of `~=`, in a declaration, an assignment or a class field, and of `~:`, in an object literal's property, the operators follow the spec for BigInts: `+`, `-`, `*`, `/`, `%`, `**`, the shifts and bitwise operators, unary `-` and `~`, `++` and `--`, the comparisons, and the tests of conditions, where `0n` is false. So do the operators of a function written there, wherever it is called. Everywhere else, baseline's operators stay JScript's own, a BigInt operand throws a `TypeError`, as before (`docs/CONTRACT.md` D5), and a BigInt literal beside such an operator draws a warning when compiling. In a standard engine, `~=` would simply be `=`, and `~:` would be `:`: the mark changes no result, it only tells baseline where to compile operators that can take BigInts.
 
 ## Motivation
 
@@ -75,9 +76,15 @@ FieldDefinition :
     ClassElementName ~= AssignmentExpression
 ```
 
-(with the usual `[In, Yield, Await]` parameters.) A field may be `static`, as with `=`. `~=` is one token (`docs/GRAMMAR.md` §5.2), and any expression may follow it. Its target is anything `=` takes there.
+```
+PropertyDefinition :
+    …
+    PropertyName ~: AssignmentExpression
+```
 
-`const b ~= 24n + 45n` and `b ~= 24n + 45n` are `SyntaxError`s in standard JavaScript (measured 2026-12-27 in Node: "Missing initializer in const declaration"), so no standard program changes meaning.
+(with the usual `[In, Yield, Await]` parameters.) A field may be `static`, as with `=`. `~=` and `~:` are one token each (`docs/GRAMMAR.md` §5.2), and any expression may follow either. The target of `~=` is anything `=` takes there; the key before `~:` is anything `:` takes, a computed one included, and `__proto__ ~: p` sets the prototype as `__proto__: p` does. An object literal with a `~:` property cannot become a destructuring pattern, whose properties name targets, not values.
+
+`const b ~= 24n + 45n` and `b ~= 24n + 45n` are `SyntaxError`s in standard JavaScript (measured 2026-12-27 in Node: "Missing initializer in const declaration"), and so is `{ a ~: 1n }` (measured 2027-01-01: "Unexpected token '~'"), so no standard program changes meaning.
 
 ## Meaning
 
@@ -121,7 +128,7 @@ Each is an early `SyntaxError`, found before the script runs:
 
 ## `~=` with a string
 
-`~=` was first baseline's raw-string assignment (`path ~= "C:\temp"`, `docs/GRAMMAR.md` §6.4), now deprecated for [raw string literals](raw-strings.md). A right side that is a lone string literal keeps that meaning, with a warning, for the one published version raw string literals give it (their decision 2), and is then refused. Any other right side is a BigInt statement: no program had one before. So no line written for the old meaning ever compiles to something else without an error.
+`~=` was first baseline's raw-string assignment (`path ~= "C:\temp"`, `docs/GRAMMAR.md` §6.4), deprecated for [raw string literals](raw-strings.md) on 2026-12-27 and removed on 2027-01-01 (decision 5). A right side that is a lone string literal is now a `SyntaxError`, which points to `= @"…"`; any other right side is a BigInt statement, a string joined to a BigInt included (`a ~= "total " + n`). So no line written for the old meaning ever compiles to something else without an error. `~:` never had a raw meaning, so a string alone after it is an ordinary value.
 
 ## Known issues
 
@@ -141,6 +148,11 @@ Decided 2026-12-27, as the user's idea ("It can be a `BigInt` statement signal, 
 2. **Functions written there:** covered ("Inherited scope: yes"): a function written on the right of `~=` takes BigInts in its operators wherever it is called.
 3. **A BigInt literal beside an operator outside `~=`:** a warning, as listed under Warnings ("Change to warn"): a file with such a line still compiles, as it did before.
 
+Decided 2027-01-01:
+
+4. **`~:` in an object literal:** the user, on the symbols' place: "`~=` (and `~:`) should have been handled already as the new BigInt operator(s)". `~:` gives a property its value as `:` does, with `~=`'s arithmetic on its right; the warning for a BigInt literal outside the form names both.
+5. **`~=`'s raw strings removed:** the user, on code left from them: "some code still references `~=` as belonging to string literals: `Lexer.prototype.readRawString`". The deprecated form is refused now, as raw string literals' decision 2 planned, and the lexer no longer reads a raw string after `~=`.
+
 ## Open questions
 
 None. The one left when it was built, an expression form, was set aside: "Looks good, go ahead with build" (2026-12-27), on this draft's recommendation of none.
@@ -153,6 +165,7 @@ None. The one left when it was built, an expression form, was set aside: "Looks 
 
 - **The punctuator.** `~=` came free for this use once [raw string literals](raw-strings.md) replaced its raw strings (2026-12-27); before that, `~=` took only a raw string, and `b ~= 24n + 45n` was refused ("'~=' must be followed by a string literal").
 - **Decision 3.** The user first chose an error for a BigInt literal beside an operator outside `~=` ("Error"), then, the same day, a warning ("Change to warn").
+- **`~:`.** Built with the rest, it would have been one more form; it was left out on 2026-12-27 because `~:` was then filed as a raw-string initializer ([`raw-property.md`](raw-property.md), not planned), and added on 2027-01-01 (decision 4), when the raw strings after `~=` were removed too (decision 5).
 - **Alternatives considered:**
   - **Every operator, everywhere:** the spec's behavior without a mark, and D5's reason for not doing it: every file would pay a call at every operator and every condition.
   - **A file flag**, a `"use …"` word at the top of a file (`docs/GRAMMAR.md` §4) that makes every operator in the file take BigInts: simpler to write, but a file with one BigInt line pays at every operator. It could come later, beside `~=`, for files that are mostly BigInt math.

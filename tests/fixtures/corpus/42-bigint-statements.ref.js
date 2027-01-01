@@ -1,5 +1,5 @@
 // Reference for 42-bigint-statements.esx.js in standard JS, where BigInt arithmetic works
-// everywhere: each `~=` is `=`.
+// everywhere: each `~=` is `=`, and each `~:` is `:`.
 const sum = 24n + 45n;
 log(String(sum));
 
@@ -69,6 +69,19 @@ class Disk {
 let low32, high32;
 [low32, high32] = [Disk.LIMIT & 0xFFFFFFFFn, Disk.LIMIT >> 32n];
 log(String(new Disk().free), String(Disk.LIMIT), String(low32), String(high32));
+
+// Properties of an object literal, with `~:`: a computed key, a function written
+// after it, `__proto__`, which still sets the prototype, and `:` beside them.
+const base = { kind: "disk" };
+const sizes = {
+    kib: 2n ** 10n,
+    ["mi" + "b"]: 2n ** 20n,
+    total: 3n * 2n ** 30n + 5n,
+    halve: (n) => n / 2n,
+    __proto__: base,
+    plain: 7
+};
+log(String(sizes.kib), String(sizes.mib), String(sizes.total), String(sizes.halve(9n)), sizes.kind, sizes.plain);
 
 // The spec's errors: mixing types, dividing by zero, a negative exponent, >>>.
 function attempt(run) {

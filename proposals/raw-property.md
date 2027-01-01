@@ -1,6 +1,6 @@
 # Proposal: `~:` and raw initializers
 
-**Status:** not planned: [raw string literals](raw-strings.md) do this now, anywhere a string goes (`{ temp: @'C:\temp\' }`, `const temp = @'C:\temp\'`). This file is kept as notes. **Kind:** syntax, one of baseline's own forms: raw strings beyond `~=`'s assignments (`docs/GRAMMAR.md` §6.4).
+**Status:** not planned: [raw string literals](raw-strings.md) do this now, anywhere a string goes (`{ temp: @'C:\temp\' }`, `const temp = @'C:\temp\'`). This file is kept as notes. `~:` itself has since become [BigInt arithmetic's](bigint-statements.md) in an object literal (2027-01-01), as `~=` did elsewhere. **Kind:** syntax, one of baseline's own forms: raw strings beyond `~=`'s assignments (`docs/GRAMMAR.md` §6.4).
 
 ## Summary
 

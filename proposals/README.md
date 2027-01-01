@@ -19,11 +19,11 @@ This folder holds baseline's own ideas only. Proposals from TC39, the committee 
 | [`final`](final.md) | syntax: `this.x = final x`, and the `"ban stowaways"` flag | planning |
 | [Fallbacks for expressions that throw](try-fallback.md) | syntax: `const hasStdIn = !!WScript.StdIn catch false` | built |
 | [Raw string literals](raw-strings.md) | syntax: `const temp = @'C:\temp\'` | built |
-| [`~=` for BigInt arithmetic](bigint-statements.md) | syntax: `const b ~= 24n + 45n`, the standard's arithmetic in one statement | built |
+| [`~=` and `~:` for BigInt arithmetic](bigint-statements.md) | syntax: `const b ~= 24n + 45n`, `{ kib ~: 2n ** 10n }`, the standard's arithmetic in one statement or property | built |
 | [`abstract`](abstract.md) | syntax: `abstract class Animal {}` | deferred |
-| [`~=` as catch assignment](catch-assign.md) | syntax: `theme ~= readTheme(path)`, keeping `theme` when it throws | deferred |
+| [Catch assignment](catch-assign.md) | syntax: keeping a target when its new value throws, drafted as `theme ~= readTheme(path)`; `~=` is BigInt arithmetic's now, so it needs another spelling | deferred |
 | [`protected`](protected.md) | syntax: `protected function log() {}` | deferred |
-| [`~:` and raw initializers](raw-property.md) | notes: `{ temp ~: 'C:\temp\' }` | not planned |
+| [Raw initializers](raw-property.md) | notes: raw strings in more places, drafted with `~:`, which is BigInt arithmetic's now; raw string literals do it | not planned |
 | [Pipe assignment](pipe-assign.md) | notes: `path \|>= normalize(%)` | not planned |
 | [`synchronized`](synchronized.md) | notes only | not planned |
 | [`transient`](transient.md) | notes only | not planned |

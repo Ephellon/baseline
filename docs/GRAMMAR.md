@@ -52,13 +52,13 @@ Flags are ordinary `Directive`s (ECMA-262 §11.2.1 *Directive Prologues*), so a 
 - A leading U+FEFF is skipped. A leading `#!` line (Hashbang, §12.5) is accepted and is not part of the output.
 
 ### 5.2 Punctuators
-baseline adds four punctuators to §12.8: `|>` for the pipe proposal, `@` for the decorators proposal, and `.=` and `~=`, which are baseline's own.
+baseline adds five punctuators to §12.8: `|>` for the pipe proposal, `@` for the decorators proposal, and `.=`, `~=` and `~:`, which are baseline's own.
 
 ```
-OtherPunctuator :: … | |> | .= | ~= | @
+OtherPunctuator :: … | |> | .= | ~= | ~: | @
 ```
 
-None of them can appear in valid standard code, so adding them changes the meaning of no existing program. `@` starts a decorator (§6.6), except that `@` with a quote right after it starts a raw string literal (§5.6), one token. A number's own `.` is read first: `1.=2` is `1.` followed by `=`. After `~=`, a quote (white space and comments aside) starts its raw string (§6.4), and anything else the value of a BigInt statement (§6.8).
+None of them can appear in valid standard code, so adding them changes the meaning of no existing program. `@` starts a decorator (§6.6), except that `@` with a quote right after it starts a raw string literal (§5.6), one token. A number's own `.` is read first: `1.=2` is `1.` followed by `=`. `~` always needs an operand after it, so neither `~=` nor `~:` can appear in standard code; what follows either one is the value of a BigInt statement (§6.8).
 
 `%` serves both as the modulo operator and as the pipe topic (§6.1). The lexer always emits `%`; the parser decides from position. Where an operator is expected, `%` is modulo and `%=` is compound assignment. Where an operand is expected, `%` is a `TopicReference`.
 
@@ -120,7 +120,7 @@ RawSingleStringCharacter ::
 - `@` with a quote right after it is one token. A decorator (§6.6) is `@` followed by a name or `(`, never a quote, so the two never meet; `@ "x"`, with a space, is a `SyntaxError`.
 - No line terminator may come inside: `Unterminated raw string`.
 
-This was [the proposal of raw string literals](../proposals/raw-strings.md), decided 2026-12-27. It takes the place of `~=`'s raw strings (§6.4).
+This was [the proposal of raw string literals](../proposals/raw-strings.md), decided 2026-12-27. It took the place of `~=`'s raw strings, since removed (§6.4).
 
 ---
 
@@ -207,27 +207,9 @@ DotAssignTail[Yield, Await] :
 - The target must be a simple assignment target: an identifier or a member expression, not a pattern or an optional chain.
 - The tail ends where the chain ends. `a .= b + 1` is a `SyntaxError`, because an assignment cannot be the left operand of `+`; write `a = a.b + 1`.
 
-### 6.4 Raw-string assignment `~=` (`raw-assign`, in the `proposals` group, deprecated)
+### 6.4 Raw-string assignment `~=` (removed)
 
-**Deprecated** since 2026-12-27, for [raw string literals](#56-raw-string-literals-raw-string-in-the-proposals-group): `target ~= "…"` warns (`CONTRACT.md` §3), and is refused after one published version; write `target = @"…"` (§5.6).
-
-```
-AssignmentExpression[In, Yield, Await] :
-    …
-    LeftHandSideExpression[?Yield, ?Await] ~= RawAssignmentString
-
-RawAssignmentString ::
-    " RawAssignmentDoubleCharacters? "
-    ' RawAssignmentSingleCharacters? '
-
-RawAssignmentDoubleCharacter :: SourceCharacter but not one of " or LineTerminator
-RawAssignmentSingleCharacter :: SourceCharacter but not one of ' or LineTerminator
-```
-
-- **Meaning:** `target ~= "…"` assigns exactly the characters written between the quotes. A backslash is an ordinary character there, so `path ~= "C:\Users\Public"` stores `C:\Users\Public`, and `a ~= "hello\nworld"` stores a backslash followed by `n`.
-- The literal ends at the first matching quote, so a path may end in `\`. To include the quote character, use the other quote style.
-- The raw string is read only when a quote comes right after `~=`, white space and comments aside; any other right side is a BigInt statement (§6.8). The literal ends the assignment, so `a ~= "x" + y` is a `SyntaxError`, and ``a ~= `x` `` is §6.8's. The target follows the same rules as `.=`.
-- Besides `@"…"` (§5.6), only `~=` makes a string raw. `path = ~"…"` is the ordinary `~` operator applied to an ordinary string, and baseline leaves it alone.
+`target ~= "…"` was baseline's first raw string. It was deprecated on 2026-12-27, for [raw string literals](#56-raw-string-literals-raw-string-in-the-proposals-group), and removed on 2027-01-01: `~=` now takes BigInt arithmetic only (§6.8). A string literal alone after it is a `SyntaxError`, so a line written for the old meaning never runs as something else. Write `target = @"…"` (§5.6).
 
 ### 6.5 Throw expressions (`throw-expressions`, in the `proposals` group)
 
@@ -294,7 +276,7 @@ CatchExpression[In, Yield, Await] :
 
 This was [the proposal of fallbacks for expressions that throw](../proposals/try-fallback.md), decided 2026-12-27.
 
-### 6.8 BigInt arithmetic after `~=` (`bigint-statements`, in the `proposals` group)
+### 6.8 BigInt arithmetic after `~=` and `~:` (`bigint-statements`, in the `proposals` group)
 
 ```
 LexicalBinding[In, Yield, Await] :
@@ -309,20 +291,24 @@ VariableDeclaration[In, Yield, Await] :
 
 AssignmentExpression[In, Yield, Await] :
     …
-    LeftHandSideExpression[?Yield, ?Await] ~= [lookahead ∉ { ", ' }] AssignmentExpression[?In, ?Yield, ?Await]
+    LeftHandSideExpression[?Yield, ?Await] ~= AssignmentExpression[?In, ?Yield, ?Await]
 
 FieldDefinition[Yield, Await] :
     …
     ClassElementName[?Yield, ?Await] ~= AssignmentExpression[+In, ?Yield, ?Await]
+
+PropertyDefinition[Yield, Await] :
+    …
+    PropertyName[?Yield, ?Await] ~: AssignmentExpression[+In, ?Yield, ?Await]
 ```
 
-- **Meaning:** as `=`, except that every operator written on the right of `~=`, inside the functions written there too, follows the spec for BigInt operands: `+`, `-`, `*`, `/`, `%`, `**`, the shifts, `&`, `|`, `^`, unary `-` and `~`, `++`, `--`, the compound assignments, `<`, `<=`, `>`, `>=`, `==` and `!=`; and the tests of conditions (`!`, `&&`, `||`, `? :`, `if`, `while`, `do`, `for`, `&&=`, `||=`), where `0n` is false. Numbers and strings keep the results they have everywhere. Everywhere else, the operators stay JScript's own, and BigInt arithmetic throws (`CONTRACT.md` D5). In a standard engine, `~=` would be `=`.
-- A function written on the right of `~=` keeps its BigInt operators wherever it is called (`const big ~= { half: (n) => n / 2n }`); a function written elsewhere does not gain them by being called there.
-- In an assignment, a quote right after `~=` (white space and comments aside) starts its raw string instead (§6.4), so a right side that starts with a string is written in parentheses: `a ~= ("total " + n)`.
-- **Early errors:** a string literal alone after `~=` in a declaration or a field (`const s ~= "abc"`), which would read as the raw string `~=` gives an assignment: write `= @"…"` (§5.6).
-- **Warning** (`CONTRACT.md` §3): outside `~=`, a BigInt literal, or one negated in place, beside an operator that throws for it there (`total * 2n`, `x < 10n`, `n -= 1n`, `~5n`): `-`, `*`, `/`, `%`, `**`, `<<`, `>>`, `&`, `|`, `^`, the relational operators, `==`, `!=`, unary `-` and `~`, and their compound assignments. Not `+`, which joins a BigInt to a string; not `===`, `!==` or the logical operators, which work; and not unary `+` or `>>>`, which the spec refuses for a BigInt everywhere.
+- **Meaning:** as `=` (and `~:` as `:`), except that every operator written on the right of `~=` or `~:`, inside the functions written there too, follows the spec for BigInt operands: `+`, `-`, `*`, `/`, `%`, `**`, the shifts, `&`, `|`, `^`, unary `-` and `~`, `++`, `--`, the compound assignments, `<`, `<=`, `>`, `>=`, `==` and `!=`; and the tests of conditions (`!`, `&&`, `||`, `? :`, `if`, `while`, `do`, `for`, `&&=`, `||=`), where `0n` is false. Numbers and strings keep the results they have everywhere. Everywhere else, the operators stay JScript's own, and BigInt arithmetic throws (`CONTRACT.md` D5). In a standard engine, `~=` would be `=`, and `~:` would be `:`.
+- A function written on the right of `~=` or `~:` keeps its BigInt operators wherever it is called (`const big ~= { half: (n) => n / 2n }`, `{ half ~: (n) => n / 2n }`); a function written elsewhere does not gain them by being called there.
+- `~:` gives an object literal's property its value, as `:` does: its key may be computed (`{ [name] ~: a * b }`), and `__proto__ ~: p` sets the prototype.
+- **Early errors:** a string literal alone after `~=` (`s ~= "abc"`, `const s ~= "abc"`): `~=` once read it as a raw string (§6.4), so the line is refused rather than read as an ordinary string. Write `= "…"`, or `= @"…"` for a raw string (§5.6). After `~:`, a string alone is an ordinary value. An object literal with a `~:` property cannot become a destructuring pattern (`({ a ~: b } = o)`), and a binding pattern takes no `~:`.
+- **Warning** (`CONTRACT.md` §3): outside `~=` and `~:`, a BigInt literal, or one negated in place, beside an operator that throws for it there (`total * 2n`, `x < 10n`, `n -= 1n`, `~5n`): `-`, `*`, `/`, `%`, `**`, `<<`, `>>`, `&`, `|`, `^`, the relational operators, `==`, `!=`, unary `-` and `~`, and their compound assignments. Not `+`, which joins a BigInt to a string; not `===`, `!==` or the logical operators, which work; and not unary `+` or `>>>`, which the spec refuses for a BigInt everywhere.
 
-This was [the proposal of `~=` for BigInt arithmetic](../proposals/bigint-statements.md), decided 2026-12-27.
+This was [the proposal of `~=` for BigInt arithmetic](../proposals/bigint-statements.md), decided 2026-12-27; `~:` joined it on 2027-01-01.
 
 ### 6.9 Not accepted
 - Any proposal not listed in this section.
@@ -344,7 +330,7 @@ The parser implements every *Static Semantics: Early Errors* clause of the pinne
 | `yield` / `await` in the wrong context | `await x` in a non-async function in a Module | §15.5.1, §15.8.1 |
 | Class rules | two constructors, `super()` outside a derived constructor, duplicate private names, `#x` undeclared | §15.7.1 |
 | Regular-expression pattern errors | `/(?<a>.)\k<b>/`, `/[z-a]/` | §22.2.1.1 |
-| The additions (§5–§6) | pipe topic rules, `using` placement, numeric-literal forms, a raw string across lines, `.=` / `~=` targets and right sides, a string alone after `~=`, an arrow or a throw expression beside `catch`, misplaced flags and a flag's wrong word | §4, §5.3, §5.6, §6 above |
+| The additions (§5–§6) | pipe topic rules, `using` placement, numeric-literal forms, a raw string across lines, `.=` / `~=` targets and right sides, a string alone after `~=`, a `~:` property in a pattern, an arrow or a throw expression beside `catch`, misplaced flags and a flag's wrong word | §4, §5.3, §5.6, §6 above |
 
 Automatic semicolon insertion follows §12.10 exactly, including every `[no LineTerminator here]` restriction (`return`, `throw`, postfix `++`/`--`, `=>`, `async`, `yield`, `using`).
 
@@ -362,7 +348,8 @@ Nodes follow the [`@babel/parser` AST specification](https://github.com/babel/ba
 - **Pipe:** `BinaryExpression` with `operator: '|>'`, and `TopicReference` nodes, as Babel models Hack pipes.
 - **`.=`:** `AssignmentExpression` with `operator: '.='`. Its `right` is the member/call chain, whose innermost object is a `DotAssignBase` placeholder for the target's value.
 - **Raw strings:** a `StringLiteral` marked `rawString: true`, whose `raw` is the source text, `@` included (§5.6).
-- **`~=`:** with a quote after it, read straight into `AssignmentExpression` with `operator: '='` and a `StringLiteral` marked `rawString: true` (§6.4). Otherwise an `AssignmentExpression` with `operator: '='`, a declarator's `init` or a field's `value`, whose operator and test nodes on the right, down through the functions written there, are marked `bigint: true` (§6.8).
+- **`~=`:** an `AssignmentExpression` with `operator: '='`, a declarator's `init` or a field's `value`, whose operator and test nodes on the right, down through the functions written there, are marked `bigint: true` (§6.8).
+- **`~:`:** an `ObjectProperty` marked `bigintValue: true`, whose value's nodes are marked as `~=`'s are (§6.8).
 - **`catch`:** a `CatchExpression { expression, fallback }` node (§6.7).
 - **Call targets:** like Node, `f() = 1`, `f()++` and `for (f() in o)` parse. The call node is marked `callTarget: true`, and evaluating the assignment calls `f` and then throws a `ReferenceError`. The exception is JScript's own: when `=` or a compound operator assigns to `object.m(args)` (or `object[k](args)`, without spread) and `object` is a host (COM) object, the assignment puts that parameterized property, as JScript does (`dictionary.Item(key) = value`, `host-call-assignment`): the object, key and arguments are evaluated, then the right side, then the put; a compound operator first reads the property by calling it. Logical assignment to a call stays a SyntaxError (§13.15.1).
 - **`using`:** `VariableDeclaration` with `kind: 'using'` or `kind: 'await using'`.
@@ -417,10 +404,9 @@ Each syntax feature has a tag. Tags are not flags: they are banned in groups (`C
 | `base36` | *baseline* | `0_…` literals (§5.3) |
 | `radix-fractions` | *baseline* | fractional `0x` / `0o` / `0b` / `0_` literals (§5.3) |
 | `dot-assign` | *baseline* | `.=` (§6.3) |
-| `raw-assign` | *baseline* | `~=` with a raw string (§6.4), deprecated |
 | `raw-string` | *baseline* | `@"…"` and `@'…'` (§5.6) |
 | `catch-expressions` | *baseline* | `expression catch fallback` (§6.7) |
-| `bigint-statements` | *baseline* | `~=` before BigInt arithmetic (§6.8) |
+| `bigint-statements` | *baseline* | `~=` and `~:` before BigInt arithmetic (§6.8) |
 | `throw-expressions` | *proposal* | `throw` as an expression (§6.5) |
 | `decorators` | *proposal*, *bloat* | `@decorators` and `accessor` (§6.6) |
 

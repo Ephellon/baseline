@@ -214,7 +214,7 @@ A file beside your script is written `./name`, as in `import`; `../`, a full pat
 
 | Thing | What happens |
 |---|---|
-| BigInt arithmetic | `10n + 5n`, `10n * 5n` and `10n < 5n` throw a `TypeError`, unless the statement uses `~=` in place of `=` (`const total ~= 10n * 5n`, an extra below), and baseline warns of the ones it can see. BigInt values (`-10n` too), `BigInt()`, `===`, `!==`, `toString`, joining to a string (`'total ' + 10n`) and the BigInt methods work. `0n` counts as true in an `if`, so test `n === 0n` instead. |
+| BigInt arithmetic | `10n + 5n`, `10n * 5n` and `10n < 5n` throw a `TypeError`, unless the statement uses `~=` in place of `=` (`const total ~= 10n * 5n`, an extra below), or the property `~:` in place of `:` (`{ total ~: 10n * 5n }`), and baseline warns of the ones it can see. BigInt values (`-10n` too), `BigInt()`, `===`, `!==`, `toString`, joining to a string (`'total ' + 10n`) and the BigInt methods work. `0n` counts as true in an `if`, so test `n === 0n` instead. |
 | `console` | missing unless the `console` folder is next to `run.js` |
 | `fetch` | missing unless the `fetch` and `encoding` folders are next to `run.js`; there it reads files, web pages and `data:` URLs, without `Blob` or `FormData` |
 | `crypto`, `atob`, `btoa` | missing unless the `crypto` folder is next to `run.js`; there they work, `crypto.subtle` with AES, hashes, HMAC, PBKDF2 and HKDF but no public-key algorithms yet, and the random values are Windows' random GUIDs ([docs/CRYPTO.md](docs/CRYPTO.md)) |
@@ -242,7 +242,7 @@ A file beside your script is written `./name`, as in `import`; `../`, a full pat
 | `.=` (baseline) | `name .= trim()` | `name = name.trim()` |
 | Raw strings (baseline) | `@"C:\Temp\new"` | a string whose backslashes stay as typed; `""` inside is one quote |
 | `catch` (baseline) | `JSON.parse(text) catch null` | the left side's value, or the right side's when the left side throws |
-| `~=` (baseline) | `const total ~= price * 3n` | `=`, with BigInt arithmetic working on its right; `~=` before a string is the old raw string, which still works but warns |
+| `~=` and `~:` (baseline) | `const total ~= price * 3n`, `{ total ~: price * 3n }` | `=` and `:`, with BigInt arithmetic working on their right. A string alone after `~=` is refused, since `~=` was once a raw string: write `= @"…"` |
 | Base-36 numbers (baseline) | `0_zz` | 1295 |
 
 ## When something goes wrong
@@ -412,7 +412,7 @@ baseline.drain();
 | `baseline.importModule(path)` | Loads a module file with its imports, runs it once, and returns its exports. A compiled file runs natively. Read an export from plain JScript with `baseline.get(exports, "name")`, not `exports.name`. |
 | `baseline.loader(path)` | Reads a file as UTF-8. Imports read through it; replace it to load files your own way. |
 | `baseline.compiledCopy(path)` | Names a compiled copy to run in place of a module's file, or `null` to run the file. There is none by default; xscript sets one that gives a module's copy in the `dist` folder beside it, while that copy is newer than the module and than `baseline.js`. |
-| `baseline.warn(warning)` | Shows a warning the compiler gives (`~=` with a raw string; BigInt arithmetic outside `~=`) on cscript's standard error. Replace it to show warnings your own way, or to drop them. |
+| `baseline.warn(warning)` | Shows a warning the compiler gives (BigInt arithmetic outside `~=` and `~:`) on cscript's standard error. Replace it to show warnings your own way, or to drop them. |
 | `baseline.drain()` | Runs every waiting promise callback and timer, until none are left. |
 | `baseline.wait(promise)` | Runs callbacks and timers until the promise settles, then returns its value (or throws its reason). |
 | `baseline.globalEval(code)` | Runs plain ES3 code at global scope. |

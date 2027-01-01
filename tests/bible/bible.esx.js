@@ -502,6 +502,10 @@ book('numbers, BigInts and binary data', async () => {
     const parts  ~= [factor / 3n, factor % 3n, -factor >> 60n, factor > 10n ** 21n]; // ref: const parts  = [factor / 3n, factor % 3n, -factor >> 60n, factor > 10n ** 21n];
 
     check('BigInt arithmetic after ~=', parts, [393530540239137101141n, 1n, BigInt(-1024), true]);
+
+    const sizes = { kib ~: 2n ** 10n, ['mi' + 'b'] ~: factor >> 50n, plain: 7 }; // ref: const sizes = { kib: 2n ** 10n, ['mi' + 'b']: factor >> 50n, plain: 7 };
+
+    check('BigInt arithmetic after ~:', [sizes.kib, sizes.mib, sizes.plain], [1024n, 1048576n, 7]);
     check('BigInt conversions', [BigInt.asUintN(8, 257n), BigInt.asIntN(8, 255n), BigInt('0x1f'), (255n).toString(2), typeof factor], [1n, BigInt(-1), 31n, '11111111', 'bigint']);
     check('a BigInt beside a Number', thrown(() => { const mixed ~= 1n + 1; }), 'TypeError'); // ref: check('a BigInt beside a Number', thrown(() => { const mixed = 1n + 1; }), 'TypeError');
 });

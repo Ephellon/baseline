@@ -103,7 +103,7 @@ Each is an early `SyntaxError`, found before the script runs:
 
 ## `~=` and `~:`
 
-- **`~=` with a string**, the older way to write a raw string (`path ~= "C:\x"`, `docs/GRAMMAR.md` §6.4), is deprecated: it still works, with a warning that names the new spelling (`path = @"C:\x"`), and is refused after one published version (decision 2). Since [`~=` for BigInt arithmetic](bigint-statements.md) was built, `~=` with any other right side is a BigInt statement.
+- **`~=` with a string**, the older way to write a raw string (`path ~= "C:\x"`, `docs/GRAMMAR.md` §6.4), was deprecated, with a warning that named the new spelling (`path = @"C:\x"`), and is refused since 2027-01-01 (decision 2). `~=` is [BigInt arithmetic](bigint-statements.md) now, with `~:` beside it for an object literal's properties.
 - **[`~:` and raw initializers](raw-property.md)** are not planned: `{ temp ~: 'C:\temp\' }` is `{ temp: @'C:\temp\' }`, and `const temp ~= 'C:\temp\'` is `const temp = @'C:\temp\'`.
 - **[`final`](final.md)** needs no raw form of its own: `const f = final @"C:\Users\"` is an ordinary `final` before an ordinary literal.
 
@@ -118,7 +118,7 @@ Each is an early `SyntaxError`, found before the script runs:
 Decided 2026-12-27, the user concurring with the draft "as long as it doesn't collide with decorators" (it does not: see Known issues).
 
 1. **`@"…"`** for raw strings, and [`~:` and raw initializers](raw-property.md) not planned.
-2. **`~=`'s raw strings retire** after one published version that warns. Asked the same day what `~=` becomes then ("`~=` → new function?"): it became [`~=` for BigInt arithmetic](bigint-statements.md), built the same day; the use first drafted for it, [`~=` as catch assignment](catch-assign.md), is deferred, and `~:` with it.
+2. **`~=`'s raw strings retire** after one published version that warns. Asked the same day what `~=` becomes then ("`~=` → new function?"): it became [`~=` for BigInt arithmetic](bigint-statements.md), built the same day; the use first drafted for it, [`~=` as catch assignment](catch-assign.md), is deferred, and `~:` with it. They retired on 2027-01-01, when `~:` became BigInt arithmetic's too (the user: "some code still references `~=` as belonging to string literals").
 3. **Line breaks:** refused, as `~=` refuses them. A multi-line form can be added later without changing any literal that parses.
 4. **Doubled quotes:** two quotes of the literal's own kind stand for one, as in C#.
 

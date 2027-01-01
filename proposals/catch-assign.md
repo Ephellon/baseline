@@ -1,6 +1,6 @@
 # Proposal: `~=` as catch assignment
 
-**Status:** deferred, with `~:` (2026-12-27): written down and set aside. `~=` itself has since become [`~=` for BigInt arithmetic](bigint-statements.md), so this form needs another spelling when it is picked up. **Kind:** syntax, one of baseline's own forms.
+**Status:** deferred, with `~:` (2026-12-27): written down and set aside. `~=` itself has since become [`~=` for BigInt arithmetic](bigint-statements.md), and `~:` with it (2027-01-01), so this form needs another spelling when it is picked up. **Kind:** syntax, one of baseline's own forms.
 
 ## Summary
 

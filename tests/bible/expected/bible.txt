@@ -98,6 +98,7 @@
   ok    Math
   ok    radix-36 and radix fractions
   ok    BigInt arithmetic after ~=
+  ok    BigInt arithmetic after ~:
   ok    BigInt conversions
   ok    a BigInt beside a Number
 == promises, timers and the order of things
@@ -198,4 +199,4 @@
     /page.html: 3 values, 1050 in all
   ok    JSON and HTML through one pipeline
   ok    a fingerprint of the run
-151 checks: all passed
+152 checks: all passed

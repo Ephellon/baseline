@@ -480,7 +480,7 @@
         , '<', '>', '<=', '>=', '==', '!=', '===', '!==', '+', '-', '*', '/', '%', '**'
         , '++', '--', '<<', '>>', '>>>', '&', '|', '^', '!', '&&', '||'
         , '=', '+=', '-=', '*=', '/=', '%=', '**=', '<<=', '>>=', '>>>=', '&=', '|=', '^='
-        , '&&=', '||=', '=>', '|>', '.=', '~=', '@'
+        , '&&=', '||=', '=>', '|>', '.=', '~=', '~:', '@'
     ]);
 
     /**
@@ -1318,42 +1318,6 @@
         token.raw       = source.slice(start, pos + 1);
         token.quote     = source.charAt(start + 1);
         token.octal     = false;
-        token.rawString = true;
-
-        return token;
-    };
-
-    /**
-     * The RawStringLiteral after '~=' (GRAMMAR.md §6.4): every character up to the
-     * matching quote is kept as written, backslashes included.
-     *
-     * @param {object} state
-     * @returns {object}
-     */
-    Lexer.prototype.readRawString = function(state /*:object*/) /*:object*/ {
-        var cursor = { pos: state.pos, line: state.line, lineStart: state.lineStart, nl: false }
-            , source = this.source
-            , start, quote, pos, token;
-
-        this.skipTrivia(cursor);
-        start = cursor.pos;
-        quote = source.charCodeAt(start);
-
-        if(quote !== 34 /* '"' */ && quote !== 39 /* "'" */)
-            this.fail("'~=' must be followed by a string literal", start);
-
-        raw: for(pos = start + 1; ; ++pos) {
-            if(pos >= this.length || isLineBreak(source.charCodeAt(pos)))
-                this.fail("Unterminated raw string", start);
-
-            if(source.charCodeAt(pos) === quote)
-                break raw;
-        }
-
-        token = this.make('string', source.slice(start + 1, pos), start, pos + 1, cursor);
-        token.raw    = source.slice(start, pos + 1);
-        token.quote  = source.charAt(start);
-        token.octal  = false;
         token.rawString = true;
 
         return token;
@@ -2481,8 +2445,8 @@
     // "ban proposals" the additions' tags (the proposals baseline supports and its
     // own forms), and "ban bloat" the tags whose lowering rewrites a whole function
     // body or class.
-    var FEATURE_TAGS = wordSet('accessors keyword-properties trailing-commas let-const arrows classes templates destructuring defaults rest spread object-shorthand for-of generators modules binary-octal unicode-escapes regex-es2015 exponent async object-spread regex-es2018 optional-catch optional-chaining nullish bigint logical-assignment numeric-separators class-fields top-level-await regex-es2022 regex-es2024 regex-es2025 import-attributes pipeline using base36 radix-fractions dot-assign raw-assign raw-string catch-expressions bigint-statements throw-expressions decorators')
-        , PROPOSAL_TAGS = wordSet('pipeline using base36 radix-fractions dot-assign raw-assign raw-string catch-expressions bigint-statements throw-expressions decorators')
+    var FEATURE_TAGS = wordSet('accessors keyword-properties trailing-commas let-const arrows classes templates destructuring defaults rest spread object-shorthand for-of generators modules binary-octal unicode-escapes regex-es2015 exponent async object-spread regex-es2018 optional-catch optional-chaining nullish bigint logical-assignment numeric-separators class-fields top-level-await regex-es2022 regex-es2024 regex-es2025 import-attributes pipeline using base36 radix-fractions dot-assign raw-string catch-expressions bigint-statements throw-expressions decorators')
+        , PROPOSAL_TAGS = wordSet('pipeline using base36 radix-fractions dot-assign raw-string catch-expressions bigint-statements throw-expressions decorators')
         , BLOAT_TAGS    = wordSet('generators async decorators');
 
     // What may not follow a throw expression's operand (proposal-throw-expressions
@@ -2506,8 +2470,8 @@
     var ASSIGNMENT_OPERATORS = wordSet('= += -= *= /= %= **= <<= >>= >>>= &= |= ^= &&= ||= ??=');
 
     // R-BIGINT-2 (GRAMMAR.md §6.8): the nodes that take BigInts on the right of
-    // `~=`, and the binary operators that throw for a BigInt anywhere else
-    // (CONTRACT.md D5).
+    // `~=` or `~:`, and the binary operators that throw for a BigInt anywhere
+    // else (CONTRACT.md D5).
     var BIGINT_OPERATIONS = wordSet('BinaryExpression UnaryExpression UpdateExpression AssignmentExpression LogicalExpression ConditionalExpression IfStatement WhileStatement DoWhileStatement ForStatement')
         , BIGINT_THROWING = wordSet('- * / % ** << >> & | ^ < > <= >= == !=');
 
@@ -2729,8 +2693,8 @@
 
     /**
      * Closes a node: sets its type, and its end at the last token read. It also
-     * marks what BigInt statements need: on the right of `~=` an operator or a test
-     * takes BigInts (node.bigint), and elsewhere a BigInt literal beside an
+     * marks what BigInt statements need: on the right of `~=` or `~:` an operator or
+     * a test takes BigInts (node.bigint), and elsewhere a BigInt literal beside an
      * operator draws a warning.
      *
      * @param {object} node
@@ -2741,9 +2705,9 @@
         node.type = type;
         node.end  = this.prev.end;
 
-        // R-BIGINT-2: an operator or a test on the right of `~=` takes BigInts
-        // (GRAMMAR.md §6.8); anywhere else, a BigInt literal beside an operator
-        // always throws, and is warned of.
+        // R-BIGINT-2: an operator or a test on the right of `~=` or `~:` takes
+        // BigInts (GRAMMAR.md §6.8); anywhere else, a BigInt literal beside an
+        // operator always throws, and is warned of.
         if(this.bigintDepth > 0) {
             if(own(BIGINT_OPERATIONS, type))
                 node.bigint = true;
@@ -2760,10 +2724,10 @@
 
     /**
      * Warns of a BigInt literal beside an operator that throws for it, outside
-     * `~=` (GRAMMAR.md §6.8, CONTRACT.md D5). `+` is left alone, since it joins a
-     * BigInt to a string, and so are `===`, `!==` and the logical operators, which
-     * work; and so are unary `+` and `>>>`, which the spec refuses for a BigInt
-     * everywhere, `~=` included.
+     * `~=` and `~:` (GRAMMAR.md §6.8, CONTRACT.md D5). `+` is left alone, since it
+     * joins a BigInt to a string, and so are `===`, `!==` and the logical operators,
+     * which work; and so are unary `+` and `>>>`, which the spec refuses for a
+     * BigInt everywhere, `~=` included.
      *
      * @param {object} node
      */
@@ -2790,7 +2754,7 @@
 
         this.warn(own(this.bans, 'bigint-statements')
             ? "BigInt arithmetic is not supported (CONTRACT.md D5): this throws when it runs"
-            : "BigInt arithmetic outside '~=' throws when it runs (CONTRACT.md D5): write the statement with '~=' in place of '='", operand);
+            : "BigInt arithmetic outside '~=' throws when it runs (CONTRACT.md D5): write the statement with '~=' in place of '=', or the property with '~:' in place of ':'", operand);
     };
 
     /**
@@ -2804,30 +2768,14 @@
     }
 
     /**
-     * Whether a quote follows a token, after any white space and comments: after
-     * `~=`, the raw string it still takes (GRAMMAR.md §6.4).
-     *
-     * @param {object} token
-     * @returns {boolean}
-     */
-    Parser.prototype.quoteAfter = function(token /*:object*/) /*:boolean*/ {
-        var cursor = { pos: token.end, line: token.endLine, lineStart: token.endLineStart, nl: false }
-            , code;
-
-        this.lexer.skipTrivia(cursor);
-        code = this.source.charCodeAt(cursor.pos);
-
-        return code === 34 /* '"' */ || code === 39 /* "'" */;
-    };
-
-    /**
-     * The value after `~=` in a declaration, an assignment or a class field
-     * (GRAMMAR.md §6.8): an AssignmentExpression whose operators and tests,
-     * nested functions' included, take BigInts. A string literal alone there would
-     * read as `~=`'s raw string, and is refused.
+     * The value after `~=` in a declaration, an assignment or a class field, or
+     * after `~:` in an object literal (GRAMMAR.md §6.8): an AssignmentExpression
+     * whose operators and tests, nested functions' included, take BigInts. After
+     * `~=`, a string literal alone is refused: `~=` once read it as a raw string
+     * (§6.4), so a line written for that never runs as something else.
      *
      * @param {boolean} noIn
-     * @param {object} operator - the `~=` token
+     * @param {object} operator - the `~=` or `~:` token
      * @returns {object}
      */
     Parser.prototype.parseBigintValue = function(noIn /*:boolean*/, operator /*:object*/) /*:object*/ {
@@ -2838,8 +2786,12 @@
         value = this.parseAssign(noIn);
         --this.bigintDepth;
 
-        if(value.type === 'StringLiteral' && !value.parenthesized)
-            this.fail("A string alone after '~=' is not a raw string here: write '= @\"...\"', a raw string literal", value);
+        if(true
+            && operator.value === '~='
+            && value.type === 'StringLiteral'
+            && !value.parenthesized
+        )
+            this.fail("A string alone after '~=' is refused: '~=' takes BigInt arithmetic, and no longer a raw string: write '= \"...\"', or '= @\"...\"' for a raw string", value);
 
         return value;
     };
@@ -4339,7 +4291,7 @@
 
     /**
      * AssignmentExpression (§13.15), plus yield, arrows (through the cover
-     * grammar), the pipe (GRAMMAR.md §6.1), '.=' and '~=' (§6.3, §6.4).
+     * grammar), the pipe (GRAMMAR.md §6.1), '.=' (§6.3) and '~=' (§6.8).
      *
      * @param {boolean} noIn
      * @param {?object} refs
@@ -4362,9 +4314,8 @@
 
         operator = this.peek();
 
-        // `target ~= value` (GRAMMAR.md §6.8) is `=` with BigInt operators on its
-        // right; a quote right after `~=` is still its raw string (§6.4).
-        var signal = operator.type === 'punct' && operator.value === '~=' && !this.quoteAfter(operator);
+        // `target ~= value` (GRAMMAR.md §6.8) is `=` with BigInt operators on its right.
+        var signal = operator.type === 'punct' && operator.value === '~=';
 
         if(signal || (operator.type === 'punct' && own(ASSIGNMENT_OPERATORS, operator.value))) {
             if(signal || operator.value === '=') {
@@ -4407,9 +4358,6 @@
 
         if(operator.type === 'punct' && operator.value === '.=')
             return this.parseDotAssign(left, operator);
-
-        if(operator.type === 'punct' && operator.value === '~=')
-            return this.parseRawAssign(left, operator);
 
         if(operator.type === 'punct' && operator.value === '|>')
             return this.parsePipe(left, noIn);
@@ -4486,41 +4434,6 @@
         node.operator = '.=';
         node.left     = left;
         node.right    = this.parseSubscripts(first, false);
-
-        return this.finish(node, 'AssignmentExpression');
-    };
-
-    /**
-     * `target ~= "raw text"` (GRAMMAR.md §6.4): an ordinary assignment of a string
-     * whose text is exactly what was written.
-     *
-     * @param {object} left
-     * @param {object} operator
-     * @returns {object}
-     */
-    Parser.prototype.parseRawAssign = function(left /*:object*/, operator /*:object*/) /*:object*/ {
-        var node = this.beginAt(left)
-            , token, literal;
-
-        this.feature('raw-assign', operator);
-        this.warn("'~=' with a raw string is deprecated, and will be refused: write '= @\"...\"', a raw string literal", operator);
-        this.checkSimpleTarget(left);
-        this.advance();
-
-        token = this.lexer.readRawString(this.state);
-        this.prev  = token;
-        this.state = { pos: token.end, line: token.endLine, lineStart: token.endLineStart };
-        this.tok   = null;
-
-        literal = this.begin(token);
-        literal.value     = token.value;
-        literal.raw       = token.raw;
-        literal.rawString = true;
-        this.finish(literal, 'StringLiteral');
-
-        node.operator = '=';
-        node.left     = left;
-        node.right    = literal;
 
         return this.finish(node, 'AssignmentExpression');
     };
@@ -5951,6 +5864,14 @@
             return this.finish(node, 'ObjectProperty');
         }
 
+        // `key ~: value` (GRAMMAR.md §6.8) is `:` with BigInt operators on its right.
+        if(this.is('~:')) {
+            node.value       = this.parseBigintValue(false, this.advance());
+            node.bigintValue = true;
+
+            return this.finish(node, 'ObjectProperty');
+        }
+
         // Shorthand `{ a }` and the pattern-only `{ a = 1 }`.
         if(false
             || name.computed
@@ -6058,6 +5979,9 @@
 
                     if(item.type !== 'ObjectProperty')
                         this.fail("Invalid destructuring target", item);
+
+                    if(item.bigintValue)
+                        this.fail("'~:' gives an object literal's property its value; a destructuring pattern takes ':'", item);
 
                     item.value = this.toAssignable(item.value, binding);
                 }

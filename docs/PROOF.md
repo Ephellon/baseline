@@ -426,10 +426,10 @@ So `baseline.eval` returns a Script's completion value, as indirect eval would. 
 | assignment | §13.15.2 | reference first; compound operators read once; logical ones stop early and name an anonymous right side; `f() = v` calls `f`, then throws ReferenceError (`GRAMMAR.md` §8) |
 | destructuring | §13.15.5, §8.6.2–3 | §5.7 below |
 | pipe `\|>` | `GRAMMAR.md` §6.1 | head once into the topic, then the body (`topicOf` finds the pipe frame whose body runs) |
-| `.=` / `~=` | `GRAMMAR.md` §6.3–4 | the chain starts from the target's value (`dotBaseOf`); `~=` with a quote after it is a raw string, which the parser reads raw |
+| `.=` | `GRAMMAR.md` §6.3 | the chain starts from the target's value (`dotBaseOf`) |
 | raw string literals | `GRAMMAR.md` §5.6 | a `StringLiteral`, read raw by the lexer |
 | `catch` | `GRAMMAR.md` §6.7 | the left side; on a throw from it, the fallback (`catchAbrupt`); any other completion goes on |
-| `~=` before BigInt arithmetic | `GRAMMAR.md` §6.8 | as `=`; the operators and tests the parser marks `bigint` call the runtime's (R-BIGINT-2) |
+| `~=` and `~:` before BigInt arithmetic | `GRAMMAR.md` §6.8 | as `=` and `:`; the operators and tests the parser marks `bigint` call the runtime's (R-BIGINT-2) |
 | `yield`, `yield*` | §15.5.5 | §5.9 below |
 | `await` | §27.7.5.3 | suspends; the driver resumes (R8) |
 | `new.target`, `import.meta` | §13.3.12 | the function's new.target; the module's meta object, made once |
@@ -713,8 +713,8 @@ In every other case the check is emitted, so the output throws exactly where E2 
 - **Lowered to:** `bl$.bigint("digits")`, an interned value. A literal negated in place (`-10n`) becomes `bl$.bigint("-10")`, and `-0n` becomes `0n`.
 - **Matches** the `BigIntLiteral` step and the `UnaryExpression` step's same fold (D5). Unary minus on any other BigInt throws in both.
 
-**R-BIGINT-2 — operators after `~=`** (baseline; `binary`, `unary`, `update`, `assignment`, `logical`, `condition`, `MATH_OPERATORS`).
-- **Lowered to:** each node the parser marks `bigint`, the operators and tests on the right of `~=` (`GRAMMAR.md` §6.8), calls the runtime's operator: `bl$.mathAdd(a, b)`, `bl$.mathLess(a, b)`, `bl$.mathNegate(a)`, and `bl$.mathStep(old, true)` for `++` after `bl$.mathNumeric`; `!` and each marked test go through `bl$.truthy`, and `a && b` is `bl$.truthy(t = a) ? b : t`. Every other node is lowered as before, so a file without `~=` compiles to the same text.
+**R-BIGINT-2 — operators after `~=` and `~:`** (baseline; `binary`, `unary`, `update`, `assignment`, `logical`, `condition`, `MATH_OPERATORS`).
+- **Lowered to:** each node the parser marks `bigint`, the operators and tests on the right of `~=` or `~:` (`GRAMMAR.md` §6.8), calls the runtime's operator: `bl$.mathAdd(a, b)`, `bl$.mathLess(a, b)`, `bl$.mathNegate(a)`, and `bl$.mathStep(old, true)` for `++` after `bl$.mathNumeric`; `!` and each marked test go through `bl$.truthy`, and `a && b` is `bl$.truthy(t = a) ? b : t`. Every other node is lowered as before, so a file without `~=` or `~:` compiles to the same text. A `~:` property is lowered as a `:` one, its value's marked nodes as above.
 - **Matches** the interpreter's steps, which call the same runtime operators for marked nodes (`compoundOperation`, `isTrue`). The operators follow §6.1.6.2 and §13.10–§13.15 for BigInts on base-10^7 limbs, division by Knuth's algorithm D, the bitwise operators on two's complement; `bigint-check.js` compares them with Node's (`42-bigint-statements`).
 
 **R-REGEX-1 / R-REGEX-2 — regular expression literals** (`regexLiteral`).
@@ -982,7 +982,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R18 | array-buffer, typed-arrays, data-view, atomics, base64-hex, and `binary-check.js` |
 | R20 | error-cause |
 | each installed built-in (D8) | the fixtures `COVERAGE.md` lists beside it |
-| lexer additions | 02-numeric-separators, 25-radix-literals, 28-raw-assign, 40-raw-strings |
+| lexer additions | 02-numeric-separators, 25-radix-literals, 40-raw-strings |
 | eval-only (§5.10, `with`) | 36-eval-only |
 
 ### 9.3 Defects the differential run found
