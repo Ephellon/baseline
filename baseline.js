@@ -29853,7 +29853,8 @@
      * 2.b), where JScript takes the empty pass. So is one repeated a fixed two
      * or more times that holds ^, $, \b or \B: JScript backtracks into it
      * otherwise than the spec, and finds a shorter match or none
-     * (regex-anchored-repeat).
+     * (regex-anchored-repeat); and one holding a positive lookahead, which
+     * JScript fails when a pass matches empty (regex-lookahead-repeat).
      *
      * @param {object} node
      * @returns {boolean}
@@ -29863,7 +29864,7 @@
 
         if(true
             && node.kind === 'quantifier'
-            && (node.max !== node.min || node.min >= 2 && holdsAnchor(node.body))
+            && (node.max !== node.min || node.min >= 2 && holdsAssertion(node.body))
             && nullablePattern(node.body)
         )
             return true;
@@ -29882,16 +29883,22 @@
     }
 
     /**
-     * Whether a pattern part holds an assertion of a place: ^, $, \b or \B.
+     * Whether a pattern part holds an assertion JScript repeats otherwise than
+     * the spec (emptyRepeat): one of a place, ^, $, \b or \B, or a positive
+     * lookahead. A negative lookahead it repeats as the spec does.
      *
      * @param {object} node
      * @returns {boolean}
      */
-    function holdsAnchor(node /*:object*/) /*:boolean*/ {
+    function holdsAssertion(node /*:object*/) /*:boolean*/ {
         var found = false;
 
         regexWalk(node, function(inner) {
-            if(inner.kind === 'anchor' || inner.kind === 'escape' && (inner.letter === 'b' || inner.letter === 'B'))
+            if(false
+                || inner.kind === 'anchor'
+                || inner.kind === 'escape' && (inner.letter === 'b' || inner.letter === 'B')
+                || inner.kind === 'look' && !inner.negated && !inner.behind
+            )
                 found = true;
         });
 

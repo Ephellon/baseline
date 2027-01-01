@@ -243,6 +243,9 @@ probe('regex-icase-final-sigma', "true", function() {
 probe('regex-empty-pass', "x", function() {
     return /(?:x*?)?/.exec("x")[0];
 });
+probe('regex-lookahead-repeat', "a", function() {
+    return String(/a(?:(?=c)){2}/.exec("ac"));
+});
 probe('regex-anchored-repeat', "kb1", function() {
     return String(/(?:\b\w*){2}1/.exec("kb1"));
 });

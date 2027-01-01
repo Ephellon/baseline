@@ -48,6 +48,10 @@ log(show(renamed.exec('y')), renamed.exec('y').groups, renamed.source);
 // anchor: JScript backtracks into it otherwise than the spec (regex-anchored-repeat).
 log(show(/(?:\b\w*){2}1/.exec('kb1')), show(/(?:\b\w*){2}./.exec('kb1')), show(/(?:^a?b?){2}./m.exec('ab\nab')), show(/(?:\b\w+ ?){2}./.exec('ab cd e')));
 
+// So is one holding a positive lookahead: JScript fails it when a pass matches
+// empty (regex-lookahead-repeat). A negative lookahead it repeats as the spec does.
+log(show(/a(?:(?=c)){2}/.exec('ac')), show(/a(?:b*(?=c)){2}/.exec('ac')), show(/a(b*(?=c)){3}/.exec('ac')), show(/a(?:(?=c)b*|x){2}/.exec('ac')), show(/a(?:b*(?=c)){2}/.exec('abc')), show(/a(?:b*(?!d)){2}/.exec('ac')));
+
 // A pass of a quantifier that matches empty is not taken while a longer one can be.
 log(show(/(?:x*?)?/.exec('x')), show(/(?:a|b*?)+c/.exec('abbc')), show(/(?:(?:\d*?\w*?))*/.exec('I_a0')));
 

@@ -73,7 +73,7 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 ## Probes
 
 `probes/` measures JScript itself rather than baseline:
-- `jscript-quirks.js` — where JScript differs from the spec (70 checks, among them `host-call-assignment` and `typeof-unknown`, `eval-scope`: eval runs in its caller's scope even when called indirectly; `eval-function-expression`: eval completes `(function() {})` with undefined; Node confirms the expected column);
+- `jscript-quirks.js` — where JScript differs from the spec (71 checks, among them `host-call-assignment` and `typeof-unknown`, `eval-scope`: eval runs in its caller's scope even when called indirectly; `eval-function-expression`: eval completes `(function() {})` with undefined; Node confirms the expected column);
 - `accessor-cost.js`, `com-guard.js` — how COM objects react to the property layer's check, and what the check costs.
 
 `tools/unicode-tables.js` regenerates the Unicode tables inside `baseline.js` (identifier characters, the property-escape tables with their names, and the normalization tables) from Node's Unicode data; run it when the Unicode version changes.
