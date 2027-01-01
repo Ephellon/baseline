@@ -1,12 +1,13 @@
 // regex-check.js
 // Compares baseline's regular expressions with Node's by running them: random
 // patterns over the forms where JScript's own engine parts from the spec (the
-// dot, \s and \S, classes and ranges, Annex B escapes, backreferences, groups,
-// lookaheads, quantifiers, case-insensitive letters) with random flags, each run
-// on random strings. Node gives the expected matches; cscript runs the same cases
-// through baseline's RegExp, natively where regexForJScript allows and on the
-// matcher otherwise, and every match, capture, lastIndex, `source` and `flags`
-// must agree. It also counts how many cases ran natively.
+// dot, under s too, \s and \S, classes and ranges, Annex B escapes, numbered and
+// named groups and backreferences, lookaheads, quantifiers, case-insensitive
+// letters) with random flags, each run on random strings. Node gives the expected
+// matches; cscript runs the same cases through baseline's RegExp, natively where
+// regexForJScript allows and on the matcher otherwise, and every match, capture,
+// named group, lastIndex, `source` and `flags` must agree, and so must a replace
+// with $<name> or $1 in its template. It also counts how many cases ran natively.
 //
 // Usage: node tests/tools/regex-check.js [cases] [seed]   (cases: 3000, seed: 1)
 
@@ -58,7 +59,7 @@ const CLASS_ITEMS = ['a', 'b', 'i', 'I', 'k', 's', 'a-f', 'A-Z', 'h-j', '_', ' '
     .map((item) => item.split('B').join(BACKSLASH))
     .concat([escape(0xA0), escape(0x2028), escape(0xE9) + '-' + escape(0xFF)]);
 const QUANTIFIERS = ['', '', '', '*', '+', '?', '{2}', '{1,3}', '{0,}', '*?', '+?', '??'];
-const FLAGS = ['', 'g', 'i', 'm', 'gi', 'im', 'gim', 'gm'];
+const FLAGS = ['', 'g', 'i', 'm', 'gi', 'im', 'gim', 'gm', 's', 'gs', 'is', 'ms', 'gims'];
 
 /*
  * term / sequence / pattern
@@ -79,18 +80,25 @@ function term(depth, groups) {
 
         atom = '[' + (random() < 0.3 ? '^' : '') + items.join('') + ']';
     } else if(roll < 0.74 && depth < 2) {
-        const capturing = random() < 0.5;
+        const capturing = random() < 0.5
+            , named     = capturing && random() < 0.4;
+        let open = capturing ? '(' : '(?:';
 
         if(capturing)
             groups.count++;
 
-        atom = (capturing ? '(' : '(?:') + pattern(depth + 1, groups) + ')';
+        if(named) {
+            groups.names.push('n' + groups.count);
+            open = '(?<n' + groups.count + '>';
+        }
+
+        atom = open + pattern(depth + 1, groups) + ')';
     } else if(roll < 0.8 && depth < 2) {
         return '(?' + (random() < 0.5 ? '=' : '!') + pattern(depth + 1, groups) + ')'
     } else if(roll < 0.88) {
         return pick(['^', '$', BACKSLASH + 'b', BACKSLASH + 'B'])
     } else if(roll < 0.94 && groups.count > 0) {
-        atom = BACKSLASH + (1 + Math.floor(random() * groups.count))
+        atom = groups.names.length > 0 && random() < 0.4 ? BACKSLASH + 'k<' + pick(groups.names) + '>' : BACKSLASH + (1 + Math.floor(random() * groups.count))
     } else {
         atom = pick(ATOMS)
     }
@@ -129,9 +137,12 @@ function subject() {
  * run
  * What a pattern gives in this engine: its source and flags, then for each
  * string up to three execs (one without g), each as [index, ...captures,
- * lastIndex] or null. The WSH side below does the same, in ES3.
+ * lastIndex, groups] or null, where groups is each name's capture, or 0 for a
+ * match without them; then a replace on the string. The WSH side below does
+ * the same, in ES3.
  */
-function run(source, flags, subjects) {
+function run(source, flags, subjects, names) {
+    const template = names.length ? '<$<' + names[0] + '>|$1>' : '<$&>';
     let regex;
 
     try {
@@ -150,12 +161,14 @@ function run(source, flags, subjects) {
         rounds: for(let round = flags.includes('g') ? 3 : 1; round > 0; --round) {
             const match = regex.exec(text);
 
-            execs.push(match == null ? null : [match.index].concat(Array.from(match), [regex.lastIndex]));
+            execs.push(match == null ? null : [match.index].concat(Array.from(match), [regex.lastIndex, match.groups === undefined ? 0 : names.map((name) => match.groups[name])]));
 
             if(match == null)
                 break rounds;
         }
 
+        regex.lastIndex = 0;
+        execs.push(text.replace(regex, template));
         out.push(execs);
     }
 
@@ -168,11 +181,12 @@ const asciiOnly = (text) => text.replace(new RegExp('[^' + String.fromCharCode(0
 const cases = [];
 
 counting: for(let index = 0; index < CASES; ++index) {
-    const source   = pattern(0, { count: 0 })
+    const groups   = { count: 0, names: [] }
+        , source   = pattern(0, groups)
         , flags    = pick(FLAGS)
         , subjects = [subject(), subject(), subject(), subject()];
 
-    cases.push([source, flags, subjects, asciiOnly(JSON.stringify(run(source, flags, subjects)))]);
+    cases.push([source, flags, subjects, asciiOnly(JSON.stringify(run(source, flags, subjects, groups.names))), groups.names]);
 }
 
 // The WSH side: loads baseline.js, then the cases, and runs each as run() does.
@@ -186,8 +200,8 @@ const RUNNER = [
     'var BACKSLASH = String.fromCharCode(92), failures = 0, natives = 0;',
     'function hex(code) { var text = code.toString(16); while(text.length < 4) text = "0" + text; return BACKSLASH + "u" + text; }',
     'function asciiOnly(text) { var out = ""; for(var i = 0; i < text.length; i++) { var code = text.charCodeAt(i); out += code < 32 || code > 126 ? hex(code) : text.charAt(i); } return out; }',
-    'function run(source, flags, subjects) {',
-    '    var regex;',
+    'function run(source, flags, subjects, names) {',
+    '    var regex, template = names.length ? "<$<" + names[0] + ">|$1>" : "<$&>";',
     '    try { regex = new RegExp(source, flags); } catch(error) { return error.name; }',
     '    if(classOf.call(regex) === "[object RegExp]") ++natives;',
     '    var out = [baseline.get(regex, "source"), baseline.get(regex, "flags")];',
@@ -195,17 +209,23 @@ const RUNNER = [
     '        var execs = [];',
     '        regex.lastIndex = 0;',
     '        for(var round = flags.indexOf("g") >= 0 ? 3 : 1; round > 0; --round) {',
-    '            var match = regex.exec(subjects[s]), row = null;',
-    '            if(match != null) { row = [match.index]; for(var m = 0; m < match.length; m++) row.push(match[m]); row.push(regex.lastIndex); }',
+    '            var match = regex.exec(subjects[s]), row = null, named = 0;',
+    '            if(match != null) {',
+    '                row = [match.index]; for(var m = 0; m < match.length; m++) row.push(match[m]); row.push(regex.lastIndex);',
+    '                if(match.groups !== undefined) { named = []; for(var n = 0; n < names.length; n++) named.push(match.groups[names[n]]); }',
+    '                row.push(named);',
+    '            }',
     '            execs.push(row);',
     '            if(match == null) break;',
     '        }',
+    '        regex.lastIndex = 0;',
+    '        execs.push(subjects[s].replace(regex, template));',
     '        out.push(execs);',
     '    }',
     '    return out;',
     '}',
     'for(var c = 0; c < CASES.length; c++) {',
-    '    var item = CASES[c], got = asciiOnly(JSON.stringify(run(item[0], item[1], item[2])));',
+    '    var item = CASES[c], got = asciiOnly(JSON.stringify(run(item[0], item[1], item[2], item[4])));',
     '    if(got !== item[3] && ++failures <= 20) WScript.Echo("FAIL /" + asciiOnly(item[0]) + "/" + item[1] + " on " + asciiOnly(JSON.stringify(item[2])) + "\\n  node:     " + item[3] + "\\n  baseline: " + got);',
     '}',
     'WScript.Echo(CASES.length + " cases, " + natives + " native: " + (failures ? failures + " failure(s)" : "all agree"));',

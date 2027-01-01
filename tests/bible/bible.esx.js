@@ -415,6 +415,7 @@ book('strings, regular expressions and JSON', async () => {
     check('replace with named groups', 'Coffee $3.50'.replace(/\$(?<d>\d+)\.(?<c>\d+)/, '$<c> cents and $<d> dollars'), 'Coffee 50 cents and 3 dollars');
     check('replaceAll with a function', line.replaceAll(/\$(\d+\.\d+)/g, (_, amount, offset) => '[' + amount + '@' + offset + ']'), 'Coffee [3.50@7], Tea [2.25@18], Juice [4.75@31]');
     check('lookbehind and lookahead', line.match(/(?<=\$)\d+(?=\.)/g), ['3', '2', '4']);
+    check('the s flag and a named backreference', [/<b>(?<inner>.+)<\/b>/s.exec('<b>two\nlines</b>').groups.inner, /(?<quote>['"]).*?\k<quote>/.exec('say "hi" now')[0], String(/a.c/gs), /x/s.dotAll], ['two\nlines', '"hi"', '/a.c/gs', true]);
     check('Unicode properties', ['Caf\xE9 \u{2603} \u{1F600}'.match(/\p{L}+/gu), /^\p{Emoji_Presentation}$/u.test('\u{1F600}')], [['Caf\xE9'], true]);
     check('a class with set subtraction', [/^[\p{L}--[a-z]]+$/v.test('ABC'), /^[\p{L}--[a-z]]+$/v.test('AbC')], [true, false]);
 

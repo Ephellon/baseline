@@ -29611,10 +29611,12 @@
 
     /**
      * Whether JScript's own RegExp runs a pattern exactly as the spec does: flags
-     * g, i and m only; none of the ES2018+ syntax; and every capture group in a
-     * place where it takes part in any successful match, so JScript's '' for a
-     * group that did not take part, and its kept captures across repetitions,
-     * cannot show (regex-unmatched-group, regex-quantified-group-reset, D12).
+     * g, i, m and s only (regexForJScript writes out the dot s changes); none of
+     * the ES2018+ syntax but named groups, which it writes as numbered ones; and
+     * every capture group in a place where it takes part in any successful match,
+     * so JScript's '' for a group that did not take part, and its kept captures
+     * across repetitions, cannot show (regex-unmatched-group,
+     * regex-quantified-group-reset, D12).
      * A group under an alternative, a quantifier that may skip it, or a negative
      * lookaround is such a place.
      *
@@ -29626,8 +29628,7 @@
         var features = parsed.features;
 
         if(false
-            || nativeTest.call(/[^gim]/, flags)
-            || features.namedGroups
+            || nativeTest.call(/[^gims]/, flags)
             || features.lookbehind
             || features.properties
             || features.modifiers
@@ -29642,7 +29643,10 @@
      * Whether a pattern has a part that can match empty under a quantifier with
      * passes beyond its minimum: when such a pass matches nothing, the spec
      * backtracks into it for a longer match (§22.2.2.3.1 RepeatMatcher step
-     * 2.b), where JScript takes the empty pass.
+     * 2.b), where JScript takes the empty pass. So is one repeated a fixed two
+     * or more times that holds ^, $, \b or \B: JScript backtracks into it
+     * otherwise than the spec, and finds a shorter match or none
+     * (regex-anchored-repeat).
      *
      * @param {object} node
      * @returns {boolean}
@@ -29652,7 +29656,7 @@
 
         if(true
             && node.kind === 'quantifier'
-            && node.max !== node.min
+            && (node.max !== node.min || node.min >= 2 && holdsAnchor(node.body))
             && nullablePattern(node.body)
         )
             return true;
@@ -29668,6 +29672,23 @@
                     return true;
 
         return node.body != null && emptyRepeat(node.body);
+    }
+
+    /**
+     * Whether a pattern part holds an assertion of a place: ^, $, \b or \B.
+     *
+     * @param {object} node
+     * @returns {boolean}
+     */
+    function holdsAnchor(node /*:object*/) /*:boolean*/ {
+        var found = false;
+
+        regexWalk(node, function(inner) {
+            if(inner.kind === 'anchor' || inner.kind === 'escape' && (inner.letter === 'b' || inner.letter === 'B'))
+                found = true;
+        });
+
+        return found;
     }
 
     /**
@@ -29763,31 +29784,51 @@
     }
 
     /**
+     * The group a backreference means: its number, or for \k<name> the one group
+     * of that name; -1 for a name two groups share, which no number can say.
+     *
+     * @param {object} node
+     * @param {object} names
+     * @returns {number}
+     */
+    function backrefIndex(node /*:object*/, names /*:object*/) /*:number*/ {
+        var indices;
+
+        if(node.name == null)
+            return node.index;
+
+        indices = own(names, '$' + node.name) ? names['$' + node.name] : [];
+
+        return indices.length === 1 ? indices[0] : -1;
+    }
+
+    /**
      * Whether every backreference in a pattern comes after its group has closed:
      * JScript fails a backreference to a group not captured yet, where the spec
      * matches it as empty.
      *
      * @param {object} node
      * @param {object} closed
+     * @param {object} names
      * @returns {boolean}
      */
-    function backrefsInOrder(node /*:object*/, closed /*:object*/) /*:boolean*/ {
+    function backrefsInOrder(node /*:object*/, closed /*:object*/, names /*:object*/) /*:boolean*/ {
         var index;
 
         if(node.kind === 'backref')
-            return node.name == null && closed[node.index] === true;
+            return closed[backrefIndex(node, names)] === true;
 
         if(node.alternatives != null)
             alternatives: for(index = 0; index < node.alternatives.length; ++index)
-                if(!backrefsInOrder(node.alternatives[index], closed))
+                if(!backrefsInOrder(node.alternatives[index], closed, names))
                     return false;
 
         if(node.terms != null)
             terms: for(index = 0; index < node.terms.length; ++index)
-                if(!backrefsInOrder(node.terms[index], closed))
+                if(!backrefsInOrder(node.terms[index], closed, names))
                     return false;
 
-        if(node.body != null && !backrefsInOrder(node.body, closed))
+        if(node.body != null && !backrefsInOrder(node.body, closed, names))
             return false;
 
         if(node.kind === 'group' && node.capturing)
@@ -29959,7 +30000,9 @@
      * A pattern tree as source for JScript (see regexForJScript), or null for a
      * part JScript cannot run as the spec does: an astral character, under
      * `caseless` a non-ASCII character or a backreference, a backreference before
-     * its group, or a quantified lookahead.
+     * its group or to a name two groups share, or a quantified lookahead. Under
+     * `dotAll` the dot is any character. A named group is printed as a
+     * numbered one, which it also is, and \k<name> as its group's number.
      *
      * @param {object} node
      * @param {object} printer
@@ -29991,7 +30034,7 @@
             } break;
 
             case 'dot': {
-                return patternClass(REGEX_LINE_RANGES, true)
+                return printer.dotAll ? patternClass([], true) : patternClass(REGEX_LINE_RANGES, true)
             } break;
 
             case 'char': {
@@ -30074,15 +30117,13 @@
             } break;
 
             case 'backref': {
-                // In a group of its own, so a digit after it is not read as part of it.
-                if(false
-                    || printer.caseless
-                    || node.name != null
-                    || printer.closed[node.index] !== true
-                )
+                index = backrefIndex(node, printer.names);
+
+                if(printer.caseless || printer.closed[index] !== true)
                     return null;
 
-                return '(?:\\' + node.index + ')';
+                // In a group of its own, so a digit after it is not read as part of it.
+                return '(?:\\' + index + ')';
             } break;
         } // :switch node.kind
 
@@ -30098,22 +30139,26 @@
      * end; it reads Annex B's \c forms, and a decimal escape that is not a
      * backreference, otherwise; it fails a backreference before its group; and
      * under i it matches U+0130 to i and folds non-ASCII letters its own way
-     * (jscript-quirks.js). A pattern with none of these is given as written. Any
-     * other is printed from its tree, the dot, \s, \S, \w, \W and classes written
-     * out as ranges, and under i an ASCII pattern spells out both cases of each
-     * letter in place of the flag; a non-ASCII one stays on the matcher.
+     * (jscript-quirks.js); and it has no s flag and no named groups. A pattern
+     * with none of these is given as written, without s. Any other is printed
+     * from its tree, the dot (any character under s), \s, \S, \w, \W and classes
+     * written out as ranges, named groups as numbered ones and \k<name> as its
+     * number, and under i an ASCII pattern spells out both cases of each letter
+     * in place of the flag; a non-ASCII one stays on the matcher.
      *
      * @param {object} parsed
      * @param {string} source
      * @param {string} flags
+     * @param {object} names
      * @returns {?object}
      */
-    function regexForJScript(parsed /*:object*/, source /*:string*/, flags /*:string*/) /*:?object*/ {
+    function regexForJScript(parsed /*:object*/, source /*:string*/, flags /*:string*/, names /*:object*/) /*:?object*/ {
         var features = parsed.features
             , caseless = flags.indexOf('i') >= 0
+            , plain    = flags.replace('s', '')
             , out;
 
-        if(!backrefsInOrder(parsed.tree, {}))
+        if(!backrefsInOrder(parsed.tree, {}, names))
             return null;
 
         if(true
@@ -30122,15 +30167,16 @@
             && !features.spaceEscape
             && !features.emptyClass
             && !features.annexEscape
+            && !features.namedGroups
         )
-            return { source: source, flags: flags };
+            return { source: source, flags: plain };
 
-        out = printPattern(parsed.tree, { caseless: caseless, closed: {} });
+        out = printPattern(parsed.tree, { caseless: caseless, closed: {}, dotAll: plain !== flags, names: names });
 
         if(out == null)
             return null;
 
-        return { source: out.length ? out : '(?:)', flags: caseless ? flags.replace('i', '') : flags };
+        return { source: out.length ? out : '(?:)', flags: caseless ? plain.replace('i', '') : plain };
     }
 
     /**
@@ -30165,8 +30211,7 @@
             throw new SyntaxError("Invalid regular expression: /" + source + "/" + flags + ": " + message);
         });
 
-        jscript = regexNative(parsed, flags) ? regexForJScript(parsed, source, flags) : null;
-        program = { text: '', groups: parsed.groups, names: {}, nameList: [], native: jscript != null, jscript: jscript, shown: jscript != null && (jscript.source !== source || jscript.flags !== flags || escapePattern(source) !== source), dottedI: parsed.features.wordEscape === true, matcher: null, tree: parsed.tree, rer: null };
+        program = { text: '', groups: parsed.groups, names: {}, nameList: [], native: false, jscript: null, shown: false, dottedI: parsed.features.wordEscape === true, matcher: null, tree: parsed.tree, rer: null };
 
         regexWalk(parsed.tree, function(node) {
             if(node.kind === 'group' && node.name != null) {
@@ -30178,6 +30223,11 @@
                 program.names['$' + node.name].push(node.index);
             }
         });
+
+        jscript         = regexNative(parsed, flags) ? regexForJScript(parsed, source, flags, program.names) : null;
+        program.native  = jscript != null;
+        program.jscript = jscript;
+        program.shown   = jscript != null && (jscript.source !== source || jscript.flags !== flags || escapePattern(source) !== source);
 
         program.rer = { ignoreCase: flags.indexOf('i') >= 0, multiline: flags.indexOf('m') >= 0, dotAll: flags.indexOf('s') >= 0, unicode: nativeTest.call(/[uv]/, flags) };
 
@@ -30358,26 +30408,62 @@
         return value instanceof Object && objectToString.call(value) === '[object RegExp]';
     }
 
+    var REGEX_SHOWN = '\x01bl\x01regexShown'
+        , REGEX_NAMED = '\x01bl\x01regexNamed';
+
+    // Whether any native RegExp has named groups yet. Until then no match looks
+    // for them: JScript takes about half a microsecond to miss a property.
+    var regexNamedSeen = false;
+
     /**
      * runtime.regexShown / regexShownOf
      * A native RegExp whose JScript pattern was written for JScript
      * (regexForJScript) keeps the source and flags it was made with, which
      * `source`, `flags` and `toString` read (R-REGEX-1); native code reading
-     * `source` itself sees JScript's (CONTRACT.md D12).
+     * `source` itself sees JScript's (CONTRACT.md D12). One with named groups,
+     * written as numbered ones, also keeps its program, which its matches take
+     * their groups from (regexpExec).
      *
      * @param {object} regex
      * @param {string} source
      * @param {string} flags
      * @returns {object}
      */
-    var REGEX_SHOWN = '\x01bl\x01regexShown';
-
     runtime.regexShown = function(regex /*:object*/, source /*:string*/, flags /*:string*/) /*:object*/ {
+        var named = source.indexOf('(?<') >= 0 ? regexProgram(source, flags) : null;
+
         regex[REGEX_SHOWN] = { source: source, flags: flags };
         hide(regex, REGEX_SHOWN);
 
+        if(named != null && named.nameList.length) {
+            regex[REGEX_NAMED] = named;
+            hide(regex, REGEX_NAMED);
+            regexNamedSeen = true;
+        } else if(regex[REGEX_NAMED] !== void null) {
+            regex[REGEX_NAMED] = void null
+        }
+
         return regex;
     };
+
+    /**
+     * The groups of a match JScript made for a pattern whose named groups were
+     * written as numbered ones: each name's capture, in an object with no
+     * prototype. A name has one group, since a group two alternatives share a
+     * name in stays on the matcher (riskyGroup).
+     *
+     * @param {object} program
+     * @param {Array} match
+     * @returns {object}
+     */
+    function namedGroups(program /*:object*/, match /*:Array*/) /*:object*/ {
+        var groups = runtime.withPrototype({}, null);
+
+        names: for(var index = 0; index < program.nameList.length; ++index)
+            groups[program.nameList[index]] = match[program.names['$' + program.nameList[index]][0]];
+
+        return groups;
+    }
 
     function regexShownOf(value /*:any*/) /*:?object*/ {
         return value instanceof Object && own(value, REGEX_SHOWN) ? value[REGEX_SHOWN] : null;
@@ -30583,7 +30669,7 @@
         this.lastIndex = !global ? saved : match != null ? match.index + match[0].length : 0;
 
         if(match != null)
-            match.groups = void null;
+            match.groups = regexNamedSeen && match.length > 1 && this[REGEX_NAMED] !== void null ? namedGroups(this[REGEX_NAMED], match) : void null;
 
         return match;
     }
@@ -30796,11 +30882,12 @@
         characters: for(var index = 0; index < flags.length; ++index)
             runtime.defineAccessor(RegExpPrototype, flags[index][0], flagGetter(flags[index][1]), null, false);
 
-        // The newer flags (§22.2.6.3 and the others): false on a native RegExp,
-        // undefined on RegExp.prototype itself.
+        // The newer flags (§22.2.6.3 and the others): what a native RegExp was
+        // made with (only s can stay native), and undefined on RegExp.prototype
+        // itself.
         function flagGetter(letter /*:string*/) /*:function*/ {
             return function() {
-                var state = regexState(this);
+                var state = regexState(this) || regexShownOf(this);
 
                 if(state != null)
                     return state.flags.indexOf(letter) >= 0;
@@ -30825,7 +30912,7 @@
         if(!isObject(this))
             throw new TypeError("RegExp.prototype[Symbol.match] called on a non-object");
 
-        if(plainNative(this, string))
+        if(plainNative(this, string) && (!regexNamedSeen || this[REGEX_NAMED] === void null))
             return synced(nativeMatch.call(string, this));
 
         flags = runtime.toString(layerGet(this, 'flags'));
@@ -30865,7 +30952,7 @@
 
         // JScript's replace matches as the spec does for a native pattern, but
         // reads "$0" as the match, so a template is expanded here (GetSubstitution).
-        if(plainNative(this, string)) {
+        if(plainNative(this, string) && (!regexNamedSeen || this[REGEX_NAMED] === void null)) {
             return synced(nativeReplace.call(string, this, functional ? replaceValue : function(matched) {
                 var count = arguments.length - 3;
 

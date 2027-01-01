@@ -69,6 +69,7 @@
   ok    replace with named groups
   ok    replaceAll with a function
   ok    lookbehind and lookahead
+  ok    the s flag and a named backreference
   ok    Unicode properties
   ok    a class with set subtraction
   ok    a sticky tokenizer
@@ -196,4 +197,4 @@
     /page.html: 3 values, 1050 in all
   ok    JSON and HTML through one pipeline
   ok    a fingerprint of the run
-149 checks: all passed
+150 checks: all passed

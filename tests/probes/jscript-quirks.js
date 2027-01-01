@@ -240,6 +240,9 @@ probe('regex-icase-dotted-i', "false", function() {
 probe('regex-empty-pass', "x", function() {
     return /(?:x*?)?/.exec("x")[0];
 });
+probe('regex-anchored-repeat', "kb1", function() {
+    return String(/(?:\b\w*){2}1/.exec("kb1"));
+});
 probe('toString-null', "[object Null]", function() {
     return Object.prototype.toString.call(null);
 });

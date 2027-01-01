@@ -26,6 +26,28 @@ log(/i/i.test(ch(0x130)), /[a-z]/i.test(ch(0x130)), /\w/.test(ch(0x130)), /\W/.t
 log(('iIi' + ch(0x130) + 'ii').match(/i+/gi).length, 'Hi hI HI'.replace(/hi/gi, '-'), show(/[^a-z]/i.exec('M1')), /k/i.test(ch(0x212A)), /s/i.test(ch(0x17F)));
 log(show(new RegExp(ch(0xE9) + '+', 'i').exec(ch(0xC9) + ch(0xE9))), new RegExp(ch(0xC9), 'i').test(ch(0xE9)));
 
+// The s flag's dot matches any character; JScript has no s, so the dot is written out.
+log(/a.c/s.test('a\nc'), /^.$/s.test(ch(0x2028)), /^.$/s.test('\r'), codes('a\r\nb'.match(/./gs).join('')), /a.c/s.flags, /a.c/s.dotAll, /a.c/.dotAll, String(/a.c/gs));
+log(new RegExp('.', 's').test('\n'), new RegExp('.', 's').flags, /[^.]/s.test('\n'), /x/ms.multiline, /x/ms.flags);
+
+// A named group is written as the numbered group it also is, and \k<name> as its number.
+const date = /(?<year>\d{4})-(?<month>\d\d)/;
+const found = date.exec('on 2027-01');
+log(show(found), found.groups.year, found.groups.month, Object.keys(found.groups).join(','), Object.getPrototypeOf(found.groups) === null);
+log('2027-01'.replace(date, '$<month>/$<year> $1'), '2027-01 2026-12'.replace(/(?<y>\d{4})-(?<m>\d\d)/g, (...parts) => parts.at(-1).m + '.' + parts.at(-1).y));
+log('2027-01'.match(date).groups.year, [...'a1b2'.matchAll(/(?<letter>[a-z])(?<digit>\d)/g)].map((match) => match.groups.letter + match.groups.digit).join(' '), 'a1b2'.match(/(?<d>\d)/g).join());
+log(show(/(?<twice>ab)\k<twice>/.exec('xabab')), /(?<q>['"]).*?\k<q>/.exec('say "hi" now')[0], new RegExp('(?<n>a)\\k<n>').test('aa'), date.source, String(date));
+log(/(?<n>x)(?<m>y)?/.exec('x').groups.m, 'x'.replace(/(?<n>x)/, '[$<n>|$<none>|$1]'), '1-2'.split(/(?<sep>-)/).join(), '1-2'.search(/(?<sep>-)/));
+log(/(?<word>\w+)/s.exec('hi there').groups.word, /(?<all>.+)/s.exec('a\nb').groups.all.length, new RegExp(date).exec('1999-12').groups.month);
+
+const renamed = /(?<a>x)/;
+renamed.compile('(y)');
+log(show(renamed.exec('y')), renamed.exec('y').groups, renamed.source);
+
+// A part that can match empty, repeated a fixed two or more times and holding an
+// anchor: JScript backtracks into it otherwise than the spec (regex-anchored-repeat).
+log(show(/(?:\b\w*){2}1/.exec('kb1')), show(/(?:\b\w*){2}./.exec('kb1')), show(/(?:^a?b?){2}./m.exec('ab\nab')), show(/(?:\b\w+ ?){2}./.exec('ab cd e')));
+
 // A pass of a quantifier that matches empty is not taken while a longer one can be.
 log(show(/(?:x*?)?/.exec('x')), show(/(?:a|b*?)+c/.exec('abbc')), show(/(?:(?:\d*?\w*?))*/.exec('I_a0')));
 
