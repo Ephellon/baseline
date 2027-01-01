@@ -9151,6 +9151,7 @@
         this.counter = 0;
         this.used    = {};
         this.renamed = {};
+        this.scriptArguments = null;
     }
 
     /**
@@ -9415,6 +9416,11 @@
             , prelude, globals;
 
         fn.strict = !!program.strict;
+
+        // R-GLOBAL-2: a sloppy Script's own `arguments` (strict code cannot declare it).
+        if(program.sourceType !== 'module' && own(program.scope.bindings, '$arguments'))
+            this.scriptArguments = program.scope.bindings.$arguments;
+
         this.findPrimitiveBindings();
         this.prepareScope(program.scope);
         this.enterFunctionBody(program.scope, body, program.body);
@@ -9451,8 +9457,15 @@
 
         globals = this.globalNames();
 
+        if(true
+            && this.scriptArguments != null
+            && !this.scriptArguments.isLexical()
+            && !own(globals.seen, '$arguments')
+        )
+            globals.names.push(esString('arguments'));
+
         vars: for(index = 0; index < fn.vars.length; ++index)
-            if(!own(globals.seen, '$' + fn.vars[index]))
+            if(!own(globals.seen, '$' + fn.vars[index]) && !(this.scriptArguments != null && fn.vars[index] === this.scriptArguments.output))
                 prelude.push(esDeclarator(fn.vars[index], null));
 
         // R-GLOBAL-1: under "use globals", the Script's own names are made
@@ -9815,12 +9828,18 @@
 
     /**
      * Where a binding lives in the output: its var, or a property of its
-     * per-iteration environment object.
+     * per-iteration environment object. A sloppy Script's own `arguments` is the
+     * global object's property (R-GLOBAL-2): as a var, the ES3 function an
+     * arrow becomes would find its own arguments object instead, and in code
+     * JScript runs with eval a top-level `arguments` is not the global one.
      *
      * @param {object} binding
      * @returns {object}
      */
     Lowerer.prototype.bindingTarget = function(binding /*:object*/) /*:object*/ {
+        if(binding === this.scriptArguments)
+            return esMember(this.runtime('global'), 'arguments');
+
         if(binding.env != null)
             return esMember(esId(binding.env), binding.output);
 
@@ -9832,7 +9851,7 @@
      * at a program's top level, where it means the global object's property
      * of that name, or a ReferenceError (§9.1.1.4): the ES3 function the arrow
      * becomes has an `arguments` of its own. A sloppy Script's own top-level
-     * `arguments` is D31.
+     * `arguments` is R-GLOBAL-2 (bindingTarget).
      *
      * @param {string} name
      * @param {?object} binding
@@ -10778,11 +10797,12 @@
             || node.generator
             || node.async
             || this.isGlobalBinding(binding)
+            || binding === this.scriptArguments
         ) {
-            if(!this.isGlobalBinding(binding))
+            if(!this.isGlobalBinding(binding) && binding !== this.scriptArguments)
                 this.hoistVar(binding.output);
 
-            this.fn.prologue.push(esStatement(esAssign(esId(binding.output), this.named(value, node.id.name))));
+            this.fn.prologue.push(esStatement(esAssign(this.bindingTarget(binding), this.named(value, node.id.name))));
 
             return;
         }
@@ -11038,7 +11058,7 @@
                 this.hoistVar(binding.output);
 
                 if(this.anyTDZ(binding))
-                    out.push(esStatement(esAssign(esId(binding.output), this.runtime('UNINIT'))));
+                    out.push(esStatement(esAssign(this.bindingTarget(binding), this.runtime('UNINIT'))));
             } else if(binding.kind === 'var') {
                 // Every var is declared, including the one an Annex B block
                 // function declares with no var statement of its own (§B.3.2.1).
@@ -12675,6 +12695,14 @@
 
             if(argument.type === 'OptionalMemberExpression')
                 return this.optionalChain(argument, true);
+
+            // R-GLOBAL-2: a declared binding stays (§9.1.1.4.7), though it is a property here.
+            if(true
+                && argument.type === 'Identifier'
+                && argument.binding != null
+                && argument.binding === this.scriptArguments
+            )
+                return esBoolean(false);
 
             if(argument.type === 'Identifier')
                 return esUnary('delete', this.reference(argument));

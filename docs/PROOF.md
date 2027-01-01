@@ -592,7 +592,7 @@ In every other case the check is emitted, so the output throws exactly where E2 
 
 **R-ARROW-1 / R-ARROW-2 / R-ARROW-3 — arrows** (`thisValue`, `argumentsAlias`, `functionValue`).
 - **Lowered to:** `this`, `arguments` and `new.target` inside an arrow are the enclosing function's, aliased into vars of it. Arrows are marked non-constructible.
-- **Matches** E4's arrow rule and R4. At a program's top level there is no enclosing function to alias: R-ARROW-4 covers an undeclared `arguments` there, and D31 a declared one.
+- **Matches** E4's arrow rule and R4. At a program's top level there is no enclosing function to alias: R-ARROW-4 covers an undeclared `arguments` there, and R-GLOBAL-2 a declared one.
 
 **R-ARROW-4 — `arguments` in an arrow at a program's top level** (`globalArguments`, `runtime.getGlobal`, `typeOfGlobal`, `putGlobal`).
 - **Lowered to:** an undeclared `arguments` that an arrow at the top level reads becomes `bl$.getGlobal("arguments")`. `typeof arguments` becomes `bl$.typeOfGlobal("arguments")`, and a sloppy write becomes `bl$.putGlobal("arguments", value)`.
@@ -801,6 +801,10 @@ In every other case the check is emitted, so the output throws exactly where E2 
 - **Lowered to:** a Script's own names leave the prelude's `var` list; `runtime.declareGlobals([names])` makes each a global property (undefined unless it exists, CreateGlobalVarBinding §9.1.1.4.16) before anything runs, and top-level functions are assigned on entry (CreateGlobalFunctionBinding). Code that names them then resolves to the global object, wherever the host evaluates the output.
 - **Matches** `instantiateProgram`, which gives every interpreted Script these semantics (`37-globals`, run wrapped in a function).
 
+**R-GLOBAL-2 — a sloppy Script's own `arguments`** (`bindingTarget`, `lowerProgram`, `functionDeclaration`).
+- **Lowered to:** a Script's top-level binding named `arguments` is `bl$.global.arguments` wherever the Script reads or writes it, its arrows included. It leaves the prelude's `var` list. A `var` or function one is made a global property by `runtime.declareGlobals` before anything runs (undefined unless it exists), and a function one is assigned on entry; a `let`, `const` or `class` one takes its TDZ marker there. `delete arguments` is `false`.
+- **Matches** §9.1.1.4 for the `var` and function forms (CreateGlobalVarBinding, CreateGlobalFunctionBinding; a declared binding is not deleted), and D22 for the lexical ones, which compiled code keeps as globals. A var of the name could not do it: the ES3 function an arrow becomes has an arguments object of its own, and in code JScript runs with `eval` a top-level `arguments` is a binding of that code, which a write never takes past (`eval-arguments-write`). Strict code cannot declare the name, and a module's code is strict.
+
 **R-DECO-1 / R-DECO-2 — decorators and auto-accessors** (proposal; `classValue`).
 - **Lowered to:** the class function takes the class decorators (evaluated first) before the heritage; it creates a Decoration (R16) after `classSetup`; each element's decorators are evaluated into a var before its computed key, and the element is registered after it is defined; fields get `initializer` / `after`; the static elements begin with `apply()`, which the inner class name follows to the final class; the function returns `finish()`. `accessor x = v` is `autoAccessor` over private storage plus a field for that storage (R-DECO-2).
 - **Matches** `classStep` with the same Decoration (R16); both are checked against a hand-written desugaring (`39-decorators`).
@@ -968,6 +972,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-USING-1/2 | 29-using, await-using-order, disposable-stack |
 | R-REGEX-1/2, R-PROP-4 | regex-engine, regex-native, and `regex-check.js` |
 | R-GLOBAL-1 | 37-globals |
+| R-GLOBAL-2 | arguments-script-var, arguments-script-function, arguments-script-let |
 | R-THROW-1 | 38-throw-expressions |
 | R-CATCH-1 | 41-catch-expressions |
 | R-BIGINT-2 | 42-bigint-statements, and `bigint-check.js` |
@@ -1095,6 +1100,7 @@ Running the proposals' vanilla equivalents (2026-12-24) found one more: `Object.
 
 The on-hold round (2027-01-01) found these, fixed, each failing on the build before:
 - The matcher's case-insensitive matching used JScript's case mapping, which predates many letters and pairs a few otherwise: `/σ/i` missed `ς`, `/ș/i` missed `Ș`, `/ɘ/i` matched `Ǝ`, no astral letter folded under `u`, and a backreference under `u` compared code units. The matcher now reads Unicode 17.0 tables, and a backreference compares code points (R13; `regex-engine`, `case-check`, `regex-icase-final-sigma`).
+- A sloppy Script's own top-level `arguments` went wrong in compiled code (D31): its arrows read their own arguments object, `delete arguments` removed it, `'arguments' in globalThis` was false, and a function of that name threw when called. It is now the global object's property throughout the Script (R-GLOBAL-2; `arguments-script-var`, `arguments-script-function`, `arguments-script-let`, `eval-arguments-write`).
 
 ---
 

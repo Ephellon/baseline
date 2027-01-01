@@ -267,6 +267,15 @@ probe('function-constructor-scope', "global", function() {
     return new Function('return evalScopeName')();
 });
 
+// In code eval runs at the top level, `arguments` is a binding of that code: a
+// write to it never reaches the global object's property (R-GLOBAL-2).
+eval('arguments = 6;');
+var evalArgumentsWrite = this.arguments;
+
+probe('eval-arguments-write', "6", function() {
+    return evalArgumentsWrite;
+});
+
 // eval completes a parenthesized function expression with undefined, as if it
 // were a declaration; the compiling Function (section 10) returns it instead.
 probe('eval-function-expression', "function", function() {
