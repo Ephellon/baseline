@@ -1,6 +1,6 @@
 # Proposal: custom statements
 
-**Status:** draft: the slots were rewritten on 2027-01-01, and one question is open. Nothing is built yet. **Kind:** syntax, one of baseline's own forms: statements a library defines, which baseline expands into ordinary code when compiling.
+**Status:** planning: decided, not built yet. The slots were rewritten on 2027-01-01. **Kind:** syntax, one of baseline's own forms: statements a library defines, which baseline expands into ordinary code when compiling.
 
 ## Summary
 
@@ -145,6 +145,9 @@ native squares(abstract name:void of abstract count:number=(1..12)) {
     public interface {
         private const list = [];
 
+        private if(count.value === undefined)
+            throw new Error('squares: count must be written as a number, such as 4');
+
         private for(let n = 1; n <= count.value; ++n)
             list.push(n * n);
 
@@ -159,7 +162,7 @@ squares(sq of 4)
     console.log(sq);        // written out as { const sq = [1, 4, 9, 16]; console.log(sq); }
 ```
 
-What `squares(sq of total)` does, where `total` is known only when the script runs, is [the open question](#open-questions).
+`squares(sq of total)`, where `total` is known only when the script runs, has no `value` while compiling: `count.value` is `undefined`, so `squares` throws, and the use is a `SyntaxError` with its message. A definition that needs a slot's value checks for it, as here.
 
 A statement used as a value, and as the target of an assignment:
 
@@ -715,7 +718,7 @@ Decided later the same day:
 
 And last:
 
-- **A `value` that can't be worked out while compiling,** such as a promise's, is `undefined`. (Open again: see [Open questions](#open-questions).)
+- **A `value` that can't be worked out while compiling,** such as a promise's, is `undefined`. (Asked again on 2027-01-01, when any slot could be filled either way, and kept.)
 - **A `set interface`** is free of the body rule too.
 - **The sub-proposal:** in place is the default, and `gets` needs `implements function`; `return` in a body built in place is refused; an async interface at the top level is built as a function; every name the definition brings is renamed; `implements function` and the `implements` clause are separate, one or the other.
 
@@ -744,14 +747,11 @@ Decided 2027-01-01, when the user re-read the examples:
 - **Every slot is `abstract` and a name, then its shape:** words `(y|z)`, a type `:y`, a class `:object<z>`, and values `=(y|z)`, in that order, as many as it needs; with no shape, any expression. A bare word or a punctuator in the header is written by the caller as it is, and a slot's shape ends at the first token that can't go on with it.
 - **`void`** is the type of a slot whose value is never read: the caller's name is all it wants, "as a pointer".
 - **A name slot stands for the caller's word** wherever public code writes its name as a name, after a dot too: `r.type()` is `r.json()`.
+- **A value private code needs, which only the running script has,** stays `undefined` (the user: "Stay undefined"), and a definition that needs it checks, as `squares` does. Making the read itself a `SyntaxError` was weighed and not taken.
 
 ## Open questions
 
-1. **A value private code needs, which only the running script has.** `squares(sq of total)`, where `total` is known only when the script runs: `count.value` is `undefined` while compiling, so the private loop runs no turns, and the use is written out as `const sq = []` without a word; `count`'s range is checked only when the use runs, after the wrong list is made. Either:
-   - **(a) as decided so far:** `value` is `undefined`, and a definition that needs it checks, throwing its own `SyntaxError` (`private if(count.value === undefined) throw …`);
-   - **(b) reading `value` where it can't be worked out is a `SyntaxError` at the use,** such as "squares: count must be known while compiling, such as 4". A definition that can do without it tests in a `try`.
-
-   Recommended: **(b)**. A definition that reads a slot's value needs it, and under (a) the mistake stays silent unless every definition remembers to check. The decision for `undefined` was made when a literal-only slot was a kind of its own, so a definition that needed a value asked for that kind; now any slot can be filled either way.
+None.
 
 ## History
 
@@ -767,4 +767,4 @@ Decided 2027-01-01, when the user re-read the examples:
 - **The `#` names** were first nanoids drawn at random; they became hashed, so a compiled copy stays the same from one compile to the next.
 - **`string<URL|File>`,** a string checked by its shape, was weighed and dropped as too complex: `<…>` names classes, after `object` only.
 - **The case studies** (2027-01-01) wrote five definitions out both ways by hand and timed them compiled. They bore out in place as the default, and raised four questions: `retry`, whose loop is not the caller's, took the caller's `break` and `continue`; no rule covered an async use in a function that isn't async; a one-`return` `get` could be an expression; and `object` left `null` open. The proposal went back to draft for them. The user took all four recommendations the same day, with one change: `object` was to take arrays, and takes none, since arrays have a type of their own. It was planning again.
-- **Slots, first written two ways.** An abstract slot took a literal, checked while compiling; a lone one was named `abstract`, and a `string` one took a name as the string it spells, so `json` filled `abstract:string=("text"|"json")`. A word with a type, such as `promise:object<Promise>`, took an expression. Outside a declaration, an abstract was the caller's word as a string, so `gets` read the body with `r[abstract]()`. Re-reading the examples (2027-01-01), the user found their types wrong: by its type, `gets(json of catalog)` should have been `gets('json' of catalog)`. The user first put `enum(text|json)` for a slot of words, then the form the file follows now: every slot `abstract` and named, with words, a type, a class and values as its shape, and `void` for a name whose value is never read. The lone unnamed `abstract` went with it, since `abstract of` would now name a slot `of`. The proposal went back to draft for the one question the change raised.
+- **Slots, first written two ways.** An abstract slot took a literal, checked while compiling; a lone one was named `abstract`, and a `string` one took a name as the string it spells, so `json` filled `abstract:string=("text"|"json")`. A word with a type, such as `promise:object<Promise>`, took an expression. Outside a declaration, an abstract was the caller's word as a string, so `gets` read the body with `r[abstract]()`. Re-reading the examples (2027-01-01), the user found their types wrong: by its type, `gets(json of catalog)` should have been `gets('json' of catalog)`. The user first put `enum(text|json)` for a slot of words, then the form the file follows now: every slot `abstract` and named, with words, a type, a class and values as its shape, and `void` for a name whose value is never read. The lone unnamed `abstract` went with it, since `abstract of` would now name a slot `of`. The proposal went back to draft for the one question the change raised, whether a `value` private code needs but can't have should stay `undefined`; the user kept it so the same day, and it was planning again.
