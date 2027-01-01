@@ -18,9 +18,43 @@ item last UL true null UL
 -- by class and tag name
 LI LI LI | LI | LI | 
 B B | A A A | 17 | MAIN
+-- sibling combinators
+LI.item LI.item.last | LI.item LI.item.last | P.note | P.note SECTION | P | A
+-- structural pseudo-classes
+LI.item.first | LI.item.last | A A A | LI.item | LI.item.first LI.item.last | LI.item.last
+UL.list.big P.note SECTION | UL.list.big P.note SECTION | P | LI.item | LI.item.first LI.item |  | HTML
+-- :not, :is, :where and :has
+LI.item LI.item.last | LI.item | LI.item.first LI.item LI.item.last P | B B.x | P.note P
+LI.item.first LI.item | LI.item.last | UL.list.big | LI.item.first LI.item | SECTION | P.note SECTION
+-- :scope
+LI.item.first LI.item LI.item.last | true | HTML | true true
+-- attribute values in any case
+LI.item.last | true | A | A | A
+-- forms, links and languages
+box large first | set in-set second | in-legend box small large | in-set | in-legend box small large
+next | next | para british | para british | widget | true
 -- bad selectors
 "" SyntaxError
 "a >" SyntaxError
 "[" SyntaxError
 "#" SyntaxError
 "..x" SyntaxError
+"a," SyntaxError
+"+ a" SyntaxError
+"a ~" SyntaxError
+"a ~ ~ b" SyntaxError
+":not()" SyntaxError
+":has()" SyntaxError
+":has(:has(a))" SyntaxError
+":nth-child(2n+)" SyntaxError
+":nth-of-type(1 of a)" SyntaxError
+":lang(en, fr)" SyntaxError
+":first-child()" SyntaxError
+":unknown-thing" SyntaxError
+"[a=b x]" SyntaxError
+":is()" no error
+-- what a browser reads differently
+"p::first-line" SyntaxError
+":read-only" SyntaxError
+"[lang=FR s]" (none)
+"[lang=fr s]" LI.item.last

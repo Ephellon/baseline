@@ -20,7 +20,7 @@ new XMLSerializer().serializeToString(feed);                // "<feed><item id=\
 ## DOMParser
 
 - **`parseFromString(text, type)`** gives a new document. The type is one of `"text/html"`, `"text/xml"`, `"application/xml"`, `"application/xhtml+xml"` and `"image/svg+xml"`, written exactly so; anything else, `"TEXT/HTML"` included, is a `TypeError`, as in a browser.
-- **HTML** always gives a whole document: the `html`, `head` and `body` elements are made when the text leaves them out. Names of HTML elements and attributes are not case-sensitive, and `tagName` and `nodeName` are in capitals (`"P"`). It knows numeric character references and about 200 named ones, among them `&nbsp;`, `&copy;`, `&hellip;` and `&euro;` (the HTML Standard has over 2,000, and one the folder lacks stays as written); void elements (`br`, `img`, `input`, …); the raw text of `script` and `style`, and the text of `textarea` and `title`, whose references are decoded; and the end tags HTML lets a page leave out (`p`, `li`, `dt` and `dd`, `option`, table cells). Scripts never run, so a `noscript` element's content is markup, as in a browser's `DOMParser`.
+- **HTML** always gives a whole document: the `html`, `head` and `body` elements are made when the text leaves them out. Names of HTML elements and attributes are not case-sensitive, and `tagName` and `nodeName` are in capitals (`"P"`). It knows numeric character references and about 200 named ones, among them `&nbsp;`, `&copy;`, `&hellip;` and `&euro;` (the HTML Standard has over 2,000, and one the folder lacks stays as written); void elements (`br`, `img`, `input`, …); the raw text of `script` and `style`, and the text of `textarea` and `title`, whose references are decoded; and the end tags HTML lets a page leave out (`p`, `li`, `dt` and `dd`, `option`, table cells). Inside `svg` and `math`, names are lowercase but for the camel-case ones the standard lists (`viewBox`, `foreignObject`, `definitionURL`), and only the attributes it lists (`xlink:href`, `xml:lang`, `xmlns:xlink` and a few more) get a namespace. Any other attribute with a colon, there or on an HTML element, keeps it as part of its name. Scripts never run, so a `noscript` element's content is markup, as in a browser's `DOMParser`.
 - **XML** is strict. Names keep their case, namespaces are resolved, and CDATA sections, processing instructions and comments become nodes. It knows the five predefined entities (`&lt;`, `&gt;`, `&amp;`, `&quot;`, `&apos;`) and numeric references, and no others. The XML declaration (`<?xml version="1.0"?>`) is not a node, but the document keeps it for `XMLSerializer`, as browsers do.
 - **Malformed XML** is not an error: it gives a document whose root is a `parsererror` element, in the namespace Firefox and Chrome use, holding the message. Firefox does the same; Chrome puts the `parsererror` inside what it parsed instead. `doc.getElementsByTagName("parsererror").length > 0` tells either way.
 
@@ -36,19 +36,34 @@ new XMLSerializer().serializeToString(feed);                // "<feed><item id=\
 
 ## Selectors
 
-`querySelector`, `querySelectorAll`, `matches` and `closest` take a selector list, the selectors separated by commas, built from:
+`querySelector`, `querySelectorAll`, `matches` and `closest` take a selector list: selectors separated by commas, as Selectors Level 4 writes them. A selector is built from:
 
-- type selectors (`li`, `*`), and `*|item` for an element in any namespace;
-- `#id`, `.class`;
-- attribute selectors: `[lang]`, and `=`, `~=`, `|=`, `^=`, `$=` and `*=` with a quoted or bare value;
-- the descendant combinator (a space) and the child combinator (`>`).
+- **type selectors** (`li`, `*`), and `*|item` for an element in any namespace. A type selector names an element's local name, so `item` finds `<a:item>` too, and names an HTML element in an HTML document in any case;
+- **`#id` and `.class`;**
+- **attribute selectors:** `[lang]`, and `=`, `~=`, `|=`, `^=`, `$=` and `*=` with a quoted or bare value, which an `i` after it compares in any case (`[title*=page i]`) and an `s` exactly. Without either, the values of the attributes the HTML Standard lists (§4.16.2: `type`, `lang`, `rel`, `checked` and 42 more) compare in any case on an HTML element in an HTML document;
+- **the four combinators:** descendant (a space), child (`>`), next sibling (`+`) and later sibling (`~`);
+- **pseudo-classes:**
+  - *an element's place:* `:root`, `:empty`, `:first-child`, `:last-child`, `:only-child`, `:first-of-type`, `:last-of-type` and `:only-of-type`, and `:nth-child()` and `:nth-last-child()`, which take `odd`, `even`, `3` or `2n+1` and an optional `of S` (`:nth-child(2 of .item)`), and `:nth-of-type()` and `:nth-last-of-type()`, which take the same without `of`;
+  - *logic:* `:not()`, `:is()`, `:where()`, and `:has()`, whose selectors start from the element it's on (`li:has(> a)`, `h2:has(+ p)`). `:is()` and `:where()` skip a selector in their list that isn't valid, as the standard says, and `:has()` can't hold another `:has()`;
+  - *`:scope`:* the element `querySelector` or `matches` was called on, or the root element when it was a document;
+  - *forms:* `:checked`, for a checked checkbox or radio button (of radio buttons in one group, the last one checked) and a selected option (in a select that picks one, the last with `selected`, or with none its first option that isn't disabled); `:disabled` and `:enabled`, where a disabled `fieldset` disables what it holds outside its first `legend`; `:required` and `:optional`;
+  - *links and languages:* `:link` and `:any-link`, for an `a` or `area` with an `href`; `:lang(en)`, from the nearest `xml:lang` or `lang` attribute; and `:defined`, which every element matches but a custom one (`<my-widget>`), since none is defined;
+  - *what a user does:* `:hover`, `:active`, `:focus`, `:focus-visible`, `:focus-within`, `:visited` and `:target` match nothing, as in a document a browser's `DOMParser` makes.
 
-Sibling combinators (`+`, `~`), pseudo-classes (`:first-child`, `:not(…)`) and pseudo-elements are a `SyntaxError`.
+Anything not valid is a `SyntaxError`, and so are the other pseudo-classes a browser knows (`:read-only`, `:valid`, `:placeholder-shown`, `:dir()` and others), even inside `:is()`, which would otherwise skip them, and pseudo-elements (`::before`). CSS escapes (`#a\:b`) are not read.
+
+Where Chrome 152 differs:
+
+- A pseudo-element is no error there; it matches nothing.
+- It has no `s` flag yet.
+- It counts an option in a disabled `select` as `:disabled`, and a button, a hidden input and a range input as `:optional`, where the HTML Standard does neither (§4.16.3); the folder follows the standard.
+- `prefix|name` is a `SyntaxError` there, since `querySelector` has no `@namespace` rule to read; here it uses the prefixes the document declares.
+- A document without a doctype is in quirks mode there, where `#id` and `.class` match in any case. The folder has no quirks mode, so they never do.
 
 ## Writing a tree out
 
-- **`XMLSerializer.serializeToString(node)`** gives the XML of any node, as DOM Parsing and Serialization describes it: a namespace declaration where the element needs one, written before its attributes; an empty element as `<item/>`, and an empty HTML void element as `<br />`; `&`, `<`, `>` and `"` escaped in an attribute's value, with tabs and line breaks as character references, and `&`, `<` and `>` in text.
-- **`innerHTML` and `outerHTML`** give HTML in an HTML document: no namespace declarations, no end tag for a void element, the text of `script` and `style` as it is, and U+00A0 as `&nbsp;`. In any other document they give XML.
+- **`XMLSerializer.serializeToString(node)`** gives the XML of any node, as DOM Parsing and Serialization describes it: a namespace declaration where the element needs one, written before its attributes, and a new prefix (`ns1`) for an attribute whose own is taken by another namespace; an empty element as `<item/>`, and an empty HTML void element as `<br />`; `&`, `<`, `>` and `"` escaped in an attribute's value, with tabs and line breaks as character references, and `&`, `<` and `>` in text.
+- **`innerHTML` and `outerHTML`** give HTML in an HTML document: no namespace declarations, no end tag for a void element, the text of `script` and `style` as it is, and U+00A0 as `&nbsp;`. In any other document they give XML, where each node they write out declares the namespaces it needs, as in a browser.
 
 ## Following the standards
 
@@ -69,4 +84,4 @@ Compiled, a 38 KB HTML page of 400 table rows parses in about 1.1 s, and the sam
 
 `node tests\domparser\run.js [--record] [--compiled] [NAME …]` runs each fixture in `tests/domparser/fixtures/` under Node and under `xscript`, and compares the output with `expected/NAME.txt`. Node has no `DOMParser`, so it loads the folder's module first and runs it natively: the reference for baseline compiling and interpreting it. `--compiled` compiles the folder first, so xscript uses `domparser\dist`; otherwise a `domparser\dist` is set aside for the run.
 
-The expected output was also checked against a browser's own `DOMParser` and `XMLSerializer`: Chrome 152, on 2026-12-29, printed every line the same. The fixtures cover HTML (`html`), XML (`xml`), building and changing trees (`dom`) and selectors (`selectors`), and print text outside ASCII as `\u` escapes.
+The expected output was also checked against a browser's own `DOMParser` and `XMLSerializer`: Chrome 152 printed every line the same, on 2026-12-29 and again on 2026-12-31 with the pseudo-classes, but for the last section of `selectors`, which shows where a browser reads a selector differently. The fixtures cover HTML (`html`), XML (`xml`), building and changing trees (`dom`) and selectors (`selectors`), and print text outside ASCII as `\u` escapes.

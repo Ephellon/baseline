@@ -18,6 +18,7 @@ Root Root null 1
 a item urn:a a:item
 1 2 1 urn:a null
 1 2 1
+http://www.w3.org/2000/xmlns/ http://www.w3.org/2000/xmlns/ 1 0 a:item
 -- CDATA, processing instructions, comments
 #document
   style style "href="a.css""
@@ -38,6 +39,8 @@ a item urn:a a:item
 <t a="&lt;x&gt; &amp; &quot;q&quot;">1 &lt; 2 &amp;&amp; 3 &gt; 2</t>
 <m:made xmlns:m="urn:m" k="v">t<m:inner/><bare/></m:made>
 <m:made xmlns:m="urn:m" k="v" w="tab&#9;here&#10;line&#13;return &lt;&gt;&amp;&quot;'" xmlns:q="urn:q" q:extra="1">t<m:inner/><bare/>a &gt; b ' "</m:made>
+<a:item xmlns:a="urn:a" a:n="1" m="2">x</a:item> | <a:item xmlns:a="urn:a" a:n="1" m="2">x</a:item><plain xmlns="urn:d"/><other xmlns=""/>
+<e xmlns="urn:e" xmlns:q="urn:other" xmlns:ns1="urn:q" ns1:one="1" ns1:two="2"/>
 <p xmlns="http://www.w3.org/1999/xhtml">x<br /><img src="i" /></p> <br xmlns="http://www.w3.org/1999/xhtml" />
 -- SVG
 #document

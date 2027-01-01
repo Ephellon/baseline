@@ -67,6 +67,12 @@ console.log('-- attributes');
 const attributes = parse('<p a=1 a=2 b=\'two words\' c="x&quot;y" D=4>t</p>').body.firstChild;
 console.log(attributes.getAttributeNames().join(','), attributes.getAttribute('a'), attributes.getAttribute('b'), show(attributes.getAttribute('c')), attributes.getAttribute('d'));
 
+const foreign = parse('<div xml:lang="de" xlink:href="h"></div><svg VIEWBOX="0 0 1 1" FOO="1" xlink:href="#a" xml:lang="it" xlink:bogus="b"><RECT/><foreignObject><P DATA-X="1"></P></foreignObject></svg><math DefinitionUrl="u" XMLNS:XLINK="l"><MI>x</MI></math>').body;
+const spelled = (attribute) => attribute.name + (attribute.namespaceURI === null ? '' : '=' + attribute.prefix + ':' + attribute.localName);
+
+foreign: for(const element of Array.from(foreign.querySelectorAll('*')))
+    console.log([element.localName].concat(Array.from(element.attributes).map(spelled)).join(' '));
+
 console.log('-- comments');
 tree(parse('<p>x<!-- inside --></p>'));
 

@@ -773,13 +773,16 @@ book('fetch, with JSON, streams and the console', async () => {
 book('documents, from the web to XML and back', async () => {
     const html = await (await fetch(SERVER + '/page.html')).text()
         , page = new DOMParser().parseFromString(html, 'text/html')
-        , rows = page.querySelectorAll('#prices > tbody > tr[data-price]').filter((row) => !row.matches('[class~=sold]'));
+        , rows = page.querySelectorAll('#prices > tbody > tr[data-price]:not(.sold)');
 
     check('the title, its entity decoded', page.title, 'Price list & notes');
     check('text outside ASCII through fetch and the parser', page.querySelector('h1').textContent, 'Caf\xE9 menu');
     check('the parser adds a tbody, and selectors find the rows', rows.map((row) => row.getAttribute('data-price')), ['3.50', '4.75']);
     check('text with entities', rows.at(-1).firstElementChild.textContent, 'Juice <fresh>');
     check('a child selector and closest', [page.querySelectorAll('ul > li')[1].textContent, page.querySelector('td').closest('table').id], ['two', 'prices']);
+    check('sibling combinators and :nth-child', [page.querySelector('tr.hot + tr').getAttribute('data-price'), page.querySelectorAll('tr:first-child ~ tr').length, page.querySelector('li:nth-child(2n+1 of li):last-child').textContent], ['2.25', 2, 'three']);
+    check(':has, :is and :where', [page.querySelectorAll(':is(h1, p):has(br)').length, page.querySelector('tbody:has(> .cold)').parentNode.id, page.querySelectorAll(':where(ul, table) :last-child').length], [1, 'prices', 6]);
+    check('an attribute value in any case', page.querySelector('[class~=SOLD i]').firstElementChild.textContent, 'Tea');
     check('a pre drops its first line break', page.querySelector('pre').textContent, '  kept spaces');
     check('a script is raw text', page.querySelector('script').textContent, 'if (a < b && c > d) { note("</p>"); }');
     check('prices from the page', rows.map((row) => Number(row.lastElementChild.textContent)).reduce((sum, price) => sum + price, 0), 8.25);

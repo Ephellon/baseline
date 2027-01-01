@@ -67,6 +67,13 @@ BODY
       #text "d"
 -- attributes
 a,b,c,d 1 two words x"y 4
+div xml:lang xlink:href
+svg viewBox foo xlink:href=xlink:href xml:lang=xml:lang xlink:bogus
+rect
+foreignObject
+p data-x
+math definitionURL xmlns:xlink=xmlns:xlink
+mi
 -- comments
 #document
   HTML

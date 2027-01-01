@@ -15,8 +15,8 @@
 // processing instructions, doctypes, predefined and numeric entities
 // (plus the common HTML named entities), namespace prefixes, document
 // and element creation, traversal, child manipulation, cloning,
-// textContent and innerHTML, and a CSS selector subset (tag, #id,
-// .class, [attribute] and descendant/child combinators). Query results
+// textContent and innerHTML, and CSS selectors (tag, #id, .class,
+// [attribute], the four combinators and most pseudo-classes). Query results
 // are snapshot arrays, not live collections. HTML tree construction is
 // simplified: void elements, raw-text elements and the common implied
 // end tags (p, li, table cells, and so on) are handled, but there is no
@@ -60,6 +60,7 @@ const SLOT_ELEMENT = Symbol('domparser.element');
 const SLOT_PARSE_ERROR = Symbol('domparser.parseError');
 const SLOT_XML_DECLARATION = Symbol('domparser.xmlDeclaration');
 const SLOT_ADOPTED = Symbol('domparser.adopted');
+const SLOT_UNSUPPORTED = Symbol('domparser.unsupported');
 
 const VOID_ELEMENTS = ['area', 'base', 'basefont', 'bgsound', 'br', 'col', 'embed', 'frame', 'hr', 'img', 'input', 'keygen', 'link', 'meta', 'param', 'source', 'track', 'wbr'];
 const HEAD_ELEMENTS = ['base', 'link', 'meta', 'noscript', 'script', 'style', 'template', 'title'];
@@ -85,6 +86,13 @@ const XML_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
 const SVG_TAG_CASE = {
     altglyph: 'altGlyph', altglyphdef: 'altGlyphDef', altglyphitem: 'altGlyphItem', animatecolor: 'animateColor', animatemotion: 'animateMotion', animatetransform: 'animateTransform', clippath: 'clipPath', feblend: 'feBlend', fecolormatrix: 'feColorMatrix', fecomponenttransfer: 'feComponentTransfer', fecomposite: 'feComposite', feconvolvematrix: 'feConvolveMatrix', fediffuselighting: 'feDiffuseLighting', fedisplacementmap: 'feDisplacementMap', fedistantlight: 'feDistantLight', fedropshadow: 'feDropShadow', feflood: 'feFlood', fefunca: 'feFuncA', fefuncb: 'feFuncB', fefuncg: 'feFuncG', fefuncr: 'feFuncR', fegaussianblur: 'feGaussianBlur', feimage: 'feImage', femerge: 'feMerge', femergenode: 'feMergeNode', femorphology: 'feMorphology', feoffset: 'feOffset', fepointlight: 'fePointLight', fespecularlighting: 'feSpecularLighting', fespotlight: 'feSpotLight', fetile: 'feTile', feturbulence: 'feTurbulence', foreignobject: 'foreignObject', glyphref: 'glyphRef', lineargradient: 'linearGradient', radialgradient: 'radialGradient', textpath: 'textPath'
+};
+
+// The attributes of an SVG or MathML element that the HTML parser puts in
+// a namespace (HTML §13.2.6.1, "adjust foreign attributes").
+const FOREIGN_ATTRIBUTES = {
+    'xlink:actuate': XLINK_NS, 'xlink:arcrole': XLINK_NS, 'xlink:href': XLINK_NS, 'xlink:role': XLINK_NS, 'xlink:show': XLINK_NS, 'xlink:title': XLINK_NS, 'xlink:type': XLINK_NS,
+    'xml:lang': XML_NS, 'xml:space': XML_NS, 'xmlns': XMLNS_NS, 'xmlns:xlink': XMLNS_NS
 };
 
 const SVG_ATTR_CASE = {
@@ -1029,12 +1037,21 @@ class Attr extends Node {
     #localName;
     #prefix;
 
+    /*
+     * constructor
+     * An attribute of a namespace (null for none), a qualified name and a
+     * value. One in no namespace has no prefix: a colon in its name is part
+     * of its local name (DOM §4.9, setAttribute).
+     */
     constructor(ownerDocument, namespaceURI, qname, value) {
         super(ATTRIBUTE_NODE, qname, ownerDocument);
         this.namespaceURI = namespaceURI || null;
         this.#qname = qname;
-        this.#prefix = parseQName(qname).prefix;
-        this.#localName = parseQName(qname).localName;
+
+        const parsed = this.namespaceURI === null ? { prefix: null, localName: qname } : parseQName(qname);
+
+        this.#prefix = parsed.prefix;
+        this.#localName = parsed.localName;
         this.value = value === null || value === void null ? '' : String(value);
         this.ownerElement = null;
         this.specified = true;
@@ -1157,16 +1174,17 @@ class Element extends Node {
         return nodeListOf(directElementChildren(this));
     }
 
-    // In an HTML document, HTML serialization; in any other, XML's.
+    // In an HTML document, HTML serialization; in any other, XML's, where
+    // each child starts with no declarations in scope, so it writes those it
+    // needs (DOM Parsing and Serialization, "fragment serializing algorithm").
     get innerHTML() {
         if(this.ownerDocument !== null && this.ownerDocument[SLOT_IS_HTML])
             return serializeHTMLChildren(this);
 
-        const inherited = namespaceDeclarationsFor(this);
         let html = '';
 
         serializing: for(let index = 0; index < this.childNodes.length; ++index)
-            html += serializeNode(this.childNodes[index], inherited);
+            html += serializeNode(this.childNodes[index], {});
 
         return html;
     }
@@ -1186,7 +1204,7 @@ class Element extends Node {
         if(this.ownerDocument !== null && this.ownerDocument[SLOT_IS_HTML])
             return serializeHTML(this);
 
-        return serializeNode(this, namespaceContextForParent(this));
+        return serializeNode(this, {});
     }
 
     /*
@@ -1267,23 +1285,8 @@ class Element extends Node {
             return;
         }
 
-        const parsed = parseQName(wanted);
-        let namespace = null;
-
-        if(parsed.prefix !== null) {
-            if(parsed.prefix === 'xmlns') {
-                namespace = XMLNS_NS
-            } else {
-                const found = lookupPrefix(this, parsed.prefix);
-
-                if(found === void null)
-                    throw domError("The prefix '" + parsed.prefix + "' is not bound to a namespace.", 'NamespaceError');
-
-                namespace = found;
-            }
-        }
-
-        const attribute = new Attr(this.ownerDocument, namespace, wanted, value);
+        // A new attribute is in no namespace, whatever its name (DOM §4.9).
+        const attribute = new Attr(this.ownerDocument, null, wanted, value);
 
         attribute.ownerElement = this;
         this.attributes.push(attribute);
@@ -1434,7 +1437,7 @@ class Element extends Node {
      * Whether this element matches a selector.
      */
     matches(selector) {
-        return matchesSelector(this, selector);
+        return matchesGroups(this, parseSelector(selector), selectorContext(this));
     }
 
     /*
@@ -1442,8 +1445,11 @@ class Element extends Node {
      * The nearest ancestor, including this element, matching a selector.
      */
     closest(selector) {
+        const groups = parseSelector(selector);
+        const context = selectorContext(this);
+
         climbing: for(let current = this; current !== null; current = current.parentNode) {
-            if(current.nodeType === ELEMENT_NODE && matchesSelector(current, selector))
+            if(current.nodeType === ELEMENT_NODE && matchesGroups(current, groups, context))
                 return current;
         } // :climbing
 
@@ -2083,10 +2089,8 @@ function namespaceDeclarationsFor(element /*:object*/) /*:object*/ {
         reading: for(let attrIndex = 0; attrIndex < attributes.length; ++attrIndex) {
             const attribute = attributes[attrIndex];
 
-            if(attribute[SLOT_QNAME] === 'xmlns')
-                declarations[''] = attribute.value;
-            else if(attribute[SLOT_PREFIX] === 'xmlns')
-                declarations[attribute[SLOT_LOCAL_NAME]] = attribute.value;
+            if(attribute.namespaceURI === XMLNS_NS)
+                declarations[attribute[SLOT_PREFIX] === null ? '' : attribute[SLOT_LOCAL_NAME]] = attribute.value;
         } // :reading
     } // :applying
 
@@ -2094,14 +2098,31 @@ function namespaceDeclarationsFor(element /*:object*/) /*:object*/ {
 }
 
 /*
- * namespaceContextForParent
- * The prefix bindings in force above a node, not including its own.
+ * attributePrefix
+ * The prefix to write an attribute in a namespace with: its own, when
+ * nothing in scope binds that prefix; else one in scope bound to its
+ * namespace; else a new one, ns1, ns2 and so on (DOM Parsing and
+ * Serialization, "generate a prefix").
  */
-function namespaceContextForParent(node /*:object*/) /*:object*/ {
-    if(node.parentNode !== null && node.parentNode.nodeType === ELEMENT_NODE)
-        return namespaceDeclarationsFor(node.parentNode);
+function attributePrefix(attribute /*:object*/, declarations /*:object*/) /*:string*/ {
+    const own = attribute[SLOT_PREFIX];
 
-    return {};
+    if(own !== null && !Object.prototype.hasOwnProperty.call(declarations, own))
+        return own;
+
+    const prefixes = Object.keys(declarations);
+
+    searching: for(let index = 0; index < prefixes.length; ++index) {
+        if(prefixes[index] !== '' && declarations[prefixes[index]] === attribute.namespaceURI)
+            return prefixes[index];
+    } // :searching
+
+    let count = 1;
+
+    counting: while(Object.prototype.hasOwnProperty.call(declarations, 'ns' + count))
+        ++count;
+
+    return 'ns' + count;
 }
 
 /*
@@ -2162,10 +2183,8 @@ function serializeNode(node /*:object*/, inherited /*:object*/) /*:string*/ {
         noting: for(let index = 0; index < node.attributes.length; ++index) {
             const attribute = node.attributes[index];
 
-            if(attribute[SLOT_QNAME] === 'xmlns')
-                declarations[''] = attribute.value;
-            else if(attribute[SLOT_PREFIX] === 'xmlns')
-                declarations[attribute[SLOT_LOCAL_NAME]] = attribute.value;
+            if(attribute.namespaceURI === XMLNS_NS)
+                declarations[attribute[SLOT_PREFIX] === null ? '' : attribute[SLOT_LOCAL_NAME]] = attribute.value;
         } // :noting
 
         // A declaration the element needs comes right after its name, before its
@@ -2193,23 +2212,29 @@ function serializeNode(node /*:object*/, inherited /*:object*/) /*:string*/ {
             }
         }
 
-        // An attribute's prefix, when nothing above declares it, is declared
-        // just before the attribute.
+        // An attribute in a namespace whose prefix isn't bound to it in scope
+        // gets a prefix that is, declared just before the attribute.
         writing_attributes: for(let index = 0; index < node.attributes.length; ++index) {
             const attribute = node.attributes[index];
+            let name = attribute[SLOT_QNAME];
 
             if(true
-                && attribute[SLOT_PREFIX] !== null
-                && attribute[SLOT_PREFIX] !== 'xmlns'
-                && attribute[SLOT_PREFIX] !== 'xml'
                 && attribute.namespaceURI !== null
-                && declarations[attribute[SLOT_PREFIX]] !== attribute.namespaceURI
+                && attribute.namespaceURI !== XMLNS_NS
+                && attribute.namespaceURI !== XML_NS
+                && (attribute[SLOT_PREFIX] === null || declarations[attribute[SLOT_PREFIX]] !== attribute.namespaceURI)
             ) {
-                attributes += ' xmlns:' + attribute[SLOT_PREFIX] + '="' + escapeAttributeValue(attribute.namespaceURI) + '"';
-                declarations[attribute[SLOT_PREFIX]] = attribute.namespaceURI;
+                const prefix = attributePrefix(attribute, declarations);
+
+                if(declarations[prefix] !== attribute.namespaceURI) {
+                    attributes += ' xmlns:' + prefix + '="' + escapeAttributeValue(attribute.namespaceURI) + '"';
+                    declarations[prefix] = attribute.namespaceURI;
+                }
+
+                name = prefix + ':' + attribute[SLOT_LOCAL_NAME];
             }
 
-            attributes += ' ' + attribute[SLOT_QNAME] + '="' + escapeAttributeValue(attribute.value) + '"';
+            attributes += ' ' + name + '="' + escapeAttributeValue(attribute.value) + '"';
         } // :writing_attributes
 
         out += attributes;
@@ -2343,6 +2368,82 @@ export class XMLSerializer {
     }
 }
 
+// The pseudo-classes without an argument. The structural ones count an
+// element's siblings; the never ones depend on a user or a window, which
+// a parsed document has none of, so they match nothing, as in a browser.
+const SIMPLE_PSEUDO_CLASSES = [
+    'root', 'empty', 'scope', 'defined', 'link', 'any-link',
+    'first-child', 'last-child', 'only-child', 'first-of-type', 'last-of-type', 'only-of-type',
+    'checked', 'disabled', 'enabled', 'required', 'optional',
+    'hover', 'active', 'focus', 'focus-visible', 'focus-within', 'visited', 'target'
+];
+const STRUCTURAL_PSEUDO_CLASSES = ['first-child', 'last-child', 'only-child', 'first-of-type', 'last-of-type', 'only-of-type'];
+const NEVER_PSEUDO_CLASSES = ['hover', 'active', 'focus', 'focus-visible', 'focus-within', 'visited', 'target'];
+const FUNCTIONAL_PSEUDO_CLASSES = ['not', 'is', 'where', 'has', 'nth-child', 'nth-last-child', 'nth-of-type', 'nth-last-of-type', 'lang'];
+
+// Pseudo-classes a browser knows and this module doesn't match: refused
+// even inside :is() and :where(), which would otherwise drop them.
+const UNSUPPORTED_PSEUDO_CLASSES = [
+    'read-only', 'read-write', 'placeholder-shown', 'default', 'indeterminate',
+    'valid', 'invalid', 'in-range', 'out-of-range', 'user-valid', 'user-invalid', 'autofill',
+    'dir', 'host', 'host-context', 'state', 'modal', 'open', 'popover-open',
+    'fullscreen', 'picture-in-picture', 'current', 'past', 'future'
+];
+
+// The names a custom element can't take (HTML §4.13.3).
+const RESERVED_CUSTOM_NAMES = ['annotation-xml', 'color-profile', 'font-face', 'font-face-src', 'font-face-uri', 'font-face-format', 'font-face-name', 'missing-glyph'];
+
+// An input's types (HTML §4.10.5), and those the required attribute
+// doesn't apply to.
+const INPUT_TYPES = [
+    'hidden', 'text', 'search', 'tel', 'url', 'email', 'password', 'date', 'month', 'week', 'time',
+    'datetime-local', 'number', 'range', 'color', 'checkbox', 'radio', 'file', 'submit', 'image', 'reset', 'button'
+];
+const UNREQUIRABLE_INPUT_TYPES = ['hidden', 'range', 'color', 'submit', 'image', 'reset', 'button'];
+
+// The elements :enabled and :disabled apply to (HTML §4.16.3).
+const DISABLEABLE_ELEMENTS = ['button', 'input', 'select', 'textarea', 'optgroup', 'option', 'fieldset'];
+
+// The attributes whose values a selector compares in any case, on an HTML
+// element in an HTML document (HTML §4.16.2).
+const CASELESS_ATTRIBUTES = [
+    'accept', 'accept-charset', 'align', 'alink', 'axis', 'bgcolor', 'charset', 'checked', 'clear', 'codetype', 'color', 'compact',
+    'declare', 'defer', 'dir', 'direction', 'disabled', 'enctype', 'face', 'frame', 'hreflang', 'http-equiv', 'lang', 'language',
+    'link', 'media', 'method', 'multiple', 'nohref', 'noresize', 'noshade', 'nowrap', 'readonly', 'rel', 'rev', 'rules', 'scope',
+    'scrolling', 'selected', 'shape', 'target', 'text', 'type', 'valign', 'valuetype', 'vlink'
+];
+
+// The elements that end the search for an option's optgroup or select.
+const OPTION_FENCES = ['select', 'hr', 'datalist', 'option'];
+
+// The first compound of a group inside :has(), which matches only the
+// element :has() is tested on.
+const HAS_ANCHOR = { anchor: true };
+
+// How a selector a caller passes is read: every group valid, none relative.
+const TOP_LEVEL_SELECTOR = { forgiving: false, relative: false, inHas: false };
+
+/*
+ * selectorError
+ * The SyntaxError of a selector that is not valid.
+ */
+function selectorError(text /*:string*/) /*:Error*/ {
+    return domError("Invalid selector '" + text + "'.", 'SyntaxError');
+}
+
+/*
+ * unsupportedSelector
+ * The SyntaxError of a valid selector this module can't match, marked so
+ * that a forgiving list (:is, :where) passes it on rather than drop it.
+ */
+function unsupportedSelector(message /*:string*/) /*:Error*/ {
+    const error = domError(message, 'SyntaxError');
+
+    error[SLOT_UNSUPPORTED] = true;
+
+    return error;
+}
+
 /*
  * splitSelectorGroups
  * A selector list cut at top-level commas.
@@ -2386,12 +2487,142 @@ function splitSelectorGroups(selector /*:string*/) /*:Array*/ {
 }
 
 /*
- * parseCompoundSelector
- * One compound selector: an optional tag with #id, .class and
- * [attribute] conditions. Pseudo-classes are not supported.
+ * closingParen
+ * The index of the parenthesis that closes the one at a position, or -1.
  */
-function parseCompoundSelector(text /*:string*/) /*:object*/ {
-    const selector = { namespace: null, tag: null, id: null, classes: [], attributes: [] };
+function closingParen(text /*:string*/, open /*:number*/) /*:number*/ {
+    let depth = 0;
+    let quote = '';
+
+    scanning: for(let index = open; index < text.length; ++index) {
+        const ch = text.charAt(index);
+
+        if(quote !== '') {
+            if(ch === quote)
+                quote = '';
+        } else if(ch === '"' || ch === "'") {
+            quote = ch
+        } else if(ch === '(') {
+            ++depth
+        } else if(ch === ')') {
+            --depth;
+
+            if(depth === 0)
+                return index;
+        }
+    } // :scanning
+
+    return -1;
+}
+
+/*
+ * parseAnB
+ * The An+B of a :nth-child() argument (CSS Syntax §6): odd, even, an
+ * integer, or a step of n with an offset.
+ */
+function parseAnB(text /*:string*/) /*:object*/ {
+    const value = text.toLowerCase();
+
+    if(value === 'odd')
+        return { a: 2, b: 1 };
+
+    if(value === 'even')
+        return { a: 2, b: 0 };
+
+    const match = /^(?:([+-]?[0-9]+)|([+-]?)([0-9]*)n(?:[ \t\n\r\f]*([+-])[ \t\n\r\f]*([0-9]+))?)$/.exec(value);
+
+    if(match === null)
+        throw selectorError(text);
+
+    if(match[1] !== void null)
+        return { a: 0, b: parseInt(match[1], 10) };
+
+    const step = match[3] === '' ? 1 : parseInt(match[3], 10);
+    const offset = match[4] === void null ? 0 : parseInt(match[5], 10);
+
+    return { a: match[2] === '-' ? -step : step, b: match[4] === '-' ? -offset : offset };
+}
+
+/*
+ * parseNth
+ * A structural pseudo-class: which end it counts from, whether it counts
+ * only elements of the same type, and An+B with an optional "of S".
+ */
+function parseNth(name /*:string*/, argument /*:string*/, text /*:string*/, options /*:object*/) /*:object*/ {
+    const ofType = name.slice(-8) === '-of-type';
+    const pseudo = { kind: 'nth', a: 0, b: 1, fromEnd: name.indexOf('last') >= 0, ofType: ofType, of: null };
+
+    if(name.indexOf('nth-') !== 0)
+        return pseudo;
+
+    const ofMatch = ofType ? null : /^([\s\S]*?)[ \t\n\r\f]+of[ \t\n\r\f]+([\s\S]+)$/i.exec(argument);
+    const step = parseAnB(ofMatch === null ? argument : ofMatch[1]);
+
+    pseudo.a = step.a;
+    pseudo.b = step.b;
+
+    if(ofMatch !== null)
+        pseudo.of = parseSelectorList(ofMatch[2], { forgiving: false, relative: false, inHas: options.inHas });
+
+    return pseudo;
+}
+
+/*
+ * parsePseudoClass
+ * One pseudo-class, by its lowercased name and its argument (null when it
+ * has no parentheses), as the object matchesPseudo reads.
+ */
+function parsePseudoClass(name /*:string*/, argument /*:?string*/, text /*:string*/, options /*:object*/) /*:object*/ {
+    if(SIMPLE_PSEUDO_CLASSES.indexOf(name) >= 0) {
+        if(argument !== null)
+            throw selectorError(text);
+
+        if(STRUCTURAL_PSEUDO_CLASSES.indexOf(name) >= 0)
+            return name.indexOf('only-') === 0 ? { kind: 'only', ofType: name === 'only-of-type', of: null } : parseNth(name, '', text, options);
+
+        if(NEVER_PSEUDO_CLASSES.indexOf(name) >= 0)
+            return { kind: 'never' };
+
+        return { kind: name === 'any-link' ? 'link' : name };
+    }
+
+    if(UNSUPPORTED_PSEUDO_CLASSES.indexOf(name) >= 0)
+        throw unsupportedSelector("The pseudo-class ':" + name + "' is not supported in '" + text + "'.");
+
+    if(FUNCTIONAL_PSEUDO_CLASSES.indexOf(name) < 0 || argument === null)
+        throw selectorError(text);
+
+    if(name.indexOf('nth-') === 0)
+        return parseNth(name, argument, text, options);
+
+    if(name === 'lang') {
+        if(!/^-?[A-Za-z_][-A-Za-z0-9_]*$/.test(argument))
+            throw selectorError(text);
+
+        return { kind: 'lang', language: argument.toLowerCase() };
+    }
+
+    if(name === 'has') {
+        if(options.inHas)
+            throw selectorError(text);
+
+        return { kind: 'has', list: parseSelectorList(argument, { forgiving: false, relative: true, inHas: true }) };
+    }
+
+    // :not() takes a list that must all be valid; :is() and :where() drop
+    // what is not, and differ only in specificity, which matching ignores.
+    const forgiving = name !== 'not';
+
+    return { kind: forgiving ? 'is' : 'not', list: parseSelectorList(argument, { forgiving: forgiving, relative: false, inHas: options.inHas }) };
+}
+
+/*
+ * parseCompoundSelector
+ * One compound selector: an optional tag with #id, .class, [attribute]
+ * and pseudo-class conditions.
+ */
+function parseCompoundSelector(text /*:string*/, options /*:object*/) /*:object*/ {
+    const selector = { anchor: false, namespace: null, tag: null, id: null, classes: [], attributes: [], pseudos: [] };
     let index = 0;
 
     const namespaceMatch = /^(?:([A-Za-z_][A-Za-z0-9_-]*)|\*)\|/.exec(text);
@@ -2420,7 +2651,7 @@ function parseCompoundSelector(text /*:string*/) /*:object*/ {
             const nameMatch = /^[-A-Za-z0-9_]+/.exec(text.slice(index + 1));
 
             if(nameMatch === null)
-                throw domError("Unsupported selector '" + text + "'.", 'SyntaxError');
+                throw selectorError(text);
 
             if(ch === '#')
                 selector.id = nameMatch[0];
@@ -2446,22 +2677,54 @@ function parseCompoundSelector(text /*:string*/) /*:object*/ {
             } // :finding_end
 
             if(end >= text.length)
-                throw domError("Unsupported selector '" + text + "'.", 'SyntaxError');
+                throw selectorError(text);
 
             const body = text.slice(index + 1, end).trim();
-            const attrMatch = /^((?:[A-Za-z_][A-Za-z0-9_-]*|\*)\|)?([A-Za-z_][-A-Za-z0-9_:.]*)\s*(?:([~|^$*!]?=)\s*(?:"([^"]*)"|'([^']*)'|([^\s\]]+)))?$/.exec(body);
+            const attrMatch = /^((?:[A-Za-z_][A-Za-z0-9_-]*|\*)\|)?([A-Za-z_][-A-Za-z0-9_:.]*)\s*(?:([~|^$*]?=)\s*(?:"([^"]*)"|'([^']*)'|([^\s\]]+))(?:\s*([iIsS]))?)?$/.exec(body);
 
             if(attrMatch === null)
-                throw domError("Unsupported attribute selector '[" + body + "]'.", 'SyntaxError');
+                throw selectorError(text);
 
+            const value = attrMatch[4] !== void null ? attrMatch[4] : attrMatch[5] !== void null ? attrMatch[5] : attrMatch[6] === void null ? null : attrMatch[6];
+            const flag = attrMatch[7] === void null ? '' : attrMatch[7].toLowerCase();
+
+            // A value compares in any case with the i flag, and, with no flag,
+            // for the attributes HTML lists on an HTML element in an HTML
+            // document (HTML §4.16.2).
             selector.attributes.push({
                 name: attrMatch[2],
                 operator: attrMatch[3] === void null ? null : attrMatch[3],
-                value: attrMatch[4] !== void null ? attrMatch[4] : attrMatch[5] !== void null ? attrMatch[5] : attrMatch[6] === void null ? null : attrMatch[6]
+                value: value,
+                lowered: value === null ? null : value.toLowerCase(),
+                caseless: flag === 'i' ? 'always' : flag === '' && CASELESS_ATTRIBUTES.indexOf(attrMatch[2].toLowerCase()) >= 0 ? 'html' : 'never'
             });
             index = end + 1;
+        } else if(ch === ':') {
+            if(text.charAt(index + 1) === ':')
+                throw domError("Pseudo-elements are not supported in '" + text + "'.", 'SyntaxError');
+
+            const nameMatch = /^[A-Za-z][-A-Za-z0-9]*/.exec(text.slice(index + 1));
+
+            if(nameMatch === null)
+                throw selectorError(text);
+
+            let end = index + 1 + nameMatch[0].length;
+            let argument = null;
+
+            if(text.charAt(end) === '(') {
+                const close = closingParen(text, end);
+
+                if(close < 0)
+                    throw selectorError(text);
+
+                argument = text.slice(end + 1, close).trim();
+                end = close + 1;
+            }
+
+            selector.pseudos.push(parsePseudoClass(nameMatch[0].toLowerCase(), argument, text, options));
+            index = end;
         } else {
-            throw domError("Unsupported selector '" + text + "'.", 'SyntaxError')
+            throw selectorError(text)
         }
     } // :reading
 
@@ -2470,23 +2733,33 @@ function parseCompoundSelector(text /*:string*/) /*:object*/ {
         && selector.id === null
         && selector.classes.length === 0
         && selector.attributes.length === 0
+        && selector.pseudos.length === 0
         && selector.namespace === null
     )
-        throw domError("Empty selector.", 'SyntaxError');
+        throw selectorError(text);
+
+    selector.wantedTag = selector.tag === null ? null : selector.tag.toLowerCase();
 
     return selector;
 }
 
 /*
  * parseSelectorGroup
- * One selector group: compounds joined by descendant and child
- * combinators. Sibling combinators are not supported.
+ * One complex selector: compounds joined by the descendant (a space),
+ * child (>), next-sibling (+) and subsequent-sibling (~) combinators.
+ * A relative one, inside :has(), may start with a combinator, and begins
+ * with the element :has() is tested on.
  */
-function parseSelectorGroup(group /*:string*/) /*:object*/ {
+function parseSelectorGroup(group /*:string*/, options /*:object*/) /*:object*/ {
     const compounds = [];
     const combinators = [];
     let combinator = null;
     let index = 0;
+
+    if(options.relative) {
+        compounds.push(HAS_ANCHOR);
+        combinators.push(null);
+    }
 
     reading: while(index < group.length) {
         index = skipWhitespace(group, index);
@@ -2494,18 +2767,21 @@ function parseSelectorGroup(group /*:string*/) /*:object*/ {
         if(index >= group.length)
             break reading;
 
-        if(group.charAt(index) === '>') {
-            if(compounds.length === 0 || combinator !== null)
-                throw domError("Unsupported selector '" + group + "'.", 'SyntaxError');
+        const ch = group.charAt(index);
 
-            combinator = '>';
+        if(false
+            || ch === '>'
+            || ch === '+'
+            || ch === '~'
+        ) {
+            if(compounds.length === 0 || combinator !== null)
+                throw selectorError(group);
+
+            combinator = ch;
             ++index;
 
             continue reading;
         }
-
-        if(group.charAt(index) === '+' || group.charAt(index) === '~')
-            throw domError("Sibling combinators are not supported in '" + group + "'.", 'SyntaxError');
 
         let depthBracket = 0;
         let depthParen = 0;
@@ -2513,39 +2789,77 @@ function parseSelectorGroup(group /*:string*/) /*:object*/ {
         const start = index;
 
         scanning: for(; index < group.length; ++index) {
-            const ch = group.charAt(index);
+            const inner = group.charAt(index);
 
             if(quote !== '') {
-                if(ch === quote)
+                if(inner === quote)
                     quote = '';
-            } else if(ch === '"' || ch === "'") {
-                quote = ch
-            } else if(ch === '[') {
+            } else if(inner === '"' || inner === "'") {
+                quote = inner
+            } else if(inner === '[') {
                 ++depthBracket
-            } else if(ch === ']') {
+            } else if(inner === ']') {
                 --depthBracket
-            } else if(ch === '(') {
+            } else if(inner === '(') {
                 ++depthParen
-            } else if(ch === ')') {
+            } else if(inner === ')') {
                 --depthParen
             } else if(true
                 && depthBracket === 0
                 && depthParen === 0
-                && (isWhitespaceCode(group.charCodeAt(index)) || ch === '>' || ch === '+' || ch === '~')
+                && (isWhitespaceCode(group.charCodeAt(index)) || inner === '>' || inner === '+' || inner === '~')
             ) {
                 break scanning
             }
         } // :scanning
 
-        compounds.push(parseCompoundSelector(group.slice(start, index).trim()));
+        compounds.push(parseCompoundSelector(group.slice(start, index), options));
         combinators.push(combinator);
         combinator = null;
     } // :reading
 
-    if(combinator !== null || compounds.length === 0)
-        throw domError("Unsupported selector '" + group + "'.", 'SyntaxError');
+    if(false
+        || combinator !== null
+        || compounds.length === 0
+        || compounds.length === 1 && options.relative
+    )
+        throw selectorError(group);
 
     return { compounds: compounds, combinators: combinators };
+}
+
+/*
+ * parseSelectorList
+ * A selector list as parsed groups. A forgiving list (:is, :where) drops
+ * a group that is not valid; a relative one (:has) lets each group start
+ * with a combinator.
+ */
+function parseSelectorList(text /*:string*/, options /*:object*/) /*:Array*/ {
+    const groups = splitSelectorGroups(text);
+    const parsed = [];
+
+    parsing: for(let index = 0; index < groups.length; ++index) {
+        const group = groups[index].trim();
+
+        if(!options.forgiving) {
+            if(group === '')
+                throw selectorError(text);
+
+            parsed.push(parseSelectorGroup(group, options));
+
+            continue parsing;
+        }
+
+        try {
+            if(group !== '')
+                parsed.push(parseSelectorGroup(group, options));
+        } catch(error) {
+            if(error.name !== 'SyntaxError' || error[SLOT_UNSUPPORTED] === true)
+                throw error;
+        }
+    } // :parsing
+
+    return parsed;
 }
 
 /*
@@ -2556,25 +2870,476 @@ function parseSelector(selector /*:string*/) /*:Array*/ {
     if(typeof selector !== 'string')
         throw domError("A selector must be a string.", 'TypeError');
 
-    const groups = splitSelectorGroups(selector);
-    const parsed = [];
-
-    parsing: for(let index = 0; index < groups.length; ++index) {
-        if(groups[index].trim() !== '')
-            parsed.push(parseSelectorGroup(groups[index].trim()));
-    } // :parsing
-
-    if(parsed.length === 0)
+    if(selector.trim() === '')
         throw domError("The selector is empty.", 'SyntaxError');
 
-    return parsed;
+    return parseSelectorList(selector, TOP_LEVEL_SELECTOR);
+}
+
+/*
+ * isHTMLNamed
+ * Whether a node is the HTML element of a local name.
+ */
+function isHTMLNamed(node /*:object*/, name /*:string*/) /*:boolean*/ {
+    return node !== null && node.nodeType === ELEMENT_NODE && node.namespaceURI === HTML_NS && node[SLOT_LOCAL_NAME] === name;
+}
+
+/*
+ * siblingPosition
+ * An element's place, counted from 1 at the first or the last, among its
+ * parent's element children that count for a structural pseudo-class.
+ * An element without a parent is the only one of its kind.
+ */
+function siblingPosition(element /*:object*/, pseudo /*:object*/, context /*:object*/, fromEnd /*:boolean*/) /*:number*/ {
+    const parent = element.parentNode;
+
+    if(parent === null)
+        return 1;
+
+    const siblings = parent.childNodes;
+    const step = fromEnd ? -1 : 1;
+    let position = 0;
+
+    counting: for(let index = fromEnd ? siblings.length - 1 : 0; index >= 0 && index < siblings.length; index += step) {
+        const sibling = siblings[index];
+
+        if(sibling.nodeType !== ELEMENT_NODE)
+            continue counting;
+
+        if(pseudo.ofType) {
+            if(sibling.namespaceURI === element.namespaceURI && sibling[SLOT_LOCAL_NAME] === element[SLOT_LOCAL_NAME])
+                ++position;
+        } else if(pseudo.of === null || matchesGroups(sibling, pseudo.of, context)) {
+            ++position
+        }
+
+        if(sibling === element)
+            return position;
+    } // :counting
+
+    return position;
+}
+
+/*
+ * matchesNth
+ * Whether a position is An+B for some n of 0 or more.
+ */
+function matchesNth(position /*:number*/, a /*:number*/, b /*:number*/) /*:boolean*/ {
+    if(a === 0)
+        return position === b;
+
+    const steps = (position - b) / a;
+
+    return steps >= 0 && steps === Math.floor(steps);
+}
+
+/*
+ * isEmptyElement
+ * Whether an element has no element children and no text (:empty):
+ * comments, processing instructions and empty text nodes don't count.
+ */
+function isEmptyElement(element /*:object*/) /*:boolean*/ {
+    const children = element.childNodes;
+
+    checking: for(let index = 0; index < children.length; ++index) {
+        const child = children[index];
+
+        if(child.nodeType === ELEMENT_NODE)
+            return false;
+
+        if((child.nodeType === TEXT_NODE || child.nodeType === CDATA_SECTION_NODE) && child.data.length > 0)
+            return false;
+    } // :checking
+
+    return true;
+}
+
+/*
+ * isCustomElementName
+ * Whether a name is a valid custom element name (HTML §4.13.3), here as
+ * a lowercase ASCII letter, a hyphen later on, no ASCII uppercase, and
+ * none of the reserved names.
+ */
+function isCustomElementName(name /*:string*/) /*:boolean*/ {
+    return /^[a-z][^A-Z]*$/.test(name) && name.indexOf('-') > 0 && RESERVED_CUSTOM_NAMES.indexOf(name) < 0;
+}
+
+/*
+ * inputType
+ * An input element's type, lowercased, or "text" for a missing or unknown
+ * one.
+ */
+function inputType(element /*:object*/) /*:string*/ {
+    const type = (element.getAttribute('type') || '').toLowerCase();
+
+    return INPUT_TYPES.indexOf(type) >= 0 ? type : 'text';
+}
+
+/*
+ * formOwner
+ * The form an element belongs to: the one its form attribute names, or
+ * else the nearest form around it; null for none.
+ */
+function formOwner(element /*:object*/) /*:?object*/ {
+    const formId = element.getAttribute('form');
+
+    if(formId !== null) {
+        if(formId === '')
+            return null;
+
+        const elements = descendantElements(element.getRootNode());
+
+        searching: for(let index = 0; index < elements.length; ++index) {
+            if(elements[index].getAttribute('id') === formId)
+                return isHTMLNamed(elements[index], 'form') ? elements[index] : null;
+        } // :searching
+
+        return null;
+    }
+
+    climbing: for(let ancestor = element.parentNode; ancestor !== null; ancestor = ancestor.parentNode) {
+        if(isHTMLNamed(ancestor, 'form'))
+            return ancestor;
+    } // :climbing
+
+    return null;
+}
+
+/*
+ * isCheckedRadio
+ * Whether a radio button with a checked attribute stays checked: checking
+ * one in a group unchecks the rest, so of those the last in tree order
+ * wins. A group is the radio buttons of one name and one form owner.
+ */
+function isCheckedRadio(element /*:object*/) /*:boolean*/ {
+    const name = element.getAttribute('name');
+
+    if(name === null || name === '')
+        return true;
+
+    const owner = formOwner(element);
+    const elements = descendantElements(element.getRootNode());
+    let after = false;
+
+    checking: for(let index = 0; index < elements.length; ++index) {
+        const other = elements[index];
+
+        if(other === element) {
+            after = true;
+
+            continue checking;
+        }
+
+        if(false
+            || !after
+            || !isHTMLNamed(other, 'input')
+            || !other.hasAttribute('checked')
+            || other.getAttribute('name') !== name
+            || inputType(other) !== 'radio'
+        )
+            continue checking;
+
+        if(formOwner(other) === owner)
+            return false;
+    } // :checking
+
+    return true;
+}
+
+/*
+ * isDisabledOption
+ * Whether an option is disabled (HTML §4.10.10): by its own attribute, or
+ * by the nearest optgroup around it, unless a select, hr, datalist or
+ * option comes first.
+ */
+function isDisabledOption(option /*:object*/) /*:boolean*/ {
+    if(option.hasAttribute('disabled'))
+        return true;
+
+    climbing: for(let ancestor = option.parentNode; ancestor !== null && ancestor.nodeType === ELEMENT_NODE; ancestor = ancestor.parentNode) {
+        if(ancestor.namespaceURI !== HTML_NS)
+            continue climbing;
+
+        if(OPTION_FENCES.indexOf(ancestor[SLOT_LOCAL_NAME]) >= 0)
+            return false;
+
+        if(ancestor[SLOT_LOCAL_NAME] === 'optgroup')
+            return ancestor.hasAttribute('disabled');
+    } // :climbing
+
+    return false;
+}
+
+/*
+ * nearestSelect
+ * The select an option belongs to (HTML §4.10.10, "nearest ancestor
+ * select"): the nearest one around it, with at most one optgroup between
+ * and no datalist, hr, option or selectedcontent; null for none.
+ */
+function nearestSelect(option /*:object*/) /*:?object*/ {
+    let optgroup = false;
+
+    climbing: for(let ancestor = option.parentNode; ancestor !== null && ancestor.nodeType === ELEMENT_NODE; ancestor = ancestor.parentNode) {
+        if(ancestor.namespaceURI !== HTML_NS)
+            continue climbing;
+
+        const name = ancestor[SLOT_LOCAL_NAME];
+
+        if(name === 'select')
+            return ancestor;
+
+        if(name === 'optgroup') {
+            if(optgroup)
+                return null;
+
+            optgroup = true;
+        } else if(OPTION_FENCES.indexOf(name) >= 0 || name === 'selectedcontent') {
+            return null
+        }
+    } // :climbing
+
+    return null;
+}
+
+/*
+ * collectOptions
+ * A select's list of options (HTML §4.10.7), in tree order: the options
+ * below it, but not those inside another select, an hr, an option, a
+ * datalist, a selectedcontent, or an optgroup inside an optgroup.
+ */
+function collectOptions(node /*:object*/, options /*:Array*/, inOptgroup /*:boolean*/) /*:Array*/ {
+    collecting: for(let index = 0; index < node.childNodes.length; ++index) {
+        const child = node.childNodes[index];
+
+        if(child.nodeType !== ELEMENT_NODE)
+            continue collecting;
+
+        const html = child.namespaceURI === HTML_NS;
+        const name = child[SLOT_LOCAL_NAME];
+
+        if(html && name === 'option')
+            options.push(child);
+
+        if(html && (OPTION_FENCES.indexOf(name) >= 0 || name === 'selectedcontent' || name === 'optgroup' && inOptgroup))
+            continue collecting;
+
+        collectOptions(child, options, inOptgroup || html && name === 'optgroup');
+    } // :collecting
+
+    return options;
+}
+
+/*
+ * isSelectedOption
+ * Whether an option is selected (HTML §4.10.7, "selectedness setting
+ * algorithm"). In a select that picks one, the last option with a
+ * selected attribute wins, and with none a drop-down box (a size of 0 or
+ * 1, as browsers read it) picks its first option that is not disabled.
+ */
+function isSelectedOption(option /*:object*/) /*:boolean*/ {
+    const select = nearestSelect(option);
+
+    if(select === null || select.hasAttribute('multiple'))
+        return option.hasAttribute('selected');
+
+    const options = collectOptions(select, [], false);
+    let chosen = null;
+
+    choosing: for(let index = 0; index < options.length; ++index) {
+        if(options[index].hasAttribute('selected'))
+            chosen = options[index];
+    } // :choosing
+
+    const size = /^[ \t\n\f\r]*\+?([0-9]+)/.exec(select.getAttribute('size') || '');
+
+    if(chosen === null && (size === null || parseInt(size[1], 10) <= 1)) {
+        defaulting: for(let index = 0; index < options.length; ++index) {
+            if(!isDisabledOption(options[index])) {
+                chosen = options[index];
+
+                break defaulting;
+            }
+        } // :defaulting
+    }
+
+    return chosen === option;
+}
+
+/*
+ * isChecked
+ * Whether an element matches :checked: a checked checkbox or radio
+ * button, or a selected option.
+ */
+function isChecked(element /*:object*/) /*:boolean*/ {
+    if(isHTMLNamed(element, 'option'))
+        return isSelectedOption(element);
+
+    if(!isHTMLNamed(element, 'input') || !element.hasAttribute('checked'))
+        return false;
+
+    const type = inputType(element);
+
+    return type === 'checkbox' || type === 'radio' && isCheckedRadio(element);
+}
+
+/*
+ * isDisabled
+ * Whether an element :enabled and :disabled apply to is disabled: by its
+ * own attribute, an option by its optgroup's, and a form control or a
+ * fieldset by a disabled fieldset around it, outside that fieldset's
+ * first legend.
+ */
+function isDisabled(element /*:object*/) /*:boolean*/ {
+    const name = element[SLOT_LOCAL_NAME];
+
+    if(element.hasAttribute('disabled'))
+        return true;
+
+    if(name === 'optgroup')
+        return false;
+
+    if(name === 'option')
+        return isDisabledOption(element);
+
+    let child = element;
+
+    climbing: for(let ancestor = element.parentNode; ancestor !== null && ancestor.nodeType === ELEMENT_NODE; ancestor = ancestor.parentNode) {
+        if(isHTMLNamed(ancestor, 'fieldset') && ancestor.hasAttribute('disabled')) {
+            let legend = null;
+
+            finding_legend: for(let index = 0; index < ancestor.childNodes.length; ++index) {
+                if(isHTMLNamed(ancestor.childNodes[index], 'legend')) {
+                    legend = ancestor.childNodes[index];
+
+                    break finding_legend;
+                }
+            } // :finding_legend
+
+            if(child !== legend)
+                return true;
+        }
+
+        child = ancestor;
+    } // :climbing
+
+    return false;
+}
+
+/*
+ * requirable
+ * Whether :required and :optional apply to an element: an input whose
+ * type takes the required attribute, a select or a textarea.
+ */
+function requirable(element /*:object*/) /*:boolean*/ {
+    if(element.namespaceURI !== HTML_NS)
+        return false;
+
+    if(element[SLOT_LOCAL_NAME] === 'input')
+        return UNREQUIRABLE_INPUT_TYPES.indexOf(inputType(element)) < 0;
+
+    return element[SLOT_LOCAL_NAME] === 'select' || element[SLOT_LOCAL_NAME] === 'textarea';
+}
+
+/*
+ * languageOf
+ * An element's language: the nearest xml:lang, or lang on an HTML or SVG
+ * element, at it or above it; null when none says.
+ */
+function languageOf(element /*:object*/) /*:?string*/ {
+    climbing: for(let current = element; current !== null && current.nodeType === ELEMENT_NODE; current = current.parentNode) {
+        const xmlLang = current.getAttributeNS(XML_NS, 'lang');
+
+        if(xmlLang !== null)
+            return xmlLang;
+
+        if(current.namespaceURI === HTML_NS || current.namespaceURI === SVG_NS) {
+            const lang = current.getAttributeNS(null, 'lang');
+
+            if(lang !== null)
+                return lang;
+        }
+    } // :climbing
+
+    return null;
+}
+
+/*
+ * matchesHas
+ * Whether an element has a relative of one of :has()'s groups: among its
+ * descendants, or for a group that starts with + or ~, among its later
+ * siblings and their descendants.
+ */
+function matchesHas(element /*:object*/, groups /*:Array*/, context /*:object*/) /*:boolean*/ {
+    const inner = { scope: context.scope, anchor: element };
+
+    checking: for(let index = 0; index < groups.length; ++index) {
+        const group = groups[index];
+        const leading = group.combinators[1];
+        const around = leading === '+' || leading === '~' ? element.parentNode : element;
+
+        if(around === null)
+            continue checking;
+
+        const candidates = descendantElements(around);
+
+        testing: for(let candidate = 0; candidate < candidates.length; ++candidate) {
+            if(matchSelectorSequence(candidates[candidate], group, group.compounds.length - 1, inner))
+                return true;
+        } // :testing
+    } // :checking
+
+    return false;
+}
+
+/*
+ * matchesPseudo
+ * Whether an element satisfies one parsed pseudo-class.
+ */
+function matchesPseudo(element /*:object*/, pseudo /*:object*/, context /*:object*/) /*:boolean*/ {
+    switch(pseudo.kind) {
+        case 'nth': {
+            // With "of S", an element outside S has no place to count.
+            if(pseudo.of !== null && !matchesGroups(element, pseudo.of, context))
+                return false;
+
+            return matchesNth(siblingPosition(element, pseudo, context, pseudo.fromEnd), pseudo.a, pseudo.b);
+        }
+        case 'only': { return siblingPosition(element, pseudo, context, false) === 1 && siblingPosition(element, pseudo, context, true) === 1 }
+        case 'root': { return element.parentNode !== null && element.parentNode.nodeType === DOCUMENT_NODE }
+        case 'scope': { return element === context.scope }
+        case 'empty': { return isEmptyElement(element) }
+        case 'defined': { return element.namespaceURI !== HTML_NS || !isCustomElementName(element[SLOT_LOCAL_NAME]) }
+        case 'link': { return (isHTMLNamed(element, 'a') || isHTMLNamed(element, 'area')) && element.hasAttribute('href') }
+        case 'checked': { return isChecked(element) }
+        case 'disabled': { return element.namespaceURI === HTML_NS && DISABLEABLE_ELEMENTS.indexOf(element[SLOT_LOCAL_NAME]) >= 0 && isDisabled(element) }
+        case 'enabled': { return element.namespaceURI === HTML_NS && DISABLEABLE_ELEMENTS.indexOf(element[SLOT_LOCAL_NAME]) >= 0 && !isDisabled(element) }
+        case 'required': { return requirable(element) && element.hasAttribute('required') }
+        case 'optional': { return requirable(element) && !element.hasAttribute('required') }
+        case 'lang': {
+            const language = languageOf(element);
+
+            if(language === null || language === '')
+                return false;
+
+            const lowered = language.toLowerCase();
+
+            return lowered === pseudo.language || lowered.slice(0, pseudo.language.length + 1) === pseudo.language + '-';
+        }
+        case 'not': { return !matchesGroups(element, pseudo.list, context) }
+        case 'is': { return matchesGroups(element, pseudo.list, context) }
+        case 'has': { return matchesHas(element, pseudo.list, context) }
+        default: { return false }
+    } // :switch pseudo.kind
 }
 
 /*
  * matchesCompound
  * Whether an element satisfies one compound selector.
  */
-function matchesCompound(element /*:object*/, selector /*:object*/) /*:boolean*/ {
+function matchesCompound(element /*:object*/, selector /*:object*/, context /*:object*/) /*:boolean*/ {
+    if(selector.anchor)
+        return element === context.anchor;
+
     if(selector.namespace !== null && selector.namespace !== '*') {
         const bound = lookupPrefix(element, selector.namespace);
 
@@ -2586,8 +3351,10 @@ function matchesCompound(element /*:object*/, selector /*:object*/) /*:boolean*/
         }
     }
 
+    // A type selector names a local name, in any case for an HTML element
+    // in an HTML document (Selectors 4 §5.1).
     if(selector.tag !== null && selector.tag !== '*') {
-        if(!matchesTagName(element, selector.tag))
+        if(element[SLOT_LOCAL_NAME] !== (element[SLOT_HTML_ELEMENT] ? selector.wantedTag : selector.tag))
             return false;
     }
 
@@ -2601,36 +3368,46 @@ function matchesCompound(element /*:object*/, selector /*:object*/) /*:boolean*/
 
     checking_attributes: for(let index = 0; index < selector.attributes.length; ++index) {
         const condition = selector.attributes[index];
-        const actual = element.getAttribute(condition.name);
+        let actual = element.getAttribute(condition.name);
 
-        if(condition.operator === null) {
-            if(actual === null)
-                return false;
-        } else if(actual === null) {
-            return false
-        } else if(condition.operator === '=') {
-            if(actual !== condition.value)
-                return false;
-        } else if(condition.operator === '!=') {
-            if(actual === condition.value)
+        if(actual === null)
+            return false;
+
+        if(condition.operator === null)
+            continue checking_attributes;
+
+        let wanted = condition.value;
+
+        if(condition.caseless === 'always' || condition.caseless === 'html' && element[SLOT_HTML_ELEMENT]) {
+            actual = actual.toLowerCase();
+            wanted = condition.lowered;
+        }
+
+        if(condition.operator === '=') {
+            if(actual !== wanted)
                 return false;
         } else if(condition.operator === '~=') {
-            if(actual.split(/\s+/).indexOf(condition.value) < 0)
+            if(actual.split(/\s+/).indexOf(wanted) < 0)
                 return false;
         } else if(condition.operator === '|=') {
-            if(actual !== condition.value && actual.slice(0, condition.value.length + 1) !== condition.value + '-')
+            if(actual !== wanted && actual.slice(0, wanted.length + 1) !== wanted + '-')
                 return false;
         } else if(condition.operator === '^=') {
-            if(condition.value === '' || actual.slice(0, condition.value.length) !== condition.value)
+            if(wanted === '' || actual.slice(0, wanted.length) !== wanted)
                 return false;
         } else if(condition.operator === '$=') {
-            if(condition.value === '' || actual.slice(actual.length - condition.value.length) !== condition.value)
+            if(wanted === '' || actual.slice(actual.length - wanted.length) !== wanted)
                 return false;
         } else if(condition.operator === '*=') {
-            if(condition.value === '' || actual.indexOf(condition.value) < 0)
+            if(wanted === '' || actual.indexOf(wanted) < 0)
                 return false;
         }
     } // :checking_attributes
+
+    checking_pseudos: for(let index = 0; index < selector.pseudos.length; ++index) {
+        if(!matchesPseudo(element, selector.pseudos[index], context))
+            return false;
+    } // :checking_pseudos
 
     return true;
 }
@@ -2639,21 +3416,41 @@ function matchesCompound(element /*:object*/, selector /*:object*/) /*:boolean*/
  * matchSelectorSequence
  * Whether an element matches a parsed group, working right to left.
  */
-function matchSelectorSequence(element /*:object*/, parsed /*:object*/, position /*:number*/) /*:boolean*/ {
-    if(!matchesCompound(element, parsed.compounds[position]))
+function matchSelectorSequence(element /*:object*/, parsed /*:object*/, position /*:number*/, context /*:object*/) /*:boolean*/ {
+    if(!matchesCompound(element, parsed.compounds[position], context))
         return false;
 
     if(position === 0)
         return true;
 
-    if(parsed.combinators[position] === '>') {
-        const parent = element.parentNode;
+    const combinator = parsed.combinators[position];
+    const parent = element.parentNode;
 
-        return parent !== null && parent.nodeType === ELEMENT_NODE && matchSelectorSequence(parent, parsed, position - 1);
+    if(parent === null)
+        return false;
+
+    if(combinator === '>')
+        return parent.nodeType === ELEMENT_NODE && matchSelectorSequence(parent, parsed, position - 1, context);
+
+    if(combinator === '+' || combinator === '~') {
+        const siblings = parent.childNodes;
+
+        going_back: for(let index = siblings.indexOf(element) - 1; index >= 0; --index) {
+            if(siblings[index].nodeType !== ELEMENT_NODE)
+                continue going_back;
+
+            if(matchSelectorSequence(siblings[index], parsed, position - 1, context))
+                return true;
+
+            if(combinator === '+')
+                return false;
+        } // :going_back
+
+        return false;
     }
 
-    climbing: for(let ancestor = element.parentNode; ancestor !== null; ancestor = ancestor.parentNode) {
-        if(ancestor.nodeType === ELEMENT_NODE && matchSelectorSequence(ancestor, parsed, position - 1))
+    climbing: for(let ancestor = parent; ancestor !== null; ancestor = ancestor.parentNode) {
+        if(ancestor.nodeType === ELEMENT_NODE && matchSelectorSequence(ancestor, parsed, position - 1, context))
             return true;
     } // :climbing
 
@@ -2661,14 +3458,12 @@ function matchSelectorSequence(element /*:object*/, parsed /*:object*/, position
 }
 
 /*
- * matchesSelector
- * Whether an element matches any group of a selector.
+ * matchesGroups
+ * Whether an element matches any group of a parsed selector list.
  */
-function matchesSelector(element /*:object*/, selector /*:string*/) /*:boolean*/ {
-    const groups = parseSelector(selector);
-
+function matchesGroups(element /*:object*/, groups /*:Array*/, context /*:object*/) /*:boolean*/ {
     matching: for(let index = 0; index < groups.length; ++index) {
-        if(matchSelectorSequence(element, groups[index], groups[index].compounds.length - 1))
+        if(matchSelectorSequence(element, groups[index], groups[index].compounds.length - 1, context))
             return true;
     } // :matching
 
@@ -2676,23 +3471,31 @@ function matchesSelector(element /*:object*/, selector /*:string*/) /*:boolean*/
 }
 
 /*
+ * selectorContext
+ * What matching needs beside the element: the element :scope stands for
+ * (a document's root element, when a document is queried; none for a
+ * fragment), and the element :has() is being tested on.
+ */
+function selectorContext(node /*:object*/) /*:object*/ {
+    if(node.nodeType === ELEMENT_NODE)
+        return { scope: node, anchor: null };
+
+    return { scope: node.nodeType === DOCUMENT_NODE ? node.documentElement : null, anchor: null };
+}
+
+/*
  * querySelectorAllImpl
  * Every descendant element matching a selector, in document order.
  */
-function querySelectorAllImpl(context /*:object*/, selector /*:string*/) /*:Array*/ {
+function querySelectorAllImpl(node /*:object*/, selector /*:string*/) /*:Array*/ {
     const groups = parseSelector(selector);
-    const candidates = descendantElements(context);
+    const context = selectorContext(node);
+    const candidates = descendantElements(node);
     const found = [];
 
     testing: for(let index = 0; index < candidates.length; ++index) {
-        const candidate = candidates[index];
-        let matched = false;
-
-        checking: for(let groupIndex = 0; !matched && groupIndex < groups.length; ++groupIndex)
-            matched = matchSelectorSequence(candidate, groups[groupIndex], groups[groupIndex].compounds.length - 1);
-
-        if(matched)
-            found.push(candidate);
+        if(matchesGroups(candidates[index], groups, context))
+            found.push(candidates[index]);
     } // :testing
 
     return nodeListOf(found);
@@ -3089,7 +3892,10 @@ function parseXMLDocument(source /*:string*/) /*:object*/ {
             const raw = rawAttributes[attrIndex];
             let attributeNamespace = null;
 
-            if(raw.prefix !== null) {
+            // A default namespace declaration is in the xmlns namespace too.
+            if(raw.qname === 'xmlns') {
+                attributeNamespace = XMLNS_NS
+            } else if(raw.prefix !== null) {
                 if(raw.prefix === 'xmlns') {
                     attributeNamespace = XMLNS_NS
                 } else {
@@ -3532,29 +4338,21 @@ function parseHTMLDocument(sourceInput /*:string*/) /*:object*/ {
             const raw = info.attributes[attrIndex];
             let attrName = raw.name;
 
-            if(namespace === SVG_NS)
-                attrName = SVG_ATTR_CASE[raw.name] || raw.rawName;
-            else if(namespace !== HTML_NS)
-                attrName = raw.rawName;
+            // A foreign element's attribute names are lowercase too, but for
+            // SVG's camel-case ones and MathML's definitionURL.
+            if(namespace === SVG_NS && Object.prototype.hasOwnProperty.call(SVG_ATTR_CASE, raw.name))
+                attrName = SVG_ATTR_CASE[raw.name];
+            else if(namespace === MATH_NS && raw.name === 'definitionurl')
+                attrName = 'definitionURL';
 
             if(seen.indexOf(attrName) >= 0)
                 continue adding_attributes;
 
             seen.push(attrName);
 
-            const parsedAttr = parseQName(attrName);
-            let attrNamespace = null;
-
-            if(parsedAttr.prefix !== null) {
-                if(parsedAttr.prefix === 'xmlns')
-                    attrNamespace = XMLNS_NS;
-                else if(parsedAttr.prefix === 'xml')
-                    attrNamespace = XML_NS;
-                else if(parsedAttr.prefix === 'xlink')
-                    attrNamespace = XLINK_NS;
-                else
-                    attrNamespace = lookupPrefix(current(), parsedAttr.prefix) || null;
-            }
+            // Only a foreign element's attributes from one short list get a
+            // namespace; any other name with a colon is a plain name.
+            const attrNamespace = namespace !== HTML_NS && Object.prototype.hasOwnProperty.call(FOREIGN_ATTRIBUTES, attrName) ? FOREIGN_ATTRIBUTES[attrName] : null;
 
             const attribute = new Attr(document, attrNamespace, attrName, raw.value);
 
@@ -3622,10 +4420,10 @@ function parseHTMLDocument(sourceInput /*:string*/) /*:object*/ {
 
         let qname = tag;
 
-        if(namespace === SVG_NS)
-            qname = SVG_TAG_CASE[tag] || info.rawName;
-        else if(namespace !== HTML_NS)
-            qname = info.rawName;
+        // A foreign element's name is lowercase, as the tokenizer made it,
+        // but for SVG's camel-case names (HTML §13.2.6.5).
+        if(namespace === SVG_NS && Object.prototype.hasOwnProperty.call(SVG_TAG_CASE, tag))
+            qname = SVG_TAG_CASE[tag];
 
         const element = makeElement(info, namespace, qname);
 

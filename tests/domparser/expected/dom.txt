@@ -2,6 +2,7 @@
 A /x string href,data-n,id,class link one two
 false 3 null
 /y 3 href /y
+null x:y null v <b x:y="v"></b>
 -- children
 true true true
 P SPAN P 3 3

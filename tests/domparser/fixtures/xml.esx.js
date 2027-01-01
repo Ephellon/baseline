@@ -45,6 +45,7 @@ tree(spaced);
 console.log(item.prefix, item.localName, item.namespaceURI, item.tagName);
 console.log(item.getAttributeNS('urn:a', 'n'), item.getAttributeNS(null, 'm'), item.getAttribute('a:n'), item.attributes[0].namespaceURI, item.attributes[1].namespaceURI);
 console.log(spaced.getElementsByTagNameNS('urn:a', 'item').length, spaced.getElementsByTagNameNS('urn:d', '*').length, spaced.getElementsByTagNameNS('*', 'other').length);
+console.log(spaced.documentElement.attributes[0].namespaceURI, spaced.documentElement.attributes[1].namespaceURI, spaced.querySelectorAll('item').length, spaced.querySelectorAll('ITEM').length, spaced.querySelector('r > :first-child').tagName);
 
 console.log('-- CDATA, processing instructions, comments');
 const mixed = parse('<?xml version="1.0" encoding="utf-8"?><?style href="a.css"?><!-- top --><doc><![CDATA[<raw> & ]]>after<?pi some data?><!-- in --></doc>');
@@ -72,6 +73,13 @@ made.setAttribute('w', 'tab\there\nline\rreturn <>&"\'');
 made.setAttributeNS('urn:q', 'q:extra', '1');
 made.appendChild(plain.createTextNode('a > b \' "'));
 console.log(show(serialize(made)));
+console.log(show(item.outerHTML), '|', show(spaced.documentElement.innerHTML));
+
+const clash = plain.createElementNS('urn:e', 'e');
+clash.setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:q', 'urn:other');
+clash.setAttributeNS('urn:q', 'q:one', '1');
+clash.setAttributeNS('urn:q', 'q:two', '2');
+console.log(show(serialize(clash)));
 
 const page = new DOMParser().parseFromString('<p>x<br><img src="i"></p>', 'text/html');
 console.log(show(serialize(page.body.firstChild)), show(serialize(page.createElement('br'))));

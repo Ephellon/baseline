@@ -169,6 +169,9 @@
   ok    the parser adds a tbody, and selectors find the rows
   ok    text with entities
   ok    a child selector and closest
+  ok    sibling combinators and :nth-child
+  ok    :has, :is and :where
+  ok    an attribute value in any case
   ok    a pre drops its first line break
   ok    a script is raw text
   ok    prices from the page
@@ -193,4 +196,4 @@
     /page.html: 3 values, 1050 in all
   ok    JSON and HTML through one pipeline
   ok    a fingerprint of the run
-146 checks: all passed
+149 checks: all passed

@@ -34,6 +34,10 @@ console.log(a.hasAttribute('data-n'), a.attributes.length, a.getAttribute('missi
 a.setAttribute('href', '/y');
 console.log(a.getAttribute('href'), a.attributes.length, a.attributes[0].name, a.attributes[0].value);
 
+const colon = html.createElement('b');
+colon.setAttribute('x:y', 'v');
+console.log(colon.attributes[0].prefix, colon.attributes[0].localName, colon.attributes[0].namespaceURI, colon.getAttributeNS(null, 'x:y'), colon.outerHTML);
+
 console.log('-- children');
 const one = html.createElement('p');
 const two = html.createElement('p');
