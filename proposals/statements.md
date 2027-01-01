@@ -1,6 +1,6 @@
 # Proposal: custom statements
 
-**Status:** planning: decided, not built yet. **Kind:** syntax, one of baseline's own forms: statements a library defines, which baseline expands into ordinary code when compiling.
+**Status:** draft: written, with questions still open. **Kind:** syntax, one of baseline's own forms: statements a library defines, which baseline expands into ordinary code when compiling.
 
 ## Summary
 
@@ -431,7 +431,7 @@ Each is an early `SyntaxError`, found before the script runs:
 
 ## Sub-proposal: how a use is built
 
-Decided 2026-12-29. Case studies, real definitions worked through in both builds, come before it's built.
+Decided 2026-12-29. The [case studies](#case-studies) below work real definitions through both builds; they raised open questions 1 to 4.
 
 ```javascript
 native gets(abstract of promise:object<Promise>) implements function { … }    // as a function call
@@ -456,9 +456,149 @@ What the body can do in each:
 - **Names built in place** are all renamed, the definition's `var`s included, so nothing of the definition's lands in the caller's function.
 - **The word.** `implements function` and the [`implements`](implements.md) clause are separate uses of the word; a declaration has one or the other, never both.
 
+### Case studies
+
+Five definitions, each written out both ways by hand, as baseline would write them, then compiled and timed under cscript (2027-01-01). Each use ran 20,000 times with a body that does almost nothing, so the time is what the build adds; each figure is the median of three runs. The renamed names are shortened here to `map$` and the like, where baseline writes `#` names as `__` and 21 characters.
+
+| Statement | What it tries | In place | As a function |
+|---|---|---|---|
+| nothing but the body | a block around it, or a function called around it | 0.1 µs | 8 µs |
+| `timed` | a checked slot, and `try`/`finally` around the body | 7 µs | 15 µs |
+| `pairs` | a loop that is the statement's own | 80 µs | 82 µs |
+| `gets` | an async interface, inside an async function | 45 µs | 115 µs |
+| `field` | a `get` interface | 1.7 µs, as an expression | 6 µs |
+
+A function call, with the closure it makes, costs about 8 µs a use in JScript: most of what a small statement costs, and little beside a statement that does real work (`pairs` spends its time in the `for…of`). An async use built as a function makes a second async function and a second promise each time, which more than doubles it. So in place stays the right default.
+
+#### `timed`: a checked slot, and `try`/`finally`
+
+```javascript
+native timed(label:string) {
+    public interface {
+        const #started = Date.now();
+
+        try {
+            do;
+        } finally {
+            console.log(label + ': ' + (Date.now() - #started) + ' ms');
+        }
+    }
+}
+```
+
+```javascript
+for(const file of files) {
+    timed('parse ' + file) {
+        if(file.endsWith('.tmp'))
+            continue;
+
+        parse(file);
+    }
+}
+```
+
+Built in place, the slot's value goes into a variable of the block and is checked, and the caller's `continue` passes through the `finally`, which still prints the time, just as it would in code written by hand:
+
+```javascript
+for(const file of files) {
+    {
+        const label$ = 'parse ' + file;
+
+        if(typeof label$ !== 'string')
+            throw new TypeError("timed: label must be a string");
+
+        const started$ = Date.now();
+
+        try {
+            if(file.endsWith('.tmp'))
+                continue;
+
+            parse(file);
+        } finally {
+            console.log(label$ + ': ' + (Date.now() - started$) + ' ms');
+        }
+    }
+}
+```
+
+Built as a function, the `continue` is a `SyntaxError`, since it would leave the function.
+
+#### `retry`: a loop that is not the caller's
+
+```javascript
+native retry(abstract count:number=(1..10) times) {
+    public interface {
+        for(let #attempt = 1; ; ++#attempt) {
+            try {
+                do;
+
+                break;
+            } catch(#error) {
+                if(#attempt >= count)
+                    throw #error;
+            }
+        }
+    }
+}
+```
+
+```javascript
+for(const mirror of mirrors) {
+    retry(3 times) {
+        const text = download(mirror);
+
+        if(text === '')
+            continue;           // meant: try the next mirror
+
+        save(text);
+
+        break;                  // meant: done, stop trying mirrors
+    }
+}
+```
+
+Under the rule as written, `break` and `continue` in the body reach the nearest loop around them, and the nearest is `retry`'s own, the `for` of the attempts, in either build. So `continue` starts another attempt, without a failure to count, and runs forever while the text stays empty; and `break` ends the attempts, after which the mirror loop goes on to the next mirror, the opposite of what the caller wrote. Nothing in the use shows that `retry` has a loop inside. This is open question 1.
+
+#### `pairs`: a loop that is the statement
+
+`pairs` (in [Examples](#examples)) is the other side of the same rule: its loop is the statement, and `break` in its body is meant to end it. Whatever open question 1 settles has to let `pairs` say so. Built as a function, its `break` to its own loop still works, since the loop is inside the function; only a `break` to a loop of the caller's is refused. The two builds cost the same here: the `for…of` and its pattern are most of the time.
+
+#### `gets`: async
+
+Inside an async function, built in place, the `await` is the function's own, and the statement after the use runs once the body is done:
+
+```javascript
+async function report(catalog) {
+    {
+        const promise$ = catalog;
+
+        if(!(promise$ instanceof Promise))
+            throw new TypeError("gets: promise must be a Promise");
+
+        const json = await promise$.then((r$) => r$.json());
+
+        console.log(json.games.length);
+    }
+
+    console.log('done');
+}
+```
+
+Built as a function, it is the form in [Vanilla equivalent](#vanilla-equivalent): the same order, at 2.5 times the cost. At the top level both are built as a function, not awaited. A use inside a function that is neither async nor the top level, `function report() { gets(json of catalog) { … } }`, has no rule yet: the `await` can't go in place, and nothing says whether to build a function there or refuse the use. This is open question 2.
+
+#### `field`: a `get` and a `set`
+
+A `get` use is built as a function, since an expression can't hold statements: 6 µs a read, where `config.theme` written by hand takes 0.9. But an interface that is only `return` of an expression can be written as one expression, its checks included, with a variable baseline declares in the function around it:
+
+```javascript
+const theme = (record$ = config, typeof record$ !== 'object' || record$ === null ? fieldFails() : record$.theme);
+```
+
+That takes 1.7 µs, and leaves the same value and the same error. This is open question 3. The check above reads `record:object` as not taking `null`, which the spec's `typeof null === 'object'` would let through; nothing yet says which. This is open question 4.
+
 ## Known issues
 
-- **A use built as a function** can't reach a loop outside its body with `break` or `continue`, keeps its `var`s inside, and costs a call and a closure in JScript. At the top level, the code after an async use runs before its body, however the use is built.
+- **A use built as a function** can't reach a loop outside its body with `break` or `continue`, keeps its `var`s inside, and costs a call and a closure in JScript: about 8 µs a use, and for an async interface more than twice what it costs in place ([Case studies](#case-studies)). At the top level, the code after an async use runs before its body, however the use is built.
 - **Written-out values lose what they had.** A function is written as its source text, so it loses the variables it closed over; a symbol that is neither well-known nor registered becomes a new symbol, so it no longer equals the one private code made.
 - **`implements` means two things,** here and in the [`implements`](implements.md) proposal (planning), though never on one declaration.
 - **`native` means two things.** The [`native` functions](native.md) proposal (planning) uses it for functions whose text reads `[native code]`, and its method form, `native log() { … }` inside a class or object, is spelled like a definition. Definitions live only in `.bsl` files, so the parser never confuses them, but a reader might.
@@ -516,7 +656,16 @@ And then:
 
 ## Open questions
 
-None.
+From the [case studies](#case-studies):
+
+1. **Where the body's `break` and `continue` go.** Today they reach the nearest loop around them, the definition's own included, which makes `retry` loop forever on `continue`. Either:
+   - (a) keep it so, and let each definition document its loops; or
+   - (b) a definition's loops are its own, and the body's `break` and `continue` pass through them to the caller's loops, unless the definition labels its loop `do:` (`do: for(const [key, value] of map) do;`), which gives it the body's `break` and `continue`, as `pairs` needs. `do` can't be a label in JavaScript, so the spelling is free.
+
+   I'd take (b): a use then reads as what it looks like, and only a statement that is a loop, and says so, takes them.
+2. **An async use inside a function that isn't async.** Either build it as a function and not await it, as at the top level, so the code after it runs first, or refuse it with a `SyntaxError`, as JavaScript refuses `await` there. I'd take the first, with a warning at the use (CONTRACT.md §3), since the top level already works that way and a warning still points out the order.
+3. **A `get` interface as an expression.** A `get interface` that is only `return` of an expression could be written in place as one expression, checks included (1.7 µs a read against 6). I'd do it for that shape only, and keep building any other `get` or `set` as a function.
+4. **What `object` takes.** `typeof` calls `null` an object, and a function not one. Since `null` and `function` are types of their own here, I'd have `object` take any value `typeof` calls `"object"` except `null`, arrays included.
 
 ## History
 
@@ -531,3 +680,4 @@ None.
 - **A `using` statement** (load a file from a URL or a path, run the body, close the file) came as a proof of concept, and brought unions and `#` names. It is not one of the examples, since `URL` and `File` aren't there to run it, and its name is now refused.
 - **The `#` names** were first nanoids drawn at random; they became hashed, so a compiled copy stays the same from one compile to the next.
 - **`string<URL|File>`,** a string checked by its shape, was weighed and dropped as too complex: `<…>` names classes, after `object` only.
+- **The case studies** (2027-01-01) wrote five definitions out both ways by hand and timed them compiled. They bore out in place as the default, and raised four questions: `retry`, whose loop is not the caller's, took the caller's `break` and `continue`; no rule covered an async use in a function that isn't async; a one-`return` `get` could be an expression; and `object` left `null` open. The proposal went back to draft for them.
