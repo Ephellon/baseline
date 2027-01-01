@@ -33,6 +33,14 @@ log(/^.$/u.test('\u{1F600}'), /^..$/.test('\u{1F600}'), /\u{1F600}/u.exec('x\u{1
 log(/K/iu.test('k'), /K/i.test('k'), /ſ/iu.test('S'), /[a-z]/iu.test('K'), /\w/iu.test('ſ'), /\w/i.test('ſ'));
 log('a\nb\nc'.match(/^\w$/gm).join(), /b$/m.test('b\nc'), /b$/.test('b\nc'));
 
+// Case-insensitive letters outside ASCII, by the Unicode tables: final sigma,
+// letters JScript's own case mapping lacks or pairs otherwise, astral letters,
+// a backreference, a negated class, and a wide range tried through a class.
+const kelvin = String.fromCharCode(0x212A), dialytika = String.fromCharCode(0x1FD3), wideRange = new RegExp('[' + String.fromCharCode(0x2000) + '-' + String.fromCharCode(0x6000) + ']', 'iu');
+log(/σ/i.test('ς'), /Σ/i.test('ς'), /ς/iu.test('Σ'), /ș/i.test('Ș'), /µ/i.test('Μ'), /ɘ/i.test('Ǝ'), /ა/i.test('Ⴀ'), /ა/i.test('Ა'));
+log(/(.)\1/i.test('σς'), /[^σ]/i.test('ς'), /[α-ω]+/i.exec('ΣΑΣ ας')[0], 'ΣΑΣ ας'.replace(/σ/gi, '_'), /\u{10400}/iu.test('\u{10428}'), /(.)\1/iu.test('\u{10400}\u{10428}'));
+log(wideRange.test('k'), wideRange.test(kelvin), new RegExp(kelvin, 'i').test('k'), new RegExp(kelvin, 'iu').test('k'), new RegExp(dialytika, 'iu').test('ΐ'), new RegExp(dialytika, 'i').test('ΐ'), /ẞ/iu.test('ß'), /ẞ/i.test('ß'));
+
 // v-flag classes: nesting, intersection, subtraction.
 log(/[[a-z]--[aeiou]]/v.test('b'), /[[a-z]--[aeiou]]/v.test('e'), /[\w&&\d]/v.test('5'), /[\w&&\d]/v.test('x'), /[^[ab]]/v.test('c'), /[[0-9][a-f]]/v.test('e'));
 

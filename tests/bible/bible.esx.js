@@ -417,6 +417,7 @@ book('strings, regular expressions and JSON', async () => {
     check('lookbehind and lookahead', line.match(/(?<=\$)\d+(?=\.)/g), ['3', '2', '4']);
     check('the s flag and a named backreference', [/<b>(?<inner>.+)<\/b>/s.exec('<b>two\nlines</b>').groups.inner, /(?<quote>['"]).*?\k<quote>/.exec('say "hi" now')[0], String(/a.c/gs), /x/s.dotAll], ['two\nlines', '"hi"', '/a.c/gs', true]);
     check('Unicode properties', ['Caf\xE9 \u{2603} \u{1F600}'.match(/\p{L}+/gu), /^\p{Emoji_Presentation}$/u.test('\u{1F600}')], [['Caf\xE9'], true]);
+    check('case-insensitive Greek, Romanian and Deseret', [/σ/i.test('ς'), /ΣΑΣ/i.exec('σας')?.[0], 'Ș'.search(/ș/i), /(.)\1/i.test('σς'), /\u{10400}/iu.test('\u{10428}')], [true, 'σας', 0, true, true]);
     check('a class with set subtraction', [/^[\p{L}--[a-z]]+$/v.test('ABC'), /^[\p{L}--[a-z]]+$/v.test('AbC')], [true, false]);
 
     const tokens = []

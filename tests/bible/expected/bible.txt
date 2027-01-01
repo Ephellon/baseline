@@ -71,6 +71,7 @@
   ok    lookbehind and lookahead
   ok    the s flag and a named backreference
   ok    Unicode properties
+  ok    case-insensitive Greek, Romanian and Deseret
   ok    a class with set subtraction
   ok    a sticky tokenizer
   ok    it stopped where it failed
@@ -197,4 +198,4 @@
     /page.html: 3 values, 1050 in all
   ok    JSON and HTML through one pipeline
   ok    a fingerprint of the run
-150 checks: all passed
+151 checks: all passed

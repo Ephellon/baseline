@@ -24,6 +24,7 @@ const SUITES = [
     , ['fixtures, typify', 'node', ['tests/run.js', '--modes=compiled', '--format=typify', '--jobs=6']]
     , ['internal-check', 'node', ['tests/tools/internal-check.js']]
     , ['host-check', cscript, ['//nologo', 'tests/tools/host-check.js']]
+    , ['case-check', 'node', ['tests/tools/case-check.js']]
     , ['roundtrip-check', 'node', ['tests/tools/roundtrip-check.js']]
     , ['parse-check', 'node', ['tests/tools/parse-check.js']]
     , ['xscript-check', 'node', ['tests/tools/xscript-check.js']]

@@ -237,6 +237,9 @@ probe('regex-word-dotted-i', "false", function() {
 probe('regex-icase-dotted-i', "false", function() {
     return /i/i.test(String.fromCharCode(0x130));
 });
+probe('regex-icase-final-sigma', "true", function() {
+    return new RegExp(String.fromCharCode(0x3C3), "i").test(String.fromCharCode(0x3C2));
+});
 probe('regex-empty-pass', "x", function() {
     return /(?:x*?)?/.exec("x")[0];
 });

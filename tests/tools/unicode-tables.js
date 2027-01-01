@@ -6,7 +6,8 @@
 // Script_Extensions) after the /*@@UNICODE_PROPERTIES@@*/ and
 // /*@@UNICODE_ALIASES@@*/ markers, and the normalization data after the
 // /*@@COMBINING_CLASSES@@*/, /*@@CANONICAL_DECOMPOSITIONS@@*/ and
-// /*@@COMPATIBILITY_DECOMPOSITIONS@@*/ markers. Run it when the pinned Unicode
+// /*@@COMPATIBILITY_DECOMPOSITIONS@@*/ markers, and the i flag's case tables
+// after the /*@@CASE_UPPER@@*/ and /*@@CASE_FOLD@@*/ markers. Run it when the pinned Unicode
 // version changes:
 //
 //     node tests/tools/unicode-tables.js
@@ -245,6 +246,107 @@ cps: for(let cp = 0; cp < 0x110000; cp++) {
     canonical.push(cp.toString(36) + '=' + points(first + second));
 }
 
+// The i flag's case tables (§22.2.2.7.3 Canonicalize), as "start:delta", or
+// "start:delta:count" for a run of code points that all move by the same delta,
+// or "start:delta:count:step" when they are `step` apart, all in base 36.
+// CASE_UPPER gives each code unit its Canonicalize without u or v: toUppercase,
+// kept when it gives more than one unit or leaves ASCII for it. CASE_FOLD gives
+// the classes simple case folding makes, as Node's own /iu reads them: each
+// code point that folds with others maps to one member of their class, the one
+// the others' upper case lowers to where it can, so two code points fold alike
+// exactly when Node matches them.
+function caseText(map) {
+    const keys = [...map.keys()].sort((a, b) => a - b), out = [];
+
+    runs: for(let index = 0; index < keys.length;) {
+        const start = keys[index], delta = map.get(start) - start;
+        let count = 1, step = 1;
+
+        steps: for(const each of [1, 2]) {
+            let length = 1;
+
+            extending: while(true
+                && index + length < keys.length
+                && keys[index + length] === start + length * each
+                && map.get(keys[index + length]) - keys[index + length] === delta
+            )
+                ++length;
+
+            if(length > count) {
+                count = length;
+                step  = each;
+            }
+        }
+
+        out.push(start.toString(36) + ':' + delta.toString(36) + (count > 1 ? ':' + count.toString(36) + (step > 1 ? ':' + step.toString(36) : '') : ''));
+        index += count;
+    }
+
+    return out.join(',');
+}
+
+const upper = new Map();
+
+units: for(let cp = 0; cp <= 0xFFFF; cp++) {
+    const mapped = String.fromCharCode(cp).toUpperCase();
+
+    if(true
+        && mapped.length === 1
+        && mapped.charCodeAt(0) !== cp
+        && !(cp >= 128 && mapped.charCodeAt(0) < 128)
+    )
+        upper.set(cp, mapped.charCodeAt(0));
+}
+
+const cased = [];
+
+cased: for(let cp = 0; cp < 0x110000; cp++) {
+    if(cp >= 0xD800 && cp <= 0xDFFF)
+        continue cased;
+
+    if(char(cp).toLowerCase() !== char(cp) || char(cp).toUpperCase() !== char(cp))
+        cased.push(cp);
+}
+
+const everyCased = cased.map((cp) => char(cp)).join('');
+const folded     = new Map();
+const classOf    = new Map();
+
+classes: for(const cp of cased) {
+    if(classOf.has(cp))
+        continue classes;
+
+    const members = [], finder = new RegExp('\\u{' + cp.toString(16) + '}', 'giu');
+    let match;
+
+    while((match = finder.exec(everyCased)))
+        members.push(match[0].codePointAt(0));
+
+    if(members.length < 2)
+        continue classes;
+
+    const lowered = members.map((member) => char(member).toUpperCase()).filter((text) => [...text].length === 1).map((text) => text.toLowerCase().codePointAt(0));
+    const chosen  = lowered.find((each) => members.includes(each)) ?? Math.min(...members);
+
+    member: for(const member of members) {
+        classOf.set(member, chosen);
+
+        if(member !== chosen)
+            folded.set(member, chosen);
+    }
+}
+
+// Each class must be closed: a member of two classes would fold two ways. And
+// what a code unit upper-cases to must be its own upper case, so the code units
+// mapped to one value are all of that value's class.
+checks: for(const [member, chosen] of folded)
+    if(folded.has(chosen) || classOf.get(member) !== chosen)
+        throw new Error('case classes overlap at U+' + member.toString(16));
+
+uppers: for(const [unit, mapped] of upper)
+    if(upper.has(mapped))
+        throw new Error('upper case chains at U+' + unit.toString(16));
+
 const quote     = (text) => "'" + text + "'";
 const tableText = '{ ' + Object.keys(tables).sort().map((key) => quote(key) + ': ' + quote(tables[key])).join(', ') + ' }';
 const aliasText = '{ ' + Object.keys(aliases).sort().map((key) => quote(key) + ': ' + quote(aliases[key])).join(', ') + ' }';
@@ -258,6 +360,8 @@ text = text.replace(/\/\*@@UNICODE_ALIASES@@\*\/\{[^}]*\}/, ($0, $$, $_) => '/*@
 text = text.replace(/\/\*@@COMBINING_CLASSES@@\*\/'[^']*'/, ($0, $$, $_) => `/*@@COMBINING_CLASSES@@*/'${classText}'`);
 text = text.replace(/\/\*@@CANONICAL_DECOMPOSITIONS@@\*\/'[^']*'/, ($0, $$, $_) => `/*@@CANONICAL_DECOMPOSITIONS@@*/'${canonical.join(',')}'`);
 text = text.replace(/\/\*@@COMPATIBILITY_DECOMPOSITIONS@@\*\/'[^']*'/, ($0, $$, $_) => `/*@@COMPATIBILITY_DECOMPOSITIONS@@*/'${compatibility.join(',')}'`);
+text = text.replace(/\/\*@@CASE_UPPER@@\*\/'[^']*'/, ($0, $$, $_) => `/*@@CASE_UPPER@@*/'${caseText(upper)}'`);
+text = text.replace(/\/\*@@CASE_FOLD@@\*\/'[^']*'/, ($0, $$, $_) => `/*@@CASE_FOLD@@*/'${caseText(folded)}'`);
 
 fs.writeFileSync(FILE, text);
 console.log(`Unicode ${process.versions.unicode} tables written to baseline.js: ${Object.keys(tables).length} tables, ${Object.keys(aliases).length} names`);
