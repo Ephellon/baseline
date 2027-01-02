@@ -2,8 +2,10 @@
 // The SubtleCrypto and CryptoKey interfaces of the W3C Web Cryptography API Level 2
 // (Editor's Draft, 21 December 2026, https://w3c.github.io/webcrypto/, §13 and §14),
 // for Windows Script Host, with the algorithms AES-CTR (§27), AES-CBC (§28), AES-GCM
-// (§29), AES-KW (§30), HMAC (§31), SHA (§32), HKDF (§33) and PBKDF2 (§34).
-// hashing.esx.js and aes.esx.js do their arithmetic.
+// (§29), AES-KW (§30), HMAC (§31), SHA (§32), HKDF (§33) and PBKDF2 (§34), and the
+// public-key algorithms Ed25519 (§25) and X25519 (§26). hashing.esx.js, aes.esx.js
+// and curve25519.esx.js do their arithmetic, and der.esx.js reads and writes the
+// public keys' formats.
 //
 // Every method returns a promise. Its arguments are converted and its algorithm
 // normalized (§18.4.4) at once, and an error there rejects the promise; the rest
@@ -34,6 +36,7 @@ const AES_CBC_PARAMS      = [['iv', 'buffer', true]];
 const AES_GCM_PARAMS      = [['additionalData', 'buffer', false], ['iv', 'buffer', true], ['tagLength', 'octet', false]];
 const AES_KEY_GEN_PARAMS  = [['length', 'unsigned short', true]];
 const AES_DERIVED_PARAMS  = AES_KEY_GEN_PARAMS;
+const ECDH_DERIVE_PARAMS  = [['public', 'key', true]];
 
 // The AES algorithms, which share their keys' operations (§27.7.3 to §27.7.6).
 const AES_NAMES = ['AES-CTR', 'AES-CBC', 'AES-GCM', 'AES-KW'];
@@ -42,16 +45,16 @@ const AES_NAMES = ['AES-CTR', 'AES-CBC', 'AES-GCM', 'AES-KW'];
 // dictionary each one's parameters convert to.
 const SUPPORTED = {
     'digest':           { 'SHA-1': ALGORITHM, 'SHA-256': ALGORITHM, 'SHA-384': ALGORITHM, 'SHA-512': ALGORITHM }
-    , 'sign':           { 'HMAC': ALGORITHM }
-    , 'verify':         { 'HMAC': ALGORITHM }
+    , 'sign':           { 'HMAC': ALGORITHM, 'Ed25519': ALGORITHM }
+    , 'verify':         { 'HMAC': ALGORITHM, 'Ed25519': ALGORITHM }
     , 'encrypt':        { 'AES-CTR': AES_CTR_PARAMS, 'AES-CBC': AES_CBC_PARAMS, 'AES-GCM': AES_GCM_PARAMS }
     , 'decrypt':        { 'AES-CTR': AES_CTR_PARAMS, 'AES-CBC': AES_CBC_PARAMS, 'AES-GCM': AES_GCM_PARAMS }
     , 'wrapKey':        { 'AES-KW': ALGORITHM }
     , 'unwrapKey':      { 'AES-KW': ALGORITHM }
-    , 'generateKey':    { 'HMAC': HMAC_KEY_GEN_PARAMS, 'AES-CTR': AES_KEY_GEN_PARAMS, 'AES-CBC': AES_KEY_GEN_PARAMS, 'AES-GCM': AES_KEY_GEN_PARAMS, 'AES-KW': AES_KEY_GEN_PARAMS }
-    , 'importKey':      { 'HMAC': HMAC_IMPORT_PARAMS, 'HKDF': ALGORITHM, 'PBKDF2': ALGORITHM, 'AES-CTR': ALGORITHM, 'AES-CBC': ALGORITHM, 'AES-GCM': ALGORITHM, 'AES-KW': ALGORITHM }
-    , 'exportKey':      { 'HMAC': ALGORITHM, 'AES-CTR': ALGORITHM, 'AES-CBC': ALGORITHM, 'AES-GCM': ALGORITHM, 'AES-KW': ALGORITHM }
-    , 'deriveBits':     { 'HKDF': HKDF_PARAMS, 'PBKDF2': PBKDF2_PARAMS }
+    , 'generateKey':    { 'HMAC': HMAC_KEY_GEN_PARAMS, 'AES-CTR': AES_KEY_GEN_PARAMS, 'AES-CBC': AES_KEY_GEN_PARAMS, 'AES-GCM': AES_KEY_GEN_PARAMS, 'AES-KW': AES_KEY_GEN_PARAMS, 'Ed25519': ALGORITHM, 'X25519': ALGORITHM }
+    , 'importKey':      { 'HMAC': HMAC_IMPORT_PARAMS, 'HKDF': ALGORITHM, 'PBKDF2': ALGORITHM, 'AES-CTR': ALGORITHM, 'AES-CBC': ALGORITHM, 'AES-GCM': ALGORITHM, 'AES-KW': ALGORITHM, 'Ed25519': ALGORITHM, 'X25519': ALGORITHM }
+    , 'exportKey':      { 'HMAC': ALGORITHM, 'AES-CTR': ALGORITHM, 'AES-CBC': ALGORITHM, 'AES-GCM': ALGORITHM, 'AES-KW': ALGORITHM, 'Ed25519': ALGORITHM, 'X25519': ALGORITHM }
+    , 'deriveBits':     { 'HKDF': HKDF_PARAMS, 'PBKDF2': PBKDF2_PARAMS, 'X25519': ECDH_DERIVE_PARAMS }
     , 'get key length': { 'HMAC': HMAC_IMPORT_PARAMS, 'HKDF': ALGORITHM, 'PBKDF2': ALGORITHM, 'AES-CTR': AES_DERIVED_PARAMS, 'AES-CBC': AES_DERIVED_PARAMS, 'AES-GCM': AES_DERIVED_PARAMS, 'AES-KW': AES_DERIVED_PARAMS }
 };
 
@@ -64,6 +67,27 @@ const KEY_USAGES = {
     , 'AES-CBC': ['encrypt', 'decrypt', 'wrapKey', 'unwrapKey']
     , 'AES-GCM': ['encrypt', 'decrypt', 'wrapKey', 'unwrapKey']
     , 'AES-KW':  ['wrapKey', 'unwrapKey']
+    , 'Ed25519': ['sign', 'verify']
+    , 'X25519':  ['deriveKey', 'deriveBits']
+};
+
+// The public-key algorithms, whose arithmetic and formats (curve25519.esx.js and
+// der.esx.js) load the first time a method makes one of their keys: loaded with the
+// rest, they cost a script that wants only random bytes or a hash a third more time to
+// start interpreted, and a tenth more compiled. A key of theirs exists only once they
+// are loaded, so the methods that use a key find them there.
+const PUBLIC_KEY_NAMES = ['Ed25519', 'X25519'];
+
+// The modules, once loaded.
+let der      = null
+    , curves = null;
+
+// Ed25519 and X25519 keys (§25.3, §26.3): their object identifiers (RFC 8410 §3), the
+// usages of each kind of key, the JWK "use" their usages call for, and a private key's
+// public key, from its 32 bytes. X25519's public key is X25519(a, 9) (RFC 7748 §6.1).
+const OKP_KEYS = {
+    'Ed25519':  { oid: '1.3.101.112', privateUsages: ['sign'], publicUsages: ['verify'], use: 'sig', derive: (seed) => curves.ed25519PublicKey(seed) }
+    , 'X25519': { oid: '1.3.101.110', privateUsages: ['deriveKey', 'deriveBits'], publicUsages: [], use: 'enc', derive: (seed) => curves.x25519(seed, [9, ...new Array(31).fill(0)]) }
 };
 
 // The JWK "alg" of an AES key, after its length: "A128" then this (§27.7.4).
@@ -335,6 +359,8 @@ function normalize(operation /*:string*/, algorithm /*:any*/) /*:object*/ {
 
         if(type === 'hash')
             normalized[member] = algorithmIdentifier(value);
+        else if(type === 'key')
+            normalized[member] = cryptoKey(value, name + "'s " + member);
         else if(type === 'buffer')
             normalized[member] = bufferSource(value, name + "'s " + member);
         else
@@ -489,7 +515,7 @@ function parseJwk(bytes /*:number[]*/) /*:object*/ {
  * A promise for what an operation's steps give: argument conversion and the steps
  * before "in parallel" run now, and throwing rejects it (Web IDL turns an operation's
  * exceptions into a rejected promise); `later`, what they return, runs in a task of
- * its own and settles it.
+ * its own and settles it, with what it gives, or with the promise it gives.
  *
  * @param {function} steps - () => later
  * @returns {Promise}
@@ -511,6 +537,26 @@ function operation(steps /*:function*/) /*:Promise*/ {
                 reject(error);
             }
         }, 0);
+    });
+}
+
+/**
+ * An operation's later steps, after the public-key modules load when an algorithm it
+ * names needs them: a promise for what the steps give, which settles the operation's.
+ *
+ * @param {string[]} names - the algorithms the operation makes keys of
+ * @param {function} later
+ * @returns {function}
+ */
+function loading(names /*:string[]*/, later /*:function*/) /*:function*/ {
+    if(der !== null || !names.some((name) => PUBLIC_KEY_NAMES.includes(name)))
+        return later;
+
+    return () => Promise.all([import('./der.esx.js'), import('./curve25519.esx.js')]).then(([formats, arithmetic]) => {
+        der    = formats;
+        curves = arithmetic;
+
+        return later();
     });
 }
 
@@ -585,20 +631,54 @@ function firstBits(bytes /*:number[]*/, length /*:number*/) /*:number[]*/ {
 }
 
 /**
- * JWA §6.4's "k", a symmetric key's octets in base64url: decoded, or a DataError.
+ * A JWK's member of octets in base64url, JWA §6.4's "k" (a symmetric key's octets) or
+ * RFC 8037 §2's "x" and "d": decoded, or a DataError.
  *
  * @param {*} text
+ * @param {string} member
  * @returns {number[]}
  */
-function jwkOctets(text /*:any*/) /*:number[]*/ {
+function jwkOctets(text /*:any*/, member /*:string*/ = 'k') /*:number[]*/ {
     if(typeof text !== 'string')
-        throw new DOMException("The JWK has no \"k\".", 'DataError');
+        throw new DOMException("The JWK has no \"" + member + "\".", 'DataError');
 
     try {
         return copyBytes(Uint8Array.fromBase64(text, { alphabet: 'base64url' }));
     } catch(error) {
-        throw new DOMException("The JWK's \"k\" is not base64url.", 'DataError');
+        throw new DOMException("The JWK's \"" + member + "\" is not base64url.", 'DataError');
     }
+}
+
+/**
+ * Bytes in base64url, without padding, for a JWK's members.
+ *
+ * @param {number[]} bytes
+ * @returns {string}
+ */
+function base64url(bytes /*:number[]*/) /*:string*/ {
+    return new Uint8Array(bytes).toBase64({ alphabet: 'base64url', omitPadding: true });
+}
+
+/**
+ * Throws a SyntaxError when a key's usages are not all among those given.
+ *
+ * @param {string[]} usages
+ * @param {string[]} allowed
+ */
+function checkOnly(usages /*:string[]*/, allowed /*:string[]*/) /*:void*/ {
+    if(!usages.every((usage) => allowed.includes(usage)))
+        throw new DOMException("Unsupported key usage for this key", 'SyntaxError');
+}
+
+/**
+ * The usage intersection of some usages with those a key can have (§9).
+ *
+ * @param {string[]} usages
+ * @param {string[]} allowed
+ * @returns {string[]}
+ */
+function intersection(usages /*:string[]*/, allowed /*:string[]*/) /*:string[]*/ {
+    return normalizedUsages(usages.filter((usage) => allowed.includes(usage)));
 }
 
 /**
@@ -854,11 +934,233 @@ const ALGORITHMS = {
             return plain;
         }
     }
+    , 'Ed25519': {
+        sign: (algorithm, key, data) => {
+            if(key.type !== 'private')
+                throw new DOMException("Ed25519 signs with a private key.", 'InvalidAccessError');
+
+            return curves.ed25519Sign(key.handle, okpPublicKey(key), data);
+        }
+
+        , verify: (algorithm, key, signature, data) => {
+            if(key.type !== 'public')
+                throw new DOMException("Ed25519 verifies with a public key.", 'InvalidAccessError');
+
+            return curves.ed25519Verify(key.handle, signature, data);
+        }
+    }
+    , 'X25519': {
+        // Web Cryptography API §26.3.1 Derive Bits, whose checks come in this order.
+        deriveBits: (algorithm, key, length) => {
+            const publicKey = KEYS.get(algorithm.public);
+
+            if(publicKey.type !== 'public')
+                throw new DOMException("The public member is not a public key.", 'InvalidAccessError');
+
+            if(publicKey.algorithm.name !== algorithm.name)
+                throw new DOMException("The public key is not an X25519 key.", 'InvalidAccessError');
+
+            if(length !== null && length > 256)
+                throw new DOMException("X25519 gives 256 bits.", 'OperationError');
+
+            if(key.type !== 'private')
+                throw new DOMException("X25519 derives with a private key.", 'InvalidAccessError');
+
+            if(publicKey.algorithm.name !== key.algorithm.name)
+                throw new DOMException("The keys are not of one algorithm.", 'InvalidAccessError');
+
+            const secret = curves.x25519(key.handle, publicKey.handle);
+
+            if(secret.every((byte) => byte === 0))
+                throw new DOMException("The public key has a small order.", 'OperationError');
+
+            return length === null ? secret : firstBits(secret, length);
+        }
+    }
 };
 
 // Each AES algorithm's key operations.
 keys: for(const name of AES_NAMES)
     Object.assign(ALGORITHMS[name], aesKeyOperations(name));
+
+// And Ed25519's and X25519's.
+curves: for(const name in OKP_KEYS)
+    Object.assign(ALGORITHMS[name], okpKeyOperations(name));
+
+/**
+ * The public key of an Ed25519 or X25519 key's slots: its own bytes, or a private key's,
+ * worked out once.
+ *
+ * @param {object} key - the key's slots
+ * @returns {number[]}
+ */
+function okpPublicKey(key /*:object*/) /*:number[]*/ {
+    if(key.type === 'public')
+        return key.handle;
+
+    if(key.publicKey === void null)
+        key.publicKey = OKP_KEYS[key.algorithm.name].derive(key.handle);
+
+    return key.publicKey;
+}
+
+/**
+ * The key operations of Ed25519 and X25519 (§25.3.3 to §25.3.5, §26.3.2 to §26.3.4):
+ * key pairs of 32-byte keys, in the raw, spki, pkcs8 and jwk formats.
+ *
+ * @param {string} name - "Ed25519" or "X25519"
+ * @returns {object}
+ */
+function okpKeyOperations(name /*:string*/) /*:object*/ {
+    const curve = OKP_KEYS[name];
+
+    return {
+        generateKey: (algorithm, extractable, usages) => {
+            checkUsages(usages, name);
+
+            const seed       = hexBytes(randomHex(32).toLowerCase())
+                , publicKey  = newKey('public', { name }, curve.derive(seed))
+                , privateKey = newKey('private', { name }, seed)
+                , publicSlots  = KEYS.get(publicKey)
+                , privateSlots = KEYS.get(privateKey);
+
+            publicSlots.extractable  = true;
+            publicSlots.usages       = intersection(usages, curve.publicUsages);
+            privateSlots.extractable = extractable;
+            privateSlots.usages      = intersection(usages, curve.privateUsages);
+            privateSlots.publicKey   = publicSlots.handle;
+
+            // A CryptoKeyPair dictionary, its members by name.
+            return { privateKey, publicKey };
+        }
+
+        , importKey: (algorithm, format, data, extractable, usages) => {
+            if(format === 'spki') {
+                checkOnly(usages, curve.publicUsages);
+
+                const info = der.readSpki(data);
+
+                if(info.algorithm !== curve.oid)
+                    throw new DOMException("The key is not an " + name + " key.", 'DataError');
+
+                if(info.parameters !== null)
+                    throw new DOMException("An " + name + " key has no parameters.", 'DataError');
+
+                if(info.key.length !== 32)
+                    throw new DOMException("An " + name + " public key is 32 bytes.", 'DataError');
+
+                return newKey('public', { name }, info.key);
+            }
+
+            if(format === 'pkcs8') {
+                checkOnly(usages, curve.privateUsages);
+
+                const info = der.readPkcs8(data);
+
+                if(info.algorithm !== curve.oid)
+                    throw new DOMException("The key is not an " + name + " key.", 'DataError');
+
+                if(info.parameters !== null)
+                    throw new DOMException("An " + name + " key has no parameters.", 'DataError');
+
+                // RFC 8410 §7's CurvePrivateKey, an OCTET STRING of the 32 bytes.
+                const seed = der.whole(info.key, der.OCTETS).content;
+
+                if(seed.length !== 32)
+                    throw new DOMException("An " + name + " private key is 32 bytes.", 'DataError');
+
+                return newKey('private', { name }, seed);
+            }
+
+            if(format === 'jwk') {
+                const secret = data.d !== void null;
+
+                checkOnly(usages, secret ? curve.privateUsages : curve.publicUsages);
+
+                if(data.kty !== 'OKP')
+                    throw new DOMException("The JWK's \"kty\" is not \"OKP\".", 'DataError');
+
+                if(data.crv !== name)
+                    throw new DOMException("The JWK's \"crv\" is not \"" + name + "\".", 'DataError');
+
+                if(true
+                    && name === 'Ed25519'
+                    && data.alg !== void null
+                    && data.alg !== 'Ed25519'
+                    && data.alg !== 'EdDSA'
+                )
+                    throw new DOMException("The JWK's \"alg\" is not \"Ed25519\" or \"EdDSA\".", 'DataError');
+
+                checkJwk(data, curve.use, extractable, usages);
+
+                // RFC 8037 §2: "x" in both, the public key, and "d" in a private one.
+                const x = jwkOctets(data.x, 'x');
+
+                if(x.length !== 32)
+                    throw new DOMException("The JWK's \"x\" is not 32 bytes.", 'DataError');
+
+                if(!secret)
+                    return newKey('public', { name }, x);
+
+                const seed = jwkOctets(data.d, 'd');
+
+                if(seed.length !== 32)
+                    throw new DOMException("The JWK's \"d\" is not 32 bytes.", 'DataError');
+
+                const key   = newKey('private', { name }, seed)
+                    , slots = KEYS.get(key);
+
+                if(okpPublicKey(slots).join() !== x.join())
+                    throw new DOMException("The JWK's \"x\" is not the public key of its \"d\".", 'DataError');
+
+                return key;
+            }
+
+            if(format === 'raw') {
+                checkOnly(usages, curve.publicUsages);
+
+                if(data.length !== 32)
+                    throw new DOMException("An " + name + " public key is 32 bytes.", 'DataError');
+
+                return newKey('public', { name }, data);
+            }
+
+            throw new DOMException("An " + name + " key cannot be imported as " + format + ".", 'NotSupportedError');
+        }
+
+        , exportKey: (format, key) => {
+            if(format === 'jwk') {
+                const jwk = name === 'Ed25519' ? { alg: 'Ed25519', crv: name } : { crv: name };
+
+                if(key.type === 'private')
+                    jwk.d = base64url(key.handle);
+
+                // A dictionary's members come in Web IDL's order, by name.
+                jwk.ext     = key.extractable;
+                jwk.key_ops = key.usages.slice();
+                jwk.kty     = 'OKP';
+                jwk.x       = base64url(okpPublicKey(key));
+
+                return jwk;
+            }
+
+            if(true
+                && format !== 'spki'
+                && format !== 'pkcs8'
+                && format !== 'raw'
+            )
+                throw new DOMException("An " + name + " key cannot be exported as " + format + ".", 'NotSupportedError');
+
+            if(key.type !== (format === 'pkcs8' ? 'private' : 'public'))
+                throw new DOMException("A " + key.type + " key cannot be exported as " + format + ".", 'InvalidAccessError');
+
+            if(format === 'spki')
+                return der.writeSpki(curve.oid, null, key.handle);
+
+            return format === 'pkcs8' ? der.writePkcs8(curve.oid, null, der.write(der.OCTETS, key.handle)) : key.handle.slice();
+        }
+    };
+}
 
 /**
  * AES-CTR's encrypt and decrypt (§27.7.1): a counter block of 16 bytes, and a counter
@@ -1193,7 +1495,7 @@ export class SubtleCrypto {
     /**
      * sign (§14.3.3): a signature, or a MAC, of data.
      *
-     * @param {*} algorithm - "HMAC"
+     * @param {*} algorithm - "HMAC" or "Ed25519"
      * @param {CryptoKey} key
      * @param {*} data      - a BufferSource
      * @returns {Promise} an ArrayBuffer
@@ -1217,7 +1519,7 @@ export class SubtleCrypto {
     /**
      * verify (§14.3.4): whether a signature, or a MAC, is data's.
      *
-     * @param {*} algorithm - "HMAC"
+     * @param {*} algorithm - "HMAC" or "Ed25519"
      * @param {CryptoKey} key
      * @param {*} signature - a BufferSource
      * @param {*} data      - a BufferSource
@@ -1264,12 +1566,13 @@ export class SubtleCrypto {
     }
 
     /**
-     * generateKey (§14.3.6): a new random key.
+     * generateKey (§14.3.6): a new random key, or a pair of them.
      *
-     * @param {*} algorithm - { name: "HMAC", hash, length }
+     * @param {*} algorithm - { name: "HMAC", hash, length }, { name: "AES-GCM", length },
+     *     "Ed25519" or "X25519"
      * @param {boolean} extractable
      * @param {string[]} keyUsages
-     * @returns {Promise} a CryptoKey
+     * @returns {Promise} a CryptoKey, or a CryptoKeyPair for Ed25519 and X25519
      */
     generateKey(algorithm /*:any*/, extractable /*:any*/, keyUsages /*:any*/) /*:Promise*/ {
         const count = arguments.length;
@@ -1282,15 +1585,24 @@ export class SubtleCrypto {
                 , usages     = usageSequence(keyUsages, "SubtleCrypto.generateKey: parameter 3")
                 , normalized = normalize('generateKey', identifier);
 
-            return () => {
-                const key   = ALGORITHMS[normalized.name].generateKey(normalized, exporting, usages)
-                    , slots = KEYS.get(key);
+            return loading([normalized.name], () => {
+                const result = ALGORITHMS[normalized.name].generateKey(normalized, exporting, usages);
+
+                // A CryptoKey, or a CryptoKeyPair whose private key needs a usage.
+                if(!KEYS.has(result)) {
+                    if(KEYS.get(result.privateKey).usages.length === 0)
+                        throw new DOMException("A private key needs at least one usage.", 'SyntaxError');
+
+                    return result;
+                }
+
+                const slots = KEYS.get(result);
 
                 if((slots.type === 'secret' || slots.type === 'private') && usages.length === 0)
                     throw new DOMException("A " + slots.type + " key needs at least one usage.", 'SyntaxError');
 
-                return key;
-            };
+                return result;
+            });
         });
     }
 
@@ -1333,7 +1645,7 @@ export class SubtleCrypto {
     /**
      * deriveBits (§14.3.8): bits derived from a base key.
      *
-     * @param {*} algorithm    - { name: "HKDF" or "PBKDF2", … }
+     * @param {*} algorithm    - { name: "HKDF" or "PBKDF2", … }, or { name: "X25519", public }
      * @param {CryptoKey} baseKey
      * @param {?number} length - in bits
      * @returns {Promise} an ArrayBuffer
@@ -1356,9 +1668,9 @@ export class SubtleCrypto {
     /**
      * importKey (§14.3.9): a key, from its material.
      *
-     * @param {string} format - "raw" or "jwk"
+     * @param {string} format - "raw", "spki", "pkcs8" or "jwk"
      * @param {*} keyData     - a BufferSource, or a JsonWebKey for "jwk"
-     * @param {*} algorithm   - "HKDF", "PBKDF2", or { name: "HMAC", hash, length }
+     * @param {*} algorithm   - "HKDF", "PBKDF2", "Ed25519", "X25519", or { name: "HMAC", hash, length }
      * @param {boolean} extractable
      * @param {string[]} keyUsages
      * @returns {Promise} a CryptoKey
@@ -1385,14 +1697,14 @@ export class SubtleCrypto {
 
             const data = buffered ? copyBytes(given) : given;
 
-            return () => finishKey(ALGORITHMS[normalized.name].importKey(normalized, kind, data, exporting, usages), exporting, usages);
+            return loading([normalized.name], () => finishKey(ALGORITHMS[normalized.name].importKey(normalized, kind, data, exporting, usages), exporting, usages));
         });
     }
 
     /**
      * exportKey (§14.3.10): a key's material, when it is extractable.
      *
-     * @param {string} format - "raw" or "jwk"
+     * @param {string} format - "raw", "spki", "pkcs8" or "jwk"
      * @param {CryptoKey} key
      * @returns {Promise} an ArrayBuffer, or a JsonWebKey for "jwk"
      */
@@ -1491,14 +1803,14 @@ export class SubtleCrypto {
                 , importing  = normalize('importKey', unwrapped)
                 , bytes      = copyBytes(source);
 
-            return () => {
+            return loading([importing.name], () => {
                 const slots      = useKey(normalized, unwrapping, 'unwrapKey')
                     , operations = ALGORITHMS[normalized.name]
                     , plain      = operations.unwrapKey !== void null ? operations.unwrapKey(normalized, slots, bytes) : operations.decrypt(normalized, slots, bytes)
                     , data       = kind === 'jwk' ? parseJwk(plain) : plain;
 
                 return finishKey(ALGORITHMS[importing.name].importKey(importing, kind, data, exporting, usages), exporting, usages);
-            };
+            });
         });
     }
 }

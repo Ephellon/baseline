@@ -15,7 +15,9 @@
 //
 // expected\NAME.txt is the expected output; where cscript must differ, its run has its
 // own expected\NAME.wsh.txt. A fixture marked "// @wsh-only" runs only under xscript:
-// it checks what Node does not have, or has otherwise than the standards say.
+// it checks what Node does not have, or has otherwise than the standards say. One
+// marked "// @compiled-only" runs only with --compiled, since the interpreter would
+// take minutes over it: the public keys' arithmetic.
 
 'use strict';
 
@@ -116,9 +118,16 @@ async function runHelperTests(folder, helper, options = {}) {
             if(named.length > 0 && !named.includes(name))
                 continue files;
 
-            const wshOnly = /^\/\/ @wsh-only/m.test(source)
-                , shared  = path.join(expected, name + '.txt')
-                , own     = path.join(expected, name + '.wsh.txt');
+            const wshOnly      = /^\/\/ @wsh-only/m.test(source)
+                , compiledOnly = /^\/\/ @compiled-only/m.test(source)
+                , shared       = path.join(expected, name + '.txt')
+                , own          = path.join(expected, name + '.wsh.txt');
+
+            if(compiledOnly && !compiled) {
+                console.log('skipped  ' + name + ' (compiled only)');
+
+                continue files;
+            }
 
             let nodeOutput = null;
 

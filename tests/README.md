@@ -94,6 +94,8 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 
 `tools/bigint-check.js` compares the operators that take BigInts on the right of `~=` and `~:` (`baseline.math*`, `baseline.truthy`; `GRAMMAR.md` §6.8) with Node's BigInt arithmetic: random values of every size and sign, the edges of the runtime's 10^7 limbs and powers of two, through every binary, relational, shift, unary and update operator, BigInts against Numbers and strings both ways round, the spec's errors, and Numbers alone: `node tests/tools/bigint-check.js` (about half a minute; `node tests/tools/bigint-check.js 10000` for more rounds).
 
+`tools/bignum-check.js` compares crypto's own arithmetic, `crypto/bignum.esx.js`, which its public keys use, with Node's BigInt: random numbers of every length up to 4,200 bits, the edges of its 26-bit limbs and powers of two, through bytes both ways, the four operations, shifts, bits, the inverse modulo a number, and Montgomery's multiplication, sums, differences and powers modulo an odd number. The module runs under Node there; the crypto suite's `bignum` fixture checks that cscript agrees: `node tests/tools/bignum-check.js` (7,000 checks, about two seconds; `node tests/tools/bignum-check.js 4000` for more rounds).
+
 The fixtures' output is what they log: `harness/wsh-host.js` drops the compiler's warnings (`CONTRACT.md` §3), which the BigInt fixtures give.
 
 `tools/math-check.js` compares the Math functions the runtime installs with Node's: the exact cases bit for bit, exact powers and cubes, and random inputs of every magnitude within 3 ulps, with `round`, `max` and `min`, which the runtime repairs, held to Node's exactly: `node tests/tools/math-check.js`.
@@ -123,7 +125,7 @@ Run each with `cscript //nologo tests\probes\NAME.js`. `CONTRACT.md` and `GRAMMA
 
 The console (`console/`) has fixtures of its own in `tests/console/fixtures/`: `node tests\console\run.js` runs each one under Node and compiled under cscript, and compares the output with `tests/console/expected/` ([docs/CONSOLE.md](../docs/CONSOLE.md#tests)).
 
-So does crypto (`crypto/`), in `tests/crypto/fixtures/`: `node tests\crypto\run.js` runs each one under Node, whose own `crypto`, `atob`, `btoa` and `DOMException` are the reference, and under `xscript.bat`, and compares the output with `tests/crypto/expected/`; `--compiled` runs the compiled copy ([docs/CRYPTO.md](../docs/CRYPTO.md#tests)).
+So does crypto (`crypto/`), in `tests/crypto/fixtures/`: `node tests\crypto\run.js` runs each one under Node, whose own `crypto`, `atob`, `btoa` and `DOMException` are the reference, and under `xscript.bat`, and compares the output with `tests/crypto/expected/`; `--compiled` runs the compiled copy ([docs/CRYPTO.md](../docs/CRYPTO.md#tests)). A fixture marked `// @compiled-only` runs only with `--compiled`, since the interpreter would take minutes over its public keys' arithmetic, and `tests/all.js` runs the suite both ways.
 
 So does encoding (`encoding/`), in `tests/encoding/fixtures/`: `node tests\encoding\run.js` runs each one under Node, whose own `TextEncoder` and `TextDecoder` are the reference, and under `xscript.bat`, and compares the output with `tests/encoding/expected/`; `--compiled` runs the compiled copy ([docs/ENCODING.md](../docs/ENCODING.md#tests)).
 

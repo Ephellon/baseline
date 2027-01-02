@@ -1,0 +1,71 @@
+RFC 8032, message "": signature e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b
+  verify -> true
+  verify another message -> false
+  verify a changed signature -> false
+  jwk -> {"alg":"Ed25519","crv":"Ed25519","d":"nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A","ext":true,"key_ops":["sign"],"kty":"OKP","x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}
+RFC 8032, message "72": signature 92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00
+  verify -> true
+  verify another message -> false
+  verify a changed signature -> false
+  jwk -> {"alg":"Ed25519","crv":"Ed25519","d":"TM0Imyj_ltqdtsNG7BFOD1uKMZ81q6Yk2oz27U-4pvs","ext":true,"key_ops":["sign"],"kty":"OKP","x":"PUAXw-hDiVqStwqnTRt-vJyYLM8uxJaMwM1V8Sr0Zgw"}
+RFC 8032, message "af82": signature 6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a
+  verify -> true
+  verify another message -> false
+  verify a changed signature -> false
+  jwk -> {"alg":"Ed25519","crv":"Ed25519","d":"xaqN9D-fg3vtt0QvMdy3sWbThTUHbwlLhc46LgtEWPc","ext":true,"key_ops":["sign"],"kty":"OKP","x":"_FHNjmIYoaONpH7QAjDwWAgW7RO6MwOsXeuRFUiQgCU"}
+spki -> 302a300506032b6570032100d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a
+pkcs8 -> 302e020100300506032b6570042204209d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60
+public jwk -> {"alg":"Ed25519","crv":"Ed25519","ext":true,"key_ops":["verify"],"kty":"OKP","x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}
+spki back -> {"algorithm":{"name":"Ed25519"},"extractable":false,"type":"public","usages":["verify"]}
+jwk back -> true
+public jwk back -> {"algorithm":{"name":"Ed25519"},"extractable":true,"type":"public","usages":["verify"]}
+shapes -> {"algorithm":{"name":"Ed25519"},"extractable":true,"type":"private","usages":["sign"]} {"algorithm":{"name":"Ed25519"},"extractable":true,"type":"public","usages":["verify"]}
+raw, usage sign -> SyntaxError
+raw, 31 bytes -> DataError
+spki, usage sign -> SyntaxError
+spki, X25519's identifier -> DataError
+spki, parameters -> DataError
+spki, a byte after -> DataError
+spki, a long length -> DataError
+spki, unused bits -> DataError
+pkcs8, usage verify -> SyntaxError
+pkcs8, version 1 -> DataError
+pkcs8, no inner octet string -> DataError
+pkcs8, no usages -> SyntaxError
+jwk, kty -> DataError
+jwk, crv -> DataError
+jwk, alg -> DataError
+jwk, alg EdDSA -> {"algorithm":{"name":"Ed25519"},"extractable":true,"type":"public","usages":["verify"]}
+jwk, use enc -> DataError
+jwk, not extractable -> DataError
+jwk, d with usage verify -> SyntaxError
+jwk, x of another key -> DataError
+jwk, no x -> DataError
+sign with a public key -> InvalidAccessError
+verify with a private key -> InvalidAccessError
+export pkcs8 of a public key -> InvalidAccessError
+export raw of a private key -> InvalidAccessError
+verify, a public key of small order -> false
+verify, 63 bytes -> false
+verify, S of L -> false
+generated -> {"algorithm":{"name":"Ed25519"},"extractable":false,"type":"private","usages":["sign"]} {"algorithm":{"name":"Ed25519"},"extractable":true,"type":"public","usages":["verify"]} privateKey,publicKey
+generated, signed and verified -> true
+generated, usage verify only -> SyntaxError
+generated, usage encrypt -> SyntaxError
+RFC 7748, Alice -> 4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742
+RFC 7748, Bob -> 4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742
+RFC 7748, 100 bits -> 4a5d9d5ba4ce2de1728e3bf480
+X25519 jwk -> {"crv":"X25519","d":"dwdtCnMYpX08FsFyUbJmRd9ML4frwJkqsXf7pR25LCo","ext":true,"key_ops":["deriveKey","deriveBits"],"kty":"OKP","x":"hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo"}
+X25519 public jwk -> {"crv":"X25519","ext":true,"key_ops":[],"kty":"OKP","x":"hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo"}
+X25519 spki -> 302a300506032b656e0321008520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a
+X25519 deriveKey -> {"algorithm":{"length":128,"name":"AES-GCM"},"extractable":true,"type":"secret","usages":["encrypt"]} 4a5d9d5ba4ce2de1728e3bf480350f25
+X25519, 257 bits -> OperationError
+X25519, a point of small order -> OperationError
+X25519, public is a private key -> InvalidAccessError
+X25519, public is an Ed25519 key -> InvalidAccessError
+X25519, public is not a key -> TypeError
+X25519, raw with a usage -> SyntaxError
+X25519, jwk use sig -> DataError
+X25519 generated -> {"algorithm":{"name":"X25519"},"extractable":true,"type":"private","usages":["deriveBits"]} {"algorithm":{"name":"X25519"},"extractable":true,"type":"public","usages":[]}
+X25519 generated, both ways -> true
+wrapped pkcs8 -> d9c78dc8a557c19604a0413d051730539dbcbf3a6f914940c661e267b94cfdf555985751484259a7494dde5f793f387a1f3648d4e8bfb05e {"algorithm":{"name":"Ed25519"},"extractable":true,"type":"private","usages":["sign"]}

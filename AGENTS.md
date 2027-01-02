@@ -136,6 +136,7 @@ The tests need Node, as the reference, and Windows, for cscript. [tests/README.m
 | `node tests/tools/coverage.js --write` | the runtime's built-ins (about five minutes) |
 | `node tests/tools/math-check.js`, `binary-check.js`, `normalize-check.js` | Math, binary data, or `normalize` |
 | `node tests/tools/case-check.js` | the `i` flag's case-insensitive matching, or the case tables `unicode-tables.js` writes |
+| `node tests/tools/bignum-check.js` | crypto's arithmetic for its public keys (`crypto/bignum.esx.js`) |
 | `node tests/tools/docs-check.js` | any document, and any error message that links to one |
 
 - **Never edit `baseline.js` while a test run is going:** each process rereads it, so the run would test two versions.

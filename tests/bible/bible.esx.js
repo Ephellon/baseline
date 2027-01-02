@@ -685,6 +685,17 @@ book('encoding, base64 and crypto', async () => {
         , bits     = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new TextEncoder().encode('salt'), iterations: 2, hash: 'SHA-1' }, material, 160);
 
     check('PBKDF2 (RFC 6070)', hex(new Uint8Array(bits)), 'ea6c014dc72d6f8ccd1ed92ace1d41f0d8de8957');
+
+    // RFC 8032's first Ed25519 public key, through its formats: DER and base64url only,
+    // since the curve's arithmetic would take minutes interpreted.
+    const edwards  = Uint8Array.from('d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a'.match(/../g), (pair) => parseInt(pair, 16))
+        , verifier = await crypto.subtle.importKey('raw', edwards, 'Ed25519', true, ['verify'])
+        , spki     = new Uint8Array(await crypto.subtle.exportKey('spki', verifier))
+        , again    = await crypto.subtle.importKey('spki', spki, { name: 'Ed25519' }, true, ['verify']);
+
+    check('an Ed25519 public key in DER', hex(spki.subarray(0, 12)), '302a300506032b6570032100');
+    check('and back, as a JWK', [(await crypto.subtle.exportKey('jwk', again)).x, again.type, again.usages], ['11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo', 'public', ['verify']]);
+    check('a public key cannot sign', await rejected(crypto.subtle.importKey('raw', edwards, 'Ed25519', true, ['sign'])), 'SyntaxError');
 });
 
 book('fetch, with JSON, streams and the console', async () => {

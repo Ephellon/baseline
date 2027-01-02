@@ -139,6 +139,9 @@
   ok    a changed byte is refused
   ok    a JSON Web Key
   ok    PBKDF2 (RFC 6070)
+  ok    an Ed25519 public key in DER
+  ok    and back, as a JWK
+  ok    a public key cannot sign
 == fetch, with JSON, streams and the console
   requests
     fetched the ledger: 200 application/json
@@ -199,4 +202,4 @@
     /page.html: 3 values, 1050 in all
   ok    JSON and HTML through one pipeline
   ok    a fingerprint of the run
-152 checks: all passed
+155 checks: all passed
