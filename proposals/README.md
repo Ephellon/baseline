@@ -11,11 +11,11 @@ This folder holds baseline's own ideas only. Proposals from TC39, the committee 
 | [`"use crypto"`](use-crypto.md) | a flag: random values from a cryptographic generator, for the whole run | built |
 | [`"use spec"`, a conformance group](conformance.md) | a flag group: the standard's behavior wherever baseline can buy it back | built, with its first member |
 | [`"use powershell"`](use-powershell.md) | a flag: the `crypto` folder's slowest work, such as making an RSA key, done by .NET in one PowerShell process | built |
-| [Custom statements](statements.md) | syntax: `gets(json of catalog) { … }`, from a `"use gets.bsl"` library | planning: phase 1 next to build; phase 2 draft |
+| [Custom statements](statements.md) | syntax: `gets(json of catalog) { … }`, from a `"use gets.bsl"` library | planning, in two phases; phase 1 is next to build |
 | [`enum` declarations](enum.md) | syntax: `enum Direction { Up, Down }` | built |
-| [`implements`](implements.md) | syntax: a checked promise to use a value | draft: two upgrades open |
+| [`implements`](implements.md) | syntax: a checked promise to use a value | planning |
 | [JSONL](jsonl.md) | library: JSON Lines helpers | built |
-| [`x = \|> …`, a pipe from the target](pipe-target.md) | syntax: `path = \|> normalize(%)` | draft |
+| [`x = \|> …`, a pipe from the target](pipe-target.md) | syntax: `path = \|> normalize(%)` | planning |
 | [Fallbacks for expressions that throw](try-fallback.md) | syntax: `const hasStdIn = !!WScript.StdIn catch false` | built; its statement form, planning |
 | [Raw string literals](raw-strings.md) | syntax: `const temp = @'C:\temp\'` | built |
 | [`~=` and `~:` for BigInt arithmetic](bigint-statements.md) | syntax: `const b ~= 24n + 45n`, `{ kib ~: 2n ** 10n }`, the standard's arithmetic in one statement or property | built |

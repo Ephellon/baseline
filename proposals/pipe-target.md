@@ -1,6 +1,6 @@
 # Proposal: `x = |> …`, a pipe from the target
 
-**Status:** draft: written, with questions still open. **Kind:** syntax, one of baseline's own forms: a pipe after `=` with no head, which starts from the target's value.
+**Status:** planning: decided, not built yet. **Kind:** syntax, one of baseline's own forms: a pipe after `=` with no head, which starts from the target's value.
 
 ## Summary
 
@@ -73,21 +73,30 @@ Each would be an early `SyntaxError`:
 
 - **The pipe's rules** (`docs/GRAMMAR.md` §6.1): the first body uses `%` itself, `%` may not be used inside a function nested in a body, and `%` cannot be assigned.
 - **A target that has a value:** a name or a property. Not a declaration (`const x = |> …` has no value to start from), and not a destructuring pattern.
-- **Under `"ban proposals"`**, with the other additions, under the `pipeline` tag or one of its own (open question 4).
+- **`=` only.** `x ??= |> …`, `x ||= |> …`, `x += |> …` and the other compound and logical assignments are refused: `x ??= |> f(%)` would pipe a value already known to be nullish.
+- **No optional chain as the target:** `a?.b = |> …` is refused, as any assignment to an optional chain is (§13.15.1).
+- **Under `"ban proposals"`**, with the other additions, under a feature tag of its own, `pipe-target` (`docs/GRAMMAR.md` §9).
 
 ## Known issues
 
 - **A head that isn't there.** A reader who knows the pipe looks for the value before `|>`. It is the target, written once, to the left of `=`.
 - **TC39.** The Hack pipe proposal, which baseline's pipe follows, has no such form. If it gains one, its meaning wins (ESX wins).
 
+## Decisions
+
+Decided 2027-01-01, the user answering the draft's four questions:
+
+- **Operators:** `=` only, as recommended.
+- **Optional chains:** refused as targets, as recommended.
+- **The topic:** the first body uses `%`, as a pipe's must, as recommended: a body that ignores the old value is a plain assignment (`x = |> 5` is refused; write `x = 5`).
+- **Its tag:** one of its own, `pipe-target`, in the proposals group, where the recommendation was `pipeline`. So a file can ban it apart from the pipe.
+
 ## Open questions
 
-1. **Other assignment operators.** Should `x ??= |> …`, `x ||= |> …` or `x += |> …` exist? Recommended: no, `=` only; `x ??= |> f(%)` would pipe a value already known to be nullish.
-2. **Optional chains as targets.** `a?.b = |> …` is refused as any assignment to an optional chain is (§13.15.1). Recommended: keep that.
-3. **The topic's first use.** Must the first body use `%`, as the pipe's must? Recommended: yes, since a body that ignores the old value is a plain assignment.
-4. **Its tag.** Under `pipeline`, so `"ban proposals"` and a future "ban pipeline" take both, or a tag of its own? Recommended: `pipeline`, since it is the pipe.
+None.
 
 ## History
 
 - **2026-12-27:** [pipe assignment](pipe-assign.md), `x |>= f(%)`, was drafted to replace `.=`, and not taken; `.=` stayed.
 - **2027-01-01:** pipe assignment was dropped for this spelling (the user: "`|>=` → `x = |> ...`"), and the user asked for it to be drafted (the hash-out: "Draft it"). `.=` stays beside it.
+- **Later the same day:** the four questions were answered, and the proposal became planning.

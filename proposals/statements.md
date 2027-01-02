@@ -1,6 +1,6 @@
 # Proposal: custom statements
 
-**Status:** planning: decided, not built yet, in two [phases](#phases) (2027-01-01): phase 1, everything below, is next to build; phase 2, definitions in ESX files, is a draft with questions open. The slots were rewritten on 2027-01-01. **Kind:** syntax, one of baseline's own forms: statements a library defines, which baseline expands into ordinary code when compiling.
+**Status:** planning: decided, not built yet, in two [phases](#phases) (2027-01-01): phase 1, everything below, is next to build, and phase 2 adds definitions in ESX files. The slots were rewritten on 2027-01-01. **Kind:** syntax, one of baseline's own forms: statements a library defines, which baseline expands into ordinary code when compiling.
 
 ## Summary
 
@@ -749,14 +749,14 @@ Decided 2027-01-01, when the user re-read the examples:
 
 ## Phases
 
-Decided 2027-01-01, when the user chose two of four directions put to them: **build phase 1** and **definitions in ESX files**. Not taken: a standard library of statements, and uses as expressions.
+Decided 2027-01-01, when the user chose two of four directions put to them, **build phase 1** and **definitions in ESX files**, and then answered phase 2's questions. Not taken: a standard library of statements, and uses as expressions.
 
 1. **Phase 1** is the proposal as written: `.bsl` libraries, the slots and their shapes, private code run while compiling, public code written out, both builds of a use (in place and `implements function`). It is next to build.
-2. **Phase 2: definitions in ESX files.** A definition written in the file that uses it, not only in a `.bsl` library:
+2. **Phase 2: definitions in ESX files.** A definition may be written in an ESX file, and used there; exported, it can be used by other files too.
 
    ```javascript
-   // report.esx.js: timed, the case study's, defined where it is used.
-   native timed(abstract label:string) {
+   // report.esx.js
+   export native timed(abstract label:string) {
        public interface {
            const #started = Date.now();
 
@@ -771,15 +771,23 @@ Decided 2027-01-01, when the user chose two of four directions put to them: **bu
    timed('the report') {
        writeReport();
    }
+
+   // main.esx.js
+   "use ./report.esx.js";
+
+   timed('the summary') {
+       writeSummary();
+   }
    ```
+
+   - **Where:** at the top level of the file, before its first use there, since the parser must know a statement before it reads a use of it.
+   - **Its reach:** the rest of its file, and, with `export native`, any file that loads it.
+   - **Loading another file's:** by a directive in the loading file's prologue, `"use ./report.esx.js"`, as a `.bsl` is loaded. The parser reads that file's exported definitions, not its code, before the loading file's own; loading it this way does not import it.
+   - **In the compiled file:** nothing. A definition is read while compiling and leaves nothing behind, as a library's definitions leave only the uses' expansions.
 
 ## Open questions
 
-For phase 2; phase 1 has none.
-
-1. **Where a definition may stand.** Recommended: at the top level of a file only, before its first use there, since the parser must know a statement before it reads a use of it (Loading a library).
-2. **Its reach.** Recommended: the rest of its file, and no other: not exported, and not seen by the modules the file imports; a definition other files share goes in a `.bsl`.
-3. **Its place in the compiled file.** Recommended: none: the definition is read while compiling and leaves nothing behind, as a library's definitions leave nothing, only the uses' expansions.
+None.
 
 ## History
 
@@ -799,4 +807,4 @@ For phase 2; phase 1 has none.
 
 - **2027-01-01:** [`native` functions](native.md) and [`abstract` classes](abstract.md) were dropped, so `native` and `abstract` each mean one thing again: a definition's header and a slot. Their two lines under Known issues went.
 
-- **2027-01-01:** the user chose the next directions out of four put to them: build phase 1, the proposal as written, and add phase 2, definitions in ESX files, whose three questions are open.
+- **2027-01-01:** the user chose the next directions out of four put to them: build phase 1, the proposal as written, and add phase 2, definitions in ESX files. Its three questions were answered the same day: at the top level before the first use, as recommended; exportable too, where the recommendation had kept a definition to its own file, with a directive to load another file's (recommended, over an `import`, as for `.bsl` libraries); and nothing left in the compiled file, as recommended.
