@@ -3,8 +3,9 @@
 // (Editor's Draft, 21 December 2026, https://w3c.github.io/webcrypto/, §13 and §14),
 // for Windows Script Host, with the algorithms AES-CTR (§27), AES-CBC (§28), AES-GCM
 // (§29), AES-KW (§30), HMAC (§31), SHA (§32), HKDF (§33) and PBKDF2 (§34), and the
-// public-key algorithms ECDSA (§23), ECDH (§24), Ed25519 (§25) and X25519 (§26).
-// hashing.esx.js and aes.esx.js do the symmetric algorithms' arithmetic; ec-keys.esx.js
+// public-key algorithms RSASSA-PKCS1-v1_5 (§20), RSA-PSS (§21), RSA-OAEP (§22),
+// ECDSA (§23), ECDH (§24), Ed25519 (§25) and X25519 (§26). hashing.esx.js and
+// aes.esx.js do the symmetric algorithms' arithmetic; rsa-keys.esx.js, ec-keys.esx.js
 // and curve25519-keys.esx.js have the public-key algorithms' operations, and load
 // their arithmetic and der.esx.js, for their keys' formats.
 //
@@ -40,6 +41,10 @@ const AES_DERIVED_PARAMS  = AES_KEY_GEN_PARAMS;
 const ECDH_DERIVE_PARAMS  = [['public', 'key', true]];
 const ECDSA_PARAMS        = [['hash', 'hash', true]];
 const EC_KEY_PARAMS       = [['namedCurve', 'string', true]];
+const RSA_KEY_GEN_PARAMS  = [['modulusLength', 'unsigned long', true], ['publicExponent', 'bigint', true], ['hash', 'hash', true]];
+const RSA_IMPORT_PARAMS   = [['hash', 'hash', true]];
+const RSA_PSS_PARAMS      = [['saltLength', 'unsigned long', true]];
+const RSA_OAEP_PARAMS     = [['label', 'buffer', false]];
 
 // The AES algorithms, which share their keys' operations (§27.7.3 to §27.7.6).
 const AES_NAMES = ['AES-CTR', 'AES-CBC', 'AES-GCM', 'AES-KW'];
@@ -48,15 +53,15 @@ const AES_NAMES = ['AES-CTR', 'AES-CBC', 'AES-GCM', 'AES-KW'];
 // dictionary each one's parameters convert to.
 const SUPPORTED = {
     'digest':           { 'SHA-1': ALGORITHM, 'SHA-256': ALGORITHM, 'SHA-384': ALGORITHM, 'SHA-512': ALGORITHM }
-    , 'sign':           { 'HMAC': ALGORITHM, 'ECDSA': ECDSA_PARAMS, 'Ed25519': ALGORITHM }
-    , 'verify':         { 'HMAC': ALGORITHM, 'ECDSA': ECDSA_PARAMS, 'Ed25519': ALGORITHM }
-    , 'encrypt':        { 'AES-CTR': AES_CTR_PARAMS, 'AES-CBC': AES_CBC_PARAMS, 'AES-GCM': AES_GCM_PARAMS }
-    , 'decrypt':        { 'AES-CTR': AES_CTR_PARAMS, 'AES-CBC': AES_CBC_PARAMS, 'AES-GCM': AES_GCM_PARAMS }
+    , 'sign':           { 'HMAC': ALGORITHM, 'RSASSA-PKCS1-v1_5': ALGORITHM, 'RSA-PSS': RSA_PSS_PARAMS, 'ECDSA': ECDSA_PARAMS, 'Ed25519': ALGORITHM }
+    , 'verify':         { 'HMAC': ALGORITHM, 'RSASSA-PKCS1-v1_5': ALGORITHM, 'RSA-PSS': RSA_PSS_PARAMS, 'ECDSA': ECDSA_PARAMS, 'Ed25519': ALGORITHM }
+    , 'encrypt':        { 'AES-CTR': AES_CTR_PARAMS, 'AES-CBC': AES_CBC_PARAMS, 'AES-GCM': AES_GCM_PARAMS, 'RSA-OAEP': RSA_OAEP_PARAMS }
+    , 'decrypt':        { 'AES-CTR': AES_CTR_PARAMS, 'AES-CBC': AES_CBC_PARAMS, 'AES-GCM': AES_GCM_PARAMS, 'RSA-OAEP': RSA_OAEP_PARAMS }
     , 'wrapKey':        { 'AES-KW': ALGORITHM }
     , 'unwrapKey':      { 'AES-KW': ALGORITHM }
-    , 'generateKey':    { 'HMAC': HMAC_KEY_GEN_PARAMS, 'AES-CTR': AES_KEY_GEN_PARAMS, 'AES-CBC': AES_KEY_GEN_PARAMS, 'AES-GCM': AES_KEY_GEN_PARAMS, 'AES-KW': AES_KEY_GEN_PARAMS, 'ECDSA': EC_KEY_PARAMS, 'ECDH': EC_KEY_PARAMS, 'Ed25519': ALGORITHM, 'X25519': ALGORITHM }
-    , 'importKey':      { 'HMAC': HMAC_IMPORT_PARAMS, 'HKDF': ALGORITHM, 'PBKDF2': ALGORITHM, 'AES-CTR': ALGORITHM, 'AES-CBC': ALGORITHM, 'AES-GCM': ALGORITHM, 'AES-KW': ALGORITHM, 'ECDSA': EC_KEY_PARAMS, 'ECDH': EC_KEY_PARAMS, 'Ed25519': ALGORITHM, 'X25519': ALGORITHM }
-    , 'exportKey':      { 'HMAC': ALGORITHM, 'AES-CTR': ALGORITHM, 'AES-CBC': ALGORITHM, 'AES-GCM': ALGORITHM, 'AES-KW': ALGORITHM, 'ECDSA': ALGORITHM, 'ECDH': ALGORITHM, 'Ed25519': ALGORITHM, 'X25519': ALGORITHM }
+    , 'generateKey':    { 'HMAC': HMAC_KEY_GEN_PARAMS, 'AES-CTR': AES_KEY_GEN_PARAMS, 'AES-CBC': AES_KEY_GEN_PARAMS, 'AES-GCM': AES_KEY_GEN_PARAMS, 'AES-KW': AES_KEY_GEN_PARAMS, 'RSASSA-PKCS1-v1_5': RSA_KEY_GEN_PARAMS, 'RSA-PSS': RSA_KEY_GEN_PARAMS, 'RSA-OAEP': RSA_KEY_GEN_PARAMS, 'ECDSA': EC_KEY_PARAMS, 'ECDH': EC_KEY_PARAMS, 'Ed25519': ALGORITHM, 'X25519': ALGORITHM }
+    , 'importKey':      { 'HMAC': HMAC_IMPORT_PARAMS, 'HKDF': ALGORITHM, 'PBKDF2': ALGORITHM, 'AES-CTR': ALGORITHM, 'AES-CBC': ALGORITHM, 'AES-GCM': ALGORITHM, 'AES-KW': ALGORITHM, 'RSASSA-PKCS1-v1_5': RSA_IMPORT_PARAMS, 'RSA-PSS': RSA_IMPORT_PARAMS, 'RSA-OAEP': RSA_IMPORT_PARAMS, 'ECDSA': EC_KEY_PARAMS, 'ECDH': EC_KEY_PARAMS, 'Ed25519': ALGORITHM, 'X25519': ALGORITHM }
+    , 'exportKey':      { 'HMAC': ALGORITHM, 'AES-CTR': ALGORITHM, 'AES-CBC': ALGORITHM, 'AES-GCM': ALGORITHM, 'AES-KW': ALGORITHM, 'RSASSA-PKCS1-v1_5': ALGORITHM, 'RSA-PSS': ALGORITHM, 'RSA-OAEP': ALGORITHM, 'ECDSA': ALGORITHM, 'ECDH': ALGORITHM, 'Ed25519': ALGORITHM, 'X25519': ALGORITHM }
     , 'deriveBits':     { 'HKDF': HKDF_PARAMS, 'PBKDF2': PBKDF2_PARAMS, 'ECDH': ECDH_DERIVE_PARAMS, 'X25519': ECDH_DERIVE_PARAMS }
     , 'get key length': { 'HMAC': HMAC_IMPORT_PARAMS, 'HKDF': ALGORITHM, 'PBKDF2': ALGORITHM, 'AES-CTR': AES_DERIVED_PARAMS, 'AES-CBC': AES_DERIVED_PARAMS, 'AES-GCM': AES_DERIVED_PARAMS, 'AES-KW': AES_DERIVED_PARAMS }
 };
@@ -70,6 +75,9 @@ const KEY_USAGES = {
     , 'AES-CBC': ['encrypt', 'decrypt', 'wrapKey', 'unwrapKey']
     , 'AES-GCM': ['encrypt', 'decrypt', 'wrapKey', 'unwrapKey']
     , 'AES-KW':  ['wrapKey', 'unwrapKey']
+    , 'RSASSA-PKCS1-v1_5': ['sign', 'verify']
+    , 'RSA-PSS':           ['sign', 'verify']
+    , 'RSA-OAEP':          ['encrypt', 'decrypt', 'wrapKey', 'unwrapKey']
     , 'ECDSA':   ['sign', 'verify']
     , 'ECDH':    ['deriveKey', 'deriveBits']
     , 'Ed25519': ['sign', 'verify']
@@ -77,13 +85,14 @@ const KEY_USAGES = {
 };
 
 // The public-key algorithms, by the module of each family's operations, which imports
-// their arithmetic and their formats (der.esx.js): ec-keys.esx.js for ECDSA and ECDH,
-// curve25519-keys.esx.js for Ed25519 and X25519. A family loads the first time a
+// their arithmetic and their formats (der.esx.js): rsa-keys.esx.js for the three RSA
+// algorithms, ec-keys.esx.js for ECDSA and ECDH, curve25519-keys.esx.js for Ed25519
+// and X25519. A family loads the first time a
 // method makes one of its keys, since loaded with the rest, they cost a script that
 // wants only random bytes or a hash a third more time to start interpreted, and a
 // tenth more compiled. A key exists only once its family is loaded, so the methods
 // that use a key find its operations in ALGORITHMS.
-const FAMILIES = { 'ECDSA': 'ec', 'ECDH': 'ec', 'Ed25519': 'curve25519', 'X25519': 'curve25519' };
+const FAMILIES = { 'RSASSA-PKCS1-v1_5': 'rsa', 'RSA-PSS': 'rsa', 'RSA-OAEP': 'rsa', 'ECDSA': 'ec', 'ECDH': 'ec', 'Ed25519': 'curve25519', 'X25519': 'curve25519' };
 
 // The families loaded, or being loaded, with the promise of each.
 const LOADING = {};
@@ -162,6 +171,21 @@ function isBufferSource(value /*:any*/) /*:boolean*/ {
 function bufferSource(value /*:any*/, where /*:string*/) /*:any*/ {
     if(!isBufferSource(value))
         throw new TypeError(where + " is not an ArrayBuffer or an ArrayBufferView.");
+
+    return value;
+}
+
+/**
+ * Web IDL's conversion of a BigInteger, a Uint8Array (§11): the array itself, or a
+ * TypeError.
+ *
+ * @param {*} value
+ * @param {string} where - the member, for the message
+ * @returns {Uint8Array}
+ */
+function bigInteger(value /*:any*/, where /*:string*/) /*:Uint8Array*/ {
+    if(!(value instanceof Uint8Array))
+        throw new TypeError(where + " is not a Uint8Array.");
 
     return value;
 }
@@ -361,6 +385,8 @@ function normalize(operation /*:string*/, algorithm /*:any*/) /*:object*/ {
             normalized[member] = cryptoKey(value, name + "'s " + member);
         else if(type === 'string')
             normalized[member] = domString(value);
+        else if(type === 'bigint')
+            normalized[member] = bigInteger(value, name + "'s " + member);
         else if(type === 'buffer')
             normalized[member] = bufferSource(value, name + "'s " + member);
         else
@@ -372,7 +398,7 @@ function normalize(operation /*:string*/, algorithm /*:any*/) /*:object*/ {
         if(!(member in normalized))
             continue copying;
 
-        if(type === 'buffer')
+        if(type === 'buffer' || type === 'bigint')
             normalized[member] = copyBytes(normalized[member]);
         else if(type === 'hash')
             normalized[member] = normalize('digest', normalized[member]);
@@ -560,12 +586,12 @@ function loading(names /*:string[]*/, later /*:function*/) /*:function*/ {
 /**
  * Loads a family of public-key algorithms once, and puts its operations in ALGORITHMS.
  *
- * @param {string} family - "ec" or "curve25519"
+ * @param {string} family - "rsa", "ec" or "curve25519"
  * @returns {Promise}
  */
 function loadFamily(family /*:string*/) /*:Promise*/ {
     if(!(family in LOADING)) {
-        const loaded = family === 'ec' ? import('./ec-keys.esx.js') : import('./curve25519-keys.esx.js');
+        const loaded = family === 'rsa' ? import('./rsa-keys.esx.js') : family === 'ec' ? import('./ec-keys.esx.js') : import('./curve25519-keys.esx.js');
 
         LOADING[family] = loaded.then((module) => {
             names: for(const name in module.OPERATIONS)
@@ -1208,8 +1234,15 @@ function slotsOf(key /*:any*/, attribute /*:string*/) /*:object*/ {
 function keyAlgorithm(algorithm /*:object*/) /*:object*/ {
     const object = { name: algorithm.name };
 
-    members: for(const member of Object.keys(algorithm).filter((key) => key !== 'name').sort())
-        object[member] = algorithm[member] !== null && typeof algorithm[member] === 'object' ? keyAlgorithm(algorithm[member]) : algorithm[member];
+    members: for(const member of Object.keys(algorithm).filter((key) => key !== 'name').sort()) {
+        const value = algorithm[member];
+
+        // An RSA key's publicExponent, a BigInteger, is kept as an array of bytes.
+        if(Array.isArray(value))
+            object[member] = new Uint8Array(value);
+        else
+            object[member] = value !== null && typeof value === 'object' ? keyAlgorithm(value) : value;
+    } // :members
 
     return object;
 }

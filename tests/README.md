@@ -98,6 +98,8 @@ Runs 2 and 3 must print exactly what run 1 prints. Results:
 
 `tools/curve-check.js` checks crypto's elliptic curves (`crypto/ec.esx.js`, `crypto/curve25519.esx.js`) against Node's own `crypto`: each curve's base point on its curve and of the order its `n` says, RFC 6979's ECDSA signature and RFC 8032's and RFC 7748's vectors, and random keys of Node's for P-256, P-384, P-521, Ed25519 and X25519: public keys, shared secrets, compressed points, and signatures both ways, Ed25519's byte for byte: `node tests/tools/curve-check.js` (about 200 checks, a few seconds; `node tests/tools/curve-check.js 40` for more keys).
 
+`tools/rsa-check.js` checks crypto's RSA (`crypto/rsa.esx.js`) against Node's own `crypto`, with keys of Node's of 1024 and 2048 bits: RSASSA-PKCS1-v1_5's signatures byte for byte with each hash, RSA-PSS and RSA-OAEP both ways round, a wrong label or salt length refused, and keys of 512, 1024 and 1536 bits the module makes, which Node must take and sign with: `node tests/tools/rsa-check.js` (135 checks, a few seconds; `node tests/tools/rsa-check.js 10` for more keys).
+
 The fixtures' output is what they log: `harness/wsh-host.js` drops the compiler's warnings (`CONTRACT.md` §3), which the BigInt fixtures give.
 
 `tools/math-check.js` compares the Math functions the runtime installs with Node's: the exact cases bit for bit, exact powers and cubes, and random inputs of every magnitude within 3 ulps, with `round`, `max` and `min`, which the runtime repairs, held to Node's exactly: `node tests/tools/math-check.js`.

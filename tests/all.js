@@ -27,6 +27,7 @@ const SUITES = [
     , ['case-check', 'node', ['tests/tools/case-check.js']]
     , ['bignum-check', 'node', ['tests/tools/bignum-check.js']]
     , ['curve-check', 'node', ['tests/tools/curve-check.js']]
+    , ['rsa-check', 'node', ['tests/tools/rsa-check.js']]
     , ['roundtrip-check', 'node', ['tests/tools/roundtrip-check.js']]
     , ['parse-check', 'node', ['tests/tools/parse-check.js']]
     , ['xscript-check', 'node', ['tests/tools/xscript-check.js']]

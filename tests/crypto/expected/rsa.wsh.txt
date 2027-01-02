@@ -1,0 +1,51 @@
+shapes -> {"algorithm":{"hash":{"name":"SHA-256"},"modulusLength":1024,"name":"RSASSA-PKCS1-v1_5","publicExponent":[1,0,1]},"extractable":true,"type":"private","usages":["sign"]} {"algorithm":{"hash":{"name":"SHA-256"},"modulusLength":1024,"name":"RSASSA-PKCS1-v1_5","publicExponent":[1,0,1]},"extractable":true,"type":"public","usages":["verify"]}
+RSASSA-PKCS1-v1_5 with SHA-1: acb1896df447004db51c8ac0dcdfc9a6b1ee8a15e6e21a71f7c6ca0520e279439d9dc57e450b6348c85b710d676f9546600891cb24032a6c9b5fec9aa622afbdf362b652e7ea6e96ac7446195292b0c3e8fecd01c6d7d807ef13df89af565e3a9e0f5f39a40946061407e334ecd6123ea0cf2d910f205aa20823825b44adeafc
+  verify -> true
+  another message -> false
+RSASSA-PKCS1-v1_5 with SHA-256: 7a089b3a822cba5b590cad53f7f1db356e650f5f5ba9b1291756e3ea79fa147f68ac1af21084324b3f2aba64ff43490f8aaa73179e45863f287e6f4a10376d0f6f539172b23a9e1b6ede7b473750c5c51bac6c6f7528d96c70732080aae6a6c1d4d406bdbf185b174037bee83f55e5faf612f70b6fc15fa2a28827afe234e97f
+  verify -> true
+  another message -> false
+RSASSA-PKCS1-v1_5 with SHA-384: 1fd01d72ea9d0cbca8f5922962ab7353f8e94312f407349259d5a22e0d33e8119e83e9a47556cb34fae8bb74159ffd2bf6e1c544beac4b9b92b6430f7484c554d83dee8275e3ac01962a628f352810469d1a95f0373ff1d075a19120d32c9b04a0748f976f2456d5b708761e1e53ac35a1299e617caea597b5f8c70069c6c755
+  verify -> true
+  another message -> false
+RSASSA-PKCS1-v1_5 with SHA-512: 24ba4e80ee6fe4467f4232e081f236891a798f02adb600b0cd63382369d0d9d205f20abf0aa93e81ea8ddacc140ff37ac49843d0fce7228da9715f8aa6a234a27aa40f53ea98a0b5f21c3006b8a93ffae489dc1664a2a201b419fc8db31743bc52fb74a3c0b90e06ff3f59800fb5c611e1c06c0030ec9c3399db175ce2743e32
+  verify -> true
+  another message -> false
+spki -> 30819f300d06092a864886f70d010101050003818d0030818902818100bd5a467ef4c96b4dc532a12daf7f4db1503cb3c94ba3b08febe0854f90436b21c2b2578b553ab1da1c0892533e7cbed2cb0358422f2ed55b1e0b232fe8e28f6eaef9bb25b2d9f9abed4d64bfa905fe794db8121a7bd4d91975a55044c3497c4ec44a24582d617bb781d7f583e66dd18d68b3c9d9986dfc1a6b1de6d1211ab75d0203010001
+pkcs8 -> 30820276020100300d06092a864886f70d0101010500048202603082025c
+jwk, as Node gave it -> true
+public jwk -> {"alg":"RS256","e":"AQAB","ext":true,"key_ops":["verify"],"kty":"RSA","n":"vVpGfvTJa03FMqEtr39NsVA8s8lLo7CP6-CFT5BDayHCsleLVTqx2hwIklM-fL7SywNYQi8u1VseCyMv6OKPbq75uyWy2fmr7U1kv6kF_nlNuBIae9TZGXWlUETDSXxOxEokWC1he7eB1_WD5m3RjWizydmYbfwaax3m0SEat10"}
+spki back -> {"algorithm":{"hash":{"name":"SHA-256"},"modulusLength":1024,"name":"RSASSA-PKCS1-v1_5","publicExponent":[1,0,1]},"extractable":true,"type":"public","usages":["verify"]}
+pkcs8 back -> true
+RSA-PSS, salt 32 -> true
+RSA-PSS, salt 0, the same twice -> true
+RSA-PSS, checked with another salt length -> false
+RSA-PSS, a salt too long -> OperationError
+RSA-PSS jwk -> PS256
+RSA-OAEP, opened -> a message
+RSA-OAEP, another label -> OperationError
+RSA-OAEP, a changed byte -> OperationError
+RSA-OAEP, the longest message -> 62
+RSA-OAEP, a byte more -> OperationError
+RSA-OAEP, a key wrapped -> 128 00000000000000000000000000000000
+RSA-OAEP jwk -> RSA-OAEP-256
+raw -> NotSupportedError
+spki, usage sign -> SyntaxError
+jwk, kty -> DataError
+jwk, alg RS384 -> DataError
+jwk, alg PS256 -> DataError
+jwk, no p -> DataError
+jwk, d with usage verify -> SyntaxError
+jwk, a qi that does not fit -> DataError
+jwk, e even -> DataError
+sign with a public key -> InvalidAccessError
+verify, a byte short -> false
+export pkcs8 of a public key -> InvalidAccessError
+export spki of a private key -> InvalidAccessError
+generate, 511 bits -> OperationError
+generate, an even exponent -> OperationError
+generate, an exponent as a number -> TypeError
+generate, usage encrypt -> SyntaxError
+generated -> {"algorithm":{"hash":{"name":"SHA-1"},"modulusLength":512,"name":"RSA-PSS","publicExponent":[3]},"extractable":true,"type":"private","usages":["sign"]} {"algorithm":{"hash":{"name":"SHA-1"},"modulusLength":512,"name":"RSA-PSS","publicExponent":[3]},"extractable":true,"type":"public","usages":["verify"]}
+generated, signed and verified -> true
+generated, its jwk -> alg d dp dq e ext key_ops kty n p q qi

@@ -3,7 +3,8 @@
 // Distinguished Encoding Rules (ITU-T X.690, §8 and §10): a SubjectPublicKeyInfo
 // (RFC 5280 §4.1.1.2), which holds a public key, a PrivateKeyInfo (RFC 5208 §5),
 // which holds a private one, and the integers, octet strings, bit strings and object
-// identifiers inside them, and an elliptic curve's private key (RFC 5915 §3).
+// identifiers inside them, an elliptic curve's private key (RFC 5915 §3), and RSA's
+// public and private keys (RFC 8017 §A.1).
 //
 // An element is its tag, then its length, then its content. DER allows one encoding
 // of each value, so reading refuses any other: a length written longer than it must
@@ -443,4 +444,66 @@ export function readEcPrivateKey(bytes /*:number[]*/) /*:object*/ {
  */
 export function writeEcPrivateKey(key /*:number[]*/, parameters /*:number[]*/, publicKey /*:number[]*/) /*:number[]*/ {
     return sequence(writeInteger([1]), write(OCTETS, key), write(FIRST, parameters), write(SECOND, write(BIT_STRING, [0, ...publicKey])));
+}
+
+// An RSAPrivateKey's integers after its version (RFC 8017 §A.1.2), in order.
+const RSA_PRIVATE_MEMBERS = ['n', 'e', 'd', 'p', 'q', 'dp', 'dq', 'qi'];
+
+/**
+ * Parses an RSAPublicKey (RFC 8017 §A.1.1): the modulus and the public exponent.
+ *
+ * @param {number[]} bytes
+ * @returns {object} { n, e }, each as big-endian bytes
+ */
+export function readRsaPublicKey(bytes /*:number[]*/) /*:object*/ {
+    const parts = children(whole(bytes, SEQUENCE));
+
+    if(parts.length !== 2)
+        refuse("an RSAPublicKey holds a modulus and an exponent");
+
+    return { n: integer(expect(parts[0], INTEGER, "the modulus")), e: integer(expect(parts[1], INTEGER, "the exponent")) };
+}
+
+/**
+ * Parses an RSAPrivateKey of two primes (RFC 8017 §A.1.2, version 0): a key of more,
+ * version 1 with otherPrimeInfos, is refused.
+ *
+ * @param {number[]} bytes
+ * @returns {object} { n, e, d, p, q, dp, dq, qi }, each as big-endian bytes
+ */
+export function readRsaPrivateKey(bytes /*:number[]*/) /*:object*/ {
+    const parts = children(whole(bytes, SEQUENCE));
+
+    if(parts.length === 0 || integer(expect(parts[0], INTEGER, "the version")).length !== 0)
+        refuse("an RSAPrivateKey of two primes has version 0");
+
+    if(parts.length !== 1 + RSA_PRIVATE_MEMBERS.length)
+        refuse("an RSAPrivateKey holds its version and eight integers");
+
+    const key = {};
+
+    members: for(let index = 0; index < RSA_PRIVATE_MEMBERS.length; ++index)
+        key[RSA_PRIVATE_MEMBERS[index]] = integer(expect(parts[index + 1], INTEGER, "the key's " + RSA_PRIVATE_MEMBERS[index]));
+
+    return key;
+}
+
+/**
+ * An RSAPublicKey, written.
+ *
+ * @param {object} key - { n, e }, each as big-endian bytes
+ * @returns {number[]}
+ */
+export function writeRsaPublicKey(key /*:object*/) /*:number[]*/ {
+    return sequence(writeInteger(key.n), writeInteger(key.e));
+}
+
+/**
+ * An RSAPrivateKey of version 0, written.
+ *
+ * @param {object} key - { n, e, d, p, q, dp, dq, qi }, each as big-endian bytes
+ * @returns {number[]}
+ */
+export function writeRsaPrivateKey(key /*:object*/) /*:number[]*/ {
+    return sequence(writeInteger([0]), ...RSA_PRIVATE_MEMBERS.map((member) => writeInteger(key[member])));
 }

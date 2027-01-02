@@ -321,5 +321,5 @@ export const OPERATIONS = {
     }
 };
 
-OPERATIONS.ECDSA = Object.assign(OPERATIONS.ECDSA, ecKeyOperations('ECDSA'));
-OPERATIONS.ECDH  = Object.assign(OPERATIONS.ECDH, ecKeyOperations('ECDH'));
+names: for(const name in OPERATIONS)
+    Object.assign(OPERATIONS[name], ecKeyOperations(name));

@@ -377,6 +377,22 @@ function divideSmall(a /*:number[]*/, divisor /*:number*/) /*:object*/ {
 }
 
 /**
+ * a modulo a divisor below 2^26, as a Number: for sieving by small primes.
+ *
+ * @param {number[]} a
+ * @param {number} divisor
+ * @returns {number}
+ */
+export function remainderSmall(a /*:number[]*/, divisor /*:number*/) /*:number*/ {
+    let remainder = 0;
+
+    limbs: for(let index = a.length - 1; index >= 0; --index)
+        remainder = (remainder * BASE + a[index]) % divisor;
+
+    return remainder;
+}
+
+/**
  * The quotient and remainder of a by b, not zero: Knuth's algorithm D.
  *
  * @param {number[]} a

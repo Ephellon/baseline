@@ -703,6 +703,14 @@ book('encoding, base64 and crypto', async () => {
 
     check('a P-256 public key, as a JWK', [(await crypto.subtle.exportKey('jwk', nist)).y, nist.algorithm.namedCurve], ['eQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk', 'P-256']);
     check('a point off the curve', await rejected(crypto.subtle.importKey('raw', point.map((byte, at) => at === 64 ? byte ^ 1 : byte), { name: 'ECDSA', namedCurve: 'P-256' }, true, ['verify'])), 'DataError');
+
+    // An RSA public key of 1024 bits, from a JWK to DER: no powers taken.
+    const modulus = 'vVpGfvTJa03FMqEtr39NsVA8s8lLo7CP6-CFT5BDayHCsleLVTqx2hwIklM-fL7SywNYQi8u1VseCyMv6OKPbq75uyWy2fmr7U1kv6kF_nlNuBIae9TZGXWlUETDSXxOxEokWC1he7eB1_WD5m3RjWizydmYbfwaax3m0SEat10'
+        , rsa     = await crypto.subtle.importKey('jwk', { kty: 'RSA', n: modulus, e: 'AQAB' }, { name: 'RSA-PSS', hash: 'SHA-256' }, true, ['verify'])
+        , rsaSpki = new Uint8Array(await crypto.subtle.exportKey('spki', rsa));
+
+    check('an RSA public key', [rsa.algorithm.modulusLength, Array.from(rsa.algorithm.publicExponent), (await crypto.subtle.exportKey('jwk', rsa)).alg], [1024, [1, 0, 1], 'PS256']);
+    check('in DER', [rsaSpki.length, hex(rsaSpki.subarray(0, 8))], [162, '30819f300d06092a']);
 });
 
 book('fetch, with JSON, streams and the console', async () => {

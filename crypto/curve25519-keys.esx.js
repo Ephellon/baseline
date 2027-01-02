@@ -240,5 +240,5 @@ export const OPERATIONS = {
     }
 };
 
-OPERATIONS.Ed25519 = Object.assign(OPERATIONS.Ed25519, okpKeyOperations('Ed25519'));
-OPERATIONS.X25519  = Object.assign(OPERATIONS.X25519, okpKeyOperations('X25519'));
+names: for(const name in OPERATIONS)
+    Object.assign(OPERATIONS[name], okpKeyOperations(name));
