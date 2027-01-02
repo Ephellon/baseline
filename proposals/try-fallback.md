@@ -1,6 +1,6 @@
 # Proposal: fallbacks for expressions that throw
 
-**Status:** built (2026-12-27). `docs/GRAMMAR.md` §6.7 describes it, and `docs/PROOF.md` R-CATCH-1 how it is compiled; the fixtures are `41-catch-expressions` and the `catch-*` errors. **Kind:** syntax, one of baseline's own forms: a `catch` operator.
+**Status:** built (2026-12-27); its [statement form](#upgrade-the-statement-form) is planning (2027-01-01). `docs/GRAMMAR.md` §6.7 describes it, and `docs/PROOF.md` R-CATCH-1 how it is compiled; the fixtures are `41-catch-expressions` and the `catch-*` errors. **Kind:** syntax, one of baseline's own forms: a `catch` operator.
 
 ## Summary
 
@@ -107,6 +107,27 @@ Each is an early `SyntaxError`, found before the script runs:
 - **A keyword without its `try`.** A reader who knows `catch` only as a clause looks for the `try` it belongs to. The operator's left side is that `try`, which the `try` statement's own form already suggests.
 - **TC39.** A proposal TC39 has not taken up (`proposal-try-operator`, which began as a "safe assignment operator", `?=`) would turn an expression into a result object with a `try` in front. A `catch` after the expression does not collide with a `try` before it; if TC39 ever gives `expr catch …` a meaning, that meaning wins (ESX wins), and this proposal changes or is withdrawn.
 
+## Upgrade: the statement form
+
+Planning: decided 2027-01-01, when the user chose it among three upgrades put to them ("Statement form"), and not built yet.
+
+A cleanup line often needs only that a throw be dropped: deleting a temporary file that may already be gone, closing a stream that may be closed. There the fallback can be left out:
+
+```javascript
+files.DeleteFile(temp) catch;
+stream.Close() catch;
+a() catch b() catch;           // tries a(), then b(), and drops b()'s throw
+```
+
+- **Where:** a `catch` with nothing after it ends an expression statement: it comes right before the statement's `;`, before the `}` that closes its block, or at the end of the file, where a statement may end without one. A line break after it doesn't end it: `cleanup() catch` with `next()` on the line below is `cleanup() catch next()`, as it is today, since a `catch` operator may start a line.
+- **Meaning:** the expression is worked out, and a throw from it is dropped, as `try { expression } catch {}` drops it. Only the last link of a chain may be bare.
+- **Only as a statement:** `const x = f() catch;` and `g(f() catch)` are `SyntaxError`s, since a value is needed there; write `catch void null`.
+- **Grammar:** `ExpressionStatement : CatchExpression catch ;`, with §12.10's rules for where a `;` may be left out.
+
+`f() catch;` is a `SyntaxError` today, in standard code and in baseline, and so is `{ f() catch }` (measured 2027-01-01), so no valid program changes meaning.
+
+The other two upgrades put to the user were not taken: a warning when the left side cannot throw, or is a promise no one awaits, and a filter for the kinds of error that fall back.
+
 ## Decisions
 
 All decided 2026-12-27, and built the same day.
@@ -135,3 +156,5 @@ None.
 - **TC39's `try` operator.** `proposal-try-operator` spells `try expr`, with the `try` in front, which turns the expression into a result object. A `try` expression here would take the same word in the same place with another meaning; if TC39 adopts its operator, that meaning wins (ESX wins), and every `try … try …` changes. A `catch` after the expression sits where TC39's form never does.
 - **The start of a statement.** There `try` is the `try` statement, so a `try` expression could not begin one: `try a try b;` would be written `(try a try b);`.
 - **A value that cannot fail.** `try false` tries something that cannot throw; `catch false` reads as what happens when the left side does.
+
+**2027-01-01:** the statement form was decided, from three upgrades the user was offered; it is planning.

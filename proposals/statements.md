@@ -1,6 +1,6 @@
 # Proposal: custom statements
 
-**Status:** planning: decided, not built yet. The slots were rewritten on 2027-01-01. **Kind:** syntax, one of baseline's own forms: statements a library defines, which baseline expands into ordinary code when compiling.
+**Status:** planning: decided, not built yet, in two [phases](#phases) (2027-01-01): phase 1, everything below, is next to build; phase 2, definitions in ESX files, is a draft with questions open. The slots were rewritten on 2027-01-01. **Kind:** syntax, one of baseline's own forms: statements a library defines, which baseline expands into ordinary code when compiling.
 
 ## Summary
 
@@ -478,7 +478,7 @@ Each is an early `SyntaxError`, found before the script runs:
 - **`public` inside a private interface**, which could only do nothing.
 - **`do:` anywhere but on a loop in public code that holds `do;`**, which could only do nothing too.
 - **A private value that can't be written out** in public code, at the use.
-- **Definitions only in `.bsl` files.** At the top of an ordinary file, `native gets(…) { … }` stays a `SyntaxError`.
+- **Definitions only in `.bsl` files,** in phase 1. At the top of an ordinary file, `native gets(…) { … }` stays a `SyntaxError` until [phase 2](#phases).
 - **`implements` in a definition** is only `implements function`. The [`implements`](implements.md) proposal's clause, which lists what a function uses, isn't written there: a declaration has one or the other, never both.
 
 ## Sub-proposal: how a use is built
@@ -747,9 +747,39 @@ Decided 2027-01-01, when the user re-read the examples:
 - **A name slot stands for the caller's word** wherever public code writes its name as a name, after a dot too: `r.type()` is `r.json()`.
 - **A value private code needs, which only the running script has,** stays `undefined` (the user: "Stay undefined"), and a definition that needs it checks, as `squares` does. Making the read itself a `SyntaxError` was weighed and not taken.
 
+## Phases
+
+Decided 2027-01-01, when the user chose two of four directions put to them: **build phase 1** and **definitions in ESX files**. Not taken: a standard library of statements, and uses as expressions.
+
+1. **Phase 1** is the proposal as written: `.bsl` libraries, the slots and their shapes, private code run while compiling, public code written out, both builds of a use (in place and `implements function`). It is next to build.
+2. **Phase 2: definitions in ESX files.** A definition written in the file that uses it, not only in a `.bsl` library:
+
+   ```javascript
+   // report.esx.js: timed, the case study's, defined where it is used.
+   native timed(abstract label:string) {
+       public interface {
+           const #started = Date.now();
+
+           try {
+               do;
+           } finally {
+               console.log(label + ': ' + (Date.now() - #started) + ' ms');
+           }
+       }
+   }
+
+   timed('the report') {
+       writeReport();
+   }
+   ```
+
 ## Open questions
 
-None.
+For phase 2; phase 1 has none.
+
+1. **Where a definition may stand.** Recommended: at the top level of a file only, before its first use there, since the parser must know a statement before it reads a use of it (Loading a library).
+2. **Its reach.** Recommended: the rest of its file, and no other: not exported, and not seen by the modules the file imports; a definition other files share goes in a `.bsl`.
+3. **Its place in the compiled file.** Recommended: none: the definition is read while compiling and leaves nothing behind, as a library's definitions leave nothing, only the uses' expansions.
 
 ## History
 
@@ -768,3 +798,5 @@ None.
 - **Slots, first written two ways.** An abstract slot took a literal, checked while compiling; a lone one was named `abstract`, and a `string` one took a name as the string it spells, so `json` filled `abstract:string=("text"|"json")`. A word with a type, such as `promise:object<Promise>`, took an expression. Outside a declaration, an abstract was the caller's word as a string, so `gets` read the body with `r[abstract]()`. Re-reading the examples (2027-01-01), the user found their types wrong: by its type, `gets(json of catalog)` should have been `gets('json' of catalog)`. The user first put `enum(text|json)` for a slot of words, then the form the file follows now: every slot `abstract` and named, with words, a type, a class and values as its shape, and `void` for a name whose value is never read. The lone unnamed `abstract` went with it, since `abstract of` would now name a slot `of`. The proposal went back to draft for the one question the change raised, whether a `value` private code needs but can't have should stay `undefined`; the user kept it so the same day, and it was planning again.
 
 - **2027-01-01:** [`native` functions](native.md) and [`abstract` classes](abstract.md) were dropped, so `native` and `abstract` each mean one thing again: a definition's header and a slot. Their two lines under Known issues went.
+
+- **2027-01-01:** the user chose the next directions out of four put to them: build phase 1, the proposal as written, and add phase 2, definitions in ESX files, whose three questions are open.

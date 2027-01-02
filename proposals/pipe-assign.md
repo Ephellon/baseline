@@ -1,6 +1,6 @@
 # Proposal: pipe assignment `|>=`
 
-**Status:** dropped (2027-01-01), in favor of `x = |> …`, not yet drafted; `.=` stays. This file is kept as notes. **Kind:** syntax, one of baseline's own forms: `target |>= body`.
+**Status:** dropped (2027-01-01), in favor of [`x = |> …`](pipe-target.md); `.=` stays. This file is kept as notes. **Kind:** syntax, one of baseline's own forms: `target |>= body`.
 
 ## Summary
 
@@ -97,4 +97,4 @@ None.
 
 It was not taken, and `.=` stays.
 
-- **2027-01-01:** dropped, in favor of `x = |> …` (the user: "`|>=` → `x = |> ...`"), a pipe after `=` that starts from the target's value, spelled with the pipe itself rather than a new punctuator. It is not drafted yet.
+- **2027-01-01:** dropped, in favor of `x = |> …` (the user: "`|>=` → `x = |> ...`"), a pipe after `=` that starts from the target's value, spelled with the pipe itself rather than a new punctuator. It was drafted the same day, as [its own proposal](pipe-target.md).

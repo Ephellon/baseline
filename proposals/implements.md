@@ -1,6 +1,6 @@
 # Proposal: `implements`
 
-**Status:** planning: decided, not built yet. **Kind:** syntax, one of baseline's own forms: a promise about what code uses, checked when it compiles.
+**Status:** draft: planning as written below, with two [upgrades](#upgrades) decided on 2027-01-01 whose questions are still open. **Kind:** syntax, one of baseline's own forms: a promise about what code uses, checked when it compiles.
 
 ## Summary
 
@@ -210,11 +210,46 @@ Decided 2026-12-24; nothing is built yet.
 - **Modules:** a Module's top-level name counts as a global, and `implements this` covers it.
 - **`this` with a filter or an alias:** refused. Only `implements this` itself is allowed.
 
+## Upgrades
+
+Decided 2027-01-01, when the user chose two of four upgrades put to them: **across modules** ("An imported name keeps its exporter's promise") and **kinds that drop checks**. Not taken: `implements` on arrows and classes, and checks while the script runs. What each chosen one means in detail is open.
+
+### Across modules
+
+Compiling a file reads the `implements` clauses of the local modules it imports, as `xscript //C` already reads their imports, so an imported name keeps the promise its module made. For example:
+
+```javascript
+// log.esx.js
+export function info(...messages) implements console {
+    console.log(...messages);
+}
+
+// main.esx.js
+import { info } from "./log.esx.js";
+
+function area(r) implements Math(PI), info {
+    info("area of", r);             // info keeps its promise: it uses console only
+
+    return Math.PI * r ** 2;
+}
+```
+
+### Kinds that drop checks
+
+A program's `* implements!` of a kind that compiled code checks for lets the compiler leave that kind's checks out of the file: a narrower `"ban assists"` (`docs/CONTRACT.md` §4), one kind at a time. `* implements! Proxy;` would drop the proxy check at each member read, write, `in` and `delete` (R-PROP-6), which a file that makes no proxies pays for nothing.
+
 ## Open questions
 
-None.
+For the upgrades; the rest of the proposal has none.
+
+1. **Through calls.** Does a scope's promise reach through the functions it calls, when their clauses are known? Recommended: yes, for a function called by name whose clause the compiler has read, in the file or imported: calling `info`, which implements `console`, counts as using `console`, unless the scope lists `info` itself, which stands for what `info` promises. A call to a function with no clause counts as nothing more than the call.
+2. **Where the clauses come from.** Recommended: from the imported module's source, when it is a local file that the compiler can read, as `xscript //C` follows imports; a `script:` import, an `import()` of a name worked out at run time, and a module compiled elsewhere bring none, and their names are checked as today.
+3. **The program's kinds across modules.** Does `* implements! RegExp;` reach the modules the file imports? Recommended: yes, every module of the tree, so "never" holds for all the code the run compiles; that is what makes dropping a kind's checks safe for values the tree makes.
+4. **Which kinds drop which checks.** Recommended: two new kinds, `Proxy` (the check of R-PROP-6) and `Symbol` (the `toString` check of R-PROP-7 and the Symbol keys' path), each refused anywhere in the tree under `* implements!`: `new Proxy`, `Proxy.revocable`, `Symbol()` and `Symbol.for`, well-known symbols included.
+5. **Values from outside.** A host, another script, or code compiled while the script runs (`eval`, `new Function`) can still hand the file a proxy or a symbol. Recommended: say so, as for `"ban assists"`: the promise is about the code the compiler sees, and a file that takes such values from outside should not make it.
 
 ## History
 
 - **What it was first for.** The idea first named two more gains, garbage collection and source maps. Neither gains anything in baseline today: JScript's collector cannot be steered by declarations, and baseline emits no source maps. Leaving out parts of the runtime, and checks, is what the promise can actually buy.
 - **The kinds' form.** The `*` line was chosen over a flag directive (`"use …"`, GRAMMAR §4), which would have needed a new flag shape for a list.
+- **2027-01-01:** the user chose two upgrades out of four put to them, across modules and kinds that drop checks, and the proposal went back to draft for their questions.

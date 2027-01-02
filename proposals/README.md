@@ -11,11 +11,12 @@ This folder holds baseline's own ideas only. Proposals from TC39, the committee 
 | [`"use crypto"`](use-crypto.md) | a flag: random values from a cryptographic generator, for the whole run | built |
 | [`"use spec"`, a conformance group](conformance.md) | a flag group: the standard's behavior wherever baseline can buy it back | built, with its first member |
 | [`"use powershell"`](use-powershell.md) | a flag: the `crypto` folder's slowest work, such as making an RSA key, done by .NET in one PowerShell process | built |
-| [Custom statements](statements.md) | syntax: `gets(json of catalog) { … }`, from a `"use gets.bsl"` library | planning |
+| [Custom statements](statements.md) | syntax: `gets(json of catalog) { … }`, from a `"use gets.bsl"` library | planning: phase 1 next to build; phase 2 draft |
 | [`enum` declarations](enum.md) | syntax: `enum Direction { Up, Down }` | built |
-| [`implements`](implements.md) | syntax: a checked promise to use a value | planning |
+| [`implements`](implements.md) | syntax: a checked promise to use a value | draft: two upgrades open |
 | [JSONL](jsonl.md) | library: JSON Lines helpers | built |
-| [Fallbacks for expressions that throw](try-fallback.md) | syntax: `const hasStdIn = !!WScript.StdIn catch false` | built |
+| [`x = \|> …`, a pipe from the target](pipe-target.md) | syntax: `path = \|> normalize(%)` | draft |
+| [Fallbacks for expressions that throw](try-fallback.md) | syntax: `const hasStdIn = !!WScript.StdIn catch false` | built; its statement form, planning |
 | [Raw string literals](raw-strings.md) | syntax: `const temp = @'C:\temp\'` | built |
 | [`~=` and `~:` for BigInt arithmetic](bigint-statements.md) | syntax: `const b ~= 24n + 45n`, `{ kib ~: 2n ** 10n }`, the standard's arithmetic in one statement or property | built |
 | [Catch assignment](catch-assign.md) | syntax: keeping a target when its new value throws, drafted as `theme ~= readTheme(path)`; `~=` is BigInt arithmetic's now, so it needs another spelling | deferred |
@@ -26,7 +27,7 @@ This folder holds baseline's own ideas only. Proposals from TC39, the committee 
 | [`enum` loops](enum-loops.md) | a helper, then syntax: `for (const file of enum files)` | dropped, for `for…of` (D42) |
 | [`final`](final.md) | syntax: `this.x = final x`, and the `"ban stowaways"` flag | dropped, for `const` |
 | [`native` functions](native.md) | syntax: `native function f() {}` | dropped, for `protected` functions |
-| [Pipe assignment](pipe-assign.md) | notes: `path \|>= normalize(%)` | dropped, for `x = \|> …` |
+| [Pipe assignment](pipe-assign.md) | notes: `path \|>= normalize(%)` | dropped, for [`x = \|> …`](pipe-target.md) |
 | [`synchronized`](synchronized.md) | notes only | dropped |
 | [`transient`](transient.md) | notes only | dropped, for `volatile` |
 
