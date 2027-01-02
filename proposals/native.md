@@ -1,6 +1,6 @@
 # Proposal: `native` functions
 
-**Status:** planning: decided, not built yet. **Kind:** syntax, one of baseline's own forms.
+**Status:** dropped (2027-01-01), in favor of [`protected`](protected.md) functions, which report `function f() { [native code] }` as this form would have. These are notes now. **Kind:** syntax, one of baseline's own forms.
 
 ## Summary
 
@@ -155,3 +155,5 @@ None.
 ## History
 
 The first draft (2026-12-24) offered two words for the mark, `native` and `protected`, and `native` was chosen. In TypeScript, Java and C#, `protected` limits who may call a member; readers would expect that, and this form gives nothing like it. `native` in Java means "implemented outside the language", closer to "reads as built in". `protected` later became [a proposal of its own](protected.md), with another meaning.
+
+- **2027-01-01:** dropped, in favor of [`protected`](protected.md) functions (the user: "`native` functions → `protected` functions (`function f() { [native code] }`)"). A protected function reports the text this proposal planned, header and `[native code]`, so the two words became one; the decisions above on the text (the parameters, cleaned; `async` and `*` kept; nothing inherited) moved with it.

@@ -1,6 +1,6 @@
 # Proposal: `transient`
 
-**Status:** notes only; nothing is planned. **Kind:** a keyword borrowed from Java, written down so the idea is not lost.
+**Status:** dropped (2027-01-01), in favor of [`volatile`](volatile.md), which takes its form: `const volatile safeGlobal = globalThis`. These are notes. **Kind:** a keyword borrowed from Java, written down so the idea is not lost.
 
 ## Summary
 
@@ -75,3 +75,7 @@ If it were built:
 ## Open questions
 
 None until there is a reason to build it: the function above does it without syntax, and could ship as a helper beside [JSONL](jsonl.md).
+
+## History
+
+- **2027-01-01:** dropped, in favor of [`volatile`](volatile.md) (the user: "`transient` → `volatile` (`const volatile safeGlobal = globalThis`)"). Java's `transient` means the reverse of what this asked (see the known issues), so the form moved to `volatile`'s word.

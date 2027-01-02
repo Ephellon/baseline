@@ -1,6 +1,6 @@
 # Proposal: `synchronized`
 
-**Status:** notes only; nothing is planned. **Kind:** a keyword borrowed from Java, written down so the idea is not lost.
+**Status:** dropped (2027-01-01), with nothing in its place: the helper below does the useful part. These are notes. **Kind:** a keyword borrowed from Java, written down so the idea is not lost.
 
 ## Summary
 
@@ -87,3 +87,7 @@ If it were built:
 ## Open questions
 
 None until there is a reason to build it: the helper above does the useful part without syntax.
+
+## History
+
+- **2027-01-01:** dropped (the user: "`synchronized`"), with no replacement.

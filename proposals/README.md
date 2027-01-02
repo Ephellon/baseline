@@ -12,23 +12,23 @@ This folder holds baseline's own ideas only. Proposals from TC39, the committee 
 | [`"use spec"`, a conformance group](conformance.md) | a flag group: the standard's behavior wherever baseline can buy it back | built, with its first member |
 | [`"use powershell"`](use-powershell.md) | a flag: the `crypto` folder's slowest work, such as making an RSA key, done by .NET in one PowerShell process | built |
 | [Custom statements](statements.md) | syntax: `gets(json of catalog) { … }`, from a `"use gets.bsl"` library | planning |
-| [`enum` loops](enum-loops.md) | a helper, then syntax: `for (const file of enum files)` | planning, in three phases |
 | [`enum` declarations](enum.md) | syntax: `enum Direction { Up, Down }` | planning |
-| [`native` functions](native.md) | syntax: `native function f() {}` | planning |
 | [`implements`](implements.md) | syntax: a checked promise to use a value | planning |
 | [JSONL](jsonl.md) | library: JSON Lines helpers | planning |
-| [`final`](final.md) | syntax: `this.x = final x`, and the `"ban stowaways"` flag | planning |
 | [Fallbacks for expressions that throw](try-fallback.md) | syntax: `const hasStdIn = !!WScript.StdIn catch false` | built |
 | [Raw string literals](raw-strings.md) | syntax: `const temp = @'C:\temp\'` | built |
 | [`~=` and `~:` for BigInt arithmetic](bigint-statements.md) | syntax: `const b ~= 24n + 45n`, `{ kib ~: 2n ** 10n }`, the standard's arithmetic in one statement or property | built |
-| [`abstract`](abstract.md) | syntax: `abstract class Animal {}` | deferred |
 | [Catch assignment](catch-assign.md) | syntax: keeping a target when its new value throws, drafted as `theme ~= readTheme(path)`; `~=` is BigInt arithmetic's now, so it needs another spelling | deferred |
-| [`protected`](protected.md) | syntax: `protected function log() {}` | deferred |
+| [`protected`](protected.md) | syntax: `protected function log() {}`, which reads `[native code]` as text | deferred |
 | [Raw initializers](raw-property.md) | notes: raw strings in more places, drafted with `~:`, which is BigInt arithmetic's now; raw string literals do it | not planned |
-| [Pipe assignment](pipe-assign.md) | notes: `path \|>= normalize(%)` | not planned |
-| [`synchronized`](synchronized.md) | notes only | not planned |
-| [`transient`](transient.md) | notes only | not planned |
-| [`volatile`](volatile.md) | notes only | not planned |
+| [`volatile`](volatile.md) | notes: `export volatile name`, and `const volatile safeGlobal = globalThis` | not planned |
+| [`abstract`](abstract.md) | syntax: `abstract class Animal {}` | dropped, for `protected` |
+| [`enum` loops](enum-loops.md) | a helper, then syntax: `for (const file of enum files)` | dropped, for `for…of` (D42) |
+| [`final`](final.md) | syntax: `this.x = final x`, and the `"ban stowaways"` flag | dropped, for `const` |
+| [`native` functions](native.md) | syntax: `native function f() {}` | dropped, for `protected` functions |
+| [Pipe assignment](pipe-assign.md) | notes: `path \|>= normalize(%)` | dropped, for `x = \|> …` |
+| [`synchronized`](synchronized.md) | notes only | dropped |
+| [`transient`](transient.md) | notes only | dropped, for `volatile` |
 
 What each status means:
 
@@ -37,7 +37,8 @@ What each status means:
 - **building:** a phase is being built;
 - **built:** it is part of baseline, and its file says where it is documented now;
 - **deferred:** written down and set aside; its open questions wait until someone picks it up;
-- **not planned:** notes, kept so the idea is not lost.
+- **not planned:** notes, kept so the idea is not lost;
+- **dropped:** set aside for good, usually in favor of another form, which the table and the file name; kept so the idea and its reasons are not lost.
 
 Where several words describe one declaration, `protected` comes first, then `native` or `abstract`, then the declaration's own words (`async`, `static`, `get`, `set`): `protected native async function* log() {}`.
 

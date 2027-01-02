@@ -1,6 +1,6 @@
 # Proposal: `abstract` classes
 
-**Status:** deferred: written down and set aside. **Kind:** syntax, one of baseline's own forms.
+**Status:** dropped (2027-01-01), in favor of [`protected`](protected.md). These are notes now, kept so the idea and its reasons are not lost. **Kind:** syntax, one of baseline's own forms.
 
 ## Summary
 
@@ -71,7 +71,7 @@ ClassExpression :
     …
 ```
 
-`[no LineTerminator here]` means `class` follows on the same line. `export abstract class …` and `export default abstract class …` export one. With [`protected`](protected.md), `protected` comes first: `protected abstract class Animal { … }`.
+`[no LineTerminator here]` means `class` follows on the same line. `export abstract class …` and `export default abstract class …` export one.
 
 `abstract` is an ordinary name in ESX, in all code, and in JScript (measured 2026-12-24). `abstract class X {}` on one line is a `SyntaxError` today, since a name followed by `class` can't be joined into anything valid, so no program that runs today changes meaning. `abstract` on one line and `class X {}` on the next keeps its meaning: the expression `abstract`, then a declaration.
 
@@ -118,7 +118,11 @@ Each is an early `SyntaxError`, found before the script runs:
 
 ## Open questions
 
-The proposal is deferred; these are for when it is picked up.
+The proposal is dropped; these are kept with it.
 
 - **Abstract members.** Should `abstract speak();` declare a method a subclass must define, checked when the subclass is defined (a TypeError if it has none)?
 - **The message.** `Animal is abstract`, or one that names the subclass to write?
+
+## History
+
+- **2027-01-01:** dropped, in favor of [`protected`](protected.md) (the user: "`abstract` → `protected`"). A class that must not be made or replaced is a protected class; whether a protected class also refuses `new` of itself, as this guard did, is an open question of that proposal's.

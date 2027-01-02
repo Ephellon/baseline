@@ -1,6 +1,6 @@
 # Proposal: `final` values
 
-**Status:** planning: decided, not built yet. **Kind:** syntax, one of baseline's own forms, with a flag of its own, `"ban stowaways"`.
+**Status:** dropped (2027-01-01), in favor of `const`, and its `"ban stowaways"` flag with it. These are notes now. **Kind:** syntax, one of baseline's own forms, with a flag of its own, `"ban stowaways"`.
 
 ## Summary
 
@@ -191,3 +191,5 @@ None.
 ## History
 
 The decisions of 2026-12-24 also allowed `final` after `~=`, which then gave raw strings (`const f ~= final "C:\Users\"`). Since 2026-12-27, when [raw string literals](raw-strings.md) were decided, a raw string follows `= final` as any value does (`const f = final @"C:\Users\"`), and the `~=` forms are gone.
+
+- **2027-01-01:** dropped, in favor of `const` (the user: "`final` → `const`"), before anything was built. A value that must not change goes in a `const`; a property that must not change stays as `Object.defineProperty` makes it, which baseline records but does not enforce (`docs/CONTRACT.md` D27). `"ban stowaways"`, the check that made `final` properties throw, goes with it, so no flag of that name was ever added.

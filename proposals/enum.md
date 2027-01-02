@@ -147,7 +147,7 @@ Each is an early `SyntaxError`, found before the script runs:
 - **Constant values only.** No template literals, no concatenation (`"a" + "b"`), no calls (`"x".toUpperCase()`, `Math.max(1, 2)`), no BigInt (`1n`), and no variable. The names allowed are `NaN`, `Infinity`, and the members declared earlier in the same enum; a later member, or the member itself, is refused.
 - **Unique names.** A member name used twice is refused.
 - **Unknown members.** A read of a member the enum does not declare, by name, through the enum's own name (`Direction.Upp`), is refused. A read through anything else (`const d = Direction; d.Upp`) cannot be checked, and gives `undefined`.
-- **A declaration only.** `enum` is not an expression here: `const E = enum { A }` is refused. (An `enum` expression is a different form, from [`enum` loops](enum-loops.md) phase 3.)
+- **A declaration only.** `enum` is not an expression here: `const E = enum { A }` is refused. (An `enum` expression was another form, in the dropped [`enum` loops](enum-loops.md).)
 
 `NaN` is allowed but discouraged: see the known issues.
 

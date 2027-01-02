@@ -62,6 +62,14 @@ If it were built:
 - **Hidden globals.** A module that writes globals is one whose effects reach past its imports, which is what modules exist to prevent. A name like `name` can collide with a host's own global, or with another script's.
 - **Java's word.** `volatile` in Java is about memory visibility between threads, which JScript does not have. The borrowed part, "always read the latest value", fits; "force into the top-most global scope" is new, and a reader would have to learn it.
 
+## From `transient`
+
+[`transient`](transient.md) was dropped in favor of this word (2027-01-01), with its form: `const volatile safeGlobal = globalThis;`, a constant declared `volatile`. As `transient`, it meant a value that can always be serialized: `JSON.stringify` never fails on a cycle, which is replaced. Here `volatile` already means a name that reads the global as it is now, and is never watched. Which of the two a `const volatile` means, or both, waits until this is picked up.
+
 ## Open questions
 
-None until there is a reason to build it: `globalThis.name` does it today.
+None until there is a reason to build it: `globalThis.name` does it today. When it is picked up, the first is what `const volatile safeGlobal = globalThis` means (above).
+
+## History
+
+- **2027-01-01:** [`transient`](transient.md) was dropped in favor of this word, which took its `const volatile` form.

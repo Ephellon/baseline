@@ -48,7 +48,6 @@ class Settings {
     folder = @'C:\ProgramData\MyTool\';
 }
 
-const users = final @"C:\Users\";           // with final (final.md)
 ```
 
 ## Syntax
@@ -105,7 +104,6 @@ Each is an early `SyntaxError`, found before the script runs:
 
 - **`~=` with a string**, the older way to write a raw string (`path ~= "C:\x"`, `docs/GRAMMAR.md` §6.4), was deprecated, with a warning that named the new spelling (`path = @"C:\x"`), and is refused since 2027-01-01 (decision 2). `~=` is [BigInt arithmetic](bigint-statements.md) now, with `~:` beside it for an object literal's properties.
 - **[`~:` and raw initializers](raw-property.md)** are not planned: `{ temp ~: 'C:\temp\' }` is `{ temp: @'C:\temp\' }`, and `const temp ~= 'C:\temp\'` is `const temp = @'C:\temp\'`.
-- **[`final`](final.md)** needs no raw form of its own: `const f = final @"C:\Users\"` is an ordinary `final` before an ordinary literal.
 
 ## Known issues
 

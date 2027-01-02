@@ -1,6 +1,6 @@
 # Proposal: `enum` loops
 
-**Status:** planning: decided, not built yet, and to be built in three phases. **Kind:** a helper function first, then new syntax, one of baseline's own forms.
+**Status:** dropped (2027-01-01), in favor of an ordinary `for…of`: the runtime walks a COM collection as an iterable since `docs/CONTRACT.md` D42, so `for (const file of folder.Files)` already works, in both engines. These are notes now. **Kind:** a helper function first, then new syntax, one of baseline's own forms.
 
 ## Summary
 
@@ -176,3 +176,5 @@ None.
 ## History
 
 Two forms were first put (2026-12-24): Form A, `for (enum file of files)`, with `enum` in place of `const`, and Form B, the `enum` before the collection. Form B was chosen. Form A was dropped: it could never grow into an expression, as phase 3 makes `enum`.
+
+- **2027-01-01:** dropped, in favor of an ordinary `for…of` (the user: "normal `for...of`, now that `Enumerator` is natively handled as an `Iterator`"). `docs/CONTRACT.md` D42 made every COM collection iterable: `for…of`, spread, destructuring, `Array.from` and the other built-ins that iterate walk it with one `Enumerator`. That is what all three phases were for, with no helper and no new syntax; only phase 3's `enum` before an array had no use left.

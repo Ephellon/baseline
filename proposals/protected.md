@@ -14,7 +14,7 @@ log = () => {};      // SyntaxError: log is protected
 const write = log;   // SyntaxError: log cannot be copied
 ```
 
-It goes before every other word that describes the declaration: `protected native async function* log(...messages) { … }`, `protected abstract class Animal { … }`.
+It goes before every other word that describes the declaration: `protected async function* log(...messages) { … }`. Turned into text, a protected function reads as a built-in one does: `String(log)` is `"async function* log(...messages) { [native code] }"`.
 
 ## Motivation
 
@@ -25,15 +25,16 @@ It goes before every other word that describes the declaration: `protected nativ
 ## Examples
 
 ```javascript
-protected native async function* log(...messages) {
+protected async function* log(...messages) {
     …
 }
 
 log = () => {};                 // SyntaxError: log is protected
 const write = log;              // SyntaxError: log is protected, and cannot be copied
 log('started');                 // fine
+String(log);                    // "async function* log(...messages) { [native code] }"
 
-protected abstract class Animal {
+protected class Animal {
     protected speak() { return '…'; }
 }
 
@@ -59,7 +60,7 @@ MethodDefinition :
     protected [no LineTerminator here] …   (any method, getter or setter, in a class body or an object literal)
 ```
 
-Here `…` stands for the other words the declaration may have, in their usual order, and `[no LineTerminator here]` means they follow on the same line. `protected` comes before all of them, [`native`](native.md) and [`abstract`](abstract.md) included.
+Here `…` stands for the other words the declaration may have, in their usual order, and `[no LineTerminator here]` means they follow on the same line. `protected` comes before all of them.
 
 `protected` is a reserved word in strict code (ES2025 §12.7.2), so there it cannot be read any other way. In sloppy code (code without `"use strict"`), and in JScript in all code (measured 2026-12-24), it is an ordinary name, and it is a keyword only in these positions, with no line break after it, as `async` is: `protected function f() {}` on one line is a `SyntaxError` today. In a class body, `protected` on a line of its own stays a field named `protected`.
 
@@ -97,22 +98,35 @@ Object.defineProperty(globalThis, 'log', { writable: false, configurable: false 
 
 Each is an early `SyntaxError`, found before the script runs:
 
-- **`protected` comes first**, before `native`, `abstract`, `async`, `static`, `get` and `set`.
+- **`protected` comes first**, before `async`, `static`, `get` and `set`.
 - **Declarations and methods only.** Not on arrow functions, function expressions or class expressions, whose values are copies from the start: they are stored wherever they are written.
 - **No line break** after `protected`.
 
 ## Known issues
 
-- **The word.** In TypeScript, Java and C#, `protected` means that only the class and its subclasses may use a member. This proposal means something else, constant and uncopyable, and readers from those languages will expect the other. [`native`](native.md) was chosen over `protected` for the same reason.
+- **The word.** In TypeScript, Java and C#, `protected` means that only the class and its subclasses may use a member. This proposal means something else, constant and uncopyable, and readers from those languages will expect the other.
 - **Copies are everywhere.** A callback is a copy (`items.forEach(log)`), and so is an event handler (`button.onclick = handler`), a method passed to `.then`, and a class handed to a factory. Refusing every one makes a protected function awkward to use; allowing some makes the promise weaker (see the open questions).
 - **Unseen code.** The compiler sees one file. Another script, `eval`, a computed name (`globalThis['log'] = …`) and an importing module that was compiled alone are out of its reach.
 - **Not enforced while running under baseline.** Locked properties are not enforced (`docs/CONTRACT.md` D27), so the locks in the vanilla above do nothing under JScript, and only the checks made when compiling hold.
+
+## From `native` and `abstract`
+
+Two proposals were dropped in favor of this one (2027-01-01):
+
+- **[`native`](native.md) functions.** A protected function, method, getter or setter reports the text `native` planned when it is turned into text (`String(f)`, `"" + f`, `f.toString()`, the console's inspector): `function`, with `async` before it and `*` after it where the header has them, and `get` or `set` after it; the name; the parameters as written, without comments, with standard spacing; and `{ [native code] }`. So `protected function clamp(min=0,max=Infinity) { … }` reports `function clamp(min = 0, max = Infinity) { [native code] }`. A function that a protected function makes, returns or binds is not protected. The header shows, so a default that holds something private is printed; and §20.2.3.5 gives a function written in JavaScript its source text, so this is a deviation on purpose, which `docs/CONTRACT.md` would list.
+- **[`abstract`](abstract.md) classes.** A class that other classes build on, and that must not be replaced, is a protected class.
 
 ## Open questions
 
 The proposal is deferred; these are for when it is picked up.
 
+- **`new` of a protected class.** Does a protected class also refuse `new` of itself, as the dropped [`abstract`](abstract.md) guard did (`new.target` the class itself is a TypeError), or only its replacement?
+- **Classes' text.** Does a protected class report `class Animal { [native code] }`, as its methods report theirs?
 - **Callbacks.** Is passing a protected function as an argument a copy? Refusing it keeps the promise and costs most uses; allowing it opens every function that receives one.
 - **`call`, `apply` and `bind`.** `log.call(other, …)` reads the function without calling it directly. Is that a use or a copy? `bind` makes a new function, which is a copy in all but name.
 - **Modules.** Should an imported protected name stay protected in the importing module? That needs the exporting module's declarations when compiling the importer.
 - **Static members.** Does `protected` on a class also lock its static methods, or only its name?
+
+## History
+
+- **2027-01-01:** [`native`](native.md) and [`abstract`](abstract.md) were dropped in favor of this proposal: a protected function reads `[native code]` as `native` would have, and a protected class stands where an abstract one would have. The examples lost their `native` and `abstract`.
