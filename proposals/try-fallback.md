@@ -93,6 +93,17 @@ try {
 
 Where the operator is part of a larger expression, baseline moves the `try` into statements before it, with a hidden variable, as it does for other forms that need statements; never a function wrapped around it, which would change `this`, `arguments`, `return`, `await` and `yield` inside the alternatives.
 
+A chain groups from the right, so each alternative is a `try` inside the `catch` of the one before it. In standard JavaScript, with a function around the tries so the line stays one expression:
+
+```javascript
+const hasStdIn = !!WScript.StdIn catch globalThis.getStdIn() catch false;
+
+//// //// //// ////
+const hasStdIn = (() => { try { return !!WScript.StdIn; } catch { try { return globalThis.getStdIn(); } catch { return false; } } })();
+```
+
+The function is fine here, where nothing inside it reads `this`, `arguments`, `await` or `yield`; baseline still writes the tries as statements, as above. And `!!` binds tighter than `catch`, so it turns only `WScript.StdIn` into a boolean: when `getStdIn()` is used, the result is its value as it is, such as `0` or `"x"`. `!!(WScript.StdIn catch globalThis.getStdIn() catch false)` makes a boolean of whichever alternative gives the value.
+
 ## Restrictions
 
 Each is an early `SyntaxError`, found before the script runs:
