@@ -2092,6 +2092,8 @@
      * @returns {object}
      */
     PatternParser.prototype.propertyEscape = function() /*:object*/ {
+        // The letters spelled out, not \w: JScript's \w counts U+0130 as one
+        // (misreadsDottedI).
         var match = nativeExec.call(/^\\([pP])\{([A-Za-z_]+(=[A-Za-z0-9_]+)?)\}/, this.text.slice(this.pos));
 
         if(match == null)
@@ -30623,8 +30625,8 @@
 
     /**
      * The matcher's program for a native RegExp whose pattern JScript misreads on
-     * this text: one with the `i` flag and a word class or boundary, when the text
-     * holds U+0130. Null when JScript reads it right.
+     * this text: one with a word class or boundary, with or without the `i` flag,
+     * when the text holds U+0130. Null when JScript reads it right.
      *
      * @param {object} regex
      * @param {string} text

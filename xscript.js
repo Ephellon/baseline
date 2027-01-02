@@ -1157,6 +1157,9 @@ function collectModules(path /*:string*/, modules /*:object*/) /*:void*/ {
  * @returns {string}
  */
 function componentXml(component /*:object*/, name /*:string*/, modules /*:object*/) /*:string*/ {
+    // The letters spelled out, not \w or the i flag: JScript's \w counts U+0130, the
+    // Turkish capital dotted I, as a word character, with or without i, and under i
+    // its [A-Z] matches it too, where the spec's are ASCII alone.
     var identifier = /^[A-Za-z_][A-Za-z0-9_]*$/
         , xml        = []
         , script     = []
@@ -1166,6 +1169,7 @@ function componentXml(component /*:object*/, name /*:string*/, modules /*:object
         throw new Error("//C:wsc needs a component name that is an identifier, not \"" + component.id + "\"");
 
     xml.push('<component id="' + component.id + '">');
+    // [^A-Za-z0-9_], not \W, which in JScript would leave U+0130 in the progid.
     xml.push('<registration progid="' + name.replace(/[^A-Za-z0-9_]/g, '_') + '.' + component.id + '" classid="' + stableGuid(component.file.toLowerCase() + '#' + component.id) + '" version="1.00"/>');
     xml.push('<public>');
 
