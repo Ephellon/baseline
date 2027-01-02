@@ -36,6 +36,9 @@ baseline.warn = () => {
     /* INTENTIONALLY LEFT BLANK */
 };
 
+// A file's statement library ("use PATH.bsl") is read as JScript would read it.
+baseline.loader = (file) => fs.readFileSync(file, 'utf8');
+
 const ROOT = path.join(__dirname, '..', '..');
 
 // The last phase whose rules baseline's files keep (docs/LINT.md, Phases).
@@ -236,10 +239,24 @@ function collect(paths, forced) {
 
 /*
  * children
- * A node's child nodes, in source order.
+ * A node's child nodes, in source order. A custom statement's use, kept as written
+ * (keepUses), has what the caller wrote: its slots' expressions, a set use's value,
+ * and its body; its definition is the library's.
  */
 function children(node) {
     const list = [];
+
+    if(node.type === 'CustomStatement' || node.type === 'CustomExpression') {
+        slots: for(const slot of Object.values(node.slots))
+            if(isNode(slot.expression))
+                list.push(slot.expression);
+
+        uses: for(const part of [node.value, node.body])
+            if(isNode(part))
+                list.push(part);
+
+        return list.sort((a, b) => a.start - b.start);
+    }
 
     keys: for(const key of Object.keys(node)) {
         const value = node[key];
@@ -342,7 +359,7 @@ function prepare(entry) {
     } // :characters
 
     try {
-        file.program = parse(source, {});
+        file.program = parse(source, { path: entry.path, keepUses: true });
     } catch(error) {
         file.error = error;
 
@@ -1318,7 +1335,9 @@ function newline(file) {
 /*
  * checkLabels
  * L-LABEL-1: `for` loops and standalone blocks are labeled, in snake_case, and
- * `break` and `continue` name their label. A `break` out of a switch needs none.
+ * `break` and `continue` name their label. A `break` out of a switch needs none,
+ * and neither does a jump to a custom statement's `do:` loop, which has no label
+ * the caller could name.
  */
 function checkLabels(file, report) {
     nodes: for(const node of file.nodes) {
@@ -1343,12 +1362,17 @@ function checkLabels(file, report) {
         }
 
         if(node.type === 'ContinueStatement' && node.label == null) {
-            report(node, "`continue` without its label");
+            if(!reachesDoLoop(file, node))
+                report(node, "`continue` without its label");
 
             continue nodes;
         }
 
-        if(node.type !== 'BreakStatement' || node.label != null)
+        if(false
+            || node.type !== 'BreakStatement'
+            || node.label != null
+            || reachesDoLoop(file, node)
+        )
             continue nodes;
 
         let target = parent;
@@ -1364,6 +1388,27 @@ function checkLabels(file, report) {
         if(target != null && LOOP_TYPES.has(target.type))
             report(node, "`break` without the label of the loop it leaves");
     } // :nodes
+}
+
+/*
+ * reachesDoLoop
+ * Whether a `break` or `continue` without a label goes to a custom statement's
+ * `do:` loop: the nearest loop, switch (for a `break`) or use around it is a use of
+ * a statement whose interface labels its loop `do:` (proposals/statements.md).
+ */
+function reachesDoLoop(file, node) {
+    let target = file.parents.get(node);
+
+    while(true
+        && target != null
+        && !LOOP_TYPES.has(target.type)
+        && !(node.type === 'BreakStatement' && target.type === 'SwitchStatement')
+        && target.type !== 'CustomStatement'
+        && !FUNCTION_TYPES.has(target.type)
+    )
+        target = file.parents.get(target);
+
+    return target != null && target.type === 'CustomStatement' && target.face != null && Boolean(target.face.doLoop);
 }
 
 /*

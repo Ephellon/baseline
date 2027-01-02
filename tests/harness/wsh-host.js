@@ -130,7 +130,7 @@ if(hostMode === 'eval') {
     }
 } else {
     try {
-        hostResult = hostFormat ? baseline(hostCode, { outputFormat: hostFormat }) : baseline(hostCode);
+        hostResult = hostFormat ? baseline(hostCode, { outputFormat: hostFormat, path: hostFixture }) : baseline(hostCode, { path: hostFixture });
         hostCode   = hostString(hostResult.output != null ? hostResult.output : hostResult);
     } catch(hostCompileError) {
         WScript.Echo('@@compile-error ' + errorName(hostCompileError) + ': ' + ascii(hostCompileError.message || hostCompileError.description || hostCompileError));

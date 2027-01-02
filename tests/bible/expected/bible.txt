@@ -202,6 +202,11 @@
   ok    a throw expression
   ok    a decorated method keeps its private name
   ok    the decorator saw each call
+  ok    a custom loop of an enum's kind, with a get inside it
+  ok    a custom statement checks a slot when it runs
+  custom statements
+    the owner, fetched: Ada Lovelace
+  ok    an awaited statement inside a group, with a pipe
 == everything at once
   /ledger.json
     /ledger.json: 4 values, 24150 in all
@@ -209,4 +214,4 @@
     /page.html: 3 values, 1050 in all
   ok    JSON and HTML through one pipeline
   ok    a fingerprint of the run
-162 checks: all passed
+165 checks: all passed

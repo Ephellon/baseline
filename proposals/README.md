@@ -11,7 +11,7 @@ This folder holds baseline's own ideas only. Proposals from TC39, the committee 
 | [`"use crypto"`](use-crypto.md) | a flag: random values from a cryptographic generator, for the whole run | built |
 | [`"use spec"`, a conformance group](conformance.md) | a flag group: the standard's behavior wherever baseline can buy it back | built, with its first member |
 | [`"use powershell"`](use-powershell.md) | a flag: the `crypto` folder's slowest work, such as making an RSA key, done by .NET in one PowerShell process | built |
-| [Custom statements](statements.md) | syntax: `gets(json of catalog) { … }`, from a `"use gets.bsl"` library | planning, in two phases; phase 1 is next to build |
+| [Custom statements](statements.md) | syntax: `gets(json of catalog) { … }`, from a `"use gets.bsl"` library | phase 1 built; phase 2, planning |
 | [`enum` declarations](enum.md) | syntax: `enum Direction { Up, Down }` | built |
 | [`implements`](implements.md) | syntax: a checked promise to use a value | planning |
 | [JSONL](jsonl.md) | library: JSON Lines helpers | built |

@@ -17,8 +17,11 @@
 // with nothing after it drops its line there.
 //
 // It runs under "use crypto", so its random bytes come from the secure generator, and
-// the arithmetic behind them runs with everything else; Node ignores the flag.
+// the arithmetic behind them runs with everything else; Node ignores the flag. Its
+// custom statements come from bible.bsl, beside it, which Node's copy doesn't load, so
+// each line of a use that holds one of them ends with a ref.
 "use crypto";
+"use bible.bsl";
 
 const SERVER = 'http://127.0.0.1:47917';
 
@@ -915,6 +918,29 @@ book("baseline's additions, mixed with the rest", async () => {
 
     check('a decorated method keeps its private name', [teller.pay(5), teller.pay(7)], [5, 12]);
     check('the decorator saw each call', calls, ['method pay(5)', 'method pay(7)']);
+
+    let deposits = 0;
+
+    forKind(entry of ledger.entries where Kind.Deposit) { // ref: for(const entry of ledger.entries) if(entry.kind === Kind.Deposit) {
+        if(entry.amount === '0.75')
+            continue;
+
+        deposits += inCents(entry.amount); // ref: deposits += Math.round(Number(entry.amount) * 100);
+    }
+
+    check('a custom loop of an enum\'s kind, with a get inside it', [deposits, ledger.entries.map((entry) => inCents(entry.amount))], [12050, [12050, 2025, 75, 10000]]); // ref: check('a custom loop of an enum\'s kind, with a get inside it', [deposits, ledger.entries.map((entry) => Math.round(Number(entry.amount) * 100))], [12050, [12050, 2025, 75, 10000]]);
+    check('a custom statement checks a slot when it runs', thrown(() => { forKind(entry of ledger.owner where Kind.Deposit) console.log(entry); }), 'TypeError'); // ref: check('a custom statement checks a slot when it runs', thrown(() => { if(!Array.isArray(ledger.owner)) throw new TypeError('forKind: list must be an array'); }), 'TypeError');
+
+    const owners = [];
+
+    grouped('custom statements') { // ref: console.group('custom statements'); try {
+        fetched(json from SERVER + '/ledger.json') { // ref: await (async () => { const json = await fetch(SERVER + '/ledger.json').then((response) => response.json());
+            owners.push(json.owner |> %.split(' ') |> %[0]); // ref: owners.push(json.owner.split(' ')[0]);
+            console.log('the owner, fetched: %s', json.owner);
+        } // ref: })();
+    } // ref: } finally { console.groupEnd(); }
+
+    check('an awaited statement inside a group, with a pipe', owners, ['Ada']);
 });
 
 book('everything at once', async () => {

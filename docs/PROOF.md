@@ -810,6 +810,10 @@ In every other case the check is emitted, so the output throws exactly where E2 
 - **Lowered to:** the `const` declaration the parser reads, whose value is `runtime.enumOf([names], [values])`: the member names, and the values the parser worked out, written as literals (a negative number, `-0` included, as a minus before its size).
 - **Matches** the interpreter's `EnumExpression` step, which calls `runtime.enumOf` with the same two lists, and the `const` it is, so its block scope and temporal dead zone are `const`'s (R-BLOCK-1, R-TDZ-1). The analyzer refuses a read by name of a member the enum does not declare, before either engine runs (GRAMMAR.md §6.9).
 
+**R-STMT-1 — custom statements** (`expandUses`, `Writing`).
+- **Lowered to:** nothing of its own. The parser writes each use out as its definition's public code (GRAMMAR.md §6.10), before names are resolved, and the lowering compiles that code as it would the same code written by hand: a block, with labels for the body's `break` and `continue` and for the definition's `return`; or a call of an arrow function, awaited or delegated to with `yield*` where the interface is async or a generator; or, for a get that only returns one expression, that expression, after a temporary for each slot.
+- **Matches** the interpreter, which runs the same written-out tree, so both engines run one program. What private code works out is written into the tree as literals while the file is parsed, before either engine sees it, and a slot's checks when the use runs are ordinary code of the tree (`typeof`, `instanceof`, `Array.isArray`, comparisons), so each engine runs them as its own.
+
 **R-FLAGS-1 — the run-wide flags** (`lowerProgram`).
 - **Lowered to:** a program whose flags, the file's or the caller's, include `"use crypto"`, `"use powershell"` or `"use spec"` starts with `runtime.runFlags(names)`, before its prologue's other statements and so before its imports: `"powershell"` first when it is on, then `"crypto"` for either of the others (`runFlagNames`). The first `"crypto"` of the run draws the seed, and throws when it cannot, before anything of the program runs.
 - **Matches** `baseline.eval` and the interpreter's import of a module, which call `runtime.runFlags` with the same names once the file is checked, before it runs or loads what it imports. Both engines share the one record, so a flag read by either holds for both; the crypto tests' `use-crypto`, `use-crypto-fails`, `use-powershell` and `use-powershell-fails` run the flags in each. `checkFlags` refuses the flags beside `"use es3"`, whose file is passed through with nothing to record them, and `"use spec"` beside `"ban assists"` and `"use nanish"` (CONTRACT.md §4).
@@ -984,6 +988,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-GLOBAL-2 | arguments-script-var, arguments-script-function, arguments-script-let |
 | R-FLAGS-1 | crypto-es3, spec-assists, spec-nanish, and `parse-check.js` |
 | R-ENUM-1 | 43-enum, the `enum-*` errors, and `parse-check.js` |
+| R-STMT-1 | 44-statements, the `statement-*` errors, and the bible |
 | R-THROW-1 | 38-throw-expressions |
 | R-CATCH-1 | 41-catch-expressions |
 | R-BIGINT-2 | 42-bigint-statements, and `bigint-check.js` |

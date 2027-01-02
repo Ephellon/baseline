@@ -18,6 +18,9 @@ const load = require('./load');
 
 const { baseline } = load();
 
+// A fixture's statement library is read as JScript would read it, through the loader.
+baseline.loader = (file) => fs.readFileSync(file, 'utf8');
+
 /*
  * snippets
  * The SNIPPETS array of parse-check.js, read from its source.
@@ -55,15 +58,16 @@ let checked = 0, problems = 0;
 
 /*
  * check
- * Compiles one input; reports an internal error or unparsable output.
+ * Compiles one input, from its file when it has one, so its libraries are found;
+ * reports an internal error or unparsable output.
  */
-function check(label, source, module) {
+function check(label, source, module, file) {
     let output;
 
     ++checked;
 
     try {
-        output = String(baseline(source, { ban: ['headers'], use: module ? ['module'] : [] }));
+        output = String(baseline(source, { ban: ['headers'], use: module ? ['module'] : [], ...(file ? { path: file } : {}) }));
     } catch(error) {
         if(!INPUT_ERRORS.includes(error && error.name)) {
             ++problems;
@@ -104,11 +108,11 @@ snippets: for(const snippet of snippets()) {
  * Compiles one input with its header; reports output that baseline() does not
  * recognize as its own, or still recognizes after one character of it changes.
  */
-function checkHeader(label, source, module) {
+function checkHeader(label, source, module, file) {
     let output;
 
     try {
-        output = String(baseline(source, { use: module ? ['module'] : [] }));
+        output = String(baseline(source, { use: module ? ['module'] : [], ...(file ? { path: file } : {}) }));
     } catch(error) {
         return;
     }
@@ -142,8 +146,8 @@ files: for(const file of fixtures(path.join(__dirname, '..', 'fixtures'))) {
     const source = fs.readFileSync(file, 'utf8')
         , module = /^\/\/ @module/m.test(source);
 
-    check(path.basename(file), source, module);
-    checkHeader(path.basename(file), source, module);
+    check(path.basename(file), source, module, file);
+    checkHeader(path.basename(file), source, module, file);
 }
 
 /*

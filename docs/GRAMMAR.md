@@ -41,6 +41,7 @@ Flags are ordinary `Directive`s (ECMA-262 §11.2.1 *Directive Prologues*), so a 
 - Flags are read only from the **file's** directive prologue. Inside a function body, only `"use strict"` keeps its spec meaning, and a directive naming a known flag is a `SyntaxError`.
 - A string statement naming a known flag **after** the prologue is a `SyntaxError` ("flags must come before the first statement"), because it would otherwise be a silent no-op. `"use strict"` and strings with unknown names stay ordinary statements there, as in standard code.
 - In the file's prologue, the wrong word for a flag's name (`"ban strict"`) or the same name both used and banned is a `SyntaxError`. A `NAME` that is not a flag's (`"use house-style"`, `"use client"`) makes an ordinary directive that sets nothing, as in standard code and Node, since another tool may read its own directives. So a misspelled flag (`"ban evl"`) is not caught.
+- A directive `use PATH.bsl`, whose last word ends in `.bsl`, is not a flag: it loads a library of custom statements (§6.10).
 - The full list of flag names, and how flags combine with caller options, is in `CONTRACT.md`.
 
 ---
@@ -340,7 +341,34 @@ EnumMember :
 
 This was [the proposal of `enum` declarations](../proposals/enum.md), decided 2026-12-24 and built 2027-01-01.
 
-### 6.10 Not accepted
+### 6.10 Custom statements (`statements`, in the `proposals` group)
+
+Statements a library defines, which baseline writes out as ordinary code while it parses the file. **Source:** [the proposal](../proposals/statements.md), which has the grammar of a definition, its examples, and what each part means; this section is what a file that uses them sees.
+
+```
+StatementLibrary :
+    "use PATH.bsl"                     a directive of the file's prologue (§4)
+
+CustomStatement :
+    IdentifierName ( FilledHeader ) Statement
+
+CustomExpression :
+    IdentifierName ( FilledHeader )    a get use; a set use is the left side of =
+```
+
+A `FilledHeader` is the definition's header with each slot filled: a slot of words takes one of its words, a `void` slot takes a name, and any other slot an expression. The words and punctuators between the slots are written as the header has them.
+
+- **Loading:** `"use PATH.bsl"` in the file's directive prologue reads the library through `baseline.loader`, relative to the file's `path` (`CONTRACT.md` §4), before the rest of the file is read, so the parser knows each statement before its first use. A file can name several libraries, one directive each. A `.bsl` file holds only definitions, `native NAME(Header) { … }`, in the proposal's grammar. Outside the prologue, the string is an ordinary statement and loads nothing.
+- **A loaded statement's name** is only the statement in that file: every statement that starts with it is a use, and it can't be declared there.
+- **Meaning:** each use is written out while the file is parsed, before names are resolved, so both engines run the same code, and the finished tree has no node of its own for it (§8). A use is built in place, as a block, with a label where the body's `break` or `continue` reaches the caller's loop or the definition's `return` leaves the block; or as a call of an arrow function, for `implements function`, for an async interface where the use can't `await`, for a set use, and for a get use that isn't only `return` of one expression. A get use that is only that is written as one expression, whose temporaries the function around it declares. An `interface*` is delegated to with `yield*`, or written in place in the generator around the use.
+- **Private code** runs in baseline's interpreter, once for each use, while the file is parsed, and the definition's state once for each file. Names the definition declares become `__` and 21 characters from a hash of the definition, the use and the name, so each compile writes the same ones; a name slot becomes the caller's word; and a private value in public code is written out as a literal.
+- **Checks:** a slot's type and values are checked while compiling when the caller wrote literals, or literals combined (`2 + 1`, `[1, 2]`), and otherwise when the use runs, before the interface's code: a `TypeError`, or a `RangeError` for a value outside the slot's values or range, thrown at the use.
+- **Early errors:** the proposal's Restrictions. At the use: a library beside `"use es3"` or `"ban proposals"`, or one that can't be read; two libraries that define one name; a declaration of a loaded statement's name; a header filled otherwise than as defined, a word that isn't one of a slot's, or anything but a name in a `void` slot; a value worked out while compiling that fails its slot; `return` in the body; a `break` or `continue` with nowhere to go, or that would leave a body built as a function; an `interface*` used outside a generator; a `throw` in private code, whose message the error carries; and a private value public code can't be given as a literal. In the library: a slot that takes an expression followed by something an expression can go on with, a bracket in a header, two slots with one name, a range on anything but a number, `void` in a union or with values, a class outside `object<…>`, a name baseline's grammar already reads, an interface that drops the body, `public` inside a private interface, and `do:` anywhere but on a loop of public code that holds `do;`. `native NAME` in an ordinary file is a `SyntaxError`, since definitions are read only from libraries (the proposal's phase 2 adds them to ESX files).
+- **Warnings** (`CONTRACT.md` §3): private code's `console.warn` and `console.error`, at the use; and an async interface used in a function that isn't async, whose code after the use runs before the use's body.
+
+This is [the proposal of custom statements](../proposals/statements.md), decided 2027-01-01, whose phase 1 was built the same day.
+
+### 6.11 Not accepted
 - Any proposal not listed in this section.
 
 ---
@@ -360,7 +388,7 @@ The parser implements every *Static Semantics: Early Errors* clause of the pinne
 | `yield` / `await` in the wrong context | `await x` in a non-async function in a Module | §15.5.1, §15.8.1 |
 | Class rules | two constructors, `super()` outside a derived constructor, duplicate private names, `#x` undeclared | §15.7.1 |
 | Regular-expression pattern errors | `/(?<a>.)\k<b>/`, `/[z-a]/` | §22.2.1.1 |
-| The additions (§5–§6) | pipe topic rules, `using` placement, numeric-literal forms, a raw string across lines, `.=` / `~=` targets and right sides, a string alone after `~=`, a `~:` property in a pattern, an arrow or a throw expression beside `catch`, misplaced flags and a flag's wrong word | §4, §5.3, §5.6, §6 above |
+| The additions (§5–§6) | pipe topic rules, `using` placement, numeric-literal forms, a raw string across lines, `.=` / `~=` targets and right sides, a string alone after `~=`, a `~:` property in a pattern, an arrow or a throw expression beside `catch`, misplaced flags and a flag's wrong word, a custom statement's restrictions | §4, §5.3, §5.6, §6 above |
 
 Automatic semicolon insertion follows §12.10 exactly, including every `[no LineTerminator here]` restriction (`return`, `throw`, postfix `++`/`--`, `=>`, `async`, `yield`, `using`).
 
@@ -382,6 +410,7 @@ Nodes follow the [`@babel/parser` AST specification](https://github.com/babel/ba
 - **`~:`:** an `ObjectProperty` marked `bigintValue: true`, whose value's nodes are marked as `~=`'s are (§6.8).
 - **`catch`:** a `CatchExpression { expression, fallback }` node (§6.7).
 - **`enum`:** a `VariableDeclaration` with `kind: 'const'`, whose one declarator's `init` is an `EnumExpression { names, values, members }`: the member names in order, their values as worked out, and each member's `{ kind, value }` by `"$" + name` (§6.9).
+- **Custom statements:** a use is parsed as a `CustomStatement` node (its definition, its filled slots, how it is built, and its body), or a `CustomExpression` for a get or set use, and written out as the ordinary nodes of its definition's public code before the tree is returned, so a finished tree has neither (§6.10).
 - **Call targets:** like Node, `f() = 1`, `f()++` and `for (f() in o)` parse. The call node is marked `callTarget: true`, and evaluating the assignment calls `f` and then throws a `ReferenceError`. The exception is JScript's own: when `=` or a compound operator assigns to `object.m(args)` (or `object[k](args)`, without spread) and `object` is a host (COM) object, the assignment puts that parameterized property, as JScript does (`dictionary.Item(key) = value`, `host-call-assignment`): the object, key and arguments are evaluated, then the right side, then the put; a compound operator first reads the property by calling it. Logical assignment to a call stays a SyntaxError (§13.15.1).
 - **`using`:** `VariableDeclaration` with `kind: 'using'` or `kind: 'await using'`.
 - **Radix literals:** `NumericLiteral` / `BigIntLiteral`, with `value` already computed. A `BigIntLiteral`'s value is its decimal digit string.
@@ -441,6 +470,7 @@ Each syntax feature has a tag. Tags are not flags: they are banned in groups (`C
 | `throw-expressions` | *proposal* | `throw` as an expression (§6.5) |
 | `decorators` | *proposal*, *bloat* | `@decorators` and `accessor` (§6.6) |
 | `enum` | *proposal* | `enum` declarations (§6.9) |
+| `statements` | *baseline* | custom statements, from a `"use PATH.bsl"` library (§6.10) |
 
 ---
 

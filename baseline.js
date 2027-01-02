@@ -2447,8 +2447,8 @@
     // "ban proposals" the additions' tags (the proposals baseline supports and its
     // own forms), and "ban bloat" the tags whose lowering rewrites a whole function
     // body or class.
-    var FEATURE_TAGS = wordSet('accessors keyword-properties trailing-commas let-const arrows classes templates destructuring defaults rest spread object-shorthand for-of generators modules binary-octal unicode-escapes regex-es2015 exponent async object-spread regex-es2018 optional-catch optional-chaining nullish bigint logical-assignment numeric-separators class-fields top-level-await regex-es2022 regex-es2024 regex-es2025 import-attributes pipeline using base36 radix-fractions dot-assign raw-string catch-expressions bigint-statements throw-expressions decorators enum')
-        , PROPOSAL_TAGS = wordSet('pipeline using base36 radix-fractions dot-assign raw-string catch-expressions bigint-statements throw-expressions decorators enum')
+    var FEATURE_TAGS = wordSet('accessors keyword-properties trailing-commas let-const arrows classes templates destructuring defaults rest spread object-shorthand for-of generators modules binary-octal unicode-escapes regex-es2015 exponent async object-spread regex-es2018 optional-catch optional-chaining nullish bigint logical-assignment numeric-separators class-fields top-level-await regex-es2022 regex-es2024 regex-es2025 import-attributes pipeline using base36 radix-fractions dot-assign raw-string catch-expressions bigint-statements throw-expressions decorators enum statements')
+        , PROPOSAL_TAGS = wordSet('pipeline using base36 radix-fractions dot-assign raw-string catch-expressions bigint-statements throw-expressions decorators enum statements')
         , BLOAT_TAGS    = wordSet('generators async decorators');
 
     // What may not follow a throw expression's operand (proposal-throw-expressions
@@ -2514,6 +2514,10 @@
         this.blockLevel = 0;
         this.warnings  = [];
         this.bigintDepth = 0;
+        this.path       = options.path != null ? options.path : null;
+        this.statements = {};
+        this.libraries  = [];
+        this.definitionMode = false;
         this.applyBans();
     }
 
@@ -2952,6 +2956,13 @@
     Parser.prototype.checkIdentifier = function(name /*:string*/, at /*:object*/, binding /*:boolean*/) /*:void*/ {
         var fn = this.fn;
 
+        if(true
+            && binding
+            && this.libraries.length
+            && own(this.statements, '$' + name)
+        )
+            this.fail("'" + name + "' is a statement in this file, from its library, so it can't also be declared", at);
+
         if(own(KEYWORDS, name))
             this.fail("'" + name + "' is a reserved word", at);
 
@@ -3001,6 +3012,9 @@
     Parser.prototype.identifier = function(binding /*:boolean*/) /*:object*/ {
         var token = this.peek()
             , node;
+
+        if(this.definitionMode && token.type === 'private')
+            return this.definitionName(token);
 
         if(token.type !== 'name')
             this.unexpected(token, "Expected an identifier");
@@ -3189,6 +3203,13 @@
             return;
         }
 
+        // A statement library (proposals/statements.md).
+        if(isProgram && nativeTest.call(/^use \S+\.bsl$/, text)) {
+            this.loadLibrary(text.slice(4), statement);
+
+            return;
+        }
+
         if(words == null || !own(FLAG_WORDS, words[2]))
             return;
 
@@ -3234,6 +3255,9 @@
             return;
 
         this.flagsDone = true;
+
+        if(this.libraries.length && own(this.bans, 'statements'))
+            this.fail("A statement library can't be loaded beside " + this.bans.statements, this.prev);
 
         words: for(var index = 0; index < 2; ++index) {
             var word  = words[index]
@@ -3289,6 +3313,31 @@
         // TC39 proposal (decorators): a decorated class declaration.
         if(token.type === 'punct' && token.value === '@')
             return this.parseDecoratedClass(true, false);
+
+        // Custom statements (proposals/statements.md): a definition's own
+        // statements, and a use of a loaded statement.
+        if(token.type === 'name' && !token.escaped) {
+            if(this.definitionMode && (next = this.definitionStatement(token, true)) != null)
+                return next;
+
+            // native NAME, a SyntaxError today, is a definition, which phase 1 reads
+            // only in a library (\`native in o\` is an expression).
+            if(true
+                && !this.definitionMode
+                && token.value === 'native'
+                && (next = this.lookahead()).type === 'name'
+                && !next.nl
+                && !own(KEYWORDS, next.value)
+            )
+                this.fail("A statement is defined in a .bsl library, which a file loads with \"use PATH.bsl\"", token);
+
+            if(true
+                && this.libraries.length
+                && own(this.statements, '$' + token.value)
+                && statementFace(this.statements['$' + token.value].definition) != null
+            )
+                return this.parseUse(token);
+        }
 
         if(token.type === 'name' && !token.escaped) {
             switch(token.value) {
@@ -3386,6 +3435,10 @@
         if(next.type === 'punct')
             return next.value === '[' || next.value === '{';
 
+        // In a definition, `let #name` declares one of its own names.
+        if(next.type === 'private')
+            return this.definitionMode;
+
         if(next.type !== 'name')
             return false;
 
@@ -3436,6 +3489,19 @@
     Parser.prototype.parseStatement = function(context /*:string*/) /*:object*/ {
         var token = this.token(true)
             , next;
+
+        // Custom statements (proposals/statements.md).
+        if(token.type === 'name' && !token.escaped) {
+            if(this.definitionMode && (next = this.definitionStatement(token, false)) != null)
+                return next;
+
+            if(true
+                && this.libraries.length
+                && own(this.statements, '$' + token.value)
+                && statementFace(this.statements['$' + token.value].definition) != null
+            )
+                return this.parseUse(token);
+        }
 
         if(token.type === 'punct') {
             if(token.value === '{')
@@ -4017,7 +4083,11 @@
             } else if(head.value === 'let') {
                 next = this.lookahead();
 
-                if((next.type === 'name' && !(next.value === 'in' || next.value === 'of') ) || (next.type === 'punct' && (next.value === '[' || next.value === '{')))
+                if(false
+                    || (next.type === 'name' && !(next.value === 'in' || next.value === 'of') )
+                    || (next.type === 'punct' && (next.value === '[' || next.value === '{'))
+                    || (next.type === 'private' && this.definitionMode)
+                )
                     kind = 'let';
             } else if((head.value === 'using' || head.value === 'await') && this.isUsingDeclaration()) {
                 kind = head.value === 'await' ? 'await using' : 'using'
@@ -4153,6 +4223,9 @@
         if(!this.fn.returnOK)
             this.fail("'return' is only allowed inside a function", token);
 
+        if(this.fn.useBodies > 0)
+            this.fail("A custom statement's body can't return: it would leave the function around the use", token);
+
         next = this.token(true);
         node.argument = (next.nl || next.type === 'eof' || (next.type === 'punct' && (next.value === ';' || next.value === '}')))
             ? null
@@ -4226,6 +4299,14 @@
                 break search;
             }
         }
+
+        // A custom statement's body built as a function (proposals/statements.md).
+        if(true
+            && !found
+            && node.label == null
+            && this.fn.useFunction
+        )
+            this.fail("'" + keyword + "' can't leave the body of a statement built as a function, to reach the loops around the use", token);
 
         if(!found)
             this.fail(node.label != null ? "Undefined label '" + node.label.name + "'" : "'" + keyword + "' is not inside a " + (keyword === 'break' ? "loop or switch" : "loop"), token);
@@ -4479,6 +4560,17 @@
         mark = { shorthandAssign: cover.shorthandAssign, doubleProto: cover.doubleProto };
         left = this.parseConditional(noIn, cover);
 
+        // A set use (proposals/statements.md): the left side of `=`.
+        if(true
+            && left.type === 'CustomExpression'
+            && !left.parenthesized
+            && this.is('=')
+        ) {
+            this.advance();
+
+            return this.finishSetUse(left, this.parseAssign(noIn));
+        }
+
         if(left.type === 'ArrowFunctionExpression' && !left.parenthesized)
             return left;
 
@@ -4727,7 +4819,8 @@
     Parser.prototype.parseBinary = function(noIn /*:boolean*/, refs /*:?object*/) /*:object*/ {
         var left;
 
-        if(this.peek().type === 'private') {
+        // In a definition, #name is one of its own names (definitionName).
+        if(this.peek().type === 'private' && !this.definitionMode) {
             left = this.privateName();
 
             if(!this.isName('in'))
@@ -4807,7 +4900,7 @@
 
             rightStart = this.peek();
 
-            if(rightStart.type === 'private') {
+            if(rightStart.type === 'private' && !this.definitionMode) {
                 right = this.privateName();
 
                 if(!this.isName('in'))
@@ -5270,6 +5363,23 @@
     Parser.prototype.parsePrimary = function(refs /*:?object*/) /*:object*/ {
         var token = this.token(true)
             , node, next, third;
+
+        // In a definition: #name, and `do` read by private code (do.content).
+        if(this.definitionMode && (token.type === 'private' || token.type === 'name' && token.value === 'do' && !token.escaped && this.lookahead().value === '.'))
+            return this.definitionName(token);
+
+        // A loaded statement used as a value (proposals/statements.md).
+        if(true
+            && this.libraries.length
+            && token.type === 'name'
+            && !token.escaped
+            && own(this.statements, '$' + token.value)
+        ) {
+            if(statementFace(this.statements['$' + token.value].definition) != null)
+                this.fail("'" + token.value + "' is a statement: it stands where a statement does", token);
+
+            return this.parseValueUse(token);
+        }
 
         // TC39 proposal (decorators): a decorated class expression.
         if(token.type === 'punct' && token.value === '@')
@@ -7644,16 +7754,3016 @@
             parser.detecting = true;
 
             try {
-                return parser.parseProgram();
+                return withUses(parser.parseProgram(), parser, options);
             } catch(error) {
                 if(error == null || error.restartAsModule !== true)
                     throw error;
             }
         }
 
-        parser = new Parser(source, { module: true, use: options.use, ban: options.ban });
+        parser = new Parser(source, { module: true, use: options.use, ban: options.ban, path: options.path });
 
-        return parser.parseProgram();
+        return withUses(parser.parseProgram(), parser, options);
+    }
+
+    /**
+     * A program with its custom statements written out, when it loaded a library;
+     * `keepUses`, which only baseline.internals.parse is given, keeps each use as
+     * written (a CustomStatement or CustomExpression node), for a tool that reads the
+     * file's own text, as the style check does.
+     *
+     * @param {object} program
+     * @param {Parser} parser
+     * @param {object} options
+     * @returns {object}
+     */
+    function withUses(program /*:object*/, parser /*:Parser*/, options /*:object*/) /*:object*/ {
+        return parser.libraries.length && options.keepUses !== true ? expandUses(program, parser) : program;
+    }
+
+    // ---- 4d. Custom statements (proposals/statements.md) ----
+
+    // Words a statement can't be named for: each begins a statement of its own
+    // already, or is one of baseline's own forms (proposals/statements.md,
+    // Restrictions). Reserved words are refused too.
+    var STATEMENT_NAMES_REFUSED = wordSet('async await let using yield native enum');
+
+    // The type names a slot may take, besides a class inside object<…>.
+    var SLOT_TYPE_NAMES = wordSet('any array bigint boolean function function* null number object regexp string symbol undefined');
+
+    // What may follow `private` or `public` when it is a name, not a statement's stage.
+    var UNSTAGED_AFTER = wordSet('= . ?. ( [ ; , ) ? : => += -= *= /= %= **= <<= >>= >>>= &= |= ^= &&= ||= ??=');
+
+    // A header's brackets are the slots' own, never written as they are.
+    var HEADER_BRACKETS = wordSet('( ) [ ] { }');
+
+    // What may follow a slot that takes an expression, since an expression ends
+    // before it: a punctuator of these, or a word but `in` and `instanceof`.
+    var AFTER_EXPRESSION_SLOT = wordSet(', : ;')
+        , EXPRESSION_WORDS      = wordSet('in instanceof');
+
+    // The statements whose loops the caller's break and continue reach.
+    var LOOP_NODES = wordSet('ForStatement ForInStatement ForOfStatement WhileStatement DoWhileStatement');
+
+    // The 54 characters of the names a definition brings (nanoid's shape, with no
+    // vowels, and `$` for nanoid's `-`, which a name can't hold).
+    var OWN_NAME_CHARACTERS = 'bcdfghjklmnpqrstvwxyzBCDFGHJKLMNPQRSTVWXYZ0123456789_$';
+
+    // The libraries read so far, by path: { text, definitions }, parsed again when
+    // the text changes.
+    var libraryCache = {};
+
+    /**
+     * Where `"use PATH.bsl"` points: PATH relative to the file, as an import is, or
+     * as written when it is absolute or the file has no path.
+     *
+     * @param {string} specifier
+     * @param {?string} base - the using file's path
+     * @returns {string}
+     */
+    function libraryPath(specifier /*:string*/, base /*:?string*/) /*:string*/ {
+        if(base == null || nativeTest.call(/^([A-Za-z]:|[\\\/])/, specifier))
+            return normalModulePath(specifier);
+
+        return normalModulePath(nativeReplace.call(base, /[^\\\/]*$/, '') + specifier);
+    }
+
+    /**
+     * `"use PATH.bsl"`: reads the library and makes each statement it defines one
+     * this file may use (proposals/statements.md, Loading a library). A library is
+     * parsed once for its text; each file that loads it gets the definitions' state
+     * afresh, at its first use (Expander).
+     *
+     * @param {string} specifier
+     * @param {object} at - the directive
+     */
+    Parser.prototype.loadLibrary = function(specifier /*:string*/, at /*:object*/) /*:void*/ {
+        var path = libraryPath(specifier, this.path)
+            , key  = '$' + path.toLowerCase()
+            , text, library;
+
+        this.feature('statements', at);
+
+        try {
+            text = NativeString(baseline.loader(path));
+        } catch(error) {
+            this.fail("The statement library " + specifier + " could not be read" + (error != null && typeof error.message === 'string' ? ": " + error.message : ''), at);
+        }
+
+        if(!own(libraryCache, key) || libraryCache[key].text !== text)
+            libraryCache[key] = { text: text, definitions: parseLibrary(text, path) };
+
+        library = libraryCache[key];
+
+        definitions: for(var index = 0; index < library.definitions.length; ++index) {
+            var definition = library.definitions[index];
+
+            if(own(this.statements, '$' + definition.name))
+                this.fail("Two libraries define '" + definition.name + "'", at);
+
+            this.statements['$' + definition.name] = { definition: definition, state: null };
+        } // :definitions
+
+        this.libraries.push(path);
+    };
+
+    /**
+     * A `.bsl` library's definitions, parsed; an error names the library's file.
+     *
+     * @param {string} text
+     * @param {string} path
+     * @returns {Array}
+     */
+    function parseLibrary(text /*:string*/, path /*:string*/) /*:Array*/ {
+        var parser = new Parser(text, { module: false, use: {}, ban: {}, path: path });
+
+        parser.definitionMode = true;
+
+        try {
+            return parser.parseDefinitions();
+        } catch(error) {
+            throw errorIn(error, path);
+        }
+    }
+
+    /**
+     * The definitions of a library, one after another:
+     * `native name(header) implements function? { items }`.
+     *
+     * @returns {Array}
+     */
+    Parser.prototype.parseDefinitions = function() /*:Array*/ {
+        var definitions = []
+            , seen        = {};
+
+        this.enterFunction('script', false, false);
+
+        definitions: while(this.peek().type !== 'eof') {
+            var definition = this.parseDefinition();
+
+            if(own(seen, '$' + definition.name))
+                this.fail("'" + definition.name + "' is defined twice", definition);
+
+            seen['$' + definition.name] = true;
+            definitions.push(definition);
+        } // :definitions
+
+        this.exitFunction();
+
+        return definitions;
+    };
+
+    /**
+     * One definition (proposals/statements.md, Syntax), with the checks the
+     * definition itself must pass: a name baseline's grammar doesn't read already,
+     * a header whose expression slots end where they should, at least one public
+     * interface, and each statement interface handling the caller's body.
+     *
+     * @returns {object}
+     */
+    Parser.prototype.parseDefinition = function() /*:object*/ {
+        var token = this.peek()
+            , node  = this.begin(token)
+            , name, open;
+
+        if(!this.isName('native'))
+            this.unexpected(token, "Expected a definition: native name(…) { … }");
+
+        this.advance();
+
+        if(this.peek().nl)
+            this.fail("A definition's name is on the line of 'native'", this.peek());
+
+        name = this.identifierName();
+
+        if(false
+            || own(KEYWORDS, name.name)
+            || own(STRICT_RESERVED, name.name)
+            || own(STATEMENT_NAMES_REFUSED, name.name)
+        )
+            this.fail("A statement can't be named '" + name.name + "': baseline's grammar reads that word already", name);
+
+        node.name = name.name;
+        open      = this.expect('(');
+        node.header = this.parseDefinitionHeader();
+        node.headerText = node.name + this.source.slice(open.start, this.prev.end);
+        node.build = 'place';
+
+        if(this.eatName('implements')) {
+            if(!this.eatName('function'))
+                this.fail("A definition implements only 'function', for a use built as a function call", this.peek());
+
+            node.build = 'function';
+        }
+
+        node.state      = [];
+        node.interfaces = {};
+        node.source     = this.source;
+        node.path       = this.path;
+        this.expect('{');
+
+        items: while(!this.eat('}'))
+            this.parseDefinitionItem(node);
+
+        checkDefinition(this, node);
+
+        return this.finish(node, 'StatementDefinition');
+    };
+
+    /**
+     * A definition's header, up to its `)`: slots, words and punctuators, in the
+     * order the caller writes them.
+     *
+     * @returns {Array}
+     */
+    Parser.prototype.parseDefinitionHeader = function() /*:Array*/ {
+        var items = []
+            , names = {}
+            , token, next, slot;
+
+        header: while(!this.eat(')')) {
+            token = this.peek();
+
+            if(true
+                && token.type === 'name'
+                && token.value === 'abstract'
+                && !token.escaped
+                && this.lookahead().type === 'name'
+            ) {
+                this.advance();
+                slot = this.parseSlot();
+
+                if(own(names, '$' + slot.name))
+                    this.fail("Two slots are named '" + slot.name + "'", slot.at);
+
+                names['$' + slot.name] = true;
+                items.push(slot);
+            } else if(token.type === 'name') {
+                items.push({ kind: 'word', value: this.identifierName().name })
+            } else if(token.type === 'punct' && !own(HEADER_BRACKETS, token.value)) {
+                this.advance();
+                items.push({ kind: 'punct', value: token.value });
+            } else {
+                this.fail("A header holds slots, words and punctuators; its brackets are the slots' own", token)
+            }
+        } // :header
+
+        if(!items.length)
+            this.fail("A header holds at least one slot, word or punctuator", this.prev);
+
+        // An expression slot ends where an expression can't go on.
+        items_after: for(var index = 0; index + 1 < items.length; ++index) {
+            slot = items[index];
+            next = items[index + 1];
+
+            if(slot.kind !== 'slot' || slot.nameSlot)
+                continue items_after;
+
+            if(false
+                || next.kind === 'slot'
+                || next.kind === 'punct' && !own(AFTER_EXPRESSION_SLOT, next.value)
+                || next.kind === 'word' && own(EXPRESSION_WORDS, next.value)
+            )
+                this.fail("The slot '" + slot.name + "' takes an expression, which would run on into what follows it", slot.at);
+        } // :items_after
+
+        return items;
+    };
+
+    /**
+     * One slot, after `abstract`: its name, then its shape, in this order: words
+     * `(a|b)`, a type `:t`, values `=(…)`. A slot with words or the type `void` is a
+     * name slot, filled with the caller's word.
+     *
+     * @returns {object}
+     */
+    Parser.prototype.parseSlot = function() /*:object*/ {
+        var token = this.peek()
+            , slot  = { kind: 'slot', name: this.identifierName().name, words: null, types: null, choices: null, range: null, nameSlot: false, at: token };
+
+        if(this.eat('(')) {
+            slot.words = [];
+
+            words: do {
+                slot.words.push(this.identifierName().name);
+            } while(this.eat('|'));
+
+            this.expect(')');
+            slot.nameSlot = true;
+        }
+
+        if(this.eat(':'))
+            slot.types = this.parseSlotTypes(slot);
+
+        if(this.is('='))
+            this.parseSlotValues(slot);
+
+        return slot;
+    };
+
+    /**
+     * A slot's type after `:`: `void`, alone, or a union of type names and
+     * `object<Class|…>`.
+     *
+     * @param {object} slot
+     * @returns {Array} { name, classes }
+     */
+    Parser.prototype.parseSlotTypes = function(slot /*:object*/) /*:Array*/ {
+        var types = []
+            , token, type;
+
+        if(this.eatName('void')) {
+            if(this.is('|'))
+                this.fail("'void' stands alone: it is in no union", this.peek());
+
+            slot.nameSlot = true;
+
+            return [{ name: 'void', classes: null }];
+        }
+
+        types: do {
+            token = this.peek();
+
+            if(token.type !== 'name')
+                this.unexpected(token, "Expected a type");
+
+            this.advance();
+            type = { name: token.value, classes: null };
+
+            if(type.name === 'function' && this.eat('*'))
+                type.name = 'function*';
+
+            if(type.name === 'void')
+                this.fail("'void' stands alone: it is in no union", token);
+
+            if(!own(SLOT_TYPE_NAMES, type.name))
+                this.fail("'" + type.name + "' is not a type: a class is written inside object<…>", token);
+
+            if(this.is('<')) {
+                if(type.name !== 'object')
+                    this.fail("<…> comes only after 'object'", this.peek());
+
+                this.advance();
+                type.classes = [];
+
+                classes: do {
+                    type.classes.push(this.identifier(false).name);
+                } while(this.eat('|'));
+
+                this.expect('>');
+            }
+
+            types.push(type);
+        } while(this.eat('|'));
+
+        return types;
+    };
+
+    /**
+     * A slot's values after `=`: `(a|b)`, choices of strings or numbers, or a
+     * number's range, `(1..12)` with both ends or `(1...12)` without the last. A
+     * range is read from the text, since `1..12` lexes as `1.` and `.12`.
+     *
+     * @param {object} slot
+     */
+    Parser.prototype.parseSlotValues = function(slot /*:object*/) /*:void*/ {
+        var token = this.advance()
+            , open  = this.expect('(')
+            , range = nativeExec.call(/^\s*(-?\d+(?:\.\d+)?)\s*(\.\.\.?)\s*(-?\d+(?:\.\d+)?)\s*\)/, this.source.slice(open.end))
+            , value;
+
+        if(slot.types != null && slot.types[0].name === 'void')
+            this.fail("A 'void' slot has no values", token);
+
+        if(range != null) {
+            if(false
+                || slot.types == null
+                || slot.types.length !== 1
+                || slot.types[0].name !== 'number'
+            )
+                this.fail("A range belongs to a 'number' slot only", token);
+
+            slot.range = { from: +range[1], to: +range[3], last: range[2] === '..' };
+            this.state = { pos: open.end + range[0].length, line: open.endLine, lineStart: open.endLineStart };
+            this.tok   = null;
+
+            return;
+        }
+
+        slot.choices = [];
+
+        choices: do {
+            value = this.peek();
+
+            if(value.type !== 'string' && value.type !== 'number')
+                this.unexpected(value, "Expected a string or a number");
+
+            this.advance();
+            slot.choices.push(value.value);
+        } while(this.eat('|'));
+
+        this.expect(')');
+    };
+
+    /**
+     * One item of a definition's body: its state (`#? name = value;`), its private
+     * interface, or one of its public ones (`public async? get? set? interface*? {…}`).
+     *
+     * @param {object} definition
+     */
+    Parser.prototype.parseDefinitionItem = function(definition /*:object*/) /*:void*/ {
+        var token = this.peek()
+            , kind, isAsync, isGenerator, key;
+
+        if(token.type === 'private' || token.type === 'name' && !(token.value === 'private' || token.value === 'public') && this.lookahead().type === 'punct' && this.lookahead().value === '=') {
+            this.advance();
+            this.expect('=');
+            definition.state.push({ name: token.value, value: this.parseAssign(false) });
+            this.semicolon();
+
+            return;
+        }
+
+        if(this.eatName('private')) {
+            if(!this.eatName('interface'))
+                this.unexpected(this.peek(), "Expected 'interface'");
+
+            if(own(definition.interfaces, 'private'))
+                this.fail("A definition has one private interface", token);
+
+            definition.interfaces['private'] = this.parseInterfaceBody(token, 'private', 'private', false, false);
+
+            return;
+        }
+
+        if(!this.eatName('public'))
+            this.unexpected(token, "Expected state, a private interface or a public one");
+
+        isAsync     = this.eatName('async');
+        kind        = !isAsync && this.eatName('get') ? 'get' : !isAsync && this.eatName('set') ? 'set' : 'statement';
+
+        if(!this.eatName('interface'))
+            this.unexpected(this.peek(), "Expected 'interface'");
+
+        isGenerator = kind === 'statement' && this.eat('*');
+        key         = kind === 'statement' ? (isAsync ? 'async' : '') + (isGenerator ? 'generator' : '') || 'statement' : kind;
+
+        if(own(definition.interfaces, key))
+            this.fail("A definition has one interface of each kind", token);
+
+        definition.interfaces[key] = this.parseInterfaceBody(token, key, 'public', isAsync, isGenerator);
+    };
+
+    /**
+     * An interface's statements, between braces, read as a function body of its
+     * kind, so that `return`, `await` and `yield` read as they will in the written-out
+     * code. `stage` is the stage its statements have until one says otherwise.
+     *
+     * @param {object} token
+     * @param {string} kind
+     * @param {string} stage - "private" or "public"
+     * @param {boolean} isAsync
+     * @param {boolean} isGenerator
+     * @returns {object}
+     */
+    Parser.prototype.parseInterfaceBody = function(token /*:object*/, kind /*:string*/, stage /*:string*/, isAsync /*:boolean*/, isGenerator /*:boolean*/) /*:object*/ {
+        var face = { kind: kind, stage: stage, isAsync: isAsync, isGenerator: isGenerator, body: [], line: token.line, column: token.column };
+
+        this.enterFunction('function', isAsync, isGenerator);
+        this.expect('{');
+
+        statements: while(!this.eat('}'))
+            face.body.push(this.parseStatementListItem(false));
+
+        this.exitFunction();
+
+        return face;
+    };
+
+    /**
+     * In a definition, the statements only a definition holds, at the start of a
+     * statement: `private` or `public` before one, which sets its stage; `do;`, or
+     * `do` right before `}`, the caller's body; and `do:` before a loop, which the
+     * body's break and continue mean. Null for any other statement.
+     *
+     * @param {object} token
+     * @param {boolean} listItem - a declaration may follow, as in a statement list
+     * @returns {?object}
+     */
+    Parser.prototype.definitionStatement = function(token /*:object*/, listItem /*:boolean*/) /*:?object*/ {
+        var next = this.lookahead()
+            , node, loop;
+
+        if(token.value === 'private' || token.value === 'public') {
+            if(false
+                || next.nl
+                || next.type === 'eof'
+                || next.type === 'punct' && own(UNSTAGED_AFTER, next.value)
+            )
+                return null;
+
+            this.advance();
+            node = listItem ? this.parseStatementListItem(false) : this.parseStatement('body');
+            node.stage      = token.value;
+            node.stageStart = token.start;
+
+            return node;
+        }
+
+        if(token.value !== 'do' || next.type !== 'punct')
+            return null;
+
+        if(next.value === ';' || next.value === '}') {
+            node = this.begin(token);
+            this.advance();
+
+            if(next.value === ';')
+                this.advance();
+
+            return this.finish(node, 'BodyStatement');
+        }
+
+        if(next.value !== ':')
+            return null;
+
+        node = this.begin(token);
+        this.advance();
+        this.advance();
+        loop = this.token(true);
+
+        if(!(loop.type === 'name' && !loop.escaped && (loop.value === 'for' || loop.value === 'while' || loop.value === 'do')))
+            this.fail("'do:' labels a loop", loop);
+
+        node.label    = this.finish(this.begin(token), 'Identifier');
+        node.label.name = 'do';
+        node.bodyLoop = true;
+        node.body     = this.parseStatement('body');
+
+        return this.finish(node, 'LabeledStatement');
+    };
+
+    /**
+     * In a definition, a name an expression starts with that only a definition has:
+     * `#name`, one of the definition's own or its state, and `do`, the caller's body
+     * as private code reads it (`do.content`).
+     *
+     * @param {object} token
+     * @returns {object}
+     */
+    Parser.prototype.definitionName = function(token /*:object*/) /*:object*/ {
+        var node = this.begin(token);
+
+        this.advance();
+        node.name = token.type === 'private' ? '#' + token.value : 'do';
+        node.definitionDo = token.type !== 'private';
+
+        return this.finish(node, 'Identifier');
+    };
+
+    /**
+     * The checks a definition passes once it is read: an interface to write out, no
+     * `public` in the private interface, each statement interface handling the
+     * caller's body, with `do;` or in a `try`, and each `do:` loop in public code,
+     * holding `do;`.
+     *
+     * @param {Parser} parser
+     * @param {object} definition
+     */
+    function checkDefinition(parser /*:Parser*/, definition /*:object*/) /*:void*/ {
+        var faces   = definition.interfaces
+            , written = false;
+
+        definition.doLoop = false;
+
+        faces: for(var key in faces) {
+            if(!own(faces, key))
+                continue faces;
+
+            var face  = faces[key]
+                , found = { body: false, guarded: false, doLoop: false, privateFace: key === 'private' };
+
+            walkDefinition(face.body, face.stage, found, parser);
+
+            if(key === 'private')
+                continue faces;
+
+            written = true;
+
+            if(true
+                && !(key === 'get' || key === 'set')
+                && !found.body
+                && !found.guarded
+            )
+                parser.fail("The " + key + " interface of '" + definition.name + "' drops the caller's body: write it out with do;, or handle it in a try", face);
+
+            face.doLoop       = found.doLoop;
+            definition.doLoop = definition.doLoop || found.doLoop;
+        } // :faces
+
+        if(!written)
+            parser.fail("'" + definition.name + "' has no public interface to write out", definition);
+    }
+
+    /**
+     * Walks a definition's statements with their stage, noting a `do;` and a `try`
+     * in public code, and refusing `public` in private code and a `do:` loop that
+     * isn't in public code or holds no `do;`.
+     *
+     * @param {*} node
+     * @param {string} stage
+     * @param {object} found
+     * @param {Parser} parser
+     */
+    function walkDefinition(node /*:any*/, stage /*:string*/, found /*:object*/, parser /*:Parser*/) /*:void*/ {
+        var fields, inner;
+
+        if(node == null || typeof node !== 'object')
+            return;
+
+        if(isArray(node)) {
+            items: for(var index = 0; index < node.length; ++index)
+                walkDefinition(node[index], stage, found, parser);
+
+            return;
+        }
+
+        if(node.stage != null) {
+            if(found.privateFace && node.stage === 'public')
+                parser.fail("'public' inside a private interface could only do nothing", node);
+
+            stage = node.stage;
+        }
+
+        if(node.type === 'BodyStatement') {
+            if(stage === 'private')
+                parser.fail("'do;' writes the body out, so it is public code", node);
+
+            found.body = true;
+
+            return;
+        }
+
+        if(node.type === 'TryStatement' && stage === 'public')
+            found.guarded = true;
+
+        if(node.type === 'LabeledStatement' && node.bodyLoop) {
+            inner = { body: false, guarded: false, doLoop: false };
+
+            if(stage !== 'public')
+                parser.fail("'do:' labels a loop of public code", node);
+
+            walkDefinition(node.body, stage, inner, parser);
+
+            if(!inner.body)
+                parser.fail("A 'do:' loop holds the caller's body, do;", node);
+
+            found.body    = true;
+            found.guarded = found.guarded || inner.guarded;
+            found.doLoop  = true;
+
+            return;
+        }
+
+        fields = CHILDREN[node.type] || [];
+
+        fields: for(index = 0; index < fields.length; ++index)
+            walkDefinition(node[fields[index]], stage, found, parser);
+    }
+
+    /**
+     * A use of a loaded statement (proposals/statements.md, Syntax): its header
+     * filled as the definition wrote it, then its body. A header that doesn't fit is
+     * a SyntaxError that shows the definition's. The use stays a CustomStatement
+     * node until the expansion pass writes it out (expandUses).
+     *
+     * @param {object} token - the statement's name
+     * @returns {object}
+     */
+    Parser.prototype.parseUse = function(token /*:object*/) /*:object*/ {
+        var node = this.parseUseHeader(token);
+
+        node.face = statementFace(node.definition);
+
+        if(node.face == null)
+            this.fail("'" + node.definition.name + "' has no statement interface: it is used as a value or an assignment's target", token);
+
+        node.built = this.useBuild(node.definition, node.face, token);
+        node.body  = this.parseUseBody(node.face, node.built);
+        node.text  = this.source.slice(node.start, this.prev.end);
+
+        return this.finish(node, 'CustomStatement');
+    };
+
+    /**
+     * A use's name and header, filled as the definition wrote it: each slot with
+     * what its shape takes, the words and punctuators as they are.
+     *
+     * @param {object} token - the statement's name
+     * @returns {object}
+     */
+    Parser.prototype.parseUseHeader = function(token /*:object*/) /*:object*/ {
+        var entry      = this.statements['$' + token.value]
+            , definition = entry.definition
+            , node       = this.begin(token)
+            , slots      = {}
+            , item, next, value;
+
+        this.feature('statements', token);
+        this.advance();
+
+        if(!this.eat('('))
+            this.useMisfit(definition, this.peek());
+
+        items: for(var index = 0; index < definition.header.length; ++index) {
+            item = definition.header[index];
+            next = this.peek();
+
+            if(item.kind !== 'slot') {
+                if(item.kind === 'word' ? !this.isName(item.value) : !this.is(item.value))
+                    this.useMisfit(definition, next);
+
+                this.advance();
+
+                continue items;
+            }
+
+            if(item.nameSlot) {
+                if(next.type !== 'name' || next.escaped)
+                    this.useMisfit(definition, next);
+
+                if(item.words != null && !own(wordSet(item.words.join(' ')), next.value))
+                    this.fail("'" + next.value + "' is not one of: " + item.words.join(', '), next);
+
+                if(item.words == null)
+                    this.checkIdentifier(next.value, next, true);
+
+                this.advance();
+                slots['$' + item.name] = { item: item, word: next.value, text: next.value, at: next };
+
+                continue items;
+            }
+
+            value = this.parseAssign(false);
+            slots['$' + item.name] = { item: item, expression: value, text: this.source.slice(value.start, value.end), at: value };
+        } // :items
+
+        if(!this.eat(')'))
+            this.useMisfit(definition, this.peek());
+
+        node.entry      = entry;
+        node.definition = definition;
+        node.slots      = slots;
+        node.source     = this.source;
+        node.text       = this.source.slice(node.start, this.prev.end);
+
+        return node;
+    };
+
+    /**
+     * How a statement use is built (proposals/statements.md, How a use is built): in
+     * place, unless the definition asks for a function call, or the interface is
+     * async where the use can't await, at the top level or in a function that isn't
+     * async, which warns that the code after the use runs first. An interface* is
+     * used in a generator only.
+     *
+     * @param {object} definition
+     * @param {object} face
+     * @param {object} token
+     * @returns {string} "place" or "function"
+     */
+    Parser.prototype.useBuild = function(definition /*:object*/, face /*:object*/, token /*:object*/) /*:string*/ {
+        var fn = this.fn;
+
+        if(face.isGenerator) {
+            if(!fn.isGenerator)
+                this.fail("'" + definition.name + "' yields, so it is used only inside a generator", token);
+
+            return definition.build;
+        }
+
+        if(!face.isAsync || fn.isAsync)
+            return definition.build;
+
+        if(fn.kind !== 'script' && fn.kind !== 'module')
+            this.warn("'" + definition.name + "' is async, and the function around it isn't: the code after the use runs before its body", token);
+
+        return 'function';
+    };
+
+    /**
+     * A use as a value, `field(theme of config)`, or, when `=` follows, as an
+     * assignment's target (Parser.prototype.parseAssign). Neither has a body.
+     *
+     * @param {object} token
+     * @returns {object}
+     */
+    Parser.prototype.parseValueUse = function(token /*:object*/) /*:object*/ {
+        var node = this.parseUseHeader(token);
+
+        node.kind = 'get';
+        node.face = own(node.definition.interfaces, 'get') ? node.definition.interfaces.get : null;
+
+        return this.finish(node, 'CustomExpression');
+    };
+
+    /**
+     * A value use turned an assignment's target: `field(theme of config) = "dark"`.
+     *
+     * @param {object} node
+     * @param {object} value
+     * @returns {object}
+     */
+    Parser.prototype.finishSetUse = function(node /*:object*/, value /*:object*/) /*:object*/ {
+        if(!own(node.definition.interfaces, 'set'))
+            this.fail("'" + node.definition.name + "' has no set interface: it can't be assigned to", node);
+
+        node.kind  = 'set';
+        node.face  = node.definition.interfaces.set;
+        node.value = value;
+
+        return this.finish(node, 'CustomExpression');
+    };
+
+    /**
+     * The interface a use as a statement writes out: the plain one, or the async,
+     * generator or async generator one, whichever the definition has.
+     *
+     * @param {object} definition
+     * @returns {?object}
+     */
+    function statementFace(definition /*:object*/) /*:?object*/ {
+        var faces = definition.interfaces
+            , kinds = ['statement', 'async', 'generator', 'asyncgenerator'];
+
+        kinds: for(var index = 0; index < kinds.length; ++index)
+            if(own(faces, kinds[index]))
+                return faces[kinds[index]];
+
+        return null;
+    }
+
+    /**
+     * A use's body, a statement read in the caller's code. Its `return` is refused
+     * (the function around the use is not the body's reader's to leave), and a
+     * definition whose `do:` loop takes break and continue lets them stand without
+     * a loop of the caller's around the use.
+     *
+     * @param {object} face
+     * @returns {object}
+     */
+    Parser.prototype.parseUseBody = function(face /*:object*/, built /*:string*/) /*:object*/ {
+        var fn;
+
+        if(built === 'function') {
+            this.enterFunction('arrow', face.isAsync, face.isGenerator);
+            this.fn.useFunction = true;
+        }
+
+        fn = this.fn;
+        fn.useBodies = (fn.useBodies || 0) + 1;
+
+        if(face.doLoop)
+            fn.labels.push({ name: null, kind: 'loop' });
+
+        try {
+            return this.parseStatement('body');
+        } finally {
+            if(face.doLoop)
+                fn.labels.pop();
+
+            --fn.useBodies;
+
+            if(built === 'function')
+                this.exitFunction();
+        }
+    };
+
+    Parser.prototype.useMisfit = function(definition /*:object*/, at /*:object*/) /*:void*/ {
+        this.fail("'" + definition.name + "' is written as its library defines it: " + definition.headerText, at);
+    };
+
+    /**
+     * The expansion pass: each use written out as ordinary code, before names are
+     * resolved, so that the analyzer, the lowering and the interpreter see none
+     * (proposals/statements.md, How a use is built).
+     *
+     * @param {object} program
+     * @param {Parser} parser
+     * @returns {object}
+     */
+    function expandUses(program /*:object*/, parser /*:Parser*/) /*:object*/ {
+        var expander = new Expander(parser)
+            , at       = 0;
+
+        program.body = expander.visit(program.body);
+
+        // The variables a one-expression get needs, after the directive prologue.
+        if(expander.functions[0].temps.length) {
+            directives: while(at < program.body.length && program.body[at].directive != null)
+                ++at;
+
+            program.body.splice(at, 0, tempsDeclaration(expander.functions[0].temps, program));
+        }
+
+        return program;
+    }
+
+    function tempsDeclaration(names /*:Array*/, at /*:object*/) /*:object*/ {
+        var declarations = [];
+
+        names: for(var index = 0; index < names.length; ++index)
+            declarations.push({ type: 'VariableDeclarator', id: identifierAt(names[index], at), init: null, start: at.start, end: at.end, line: at.line, column: at.column });
+
+        return { type: 'VariableDeclaration', kind: 'var', declarations: declarations, start: at.start, end: at.end, line: at.line, column: at.column };
+    }
+
+    /**
+     * Expander
+     * Walks the program, keeping the loops and switches of the function it is in,
+     * which a use's body may break or continue out to, and whether that function is
+     * async or a generator, which decides how an async or generator use is built.
+     *
+     * @param {Parser} parser
+     */
+    function Expander(parser /*:Parser*/) {
+        this.parser     = parser;
+        this.breakables = [];
+        this.functions  = [{ isAsync: false, isGenerator: false, temps: [], node: null }];
+    }
+
+    /**
+     * A node with its uses written out. A loop or switch that a use's body breaks or
+     * continues out to is given a label (Expander.prototype.jumps).
+     *
+     * @param {*} node
+     * @returns {*}
+     */
+    Expander.prototype.visit = function(node /*:any*/) /*:any*/ {
+        var entry = null
+            , fields, saved, isFunction;
+
+        if(node == null || typeof node !== 'object')
+            return node;
+
+        if(isArray(node)) {
+            items: for(var index = 0; index < node.length; ++index)
+                node[index] = this.visit(node[index]);
+
+            return node;
+        }
+
+        if(node.type === 'CustomStatement')
+            return this.visit(this.expand(node));
+
+        if(node.type === 'CustomExpression')
+            return this.visit(this.expandValue(node));
+
+        isFunction = own(FUNCTION_NODES, node.type);
+
+        if(isFunction) {
+            saved = this.breakables;
+            this.breakables = [];
+            this.functions.push({ isAsync: !!node.async, isGenerator: !!node.generator, temps: [], node: node });
+        } else if(own(LOOP_NODES, node.type) || node.type === 'SwitchStatement') {
+            entry = { kind: node.type === 'SwitchStatement' ? 'switch' : 'loop', label: null };
+            this.breakables.push(entry);
+        }
+
+        fields = CHILDREN[node.type] || [];
+
+        fields: for(index = 0; index < fields.length; ++index)
+            node[fields[index]] = this.visit(node[fields[index]]);
+
+        if(isFunction) {
+            this.breakables = saved;
+            hoistTemps(node, this.functions.pop().temps);
+        } else if(entry != null) {
+            this.breakables.pop();
+
+            if(entry.label != null)
+                return labeledAt(entry.label, node, node);
+        }
+
+        return node;
+    };
+
+    /**
+     * One use, written out: its body's break and continue aimed, its private code
+     * run, and its public code written in place, in a block (Writing).
+     *
+     * @param {object} use
+     * @returns {object}
+     */
+    Expander.prototype.expand = function(use /*:object*/) /*:object*/ {
+        var here    = this.functions[this.functions.length - 1]
+            , writing = new Writing(this.parser, use, use.face);
+
+        writing.built = use.built;
+        writing.body  = this.jumps(use, use.face, writing);
+
+        if(use.built === 'function')
+            return writing.assembleCall(runStages(writing), use.face.isAsync && here.isAsync);
+
+        return writing.assemble(runStages(writing));
+    };
+
+    /**
+     * A value use or a set use, written out: a get that is only `return` of an
+     * expression as that expression, its slots' checks included, with variables
+     * declared in the function around it; any other as a function call.
+     *
+     * @param {object} use
+     * @returns {object}
+     */
+    Expander.prototype.expandValue = function(use /*:object*/) /*:object*/ {
+        var here = this.functions[this.functions.length - 1]
+            , writing, output;
+
+        if(use.face == null)
+            this.parser.fail("'" + use.definition.name + "' has no get interface: it is used as an assignment's target", use);
+
+        writing       = new Writing(this.parser, use, use.face);
+        writing.built = 'function';
+        output        = runStages(writing);
+
+        if(true
+            && use.kind === 'get'
+            && output.length === 1
+            && output[0].type === 'ReturnStatement'
+            && output[0].argument != null
+            && !(here.node != null && (here.node.type === 'ClassProperty' || here.node.type === 'ClassPrivateProperty'))
+        )
+            return writing.oneExpression(output[0].argument, here.temps);
+
+        return writing.callExpression(output);
+    };
+
+    /**
+     * Declares a function's hoisted variables at the start of its body; an arrow
+     * with an expression body gets a block for them.
+     *
+     * @param {object} node
+     * @param {Array} temps
+     */
+    function hoistTemps(node /*:object*/, temps /*:Array*/) /*:void*/ {
+        if(!temps.length)
+            return;
+
+        if(node.type === 'ArrowFunctionExpression' && node.body.type !== 'BlockStatement') {
+            node.body = { type: 'BlockStatement', body: [{ type: 'ReturnStatement', argument: node.body, start: node.body.start, end: node.body.end, line: node.body.line, column: node.body.column }], start: node.body.start, end: node.body.end, line: node.body.line, column: node.body.column };
+            node.expression = false;
+        }
+
+        node.body.body.unshift(tempsDeclaration(temps, node));
+    }
+
+    /**
+     * The use's body, with each break and continue that leaves it aimed by a label:
+     * at the definition's `do:` loop, or past the definition's code, at the loop or
+     * switch of the caller's around the use, which is given the label.
+     *
+     * @param {object} use
+     * @param {object} face
+     * @param {Writing} writing
+     * @returns {object}
+     */
+    Expander.prototype.jumps = function(use /*:object*/, face /*:object*/, writing /*:Writing*/) /*:object*/ {
+        var breakables = this.breakables;
+
+        // The label a break or continue that leaves the body goes to: the do: loop's,
+        // or the caller's loop or switch's, which it gives a label when it has none.
+        function aim(keyword /*:string*/) /*:string*/ {
+            if(face.doLoop)
+                return writing.doLabel;
+
+            search: for(var index = breakables.length - 1; index >= 0; --index) {
+                if(keyword === 'continue' && breakables[index].kind !== 'loop')
+                    continue search;
+
+                if(breakables[index].label == null)
+                    breakables[index].label = generatedName(use, 'label:' + index);
+
+                return breakables[index].label;
+            } // :search
+
+            throw internalError("a use's " + keyword + " has nothing to reach");
+        }
+
+        aimJumps(use.body, 0, 0, aim, use);
+
+        return use.body;
+    };
+
+    /**
+     * Gives each unlabeled break and continue that leaves a body a label, from `aim`.
+     * Loops and switches inside the body keep their own, functions end the walk, and
+     * a use inside the body is walked into, unless its `do:` loop takes them.
+     *
+     * @param {*} node
+     * @param {number} loops    - the body's loops around the node
+     * @param {number} switches - the body's switches around it
+     * @param {function} aim
+     * @param {object} at
+     */
+    function aimJumps(node /*:any*/, loops /*:number*/, switches /*:number*/, aim /*:function*/, at /*:object*/) /*:void*/ {
+        var fields;
+
+        if(node == null || typeof node !== 'object')
+            return;
+
+        if(isArray(node)) {
+            items: for(var index = 0; index < node.length; ++index)
+                aimJumps(node[index], loops, switches, aim, at);
+
+            return;
+        }
+
+        if(own(FUNCTION_NODES, node.type) || node.type === 'ClassBody')
+            return;
+
+        if(true
+            && node.type === 'BreakStatement'
+            && node.label == null
+            && loops + switches === 0
+        )
+            node.label = identifierAt(aim('break'), node);
+        else if(true
+            && node.type === 'ContinueStatement'
+            && node.label == null
+            && loops === 0
+        )
+            node.label = identifierAt(aim('continue'), node);
+
+        if(node.type === 'CustomStatement') {
+            if(!node.face.doLoop)
+                aimJumps(node.body, loops, switches, aim, at);
+
+            return;
+        }
+
+        if(own(LOOP_NODES, node.type))
+            ++loops;
+        else if(node.type === 'SwitchStatement')
+            ++switches;
+
+        fields = CHILDREN[node.type] || [];
+
+        fields: for(index = 0; index < fields.length; ++index)
+            aimJumps(node[fields[index]], loops, switches, aim, at);
+    }
+
+    /**
+     * A generated name for a use (proposals/statements.md, The definition's own
+     * names): `__` and 21 characters with no vowels, from a hash of the definition,
+     * the use's text, its line and column, and the name, so each compile writes the
+     * same ones.
+     *
+     * @param {object} use
+     * @param {string} name
+     * @returns {string}
+     */
+    function generatedName(use /*:object*/, name /*:string*/) /*:string*/ {
+        var separator = fromCharCode(0)
+            , seed      = [use.definition.name, use.text, use.line + ':' + use.column, name].join(separator)
+            , hex       = hashText('1' + separator + seed) + hashText('2' + separator + seed) + hashText('3' + separator + seed)
+            , out       = ['__'];
+
+        characters: for(var index = 0; index < 21; ++index)
+            out.push(OWN_NAME_CHARACTERS.charAt(nativeParseInt(hex.slice(index * 2, index * 2 + 2), 16) % OWN_NAME_CHARACTERS.length));
+
+        return out.join('');
+    }
+
+    function identifierAt(name /*:string*/, at /*:object*/) /*:object*/ {
+        return { type: 'Identifier', name: name, start: at.start, end: at.end, line: at.line, column: at.column };
+    }
+
+    function labeledAt(name /*:string*/, body /*:object*/, at /*:object*/) /*:object*/ {
+        return { type: 'LabeledStatement', label: identifierAt(name, at), body: body, start: at.start, end: at.end, line: at.line, column: at.column };
+    }
+
+    /**
+     * Every node of a tree placed at one position, the use's, for the code a use
+     * writes out: so its errors, and the printer's lines, are the use's.
+     *
+     * @param {*} node
+     * @param {object} at
+     * @returns {*} the same tree
+     */
+    function placeAt(node /*:any*/, at /*:object*/) /*:any*/ {
+        if(node == null || typeof node !== 'object')
+            return node;
+
+        if(isArray(node)) {
+            items: for(var index = 0; index < node.length; ++index)
+                placeAt(node[index], at);
+
+            return node;
+        }
+
+        if(typeof node.type === 'string') {
+            node.start  = at.start;
+            node.end    = at.end;
+            node.line   = at.line;
+            node.column = at.column;
+        }
+
+        keys: for(var key in node)
+            if(true
+                && own(node, key)
+                && node[key] != null
+                && typeof node[key] === 'object'
+            )
+                placeAt(node[key], at);
+
+        return node;
+    }
+
+    /**
+     * A copy of a tree, every node and list its own, as the caller's body is written
+     * out again at each `do;`.
+     *
+     * @param {*} node
+     * @returns {*}
+     */
+    function copyTree(node /*:any*/) /*:any*/ {
+        var out;
+
+        if(node == null || typeof node !== 'object')
+            return node;
+
+        if(isArray(node)) {
+            out = [];
+
+            items: for(var index = 0; index < node.length; ++index)
+                out.push(copyTree(node[index]));
+
+            return out;
+        }
+
+        out = {};
+
+        keys: for(var key in node)
+            if(own(node, key))
+                out[key] = key === 'definition' || key === 'entry' || key === 'face' ? node[key] : copyTree(node[key]);
+
+        return out;
+    }
+
+    /**
+     * Statements from ESX text baseline writes itself: a slot's check.
+     *
+     * @param {string} text
+     * @param {object} at
+     * @returns {Array}
+     */
+    function statementsOf(text /*:string*/, at /*:object*/) /*:Array*/ {
+        return placeAt(new Parser(text, { module: false, use: {}, ban: {} }).parseProgram().body, at);
+    }
+
+    /**
+     * An expression from ESX text baseline writes itself: a value written out.
+     *
+     * @param {string} text
+     * @param {object} at
+     * @returns {object}
+     */
+    function expressionOf(text /*:string*/, at /*:object*/) /*:object*/ {
+        return statementsOf('(' + text + ');', at)[0].expression;
+    }
+
+    /**
+     * A string's ESX literal, in double quotes.
+     *
+     * @param {string} text
+     * @returns {string}
+     */
+    function quoted(text /*:string*/) /*:string*/ {
+        return '"' + nativeReplace.call(nativeReplace.call(text, /[\\"]/g, '\\$&'), /\r?\n/g, '\\n') + '"';
+    }
+
+    /**
+     * Writing
+     * What one use writes out (proposals/statements.md, Slots, Private values in
+     * public code, The definition's own names): each slot's stand-in in public code
+     * (the caller's word, a variable of the block, or the caller's literal), the
+     * names the definition brings, renamed, and the checks of the slots' types and
+     * values, at the use.
+     *
+     * @param {Parser} parser
+     * @param {object} use
+     * @param {object} face
+     */
+    function Writing(parser /*:Parser*/, use /*:object*/, face /*:object*/) {
+        this.parser       = parser;
+        this.use          = use;
+        this.face         = face;
+        this.definition   = use.definition;
+        this.slots        = {};
+        this.facts        = [];
+        this.declarations = [];
+        this.checks       = [];
+        this.ownNames     = {};
+        this.labels       = {};
+        this.values       = {};
+        this.depth        = 0;
+        this.doLabel      = generatedName(use, 'label:do');
+        this.blockLabel   = null;
+        this.body         = null;
+        this.built        = 'place';
+        this.params       = [];
+        this.args         = [];
+        this.tests        = [];
+        this.prepareSlots();
+
+        // A set interface's value is always named `set`.
+        if(face.kind === 'set') {
+            this.slots.$set = { kind: 'variable', variable: generatedName(use, 'set') };
+            this.params.push(this.slots.$set.variable);
+            this.args.push(use.value);
+        }
+
+        this.prepareNames();
+    }
+
+    /**
+     * Each slot's stand-in and facts. A name slot is the caller's word; a literal is
+     * written where its slot is used, and checked now; any other expression goes
+     * into a variable of the block, checked when the use runs.
+     */
+    Writing.prototype.prepareSlots = function() /*:void*/ {
+        var header = this.definition.header
+            , use    = this.use
+            , item, filled, value, problem, variable, check, constant;
+
+        items: for(var index = 0; index < header.length; ++index) {
+            item = header[index];
+
+            if(item.kind !== 'slot')
+                continue items;
+
+            filled   = use.slots['$' + item.name];
+            constant = filled.expression != null && isConstantNode(filled.expression);
+            value    = constant ? constantValue(filled) : void null;
+            constant = constant && value !== CONSTANT_FAILS;
+            value    = constant ? value : void null;
+            this.facts.push(setIntegrity({ content: filled.text, value: value, length: filled.text.length, location: [filled.at.line, filled.at.column] }, 3));
+
+            if(item.nameSlot) {
+                this.slots['$' + item.name] = { kind: 'name', word: filled.word };
+                this.tests = this.tests.concat(slotTests(this.definition.name, item, filled.word));
+                check = slotCheck(this.definition.name, item, filled.word);
+
+                if(check != null)
+                    this.checks = this.checks.concat(statementsOf(check, use));
+
+                continue items;
+            }
+
+            if(isLiteralSlot(filled.expression)) {
+                problem = slotProblem(this.definition.name, item, value);
+
+                if(problem != null)
+                    this.parser.fail(problem, filled.at);
+
+                this.slots['$' + item.name] = { kind: 'literal', node: filled.expression };
+
+                continue items;
+            }
+
+            variable = generatedName(use, 'slot:' + item.name);
+            this.slots['$' + item.name] = { kind: 'variable', variable: variable };
+            this.params.push(variable);
+            this.args.push(filled.expression);
+
+            // A value known now is checked now; a class's instance, only when the use runs.
+            if(constant && !slotHasClasses(item)) {
+                problem = slotProblem(this.definition.name, item, value);
+
+                if(problem != null)
+                    this.parser.fail(problem, filled.at);
+
+                this.declarations.push({ type: 'VariableDeclaration', kind: 'const', declarations: [{ type: 'VariableDeclarator', id: identifierAt(variable, use), init: filled.expression, start: use.start, end: use.end, line: use.line, column: use.column }], start: use.start, end: use.end, line: use.line, column: use.column });
+
+                continue items;
+            }
+
+            this.tests = this.tests.concat(slotTests(this.definition.name, item, variable));
+            this.declarations.push({ type: 'VariableDeclaration', kind: 'const', declarations: [{ type: 'VariableDeclarator', id: identifierAt(variable, use), init: filled.expression, start: use.start, end: use.end, line: use.line, column: use.column }], start: use.start, end: use.end, line: use.line, column: use.column });
+            check = slotCheck(this.definition.name, item, variable);
+
+            if(check != null)
+                this.checks = this.checks.concat(statementsOf(check, use));
+        } // :items
+    };
+
+    /**
+     * The names the interface's public code declares, renamed for this use: `#name`s
+     * and the rest alike, so none hides a name of the caller's. A name slot keeps
+     * the caller's word, since the body is meant to see it.
+     */
+    Writing.prototype.prepareNames = function() /*:void*/ {
+        var declared = {};
+
+        declaredNames(this.face.body, this.face.stage, declared, 'public');
+
+        names: for(var key in declared)
+            if(own(declared, key) && !own(this.slots, key))
+                this.ownNames[key] = generatedName(this.use, 'name:' + key.slice(1));
+    };
+
+    /**
+     * The use's block: the slots' variables, their checks, then what public code
+     * wrote out; with a label when public code returned, which its `break` leaves.
+     *
+     * @param {Array} output
+     * @returns {object}
+     */
+    Writing.prototype.assemble = function(output /*:Array*/) /*:object*/ {
+        var use   = this.use
+            , block = { type: 'BlockStatement', body: this.declarations.concat(this.checks, output), start: use.start, end: use.end, line: use.line, column: use.column };
+
+        return this.blockLabel == null ? block : labeledAt(this.blockLabel, block, use);
+    };
+
+    /**
+     * A statement use built as a function call (proposals/statements.md, How a use
+     * is built): an arrow of the slots that take an expression, so `this` and
+     * `arguments` are the caller's, called with the caller's expressions. An async
+     * interface's code is an async arrow inside it, called without waiting, or
+     * returned and awaited where the use is in an async function; an interface*
+     * is a generator function, delegated to with `yield*`.
+     *
+     * @param {Array} output
+     * @param {boolean} awaited
+     * @returns {object}
+     */
+    Writing.prototype.assembleCall = function(output /*:Array*/, awaited /*:boolean*/) /*:object*/ {
+        var face  = this.face
+            , args  = []
+            , text, wrapper;
+
+        args: for(var index = 0; index < this.args.length; ++index)
+            args.push('__ARG' + index + '__');
+
+        if(face.isGenerator) {
+            text    = 'yield* (' + (face.isAsync ? 'async ' : '') + 'function*(' + this.params.join(', ') + ') {\n__CHECKS__;\n__OUTPUT__;\n}).call(this' + (args.length ? ', ' + args.join(', ') : '') + ');';
+            wrapper = face.isAsync ? 'async function*' : 'function*';
+        } else if(face.isAsync) {
+            text    = (awaited ? 'await ' : '') + '((' + this.params.join(', ') + ') => {\n__CHECKS__;\n' + (awaited ? 'return ' : '') + '(async () => {\n__OUTPUT__;\n})();\n})(' + args.join(', ') + ');';
+            wrapper = awaited ? 'async function' : null;
+        } else {
+            text    = '((' + this.params.join(', ') + ') => {\n__CHECKS__;\n__OUTPUT__;\n})(' + args.join(', ') + ');';
+            wrapper = null;
+        }
+
+        return this.fromText(text, wrapper, output)[0];
+    };
+
+    /**
+     * A value or set use built as a function call: an arrow of its expression slots
+     * (and `set`'s value) around its checks and its code, called with the caller's
+     * expressions. A set use gives the value it assigns, as `=` does.
+     *
+     * @param {Array} output
+     * @returns {object}
+     */
+    Writing.prototype.callExpression = function(output /*:Array*/) /*:object*/ {
+        var args = [];
+
+        args: for(var index = 0; index < this.args.length; ++index)
+            args.push('__ARG' + index + '__');
+
+        return this.fromText('((' + this.params.join(', ') + ') => {\n__CHECKS__;\n__OUTPUT__;' + (this.face.kind === 'set' ? '\nreturn ' + this.slots.$set.variable + ';' : '') + '\n})(' + args.join(', ') + ');', null, output)[0].expression;
+    };
+
+    /**
+     * A get use whose interface is only `return` of an expression, written in place as
+     * one expression: each slot's value into a variable the function around it
+     * declares, its checks, then the expression.
+     *
+     * @param {object} expression - the returned expression, written out
+     * @param {Array} temps       - the variables of the function around the use
+     * @returns {object}
+     */
+    Writing.prototype.oneExpression = function(expression /*:object*/, temps /*:Array*/) /*:object*/ {
+        var parts = []
+            , tests = '__EXPRESSION__';
+
+        args: for(var index = 0; index < this.args.length; ++index) {
+            temps.push(this.params[index]);
+            parts.push(this.params[index] + ' = __ARG' + index + '__');
+        } // :args
+
+        checks: for(index = this.tests.length - 1; index >= 0; --index)
+            tests = '(' + this.tests[index].test + ') ? ' + tests + ' : (throw ' + this.tests[index].error + ')';
+
+        parts.push(tests);
+
+        return this.fromText('(' + parts.join(', ') + ');', null, [], expression)[0].expression;
+    };
+
+    /**
+     * Statements from text baseline writes around a use, at the use, with its parts
+     * put in: `__CHECKS__` and `__OUTPUT__`, statements, and `__ARGn__` and
+     * `__EXPRESSION__`, expressions. A wrapper lets `await` and `yield` parse.
+     *
+     * @param {string} text
+     * @param {?string} wrapper    - "async function", "function*" or "async function*"
+     * @param {Array} output
+     * @param {?object} expression
+     * @returns {Array}
+     */
+    Writing.prototype.fromText = function(text /*:string*/, wrapper /*:?string*/, output /*:Array*/, expression /*:?object*/) /*:Array*/ {
+        var statements = wrapper == null ? statementsOf(text, this.use) : statementsOf(wrapper + ' __wrapper() {\n' + text + '\n}', this.use)[0].body.body
+            , writing    = this;
+
+        // A node, or a list of them, with the placeholders put in: a statement
+        // placeholder in a list becomes its statements, an identifier one its node.
+        function fill(node /*:any*/) /*:any*/ {
+            var out, item;
+
+            if(node == null || typeof node !== 'object')
+                return node;
+
+            if(isArray(node)) {
+                out = [];
+
+                items: for(var index = 0; index < node.length; ++index) {
+                    item = node[index];
+
+                    if(true
+                        && item != null
+                        && item.type === 'ExpressionStatement'
+                        && item.expression.type === 'Identifier'
+                        && item.expression.name === '__CHECKS__'
+                    )
+                        out = out.concat(writing.checks);
+                    else if(true
+                        && item != null
+                        && item.type === 'ExpressionStatement'
+                        && item.expression.type === 'Identifier'
+                        && item.expression.name === '__OUTPUT__'
+                    )
+                        out = out.concat(output);
+                    else
+                        out.push(fill(item));
+                } // :items
+
+                return out;
+            }
+
+            if(node.type === 'Identifier') {
+                if(node.name === '__EXPRESSION__')
+                    return expression;
+
+                if(nativeTest.call(/^__ARG\d+__$/, node.name))
+                    return writing.args[+node.name.slice(5, -2)];
+
+                return node;
+            }
+
+            keys: for(var key in node)
+                if(true
+                    && own(node, key)
+                    && node[key] != null
+                    && typeof node[key] === 'object'
+                )
+                    node[key] = fill(node[key]);
+
+            return node;
+        }
+
+        return fill(statements);
+    };
+
+    /**
+     * A public statement written out: a copy of it, with each name a slot's, the
+     * definition's own or a private value's given its stand-in (Writing.copy).
+     *
+     * @param {object} node
+     * @param {object} values - the private values it reads, by "$" + name
+     * @returns {*}
+     */
+    Writing.prototype.write = function(node /*:object*/, values /*:object*/) /*:any*/ {
+        this.values = values;
+        this.depth  = 0;
+
+        return this.copy(node);
+    };
+
+    /**
+     * A compound public statement written out around the statements its private
+     * parts decided (Emission): its places, emptied, then filled with them.
+     *
+     * @param {object} node
+     * @param {object} values
+     * @param {Array} lists - the statements of each place, in order
+     * @returns {object}
+     */
+    Writing.prototype.writeCompound = function(node /*:object*/, values /*:object*/, lists /*:Array*/) /*:object*/ {
+        var copy   = this.write(skeletonOf(node), values)
+            , places = statementPlaces(copy)
+            , statements;
+
+        places: for(var index = 0; index < places.length; ++index) {
+            statements = lists[index] || [];
+            places[index][0][places[index][1]] = places[index][2] ? statements : statements.length === 1 ? statements[0] : { type: 'BlockStatement', body: statements, start: copy.start, end: copy.end, line: copy.line, column: copy.column };
+        } // :places
+
+        return copy;
+    };
+
+    /**
+     * A copy of a template's node, at the use: names given their stand-ins, the
+     * caller's body at `do;`, the `do:` loop's label, the definition's labels
+     * renamed, and a `return` of the interface's own a `break` out of the use.
+     *
+     * @param {*} node
+     * @returns {*}
+     */
+    Writing.prototype.copy = function(node /*:any*/) /*:any*/ {
+        var out, key, isFunction;
+
+        if(node == null || typeof node !== 'object')
+            return node;
+
+        if(isArray(node)) {
+            out = [];
+
+            items: for(var index = 0; index < node.length; ++index)
+                out.push(this.copy(node[index]));
+
+            return out;
+        }
+
+        switch(node.type) {
+            case 'Identifier': {
+                return this.name(node)
+            } break;
+
+            case 'BodyStatement': {
+                return copyTree(this.body)
+            } break;
+
+            case 'MetaProperty': {
+                return placeAt(copyTree(node), this.use)
+            } break;
+
+            case 'ReturnStatement': {
+                if(this.depth === 0 && this.built === 'place')
+                    return this.leave(node);
+            } break;
+
+            case 'LabeledStatement': {
+                return this.node(node, { label: identifierAt(node.bodyLoop ? this.doLabel : this.label(node.label.name), this.use) })
+            } break;
+
+            case 'BreakStatement':
+            case 'ContinueStatement': {
+                return this.node(node, { label: node.label == null ? null : identifierAt(this.label(node.label.name), this.use) })
+            } break;
+
+            case 'MemberExpression':
+            case 'OptionalMemberExpression': {
+                return this.node(node, { property: node.computed ? this.copy(node.property) : this.propertyName(node.property) })
+            } break;
+
+            case 'ObjectProperty': {
+                out = this.node(node, { key: node.computed ? this.copy(node.key) : this.propertyName(node.key) });
+
+                if(node.shorthand && (out.value.type !== 'Identifier' || out.value.name !== out.key.name))
+                    out.shorthand = false;
+
+                return out
+            } break;
+
+            case 'ObjectMethod':
+            case 'ClassMethod':
+            case 'ClassProperty': {
+                if(!node.computed)
+                    return this.functionNode(node, { key: this.propertyName(node.key) });
+            } break;
+        } // :switch node.type
+
+        isFunction = own(FUNCTION_NODES, node.type);
+
+        return isFunction ? this.functionNode(node, {}) : this.node(node, {});
+    };
+
+    /**
+     * A node copied, its fields given here kept, the rest copied, at the use.
+     *
+     * @param {object} node
+     * @param {object} fields
+     * @returns {object}
+     */
+    Writing.prototype.node = function(node /*:object*/, fields /*:object*/) /*:object*/ {
+        var out = {}
+            , use = this.use;
+
+        keys: for(var key in node) {
+            if(false
+                || !own(node, key)
+                || key === 'stage'
+                || key === 'stageStart'
+                || key === 'bodyLoop'
+            )
+                continue keys;
+
+            out[key] = own(fields, key) ? fields[key] : this.copy(node[key]);
+        } // :keys
+
+        out.start  = use.start;
+        out.end    = use.end;
+        out.line   = use.line;
+        out.column = use.column;
+
+        return out;
+    };
+
+    Writing.prototype.functionNode = function(node /*:object*/, fields /*:object*/) /*:object*/ {
+        ++this.depth;
+
+        try {
+            return this.node(node, fields);
+        } finally {
+            --this.depth;
+        }
+    };
+
+    /**
+     * A name where the template reads or declares it: a slot's stand-in, a name the
+     * definition brings, renamed, a private value written out, or the name itself.
+     *
+     * @param {object} node
+     * @returns {object}
+     */
+    Writing.prototype.name = function(node /*:object*/) /*:object*/ {
+        var key  = '$' + node.name
+            , slot = own(this.slots, key) ? this.slots[key] : null;
+
+        if(slot != null)
+            return slot.kind === 'name' ? identifierAt(slot.word, this.use) : slot.kind === 'variable' ? identifierAt(slot.variable, this.use) : copyTree(slot.node);
+
+        if(own(this.ownNames, key))
+            return identifierAt(this.ownNames[key], this.use);
+
+        if(node.name.charAt(0) === '#')
+            key = '$' + node.name.slice(1);
+
+        if(own(this.values, key))
+            return this.value(this.values[key]);
+
+        if(node.name.charAt(0) === '#')
+            this.fail(node.name + " is neither declared in public code nor the definition's state");
+
+        return identifierAt(node.name, this.use);
+    };
+
+    // A property's name: a name slot's word, or the name as written.
+    Writing.prototype.propertyName = function(node /*:object*/) /*:object*/ {
+        var slot = own(this.slots, '$' + node.name) ? this.slots['$' + node.name] : null;
+
+        if(node.type !== 'Identifier')
+            return this.copy(node);
+
+        return identifierAt(slot != null && slot.kind === 'name' ? slot.word : node.name, this.use);
+    };
+
+    Writing.prototype.label = function(name /*:string*/) /*:string*/ {
+        if(!own(this.labels, '$' + name))
+            this.labels['$' + name] = generatedName(this.use, 'label:' + name);
+
+        return this.labels['$' + name];
+    };
+
+    /**
+     * A `return` of the interface's own, built in place: a `break` out of the use's
+     * block, after its value, worked out for what it does.
+     *
+     * @param {object} node
+     * @returns {object}
+     */
+    Writing.prototype.leave = function(node /*:object*/) /*:object*/ {
+        var use  = this.use
+            , jump = { type: 'BreakStatement', label: null, start: use.start, end: use.end, line: use.line, column: use.column };
+
+        if(this.blockLabel == null)
+            this.blockLabel = generatedName(use, 'label:block');
+
+        jump.label = identifierAt(this.blockLabel, use);
+
+        if(node.argument == null)
+            return jump;
+
+        return { type: 'BlockStatement', body: [{ type: 'ExpressionStatement', expression: this.copy(node.argument), start: use.start, end: use.end, line: use.line, column: use.column }, jump], start: use.start, end: use.end, line: use.line, column: use.column };
+    };
+
+    /**
+     * A private value in public code, written out as a literal
+     * (proposals/statements.md, Private values in public code).
+     *
+     * @param {*} value
+     * @returns {object}
+     */
+    Writing.prototype.value = function(value /*:any*/) /*:object*/ {
+        try {
+            return placeAt(valueNode(value, []), this.use);
+        } catch(error) {
+            if(error != null && error.name === 'InternalError')
+                throw error;
+
+            this.fail(error != null && typeof error.message === 'string' ? error.message : runtime.toString(error));
+        }
+    };
+
+    /**
+     * A value as the literal that makes it again, or an Error for one that has none.
+     *
+     * @param {*} value
+     * @param {Array} seen - the objects written out around this one
+     * @returns {object}
+     */
+    function valueNode(value /*:any*/, seen /*:Array*/) /*:object*/ {
+        var type = runtime.typeOf(value)
+            , text, elements, keys, properties, key, view, prototype;
+
+        switch(type) {
+            case 'undefined': {
+                return esUndefined()
+            } break;
+
+            case 'boolean': {
+                return esBoolean(value)
+            } break;
+
+            case 'string': {
+                return esString(value)
+            } break;
+
+            case 'number': {
+                return value < 0 || value === 0 && 1 / value < 0 ? { type: 'UnaryExpression', operator: '-', prefix: true, argument: esNumber(-value) } : esNumber(value)
+            } break;
+
+            case 'bigint': {
+                text = runtime.toString(value);
+
+                return text.charAt(0) === '-' ? { type: 'UnaryExpression', operator: '-', prefix: true, argument: { type: 'BigIntLiteral', value: text.slice(1), raw: text.slice(1) + 'n' } } : { type: 'BigIntLiteral', value: text, raw: text + 'n' }
+            } break;
+
+            case 'symbol': {
+                return expressionOf(symbolText(value), {})
+            } break;
+
+            case 'function': {
+                return functionNode(value)
+            } break;
+        } // :switch type
+
+        if(value === null)
+            return esNull();
+
+        searched: for(var index = 0; index < seen.length; ++index)
+            if(seen[index] === value)
+                throw new Error("an object that holds itself can't be written out");
+
+        seen = seen.concat([value]);
+
+        if(isArray(value)) {
+            elements = [];
+
+            elements: for(index = 0; index < value.length; ++index)
+                elements.push(index in value ? valueNode(layerGet(value, runtime.toString(index)), seen) : null);
+
+            return { type: 'ArrayExpression', elements: elements };
+        }
+
+        if(value instanceof RegExpFunction)
+            return expressionOf('/' + layerGet(value, 'source') + '/' + layerGet(value, 'flags'), {});
+
+        // A typed array: a view with an element type (a DataView has none).
+        view = value instanceof Object && own(value, VIEW) ? value[VIEW] : null;
+
+        if(view instanceof ViewRecord && view.type != null) {
+            elements = [];
+
+            typed: for(index = 0; index < layerGet(value, 'length'); ++index)
+                elements.push(valueNode(layerGet(value, runtime.toString(index)), seen));
+
+            return { type: 'NewExpression', callee: { type: 'Identifier', name: layerGet(value, SymbolToStringTag.key) }, arguments: [{ type: 'ArrayExpression', elements: elements }] };
+        }
+
+        prototype = runtime.protoOf(value);
+
+        if(prototype !== Object.prototype && prototype !== null)
+            throw new Error("a value of its own class (" + runtime.toString(Object.prototype.toString.call(value)) + ") can't be written out as a literal");
+
+        keys       = ownKeys(value);
+        properties = [];
+
+        properties: for(index = 0; index < keys.length; ++index) {
+            key = keys[index];
+            properties.push({ type: 'ObjectProperty', key: esString(key), computed: false, shorthand: false, value: valueNode(layerGet(value, key), seen) });
+        } // :properties
+
+        return { type: 'ObjectExpression', properties: properties };
+    }
+
+    /**
+     * A function written out as its source text (proposals/statements.md, Private
+     * values in public code): one private code made, whose text its interpreter
+     * has. It loses the variables it closed over. A built-in has no text to write.
+     *
+     * @param {function} value
+     * @returns {object}
+     */
+    function functionNode(value /*:function*/) /*:object*/ {
+        var code = value[CODE];
+
+        if(false
+            || code == null
+            || code.node == null
+            || !own(wordSet('FunctionDeclaration FunctionExpression ArrowFunctionExpression'), code.node.type)
+        )
+            throw new Error("a function that isn't written in private code can't be written out");
+
+        return expressionOf(code.interpreter.source.slice(code.node.start, code.node.end), {});
+    }
+
+    /**
+     * A symbol's ESX: a well-known one by its name, a registered one by its key, and
+     * any other as a new symbol with its description.
+     *
+     * @param {*} symbol
+     * @returns {string}
+     */
+    function symbolText(symbol /*:any*/) /*:string*/ {
+        var names  = ['asyncIterator', 'hasInstance', 'isConcatSpreadable', 'iterator', 'match', 'matchAll', 'replace', 'search', 'species', 'split', 'toPrimitive', 'toStringTag', 'unscopables', 'dispose', 'asyncDispose', 'metadata']
+            , key;
+
+        known: for(var index = 0; index < names.length; ++index)
+            if(layerGet(SymbolFunction, names[index]) === symbol)
+                return 'Symbol.' + names[index];
+
+        key = SymbolFunction.keyFor(symbol);
+
+        if(key !== void null)
+            return 'Symbol.for(' + quoted(key) + ')';
+
+        return 'Symbol(' + quoted(runtime.toString(layerGet(symbol, 'description'))) + ')';
+    }
+
+    /**
+     * Whether an expression is a literal the caller wrote, which is written out where
+     * its slot is used, and checked while compiling.
+     *
+     * @param {object} node
+     * @returns {boolean}
+     */
+    function isLiteralSlot(node /*:object*/) /*:boolean*/ {
+        if(true
+            && node.type === 'UnaryExpression'
+            && node.operator === '-'
+            && node.argument.type === 'NumericLiteral'
+        )
+            return true;
+
+        return false
+            || node.type === 'NumericLiteral'
+            || node.type === 'StringLiteral'
+            || node.type === 'BooleanLiteral'
+            || node.type === 'NullLiteral';
+    }
+
+    // What constantValue gives for an expression that throws while compiling: the use
+    // then runs it, as for any other value.
+    var CONSTANT_FAILS = {};
+
+    /**
+     * Whether an expression is literals combined (proposals/statements.md, When the
+     * checks run): literals, templates, arrays and objects of them, joined by
+     * operators, with no name, call or function.
+     *
+     * @param {object} node
+     * @returns {boolean}
+     */
+    function isConstantNode(node /*:object*/) /*:boolean*/ {
+        var parts;
+
+        if(node == null)
+            return false;
+
+        switch(node.type) {
+            case 'NumericLiteral':
+            case 'StringLiteral':
+            case 'BooleanLiteral':
+            case 'NullLiteral':
+            case 'BigIntLiteral': {
+                return true
+            } break;
+
+            case 'TemplateLiteral': {
+                parts = node.expressions
+            } break;
+
+            case 'ArrayExpression': {
+                parts = node.elements
+            } break;
+
+            case 'UnaryExpression': {
+                return node.operator !== 'delete' && isConstantNode(node.argument)
+            } break;
+
+            case 'BinaryExpression':
+            case 'LogicalExpression': {
+                return isConstantNode(node.left) && isConstantNode(node.right)
+            } break;
+
+            case 'ConditionalExpression': {
+                return isConstantNode(node.test) && isConstantNode(node.consequent) && isConstantNode(node.alternate)
+            } break;
+
+            case 'ObjectExpression': {
+                properties: for(var index = 0; index < node.properties.length; ++index)
+                    if(false
+                        || node.properties[index].type !== 'ObjectProperty'
+                        || node.properties[index].computed
+                        || node.properties[index].shorthand
+                        || !isConstantNode(node.properties[index].value)
+                    )
+                        return false;
+
+                return true
+            } break;
+
+            default: {
+                return false
+            }
+        } // :switch node.type
+
+        parts: for(index = 0; index < parts.length; ++index)
+            if(parts[index] == null || !isConstantNode(parts[index]))
+                return false;
+
+        return true;
+    }
+
+    /**
+     * A constant slot's value, worked out while compiling, with valueOf applied; or
+     * CONSTANT_FAILS when working it out throws.
+     *
+     * @param {object} filled
+     * @returns {*}
+     */
+    function constantValue(filled /*:object*/) /*:any*/ {
+        var value;
+
+        if(isLiteralSlot(filled.expression))
+            return literalValue(filled.expression);
+
+        try {
+            value = baseline.eval('(' + filled.text + ')', {});
+        } catch(error) {
+            return CONSTANT_FAILS;
+        }
+
+        return value != null && typeof value === 'object' && !isArray(value) && typeof value.valueOf === 'function' ? value.valueOf() : value;
+    }
+
+    function slotHasClasses(item /*:object*/) /*:boolean*/ {
+        types: for(var index = 0; item.types != null && index < item.types.length; ++index)
+            if(item.types[index].classes != null)
+                return true;
+
+        return false;
+    }
+
+    function literalValue(node /*:object*/) /*:any*/ {
+        if(node.type === 'UnaryExpression')
+            return -node.argument.value;
+
+        return node.type === 'NullLiteral' ? null : node.value;
+    }
+
+    /**
+     * What a slot's types say, in words: "a string", "a Map or a Set".
+     *
+     * @param {Array} types
+     * @returns {string}
+     */
+    function typesText(types /*:Array*/) /*:string*/ {
+        var words = { 'any': 'any value', 'array': 'an array', 'bigint': 'a bigint', 'boolean': 'a boolean', 'function': 'a function', 'function*': 'a generator function', 'null': 'null', 'number': 'a number', 'object': 'an object', 'regexp': 'a regular expression', 'string': 'a string', 'symbol': 'a symbol', 'undefined': 'undefined' }
+            , parts = [];
+
+        types: for(var index = 0; index < types.length; ++index) {
+            if(types[index].classes == null) {
+                parts.push(words[types[index].name]);
+
+                continue types;
+            }
+
+            classes: for(var item = 0; item < types[index].classes.length; ++item)
+                parts.push((nativeTest.call(/^[AEIOU]/, types[index].classes[item]) ? 'an ' : 'a ') + types[index].classes[item]);
+        } // :types
+
+        return parts.join(' or ');
+    }
+
+    /**
+     * What a slot's values say, in words: `one of: "r", "w"`, `from 1 to 12`.
+     *
+     * @param {object} item
+     * @returns {string}
+     */
+    function valuesText(item /*:object*/) /*:string*/ {
+        var parts = [];
+
+        if(item.range != null)
+            return "from " + item.range.from + (item.range.last ? " to " + item.range.to : " up to " + item.range.to + ", not " + item.range.to);
+
+        choices: for(var index = 0; index < item.choices.length; ++index)
+            parts.push(typeof item.choices[index] === 'string' ? quoted(item.choices[index]) : NativeString(item.choices[index]));
+
+        return "one of: " + parts.join(', ');
+    }
+
+    /**
+     * Whether a value has one of a slot's types, as the check written out tests it.
+     *
+     * @param {object} type
+     * @param {*} value
+     * @returns {boolean}
+     */
+    function hasSlotType(type /*:object*/, value /*:any*/) /*:boolean*/ {
+        var kind = runtime.typeOf(value);
+
+        switch(type.name) {
+            case 'any': {
+                return true
+            } break;
+
+            case 'null': {
+                return value === null
+            } break;
+
+            case 'object': {
+                return type.classes == null && kind === 'object' && value !== null && !isArray(value)
+            } break;
+
+            case 'array': {
+                return isArray(value)
+            } break;
+
+            case 'regexp':
+            case 'function*': {
+                return false
+            } break;
+        } // :switch type.name
+
+        return kind === type.name;
+    }
+
+    /**
+     * Why a value the caller wrote as a literal doesn't fit its slot, or null.
+     *
+     * @param {string} name - the statement's
+     * @param {object} item
+     * @param {*} value
+     * @returns {?string}
+     */
+    function slotProblem(name /*:string*/, item /*:object*/, value /*:any*/) /*:?string*/ {
+        var fits = item.types == null;
+
+        types: for(var index = 0; !fits && index < item.types.length; ++index)
+            fits = hasSlotType(item.types[index], value);
+
+        if(!fits)
+            return name + ": " + item.name + " must be " + typesText(item.types);
+
+        if(item.range != null && !(value >= item.range.from && (item.range.last ? value <= item.range.to : value < item.range.to)))
+            return name + ": " + item.name + " must be " + valuesText(item);
+
+        if(item.choices != null) {
+            fits = false;
+
+            choices: for(index = 0; !fits && index < item.choices.length; ++index)
+                fits = item.choices[index] === value;
+
+            if(!fits)
+                return name + ": " + item.name + " must be " + valuesText(item);
+        }
+
+        return null;
+    }
+
+    /**
+     * The ESX test of one type on a variable.
+     *
+     * @param {object} type
+     * @param {string} name
+     * @returns {string}
+     */
+    function typeTest(type /*:object*/, name /*:string*/) /*:string*/ {
+        var tests = [];
+
+        if(type.classes != null) {
+            classes: for(var index = 0; index < type.classes.length; ++index)
+                tests.push(name + ' instanceof ' + type.classes[index]);
+
+            return tests.join(' || ');
+        }
+
+        switch(type.name) {
+            case 'null': {
+                return name + ' === null'
+            } break;
+
+            case 'array': {
+                return 'Array.isArray(' + name + ') || ArrayBuffer.isView(' + name + ') && !(' + name + ' instanceof DataView)'
+            } break;
+
+            case 'object': {
+                return 'typeof ' + name + ' === "object" && ' + name + ' !== null && !Array.isArray(' + name + ') && !(ArrayBuffer.isView(' + name + ') && !(' + name + ' instanceof DataView))'
+            } break;
+
+            case 'regexp': {
+                return name + ' instanceof RegExp'
+            } break;
+
+            case 'function*': {
+                return 'typeof ' + name + ' === "function" && Object.prototype.toString.call(' + name + ') === "[object GeneratorFunction]"'
+            } break;
+        } // :switch type.name
+
+        return 'typeof ' + name + ' === ' + quoted(type.name);
+    }
+
+    /**
+     * The checks of a slot's types and values on the variable that holds its value,
+     * as tests that pass and the errors they throw otherwise, for the one-expression
+     * form of a get (Writing.prototype.oneExpression).
+     *
+     * @param {string} statement
+     * @param {object} item
+     * @param {string} name
+     * @returns {Array} { test, error }
+     */
+    function slotTests(statement /*:string*/, item /*:object*/, name /*:string*/) /*:Array*/ {
+        var out   = []
+            , tests = [];
+
+        if(true
+            && item.types != null
+            && item.types[0].name !== 'void'
+            && item.types[0].name !== 'any'
+        ) {
+            types: for(var index = 0; index < item.types.length; ++index)
+                tests.push('(' + typeTest(item.types[index], name) + ')');
+
+            out.push({ test: tests.join(' || '), error: 'new TypeError(' + quoted(statement + ": " + item.name + " must be " + typesText(item.types)) + ')' });
+        }
+
+        if(item.range != null)
+            out.push({ test: name + ' >= ' + item.range.from + ' && ' + name + (item.range.last ? ' <= ' : ' < ') + item.range.to, error: 'new RangeError(' + quoted(statement + ": " + item.name + " must be " + valuesText(item)) + ')' });
+
+        if(item.choices != null) {
+            tests = [];
+
+            choices: for(index = 0; index < item.choices.length; ++index)
+                tests.push(name + ' === ' + (typeof item.choices[index] === 'string' ? quoted(item.choices[index]) : NativeString(item.choices[index])));
+
+            out.push({ test: tests.join(' || '), error: 'new RangeError(' + quoted(statement + ": " + item.name + " must be " + valuesText(item)) + ')' });
+        }
+
+        return out;
+    }
+
+    /**
+     * The checks of a slot's types and values on the variable that holds its value,
+     * as ESX statements, or null when it has none: a TypeError for a type, and a
+     * RangeError for values, thrown at the use.
+     *
+     * @param {string} statement - the statement's name
+     * @param {object} item
+     * @param {string} name      - the variable
+     * @returns {?string}
+     */
+    function slotCheck(statement /*:string*/, item /*:object*/, name /*:string*/) /*:?string*/ {
+        var text  = []
+            , tests = [];
+
+        if(true
+            && item.types != null
+            && item.types[0].name !== 'void'
+            && item.types[0].name !== 'any'
+        ) {
+            types: for(var index = 0; index < item.types.length; ++index)
+                tests.push('(' + typeTest(item.types[index], name) + ')');
+
+            text.push('if(!(' + tests.join(' || ') + ')) throw new TypeError(' + quoted(statement + ": " + item.name + " must be " + typesText(item.types)) + ');');
+        }
+
+        if(item.range != null)
+            text.push('if(!(' + name + ' >= ' + item.range.from + ' && ' + name + (item.range.last ? ' <= ' : ' < ') + item.range.to + ')) throw new RangeError(' + quoted(statement + ": " + item.name + " must be " + valuesText(item)) + ');');
+
+        if(item.choices != null) {
+            tests = [];
+
+            choices: for(index = 0; index < item.choices.length; ++index)
+                tests.push(name + ' === ' + (typeof item.choices[index] === 'string' ? quoted(item.choices[index]) : NativeString(item.choices[index])));
+
+            text.push('if(!(' + tests.join(' || ') + ')) throw new RangeError(' + quoted(statement + ": " + item.name + " must be " + valuesText(item)) + ');');
+        }
+
+        return text.length ? text.join('\n') : null;
+    }
+
+    /**
+     * An interface's stages, as one function that runs in baseline's interpreter
+     * while compiling (proposals/statements.md, Two stages): its private statements
+     * as the definition wrote them, and each public statement a call that writes it
+     * out, with the private values it reads. Made once for each interface, and
+     * called once for each use, with the stage's helpers, the file's state, the
+     * body's facts and each slot's.
+     *
+     * @param {object} definition
+     * @param {object} face
+     * @param {Parser} parser - the using file's, for an error
+     * @returns {object} { run, templates }
+     */
+    function stagesOf(definition /*:object*/, face /*:object*/, parser /*:Parser*/) /*:object*/ {
+        var context = { source: definition.source, templates: [], privateNames: {}, publicDeclared: {}, slotNames: {} }
+            , slots   = []
+            , text, state, index;
+
+        if(face.meta != null)
+            return face.meta;
+
+        header: for(index = 0; index < definition.header.length; ++index)
+            if(definition.header[index].kind === 'slot') {
+                slots.push(definition.header[index].name);
+                context.slotNames['$' + definition.header[index].name] = true;
+            }
+
+        state: for(index = 0; index < definition.state.length; ++index)
+            context.privateNames['$' + definition.state[index].name] = true;
+
+        declaredNames(face.body, face.stage, context.privateNames, 'private');
+        declaredNames(face.body, face.stage, context.publicDeclared, 'public');
+
+        text = ['(function(__emit, __open, __slot, __close, __state, __do, console' + (slots.length ? ', ' + slots.join(', ') : '') + ') {'];
+
+        reads: for(index = 0; index < definition.state.length; ++index) {
+            state = definition.state[index].name;
+            text.push('var ' + state + ' = __state.' + state + ';');
+        } // :reads
+
+        text.push('try {');
+
+        if(own(definition.interfaces, 'private'))
+            text.push('{', metaList(definition.interfaces['private'].body, 'private', context), '}');
+
+        text.push('{', metaList(face.body, face.stage, context), '}', '} finally {');
+
+        writes: for(index = 0; index < definition.state.length; ++index) {
+            state = definition.state[index].name;
+            text.push('__state.' + state + ' = ' + state + ';');
+        } // :writes
+
+        text.push('}', '})');
+        face.meta = { source: text.join('\n'), templates: context.templates, run: null };
+
+        try {
+            face.meta.run = baseline.eval(face.meta.source, {});
+        } catch(error) {
+            face.meta = null;
+            parser.fail(definition.name + ": its private code does not run: " + (error != null && typeof error.message === 'string' ? error.message : runtime.toString(error)), parser.currentUse);
+        }
+
+        return face.meta;
+    }
+
+    /**
+     * A definition's state for one file (proposals/statements.md, Private code):
+     * made at the file's first use, and shared by its uses.
+     *
+     * @param {object} entry - the file's record of the statement
+     * @param {object} definition
+     * @returns {object}
+     */
+    function stateOf(entry /*:object*/, definition /*:object*/) /*:object*/ {
+        var text  = ['(function() {']
+            , names = []
+            , item;
+
+        if(entry.state != null)
+            return entry.state;
+
+        items: for(var index = 0; index < definition.state.length; ++index) {
+            item = definition.state[index];
+            text.push('var ' + item.name + ' = ' + metaPrivate(item.value, { source: definition.source, templates: [], privateNames: {}, publicDeclared: {}, slotNames: {} }) + ';');
+            names.push(item.name + ': ' + item.name);
+        } // :items
+
+        text.push('return { ' + names.join(', ') + ' };', '})()');
+        entry.state = baseline.eval(text.join('\n'), {});
+
+        return entry.state;
+    }
+
+    /**
+     * One use's stages, run: its private code runs, and its public code is written
+     * out. A throw in private code is a SyntaxError at the use, with its message, and
+     * console.warn a warning there (CONTRACT.md §3).
+     *
+     * @param {Writing} writing
+     * @returns {Array} the statements written out
+     */
+    function runStages(writing /*:Writing*/) /*:Array*/ {
+        var use        = writing.use
+            , parser     = writing.parser
+            , definition = writing.definition
+            , meta, emission, body, args;
+
+        parser.currentUse = use;
+        meta     = stagesOf(definition, writing.face, parser);
+        emission = new Emission(writing, meta.templates);
+        body     = use.body != null ? use.source.slice(use.body.start, use.body.end) : '';
+        args     = [
+            function(index, values) { emission.emit(index, values); }
+            , function(index, values) { emission.open(index, values); }
+            , function(index) { emission.place(index); }
+            , function() { emission.close(); }
+            , stateOf(use.entry, definition)
+            , setIntegrity({ content: body, value: void null, length: body.length, location: use.body != null ? [use.body.line, use.body.column] : [use.line, use.column] }, 3)
+            , stageConsole(parser, use, definition)
+        ].concat(writing.facts);
+
+        try {
+            meta.run.apply(null, args);
+        } catch(error) {
+            if(error != null && (error.name === 'InternalError' || error.fromStatement === true))
+                throw error;
+
+            error = inputError(SyntaxError, error != null && typeof error.message === 'string' ? error.message : runtime.toString(error), parser.source, use.start, use.line, use.column);
+            error.fromStatement = true;
+
+            throw error;
+        }
+
+        return emission.finish();
+    }
+
+    /**
+     * The console private code sees: `warn` and `error` are warnings at the use, and
+     * `log` the host's own, if it has one.
+     *
+     * @param {Parser} parser
+     * @param {object} use
+     * @param {object} definition
+     * @returns {object}
+     */
+    function stageConsole(parser /*:Parser*/, use /*:object*/, definition /*:object*/) /*:object*/ {
+        function warn() /*:void*/ {
+            var parts = [];
+
+            items: for(var index = 0; index < arguments.length; ++index)
+                parts.push(runtime.toString(arguments[index]));
+
+            parser.warn(definition.name + ": " + parts.join(' '), use);
+        }
+
+        return {
+            warn: warn
+            , error: warn
+            , log: function() {
+                if(global.console != null && typeof global.console.log === 'function')
+                    global.console.log.apply(global.console, arguments);
+            }
+        };
+    }
+
+    Writing.prototype.fail = function(message /*:string*/) /*:void*/ {
+        var error = inputError(SyntaxError, this.definition.name + ": " + message, this.parser.source, this.use.start, this.use.line, this.use.column);
+
+        error.fromStatement = true;
+
+        throw error;
+    };
+
+    /**
+     * Emission
+     * The statements one use's public code writes out, gathered as its stages run:
+     * `emit` writes one out where the writing is, and `open`, `place` and `close` a
+     * compound one, whose places its private parts fill.
+     *
+     * @param {Writing} writing
+     * @param {Array} templates
+     */
+    function Emission(writing /*:Writing*/, templates /*:Array*/) {
+        this.writing   = writing;
+        this.templates = templates;
+        this.root      = [];
+        this.frames    = [];
+    }
+
+    Emission.prototype.list = function() /*:Array*/ {
+        var top = this.frames.length ? this.frames[this.frames.length - 1] : null;
+
+        return top == null ? this.root : top.lists[top.current];
+    };
+
+    Emission.prototype.valuesOf = function(template /*:object*/, values /*:Array*/) /*:object*/ {
+        var out = {};
+
+        refs: for(var index = 0; index < template.refs.length; ++index)
+            out['$' + template.refs[index]] = values[index];
+
+        return out;
+    };
+
+    Emission.prototype.emit = function(index /*:number*/, values /*:Array*/) /*:void*/ {
+        var template = this.templates[index];
+
+        this.list().push(this.writing.write(template.node, this.valuesOf(template, values)));
+    };
+
+    Emission.prototype.open = function(index /*:number*/, values /*:Array*/) /*:void*/ {
+        var template = this.templates[index];
+
+        this.frames.push({ template: template, values: this.valuesOf(template, values), lists: [], current: -1 });
+    };
+
+    Emission.prototype.place = function(index /*:number*/) /*:void*/ {
+        var top = this.frames[this.frames.length - 1];
+
+        top.lists[index] = [];
+        top.current      = index;
+    };
+
+    Emission.prototype.close = function() /*:void*/ {
+        var frame = this.frames.pop();
+
+        this.list().push(this.writing.writeCompound(frame.template.node, frame.values, frame.lists));
+    };
+
+    Emission.prototype.finish = function() /*:Array*/ {
+        if(this.frames.length)
+            throw internalError("a use's compound statement was not closed");
+
+        return this.root;
+    };
+
+    /**
+     * The stages' code for a list of statements, each by its stage.
+     *
+     * @param {Array} list
+     * @param {string} stage
+     * @param {object} context
+     * @returns {string}
+     */
+    function metaList(list /*:Array*/, stage /*:string*/, context /*:object*/) /*:string*/ {
+        var parts = [];
+
+        items: for(var index = 0; index < list.length; ++index)
+            parts.push(stageText(list[index], stage, context));
+
+        return parts.join('\n');
+    }
+
+    function stageText(node /*:object*/, stage /*:string*/, context /*:object*/) /*:string*/ {
+        var stageOf = node.stage != null ? node.stage : stage;
+
+        return node.type === 'BodyStatement' || stageOf === 'public' ? metaPublic(node, context) : metaPrivate(node, context);
+    }
+
+    /**
+     * A public statement's code in the stages: a call that writes it out, with the
+     * private values it reads, or, for a compound statement with private parts,
+     * calls that write it out around what they decide.
+     *
+     * @param {object} node
+     * @param {object} context
+     * @returns {string}
+     */
+    function metaPublic(node /*:object*/, context /*:object*/) /*:string*/ {
+        var index = context.templates.length
+            , text, places, refs;
+
+        if(!hasPrivateStage(node)) {
+            refs = publicRefs(node, context);
+            context.templates.push({ node: node, refs: refs });
+
+            return '__emit(' + index + ', [' + refs.join(', ') + ']);';
+        }
+
+        refs = publicRefs(skeletonOf(node), context);
+        context.templates.push({ node: node, refs: refs });
+        text   = ['__open(' + index + ', [' + refs.join(', ') + ']);'];
+        places = statementPlaces(node);
+
+        places: for(var place = 0; place < places.length; ++place) {
+            text.push('__slot(' + place + ');');
+            text.push(metaList(places[place][2] ? places[place][0][places[place][1]] : [places[place][0][places[place][1]]], 'public', context));
+        } // :places
+
+        text.push('__close();');
+
+        return text.join('\n');
+    }
+
+    /**
+     * A private statement's code in the stages: its own text, with its public parts
+     * replaced by their code, its `#` names without the `#`, and `do` read as the
+     * body's facts.
+     *
+     * @param {object} node
+     * @param {object} context
+     * @returns {string}
+     */
+    function metaPrivate(node /*:object*/, context /*:object*/) /*:string*/ {
+        var edits = []
+            , out   = []
+            , at    = node.start;
+
+        privateEdits(node, context, edits, true);
+        edits.sort(function(a, b) { return a.start - b.start; });
+
+        edits: for(var index = 0; index < edits.length; ++index) {
+            out.push(context.source.slice(at, edits[index].start), edits[index].text);
+            at = edits[index].end;
+        } // :edits
+
+        out.push(context.source.slice(at, node.end));
+
+        return out.join('');
+    }
+
+    /**
+     * The edits of a private statement's text (metaPrivate).
+     *
+     * @param {*} node
+     * @param {object} context
+     * @param {Array} edits
+     * @param {boolean} top
+     */
+    function privateEdits(node /*:any*/, context /*:object*/, edits /*:Array*/, top /*:boolean*/) /*:void*/ {
+        var fields;
+
+        if(node == null || typeof node !== 'object')
+            return;
+
+        if(isArray(node)) {
+            items: for(var index = 0; index < node.length; ++index)
+                privateEdits(node[index], context, edits, false);
+
+            return;
+        }
+
+        if(!top && (node.type === 'BodyStatement' || node.stage === 'public')) {
+            edits.push({ start: node.stageStart != null ? node.stageStart : node.start, end: node.end, text: metaPublic(node, context) });
+
+            return;
+        }
+
+        if(true
+            && !top
+            && node.stage === 'private'
+            && node.stageStart != null
+        )
+            edits.push({ start: node.stageStart, end: node.start, text: '' });
+
+        if(node.type === 'Identifier') {
+            if(node.name.charAt(0) === '#')
+                edits.push({ start: node.start, end: node.start + 1, text: '' });
+            else if(node.definitionDo)
+                edits.push({ start: node.start, end: node.end, text: '__do' });
+
+            return;
+        }
+
+        fields = CHILDREN[node.type] || [];
+
+        fields: for(index = 0; index < fields.length; ++index)
+            privateEdits(node[fields[index]], context, edits, false);
+    }
+
+    /**
+     * The private values a public template reads: names declared in private code,
+     * or the state's, that public code doesn't declare and no slot has.
+     *
+     * @param {object} node
+     * @param {object} context
+     * @returns {Array}
+     */
+    function publicRefs(node /*:object*/, context /*:object*/) /*:Array*/ {
+        var names = []
+            , out   = []
+            , seen  = {}
+            , name, plain;
+
+        referenceNames(node, names);
+
+        names: for(var index = 0; index < names.length; ++index) {
+            name  = names[index];
+            plain = name.charAt(0) === '#' ? name.slice(1) : name;
+
+            if(false
+                || own(context.slotNames, '$' + name)
+                || own(context.publicDeclared, '$' + name)
+                || !own(context.privateNames, '$' + plain)
+                || own(seen, '$' + plain)
+            )
+                continue names;
+
+            seen['$' + plain] = true;
+            out.push(plain);
+        } // :names
+
+        return out;
+    }
+
+    /**
+     * The names a tree reads or declares as names: not a property's after a dot or
+     * as a key, a label, or the body's.
+     *
+     * @param {*} node
+     * @param {Array} out
+     */
+    function referenceNames(node /*:any*/, out /*:Array*/) /*:void*/ {
+        var fields;
+
+        if(node == null || typeof node !== 'object')
+            return;
+
+        if(isArray(node)) {
+            items: for(var index = 0; index < node.length; ++index)
+                referenceNames(node[index], out);
+
+            return;
+        }
+
+        switch(node.type) {
+            case 'Identifier': {
+                out.push(node.name);
+
+                return
+            } break;
+
+            case 'MemberExpression':
+            case 'OptionalMemberExpression': {
+                referenceNames(node.object, out);
+
+                if(node.computed)
+                    referenceNames(node.property, out);
+
+                return
+            } break;
+
+            case 'ObjectProperty':
+            case 'ObjectMethod':
+            case 'ClassMethod':
+            case 'ClassProperty': {
+                if(node.computed)
+                    referenceNames(node.key, out);
+
+                referenceNames(node.value, out);
+                referenceNames(node.params, out);
+                referenceNames(node.body, out);
+
+                return
+            } break;
+
+            case 'LabeledStatement': {
+                referenceNames(node.body, out);
+
+                return
+            } break;
+
+            case 'BreakStatement':
+            case 'ContinueStatement':
+            case 'BodyStatement':
+            case 'MetaProperty': {
+                return
+            } break;
+        } // :switch node.type
+
+        fields = CHILDREN[node.type] || [];
+
+        fields: for(index = 0; index < fields.length; ++index)
+            referenceNames(node[fields[index]], out);
+    }
+
+    /**
+     * The names a stage's statements declare: variables, functions, classes, their
+     * parameters and catch bindings, by "$" + name.
+     *
+     * @param {*} node
+     * @param {string} stage  - the stage the node has
+     * @param {object} out
+     * @param {string} wanted - the stage whose names are wanted
+     */
+    function declaredNames(node /*:any*/, stage /*:string*/, out /*:object*/, wanted /*:string*/) /*:void*/ {
+        var fields;
+
+        if(node == null || typeof node !== 'object')
+            return;
+
+        if(isArray(node)) {
+            items: for(var index = 0; index < node.length; ++index)
+                declaredNames(node[index], stage, out, wanted);
+
+            return;
+        }
+
+        if(node.stage != null)
+            stage = node.stage;
+
+        if(stage === wanted) {
+            if(node.type === 'VariableDeclarator')
+                patternNames(node.id, out);
+            else if(node.type === 'CatchClause' && node.param != null)
+                patternNames(node.param, out);
+            else if(own(wordSet('FunctionDeclaration FunctionExpression ClassDeclaration ClassExpression'), node.type) && node.id != null)
+                out['$' + node.id.name] = true;
+
+            if(own(FUNCTION_NODES, node.type) && node.params != null)
+                patternNames(node.params, out);
+        }
+
+        fields = CHILDREN[node.type] || [];
+
+        fields: for(index = 0; index < fields.length; ++index)
+            declaredNames(node[fields[index]], stage, out, wanted);
+    }
+
+    /**
+     * The names a binding pattern declares.
+     *
+     * @param {*} node
+     * @param {object} out
+     */
+    function patternNames(node /*:any*/, out /*:object*/) /*:void*/ {
+        if(node == null || typeof node !== 'object')
+            return;
+
+        if(isArray(node)) {
+            items: for(var index = 0; index < node.length; ++index)
+                patternNames(node[index], out);
+
+            return;
+        }
+
+        switch(node.type) {
+            case 'Identifier': {
+                out['$' + node.name] = true
+            } break;
+
+            case 'ObjectPattern': {
+                patternNames(node.properties, out)
+            } break;
+
+            case 'ObjectProperty': {
+                patternNames(node.value, out)
+            } break;
+
+            case 'ArrayPattern': {
+                patternNames(node.elements, out)
+            } break;
+
+            case 'AssignmentPattern': {
+                patternNames(node.left, out)
+            } break;
+
+            case 'RestElement': {
+                patternNames(node.argument, out)
+            } break;
+        } // :switch node.type
+    }
+
+    /**
+     * Whether a public statement has private parts inside.
+     *
+     * @param {*} node
+     * @returns {boolean}
+     */
+    function hasPrivateStage(node /*:any*/) /*:boolean*/ {
+        var fields;
+
+        if(node == null || typeof node !== 'object')
+            return false;
+
+        if(isArray(node)) {
+            items: for(var index = 0; index < node.length; ++index)
+                if(node[index] != null && (node[index].stage === 'private' || hasPrivateStage(node[index])))
+                    return true;
+
+            return false;
+        }
+
+        fields = CHILDREN[node.type] || [];
+
+        fields: for(index = 0; index < fields.length; ++index)
+            if(node[fields[index]] != null && (node[fields[index]].stage === 'private' || hasPrivateStage(node[fields[index]])))
+                return true;
+
+        return false;
+    }
+
+    /**
+     * The places of statements a compound statement has, in order, each as
+     * [holder, field, list]: a block's list, an if's branches, a loop's or a label's
+     * body, a try's blocks, a switch's cases.
+     *
+     * @param {object} node
+     * @returns {Array}
+     */
+    function statementPlaces(node /*:object*/) /*:Array*/ {
+        var places = [];
+
+        if(node.type === 'BlockStatement') {
+            places.push([node, 'body', true])
+        } else if(node.type === 'IfStatement') {
+            places.push([node, 'consequent', false]);
+
+            if(node.alternate != null)
+                places.push([node, 'alternate', false]);
+        } else if(node.type === 'LabeledStatement' || own(LOOP_NODES, node.type)) {
+            places.push([node, 'body', false])
+        } else if(node.type === 'TryStatement') {
+            places.push([node.block, 'body', true]);
+
+            if(node.handler != null)
+                places.push([node.handler.body, 'body', true]);
+
+            if(node.finalizer != null)
+                places.push([node.finalizer, 'body', true]);
+        } else if(node.type === 'SwitchStatement') {
+            cases: for(var index = 0; index < node.cases.length; ++index)
+                places.push([node.cases[index], 'consequent', true]);
+        }
+
+        return places;
+    }
+
+    /**
+     * A compound statement with its places emptied, for the part of it written out
+     * before its private parts run (Writing.prototype.writeCompound).
+     *
+     * @param {object} node
+     * @returns {object}
+     */
+    function skeletonOf(node /*:object*/) /*:object*/ {
+        var copy = shallowNode(node);
+
+        function empty(at /*:object*/) /*:object*/ {
+            return { type: 'EmptyStatement', start: at.start, end: at.end, line: at.line, column: at.column };
+        }
+
+        if(node.type === 'BlockStatement') {
+            copy.body = []
+        } else if(node.type === 'IfStatement') {
+            copy.consequent = empty(node);
+
+            if(node.alternate != null)
+                copy.alternate = empty(node);
+        } else if(node.type === 'LabeledStatement' || own(LOOP_NODES, node.type)) {
+            copy.body = empty(node)
+        } else if(node.type === 'TryStatement') {
+            copy.block = shallowNode(node.block);
+            copy.block.body = [];
+
+            if(node.handler != null) {
+                copy.handler = shallowNode(node.handler);
+                copy.handler.body = shallowNode(node.handler.body);
+                copy.handler.body.body = [];
+            }
+
+            if(node.finalizer != null) {
+                copy.finalizer = shallowNode(node.finalizer);
+                copy.finalizer.body = [];
+            }
+        } else if(node.type === 'SwitchStatement') {
+            copy.cases = [];
+
+            cases: for(var index = 0; index < node.cases.length; ++index) {
+                copy.cases.push(shallowNode(node.cases[index]));
+                copy.cases[index].consequent = [];
+            } // :cases
+        }
+
+        return copy;
+    }
+
+    function shallowNode(node /*:object*/) /*:object*/ {
+        var copy = {};
+
+        keys: for(var key in node)
+            if(own(node, key))
+                copy[key] = node[key];
+
+        return copy;
     }
 
     // ================================================================
@@ -19157,7 +22267,7 @@
             checkFlags(flags, program);
 
             if(flags.ban['eval'] || flags.use.es3) {
-                runtime.globalEval(NativeString(baseline(source, { use: ['module'], ban: ['headers'] })));
+                runtime.globalEval(NativeString(baseline(source, { use: ['module'], ban: ['headers'], path: record.path })));
 
                 return;
             }
@@ -24823,7 +27933,7 @@
             else if(evaluator != null)
                 evaluator(source, record);
             else
-                runtime.globalEval(NativeString(baseline(source, { use: ['module'], ban: ['headers'] })));
+                runtime.globalEval(NativeString(baseline(source, { use: ['module'], ban: ['headers'], path: path })));
         } catch(error) {
             // A syntax error in this file names it, so a host can show its lines.
             throw errorIn(error, path);

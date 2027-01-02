@@ -235,17 +235,20 @@ A file beside your script is written `./name`, as in `import`; `../`, a full pat
 
 **Extras**, which are not standard JavaScript.
 
-> No other tool runs these, so code that uses them runs only with baseline. The pipe and decorators are TC39 proposals, which may become standard; the other five are baseline's own. A file that starts with `"ban proposals";` refuses all seven.
+> No other tool runs these, so code that uses them runs only with baseline. The pipe, decorators, `enum` and `throw` expressions are TC39 proposals, which may become standard; the others are baseline's own. A file that starts with `"ban proposals";` refuses them all.
 
 | Extra | Example | Means |
 |---|---|---|
 | Pipe (proposal) | `value \|> f(%) \|> g(%, 2)` | `g(f(value), 2)`; `%` is the value so far |
 | Decorators (proposal) | `@logged method() {}` | the current TC39 proposal |
+| `enum` (proposal) | `enum Direction { Up, Down }` | a frozen object of named constants, numbered from 0 when no value is given |
+| `throw` expressions (proposal) | `value ?? throw new TypeError("needed")` | `throw` where a value goes |
 | `.=` (baseline) | `name .= trim()` | `name = name.trim()` |
 | Raw strings (baseline) | `@"C:\Temp\new"` | a string whose backslashes stay as typed; `""` inside is one quote |
 | `catch` (baseline) | `JSON.parse(text) catch null` | the left side's value, or the right side's when the left side throws |
 | `~=` and `~:` (baseline) | `const total ~= price * 3n`, `{ total ~: price * 3n }` | `=` and `:`, with BigInt arithmetic working on their right. A string alone after `~=` is refused, since `~=` was once a raw string: write `= @"…"` |
 | Base-36 numbers (baseline) | `0_zz` | 1295 |
+| Custom statements (baseline) | `"use gets.bsl";` then `gets(json of catalog) { … }` | statements a `.bsl` library defines, written out as ordinary code when the file is read ([proposals/statements.md](proposals/statements.md)) |
 
 ## When something goes wrong
 
@@ -283,7 +286,7 @@ cscript //nologo C:\baseline\run.js C:\Scripts\myapp\dist\main.js
 - **What `//C` can't follow:** `import()` of something other than a string, since what it loads is known only when it runs. `//C` prints a note for each one; that module runs from its source, unless you compile it too. A `script:` import names a component, which `//C:wsc` makes. With `xscript.bat`, the same two steps are `xscript //C C:\Scripts\myapp` and `xscript C:\Scripts\myapp\dist\main.js`, and `xscript //C //R C:\Scripts\myapp\main.js` does both for one file. Compile the console and fetch folders the same way, to make scripts that use them start faster: `cscript //nologo compile.js console` and `cscript //nologo compile.js fetch`.
 
 **Or let xscript keep the copies:** `xscript //Cache C:\Scripts\myapp\main.js` compiles the file and each module it imports the first time, and keeps the copies in `%LOCALAPPDATA%\xscript\cache`, or in the folder the `XSCRIPT_CACHE` variable names. Later runs use them again, with nothing to compile, and nothing is written beside your scripts.
-- **When a copy is made again:** there is one copy for each file. It is made again when the file's text changes, or when `baseline.js` changes.
+- **When a copy is made again:** there is one copy for each file. It is made again when the file's text changes, or when `baseline.js` changes, but not when a statement library it loads (`"use gets.bsl"`) changes: then empty the cache folder.
 - **What still runs interpreted:** a file with a top-level `await` or a direct `eval`, which only the interpreter runs. It runs as it is.
 - **Making it the default:** `xscript //S //Cache` turns it on for every later run, and `xscript //S` alone turns it off again.
 - **What it costs and saves:** reading and hashing each file costs about 20 ms, which shows only on a script that does almost nothing. The first run after `baseline.js` changes also hashes `baseline.js`, about 2 s, once. On one that does a lot, it saves far more: the markdown example takes about 2.5 s with its copies kept, against 10 s interpreted.

@@ -1,6 +1,6 @@
 # Proposal: custom statements
 
-**Status:** planning: decided, not built yet, in two [phases](#phases) (2027-01-01): phase 1, everything below, is next to build, and phase 2 adds definitions in ESX files. The slots were rewritten on 2027-01-01. **Kind:** syntax, one of baseline's own forms: statements a library defines, which baseline expands into ordinary code when compiling.
+**Status:** phase 1 built (2027-01-01); phase 2, planning. Decided in two [phases](#phases) on 2027-01-01: phase 1, everything below, is built, and documented now in `docs/GRAMMAR.md` §6.10, `docs/CONTRACT.md` §3–§4 and `docs/PROOF.md` R-STMT-1; phase 2 adds definitions in ESX files. The slots were rewritten on 2027-01-01. **Kind:** syntax, one of baseline's own forms: statements a library defines, which baseline expands into ordinary code when compiling.
 
 ## Summary
 
@@ -751,7 +751,7 @@ Decided 2027-01-01, when the user re-read the examples:
 
 Decided 2027-01-01, when the user chose two of four directions put to them, **build phase 1** and **definitions in ESX files**, and then answered phase 2's questions. Not taken: a standard library of statements, and uses as expressions.
 
-1. **Phase 1** is the proposal as written: `.bsl` libraries, the slots and their shapes, private code run while compiling, public code written out, both builds of a use (in place and `implements function`). It is next to build.
+1. **Phase 1** is the proposal as written: `.bsl` libraries, the slots and their shapes, private code run while compiling, public code written out, both builds of a use (in place and `implements function`). It is built.
 2. **Phase 2: definitions in ESX files.** A definition may be written in an ESX file, and used there; exported, it can be used by other files too.
 
    ```javascript
@@ -808,3 +808,5 @@ None.
 - **2027-01-01:** [`native` functions](native.md) and [`abstract` classes](abstract.md) were dropped, so `native` and `abstract` each mean one thing again: a definition's header and a slot. Their two lines under Known issues went.
 
 - **2027-01-01:** the user chose the next directions out of four put to them: build phase 1, the proposal as written, and add phase 2, definitions in ESX files. Its three questions were answered the same day: at the top level before the first use, as recommended; exportable too, where the recommendation had kept a definition to its own file, with a directive to load another file's (recommended, over an `import`, as for `.bsl` libraries); and nothing left in the compiled file, as recommended.
+
+- **2027-01-01:** phase 1 was built, as written. Building it added three things the file didn't say: an error that a definition in an ordinary file belongs in a library, rather than the `Expected ';'` such a line gave before; an error that says why a `break` or `continue` can't leave the body of a use built as a function, where the one before said only that it wasn't inside a loop; and a known issue, that a compiled copy is made again when its file changes but not when a library it loads does (`docs/CONTRACT.md` §4). Phase 2 is planning.
