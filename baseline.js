@@ -2458,7 +2458,7 @@
     var THROW_INVALID_AFTER = wordSet(', < > <= >= == != === !== + - * / % ** << >> >>> & | ^ && || ?? = += -= *= /= %= **= <<= >>= >>>= &= |= ^= &&= ||= ??= ? in instanceof catch');
 
     // Flag names and the directive word each accepts (CONTRACT.md §4).
-    var FLAG_WORDS = { 'strict': 'use', 'module': 'use', 'es3': 'use', 'proposals': 'both', 'bloat': 'ban', 'nanish': 'use', 'assists': 'ban', 'globals': 'use', 'eval': 'ban', 'headers': 'ban' };
+    var FLAG_WORDS = { 'strict': 'use', 'module': 'use', 'es3': 'use', 'proposals': 'both', 'bloat': 'ban', 'nanish': 'use', 'assists': 'ban', 'globals': 'use', 'eval': 'ban', 'headers': 'ban', 'crypto': 'use', 'powershell': 'use', 'spec': 'use' };
 
     // Binary operator precedence. '??' shares the level of '||'; mixing the two
     // without parentheses is an early error checked where each node is built.
@@ -9404,6 +9404,17 @@
         // the runtime it runs in, before its first match (syncLegacyStatics).
         if(this.legacyStatics)
             fn.prologue.unshift(esStatement(esAssign(esMember(esId(this.prefix), 'legacyStatics'), esBoolean(true))));
+
+        // R-FLAGS-1: the run-wide flags the file carries are recorded before anything
+        // else it does, its imports included (runtime.runFlags).
+        var runNames = runFlagNames(this.flags)
+            , runElements = [];
+
+        run_flags: for(index = 0; index < runNames.length; ++index)
+            runElements.push(esString(runNames[index]));
+
+        if(runElements.length)
+            fn.prologue.unshift(esStatement(this.call('runFlags', [{ type: 'ArrayExpression', elements: runElements }])));
 
         if(fn.thisName != null)
             prelude.push(esDeclarator(fn.thisName, { type: 'ThisExpression' }));
@@ -18925,6 +18936,8 @@
             if(own(program.features, 'top-level-await'))
                 throw inputError(UnsupportedError, "Top-level await in an imported module is not supported (https://github.com/Ephellon/baseline/blob/master/docs/CONTRACT.md#5-what-raises-baselineunsupportederror)", source, 0, 1, 1);
 
+            runtime.runFlags(runFlagNames(program.flags));
+
             interpreter = new Interpreter(program, source, flags, record);
             outcome     = interpreter.runProgram();
 
@@ -24672,6 +24685,236 @@
 
         return record.meta;
     };
+
+    // -- Run-wide flags ("use crypto", "use powershell", CONTRACT.md §4) --
+
+    // "use crypto" and "use powershell" hold for the whole run from the moment a
+    // file that carries one loads, since every module shares the helper folders
+    // that read them. A file records them before anything it imports runs:
+    // compiled code in its first statement, the interpreter once it has checked
+    // the file (runFlagNames). PowerShell runs as one process for the run, started
+    // by the first request (askPowerShell): "use crypto" makes one request, for its
+    // seed, and "use powershell" lets the helper folders make more.
+    var powerShellAllowed   = false
+        , powerShellProcess = null
+        , powerShellFailure = null
+        , secureSeed        = void null
+        , seedFailure       = null;
+
+    // The command that starts PowerShell, reading its requests from its standard
+    // input. A host may replace baseline.powerShellCommand before the first.
+    runtime.powerShellCommand = 'powershell.exe -NoProfile -NonInteractive -Command -';
+
+    // The seed's request: 48 bytes from .NET's cryptographic generator, 32 of
+    // entropy and 16 of nonce, as 96 hex digits.
+    var SEED_REQUEST = "$b = New-Object byte[] 48; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Console]::Out.WriteLine([BitConverter]::ToString($b).Replace('-', ''))";
+
+    /**
+     * Records the run-wide flags a file carries, as it loads: "powershell" lets
+     * the helper folders hand work to PowerShell, and the run's first "crypto"
+     * draws the secure generator's seed (drawSecureSeed), or throws an
+     * OperationError when PowerShell can't give it, so nothing of the file runs.
+     *
+     * @param {Array} names - from runFlagNames: "powershell" first, then "crypto"
+     */
+    runtime.runFlags = function(names /*:Array*/) /*:void*/ {
+        names: for(var index = 0; index < names.length; ++index) {
+            if(names[index] === 'powershell')
+                powerShellAllowed = true;
+            else if(names[index] === 'crypto' && secureSeed === void null)
+                drawSecureSeed();
+        } // :names
+    };
+
+    /**
+     * For the crypto folder: the secure generator's seed, 48 bytes, once a file of
+     * the run has carried "use crypto": undefined before then, the bytes the first
+     * time after, and null once they are taken, so no two generators share them.
+     *
+     * @returns {*}
+     */
+    runtime.secureSeed = function() /*:any*/ {
+        var seed = secureSeed;
+
+        if(seed != null)
+            secureSeed = null;
+
+        return seed;
+    };
+
+    /**
+     * For the helper folders: true once a file of the run has carried
+     * "use powershell", which lets them hand work to PowerShell.
+     *
+     * @returns {boolean}
+     */
+    runtime.powerShellAllowed = function() /*:boolean*/ {
+        return powerShellAllowed;
+    };
+
+    /**
+     * For the helper folders, under "use powershell": one line of PowerShell, run
+     * in the process the run keeps, and the lines it writes (askPowerShell). An
+     * OperationError when PowerShell can't start or has ended, kept for every later
+     * call, or when the line's work throws; a TypeError without the flag.
+     *
+     * @param {string} request - one line of PowerShell, which writes its answer with [Console]::Out.WriteLine
+     * @returns {Array} the lines it wrote, as strings
+     */
+    runtime.powerShell = function(request /*:string*/) /*:Array*/ {
+        if(!powerShellAllowed)
+            throw new TypeError("No file of this run carries \"use powershell\"");
+
+        request = runtime.toString(request);
+
+        if(nativeTest.call(/[\r\n\u2028\u2029]/, request))
+            throw new TypeError("A PowerShell request is one line");
+
+        return askPowerShell(request);
+    };
+
+    /**
+     * "use crypto"'s seed, drawn once for the run and kept for the crypto folder
+     * (runtime.secureSeed). The process that gave it stays only when a file has
+     * carried "use powershell" too; otherwise its one request is done. A failure
+     * is kept, so a second file with the flag fails without another try.
+     */
+    function drawSecureSeed() /*:void*/ {
+        var lines = null
+            , bytes = [];
+
+        if(seedFailure != null)
+            throw seedFailure;
+
+        try {
+            lines = askPowerShell(SEED_REQUEST);
+        } catch(ignored) {
+            // The seed's own error says what failed.
+            /* INTENTIONALLY LEFT BLANK */
+        }
+
+        if(!powerShellAllowed)
+            closePowerShell();
+
+        if(false
+            || lines == null
+            || lines.length !== 1
+            || !nativeTest.call(/^[0-9A-F]{96}$/, lines[0])
+        ) {
+            seedFailure = operationError("\"use crypto\" has no secure random source: PowerShell could not give the seed");
+
+            throw seedFailure;
+        }
+
+        digits: for(var index = 0; index < 96; index += 2)
+            bytes.push(nativeParseInt(lines[0].slice(index, index + 2), 16));
+
+        secureSeed = bytes;
+    }
+
+    /**
+     * One request to the run's PowerShell process: a line of PowerShell, run inside
+     * try, and the lines it writes up to the marker that ends its answer. The first
+     * request starts the process. A request whose work throws answers "@@error"
+     * with the exception's message, thrown here as an OperationError of its own. A
+     * process that can't start, or that ends, is a failure kept for every later
+     * request, so none waits for another start.
+     *
+     * @param {string} request
+     * @returns {Array}
+     */
+    function askPowerShell(request /*:string*/) /*:Array*/ {
+        var lines = []
+            , output, line;
+
+        if(powerShellFailure != null)
+            throw powerShellFailure;
+
+        try {
+            if(powerShellProcess == null)
+                startPowerShell();
+
+            powerShellProcess.exec.StdIn.WriteLine("try { " + request + " } catch { [Console]::Out.WriteLine('@@error ' + ($_.Exception.Message -replace '\\s+', ' ')) }");
+            powerShellProcess.exec.StdIn.WriteLine("[Console]::Out.WriteLine('" + powerShellProcess.marker + "')");
+            output = powerShellProcess.exec.StdOut;
+
+            reading: while(true) {
+                if(output.AtEndOfStream)
+                    throw new Error("PowerShell ended before it answered");
+
+                line = output.ReadLine();
+
+                if(line === powerShellProcess.marker)
+                    break reading;
+
+                lines.push(line);
+            } // :reading
+        } catch(error) {
+            closePowerShell();
+            powerShellFailure = operationError("PowerShell could not run: " + (error != null && typeof error.message === 'string' ? error.message : runtime.toString(error)));
+
+            throw powerShellFailure;
+        }
+
+        answer: for(var index = 0; index < lines.length; ++index)
+            if(lines[index].slice(0, 8) === '@@error ')
+                throw operationError("PowerShell could not do the work: " + lines[index].slice(8));
+
+        return lines;
+    }
+
+    /**
+     * Starts the run's PowerShell process, with a marker of its own to end each
+     * answer: a GUID, so no line the work writes can be taken for it. Errors become
+     * exceptions, for askPowerShell's try, and no progress bar is drawn.
+     */
+    function startPowerShell() /*:void*/ {
+        var exec = new ActiveXObject("WScript.Shell").Exec(baseline.powerShellCommand);
+
+        powerShellProcess = { exec: exec, marker: '@@end ' + new ActiveXObject("Scriptlet.TypeLib").Guid.slice(1, 37) };
+        exec.StdIn.WriteLine("$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'");
+    }
+
+    /**
+     * Closes the input of the run's PowerShell process, if one runs: reading the end
+     * of it, PowerShell exits.
+     */
+    function closePowerShell() /*:void*/ {
+        var process = powerShellProcess;
+
+        powerShellProcess = null;
+
+        if(process == null)
+            return;
+
+        try {
+            process.exec.StdIn.Close();
+        } catch(ignored) {
+            // A process that has ended has nothing left to close.
+            /* INTENTIONALLY LEFT BLANK */
+        }
+    }
+
+    /**
+     * The error the run-wide flags fail with: a DOMException named OperationError,
+     * once the crypto folder has installed DOMException, and until then an Error of
+     * that name.
+     *
+     * @param {string} message
+     * @returns {object}
+     */
+    function operationError(message /*:string*/) /*:object*/ {
+        var error;
+
+        if(typeof global.DOMException === 'function')
+            return runtime.construct(global.DOMException, [message, 'OperationError']);
+
+        error = new Error(message);
+        error.name = 'OperationError';
+        error.description = message;
+
+        return error;
+    }
 
     // -- Private names (§6.2.12) --
 
@@ -40988,17 +41231,31 @@
      * Flags that cannot hold together for this program are refused, rather
      * than silently ignored (CONTRACT.md §4): "use globals" is about a
      * Script's declarations, which a Module does not make global, and needs
-     * compiled output, which a "use es3" file does not get.
+     * compiled output, which a "use es3" file does not get. Nor could an ES3
+     * file record the run-wide flags, since it is passed through unchanged.
+     * "use spec" asks for the checks "ban assists" removes, and for the spec
+     * "use nanish" departs from.
      *
      * @param {object} flags
      * @param {object} program
      */
     function checkFlags(flags /*:object*/, program /*:object*/) /*:void*/ {
+        var runWide = flags.use.crypto ? 'crypto' : flags.use.powershell ? 'powershell' : flags.use.spec ? 'spec' : null;
+
         if(flags.use.globals && program.sourceType === 'module')
             throw inputError(SyntaxError, "\"use globals\" applies to Scripts; a Module's declarations are its own", null, null, null, null);
 
         if(flags.use.globals && flags.use.es3)
             throw inputError(SyntaxError, "\"use globals\" and \"use es3\" contradict each other: an ES3 file is passed through unchanged", null, null, null, null);
+
+        if(runWide != null && flags.use.es3)
+            throw inputError(SyntaxError, "\"use " + runWide + "\" and \"use es3\" contradict each other: an ES3 file is passed through unchanged, so nothing could record the flag", null, null, null, null);
+
+        if(flags.use.spec && flags.ban.assists)
+            throw inputError(SyntaxError, "\"use spec\" and \"ban assists\" contradict each other: one asks for the checks, and the other removes them", null, null, null, null);
+
+        if(flags.use.spec && flags.use.nanish)
+            throw inputError(SyntaxError, "\"use spec\" and \"use nanish\" contradict each other: \"use nanish\" is a dialect that differs from the spec on purpose", null, null, null, null);
     }
 
     /**
@@ -41022,6 +41279,26 @@
         }
 
         return flags;
+    }
+
+    /**
+     * The run-wide flags a file's flags turn on (runtime.runFlags), in the order
+     * they are recorded: "powershell" first, so that the seed "crypto" draws can
+     * come from the process the two share. "use spec" carries "use crypto".
+     *
+     * @param {object} flags
+     * @returns {Array}
+     */
+    function runFlagNames(flags /*:object*/) /*:Array*/ {
+        var names = [];
+
+        if(own(flags.use, 'powershell'))
+            names.push('powershell');
+
+        if(own(flags.use, 'crypto') || own(flags.use, 'spec'))
+            names.push('crypto');
+
+        return names;
     }
 
     // Nodes that start a new function body, for checkSupported's top-level test.
@@ -41130,6 +41407,9 @@
         } catch(error) {
             throw errorIn(error, flags.path);
         }
+
+        // Once the file is known to be good, before it or anything it imports runs.
+        runtime.runFlags(runFlagNames(useFlags));
 
         if(useFlags.use.es3) {
             value = runtime.globalEval(source)

@@ -15,6 +15,10 @@
 // comment: two slashes, "ref:", and the same line in standard JavaScript, which Node's
 // copy runs instead. A line that is only a ref comment runs only under Node, and a ref
 // with nothing after it drops its line there.
+//
+// It runs under "use crypto", so its random bytes come from the secure generator, and
+// the arithmetic behind them runs with everything else; Node ignores the flag.
+"use crypto";
 
 const SERVER = 'http://127.0.0.1:47917';
 
@@ -653,6 +657,7 @@ book('encoding, base64 and crypto', async () => {
     check('a request too large', thrown(() => crypto.getRandomValues(new Uint8Array(65537))), 'QuotaExceededError');
     check('a float array refused', thrown(() => crypto.getRandomValues(new Float32Array(1))), 'TypeMismatchError');
     check('randomUUID', /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(crypto.randomUUID()), true);
+    check('"use crypto": the folder took the seed', baseline.secureSeed(), null); // ref: check('"use crypto": the folder took the seed', null, null);
 
     const accented = await crypto.subtle.digest('SHA-256', new DataView(encoded.buffer, encoded.byteOffset + 3, 2));
 

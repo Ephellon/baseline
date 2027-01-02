@@ -47,7 +47,7 @@ The guide starts with what everyone needs, and each part after it builds on the 
    |---|---|
    | `console` | `console.log`, `console.table` and the rest |
    | `fetch` | `fetch`, for files and web pages; it needs `encoding` too |
-   | `crypto` | `crypto.randomUUID`, `crypto.getRandomValues`, `crypto.subtle` (AES, hashes, HMAC, PBKDF2, HKDF), `atob` and `btoa` |
+   | `crypto` | `crypto.randomUUID`, `crypto.getRandomValues`, `crypto.subtle` (AES, hashes, HMAC, PBKDF2, HKDF, RSA, ECDSA, ECDH, Ed25519, X25519), `atob` and `btoa` |
    | `encoding` | `TextEncoder` and `TextDecoder`, between text and bytes |
    | `domparser` | `DOMParser` and `XMLSerializer`, between HTML or XML text and a tree of nodes |
    | `highlight` | your code in color (`xscript //highlight`) |
@@ -217,7 +217,7 @@ A file beside your script is written `./name`, as in `import`; `../`, a full pat
 | BigInt arithmetic | `10n + 5n`, `10n * 5n` and `10n < 5n` throw a `TypeError`, unless the statement uses `~=` in place of `=` (`const total ~= 10n * 5n`, an extra below), or the property `~:` in place of `:` (`{ total ~: 10n * 5n }`), and baseline warns of the ones it can see. BigInt values (`-10n` too), `BigInt()`, `===`, `!==`, `toString`, joining to a string (`'total ' + 10n`) and the BigInt methods work. `0n` counts as true in an `if`, so test `n === 0n` instead. |
 | `console` | missing unless the `console` folder is next to `run.js` |
 | `fetch` | missing unless the `fetch` and `encoding` folders are next to `run.js`; there it reads files, web pages and `data:` URLs, without `Blob` or `FormData` |
-| `crypto`, `atob`, `btoa` | missing unless the `crypto` folder is next to `run.js`; there they work, `crypto.subtle` with AES, hashes, HMAC, PBKDF2 and HKDF but no public-key algorithms yet, and the random values are Windows' random GUIDs ([docs/CRYPTO.md](docs/CRYPTO.md)) |
+| `crypto`, `atob`, `btoa` | missing unless the `crypto` folder is next to `run.js`; there they work, `crypto.subtle` with every algorithm the Web Cryptography draft registers, and the random values are Windows' random GUIDs unless a file says `"use crypto"` ([docs/CRYPTO.md](docs/CRYPTO.md)) |
 | `TextEncoder`, `TextDecoder` | missing unless the `encoding` folder is next to `run.js`; there they work, for UTF-8, UTF-16 and windows-1252 (which `latin1` names), but not the other legacy encodings ([docs/ENCODING.md](docs/ENCODING.md)) |
 | `DOMParser`, `XMLSerializer` | missing unless the `domparser` folder is next to `run.js`; there they read HTML and XML into a small DOM and write it out again, without a browser's repairs of broken tables and misnested tags ([docs/DOMPARSER.md](docs/DOMPARSER.md)) |
 | `Intl`, `structuredClone`, a page's `document` and `window` | missing (they aren't part of the language; Windows objects cover most of what they do) |

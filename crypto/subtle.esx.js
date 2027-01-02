@@ -18,6 +18,7 @@ import { DOMException } from './exceptions.esx.js';
 import { HASHES, digest, hmacKey, hmac, pbkdf2, hkdf } from './hashing.esx.js';
 import { expandKey, cbcEncrypt, cbcDecrypt, ctr, gcmEncrypt, gcmDecrypt, kwWrap, kwUnwrap } from './aes.esx.js';
 import { randomHex } from './random.esx.js';
+import { netPbkdf2 } from './powershell.esx.js';
 
 // The recognized key usage values (§13.2's KeyUsage), in the order a key's usages
 // are listed (the usage intersection, §14.3).
@@ -907,7 +908,9 @@ const ALGORITHMS = {
             if(length === 0)
                 return [];
 
-            return pbkdf2(algorithm.hash.name, key.handle, algorithm.salt, algorithm.iterations, length / 8);
+            // Under "use powershell", .NET derives them where it can.
+            return netPbkdf2(algorithm.hash.name, key.handle, algorithm.salt, algorithm.iterations, length / 8)
+                ?? pbkdf2(algorithm.hash.name, key.handle, algorithm.salt, algorithm.iterations, length / 8);
         }
 
         , importKey: (algorithm, format, data, extractable, usages) => importSecret('PBKDF2', format, data, extractable, usages)

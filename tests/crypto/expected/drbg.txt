@@ -1,0 +1,17 @@
+COUNT = 0: ok
+COUNT = 1: ok
+COUNT = 2: ok
+COUNT = 3: ok
+COUNT = 4: ok
+COUNT = 5: ok
+COUNT = 6: ok
+COUNT = 7: ok
+COUNT = 8: ok
+COUNT = 9: ok
+COUNT = 10: ok
+COUNT = 11: ok
+COUNT = 12: ok
+COUNT = 13: ok
+COUNT = 14: ok
+33 bytes: 66 hex digits
+65537 bytes: RangeError HMAC_DRBG gives at most 65536 bytes a request

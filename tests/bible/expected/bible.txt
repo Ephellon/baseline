@@ -131,6 +131,7 @@
   ok    a request too large
   ok    a float array refused
   ok    randomUUID
+  ok    "use crypto": the folder took the seed
   ok    SHA-256 of a view into a buffer
   ok    HMAC-SHA-256
   ok    verify
@@ -206,4 +207,4 @@
     /page.html: 3 values, 1050 in all
   ok    JSON and HTML through one pipeline
   ok    a fingerprint of the run
-159 checks: all passed
+160 checks: all passed

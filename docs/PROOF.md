@@ -805,6 +805,10 @@ In every other case the check is emitted, so the output throws exactly where E2 
 - **Lowered to:** a Script's top-level binding named `arguments` is `bl$.global.arguments` wherever the Script reads or writes it, its arrows included. It leaves the prelude's `var` list. A `var` or function one is made a global property by `runtime.declareGlobals` before anything runs (undefined unless it exists), and a function one is assigned on entry; a `let`, `const` or `class` one takes its TDZ marker there. `delete arguments` is `false`.
 - **Matches** §9.1.1.4 for the `var` and function forms (CreateGlobalVarBinding, CreateGlobalFunctionBinding; a declared binding is not deleted), and D22 for the lexical ones, which compiled code keeps as globals. A var of the name could not do it: the ES3 function an arrow becomes has an arguments object of its own, and in code JScript runs with `eval` a top-level `arguments` is a binding of that code, which a write never takes past (`eval-arguments-write`). Strict code cannot declare the name, and a module's code is strict.
 
+**R-FLAGS-1 — the run-wide flags** (`lowerProgram`).
+- **Lowered to:** a program whose flags, the file's or the caller's, include `"use crypto"`, `"use powershell"` or `"use spec"` starts with `runtime.runFlags(names)`, before its prologue's other statements and so before its imports: `"powershell"` first when it is on, then `"crypto"` for either of the others (`runFlagNames`). The first `"crypto"` of the run draws the seed, and throws when it cannot, before anything of the program runs.
+- **Matches** `baseline.eval` and the interpreter's import of a module, which call `runtime.runFlags` with the same names once the file is checked, before it runs or loads what it imports. Both engines share the one record, so a flag read by either holds for both; the crypto tests' `use-crypto`, `use-crypto-fails`, `use-powershell` and `use-powershell-fails` run the flags in each. `checkFlags` refuses the flags beside `"use es3"`, whose file is passed through with nothing to record them, and `"use spec"` beside `"ban assists"` and `"use nanish"` (CONTRACT.md §4).
+
 **R-DECO-1 / R-DECO-2 — decorators and auto-accessors** (proposal; `classValue`).
 - **Lowered to:** the class function takes the class decorators (evaluated first) before the heritage; it creates a Decoration (R16) after `classSetup`; each element's decorators are evaluated into a var before its computed key, and the element is registered after it is defined; fields get `initializer` / `after`; the static elements begin with `apply()`, which the inner class name follows to the final class; the function returns `finish()`. `accessor x = v` is `autoAccessor` over private storage plus a field for that storage (R-DECO-2).
 - **Matches** `classStep` with the same Decoration (R16); both are checked against a hand-written desugaring (`39-decorators`).
@@ -973,6 +977,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-REGEX-1/2, R-PROP-4 | regex-engine, regex-native, and `regex-check.js` |
 | R-GLOBAL-1 | 37-globals |
 | R-GLOBAL-2 | arguments-script-var, arguments-script-function, arguments-script-let |
+| R-FLAGS-1 | crypto-es3, spec-assists, spec-nanish, and `parse-check.js` |
 | R-THROW-1 | 38-throw-expressions |
 | R-CATCH-1 | 41-catch-expressions |
 | R-BIGINT-2 | 42-bigint-statements, and `bigint-check.js` |

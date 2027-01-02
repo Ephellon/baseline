@@ -1,6 +1,6 @@
 # Proposal: `"use powershell"`
 
-**Status:** planning: decided, not built yet. **Kind:** a flag, and a way for the `crypto` folder to hand its slowest work to .NET.
+**Status:** built (2027-01-01). `docs/CONTRACT.md` §4 describes the flag and §8 the runtime's process, and `docs/CRYPTO.md` what goes to .NET; `crypto/powershell.esx.js` asks .NET, and the tests are the crypto tests' `use-powershell`, whose answers must be Node's, and `use-powershell-fails`. **Kind:** a flag, and a way for the `crypto` folder to hand its slowest work to .NET.
 
 ## Summary
 
@@ -163,3 +163,4 @@ None.
 - **2026-12-29:** [`"use crypto"`](use-crypto.md) was drafted with one PowerShell call per run, for its seed.
 - **2027-01-01:** before RSA was built, .NET's key generation was measured at about 1.9 s through a new PowerShell process, against an estimate of minutes in ESX. The user chose ESX, with this flag for .NET's route. RSA was built, its key generation measured (12.5 minutes for 2048 bits), and this draft written, with a PowerShell process kept for the run, which answers in about 24 ms once started.
 - **Later the same day:** the draft's four questions, what it routes, when the process starts, what happens without PowerShell and how it sits with `"use crypto"`, were answered as recommended. Checking the first showed that `RSACryptoServiceProvider`, which the draft had named, does neither RSA-PSS nor RSA-OAEP with the SHA-2 hashes, so the folder would use `RSACng`, whose limits keep a PSS salt of another length and an OAEP label in ESX. It was planning then.
+- **Later on 2027-01-01:** built as planned, with each answer checked against Node's. Building found three things. `RSACng` makes keys of 512 to 16,384 bits in steps of 64, so other lengths stay in ESX too. An empty RSA-OAEP label is the same as none, so it goes to .NET. And an error .NET itself raises, such as for data that does not decrypt, is that operation's `OperationError` alone; only a process that can't start, or has ended, is the failure kept for the run. A private key is handed over with `D` as long as the modulus and the CRT numbers as long as their primes, as `RSAParameters` documents, though `RSACng` took a shorter `D`. Measured compiled, with PowerShell running: a 2048-bit key 0.7 s for the first and 0.1 s after, a signature 55 ms, a decryption 84 ms, and PBKDF2 with 600,000 iterations 2 s.

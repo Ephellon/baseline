@@ -3,6 +3,8 @@
 // (§21) and RSA-OAEP (§22): their operations, and their keys in the spki, pkcs8 and
 // jwk formats. subtle.esx.js loads this the first time a method makes a key of one of
 // them; rsa.esx.js does the arithmetic, and der.esx.js reads and writes the formats.
+// Under "use powershell", .NET makes the keys and does the private operations where it
+// can (powershell.esx.js).
 
 import { DOMException } from './exceptions.esx.js';
 import { randomHex } from './random.esx.js';
@@ -10,6 +12,7 @@ import { HASHES } from './hashing.esx.js';
 import { NULL, write, readSpki, readPkcs8, readRsaPublicKey, readRsaPrivateKey, writeSpki, writePkcs8, writeRsaPublicKey, writeRsaPrivateKey } from './der.esx.js';
 import { numberBytes, numbersOf, bits, generationExponent, makePrivateKey, validPublicKey, validPrivateKey, pkcs1Sign, pkcs1Verify, pssSign, pssVerify, oaepEncrypt, oaepDecrypt } from './rsa.esx.js';
 import { KEYS, newKey, checkUsages, checkOnly, intersection, checkJwk, jwkOctets, base64url, hexBytes } from './subtle.esx.js';
+import { netAllowed, netRsaKey, netRsaSign, netRsaDecrypt } from './powershell.esx.js';
 
 // RSA keys (§20.9, §21.4, §22.4): the usages of each kind of key, the JWK "use" their
 // usages call for, and each JWK "alg", with the hash it names; and rsaEncryption
@@ -63,6 +66,28 @@ function bytesOf(key /*:object*/, members /*:string[]*/) /*:object*/ {
 }
 
 /**
+ * A key .NET made (netRsaKey), as rsa.esx.js's key, once it passes the checks an
+ * imported key passes and is what was asked for: a wrong answer is an error, not a
+ * bad key.
+ *
+ * @param {object} bytes  - its numbers, as big-endian bytes
+ * @param {number} length - the modulus's length asked for
+ * @returns {object}
+ */
+function netKey(bytes /*:object*/, length /*:number*/) /*:object*/ {
+    const key = numbersOf(bytes);
+
+    if(false
+        || bits(key.n) !== length
+        || numberBytes(key.e).join() !== '1,0,1'
+        || !validPrivateKey(key)
+    )
+        throw new DOMException("The key .NET made is not a valid RSA key.", 'OperationError');
+
+    return key;
+}
+
+/**
  * The key operations of the three RSA algorithms (§20.9.3 to §20.9.5, and their copies
  * in §21.4 and §22.4): key pairs of two primes, in the spki, pkcs8 and jwk formats. A
  * key's handle is rsa.esx.js's key, and its algorithm an RsaHashedKeyAlgorithm.
@@ -90,7 +115,8 @@ function rsaKeyOperations(name /*:string*/) /*:object*/ {
             if(algorithm.modulusLength < SMALLEST)
                 throw new DOMException("A modulus of fewer than " + SMALLEST + " bits is not made.", 'OperationError');
 
-            const key          = makePrivateKey(algorithm.modulusLength, e, (count) => hexBytes(randomHex(count).toLowerCase()))
+            const made         = netRsaKey(algorithm.modulusLength, numberBytes(e))
+                , key          = made !== null ? netKey(made, algorithm.modulusLength) : makePrivateKey(algorithm.modulusLength, e, (count) => hexBytes(randomHex(count).toLowerCase()))
                 , keyAlgorithm = { name, modulusLength: algorithm.modulusLength, publicExponent: algorithm.publicExponent.slice(), hash: { name: algorithm.hash.name } }
                 , publicKey    = newKey('public', keyAlgorithm, { n: key.n, e: key.e })
                 , privateKey   = newKey('private', keyAlgorithm, key)
@@ -227,6 +253,9 @@ export const OPERATIONS = {
             if(key.type !== 'private')
                 throw new DOMException("RSASSA-PKCS1-v1_5 signs with a private key.", 'InvalidAccessError');
 
+            if(netAllowed())
+                return netRsaSign(bytesOf(key.handle, PRIVATE_MEMBERS), key.algorithm.hash.name, data, null);
+
             return checked(pkcs1Sign(key.handle, key.algorithm.hash.name, data), "The key is too short for the hash.");
         }
 
@@ -241,6 +270,11 @@ export const OPERATIONS = {
         sign: (algorithm, key, data) => {
             if(key.type !== 'private')
                 throw new DOMException("RSA-PSS signs with a private key.", 'InvalidAccessError');
+
+            const signed = netAllowed() ? netRsaSign(bytesOf(key.handle, PRIVATE_MEMBERS), key.algorithm.hash.name, data, algorithm.saltLength) : null;
+
+            if(signed !== null)
+                return signed;
 
             const salt = hexBytes(randomHex(algorithm.saltLength).toLowerCase());
 
@@ -269,7 +303,13 @@ export const OPERATIONS = {
             if(key.type !== 'private')
                 throw new DOMException("RSA-OAEP decrypts with a private key.", 'InvalidAccessError');
 
-            return checked(oaepDecrypt(key.handle, key.algorithm.hash.name, data, algorithm.label === void null ? [] : algorithm.label), "The data does not decrypt.");
+            const label     = algorithm.label === void null ? [] : algorithm.label
+                , decrypted = netAllowed() ? netRsaDecrypt(bytesOf(key.handle, PRIVATE_MEMBERS), key.algorithm.hash.name, data, label) : null;
+
+            if(decrypted !== null)
+                return decrypted;
+
+            return checked(oaepDecrypt(key.handle, key.algorithm.hash.name, data, label), "The data does not decrypt.");
         }
     }
 };

@@ -1,6 +1,6 @@
 # Proposal: `"use crypto"`
 
-**Status:** planning: decided, not built yet. **Kind:** a flag, and a secure random generator for the `crypto` folder.
+**Status:** built (2027-01-01). `docs/CONTRACT.md` §4 describes the flag and §8 the runtime's part, `docs/PROOF.md` R-FLAGS-1 how compiled code records it, and `docs/CRYPTO.md` the generator; the tests are the crypto tests' `drbg`, with NIST's vectors, `use-crypto` and `use-crypto-fails`, and the `crypto-es3` error. **Kind:** a flag, and a secure random generator for the `crypto` folder.
 
 ## Summary
 
@@ -168,3 +168,4 @@ None.
 - **2026-12-28:** the user put `"use crypto"`. It became one switch for the whole run, since every module shares one `crypto`; HMAC_DRBG, since `crypto.subtle` had HMAC by then; and no fallback.
 - **2026-12-29:** drafted, with the generator measured and checked against Node. The seed was first drawn at the first random value, so a run that never asked never started PowerShell; the user moved it to when the flag is read. The error was first an `OperationError` at each call; with the seed drawn at load, it comes when the file is loaded.
 - **2026-12-31:** the error's name, which the user had answered with the two names, was taken off the open questions: `OperationError`. The last question asked whether the flag should pass to the programs a run starts, another `cscript` through `WScript.Shell`, reading the user's "child processes" as processes. The user's own words settled it: a child process is a module a file spawns, a leaf node, and the tree is the bloodline of modules. A program the run starts is a run of its own, outside the tree, and gets the flag only if it carries it.
+- **Later on 2027-01-01:** built as planned. The generator passes the 15 test vectors of NIST's validation program for HMAC_DRBG with SHA-256, without reseeding, personalization or additional input, and was checked the same way under Node with the folder's own HMAC. Building settled three details the plan left open. The seed is handed to the crypto folder once, by `baseline.secureSeed()`, so no two generators could share it. Until the folder is loaded, the error is an `Error` named `OperationError`, since `DOMException` is the folder's. And a host may name the command that starts PowerShell (`baseline.powerShellCommand`), which the tests use to check the failure. Measured compiled: the seed about 1.25 s, a UUID 5.5 ms, and 65,536 bytes 2.3 s.

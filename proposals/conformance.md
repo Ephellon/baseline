@@ -1,6 +1,6 @@
 # Proposal: `"use spec"`, a conformance group
 
-**Status:** planning: decided, not built yet. **Kind:** a flag group, and the checks and replacements it turns on.
+**Status:** built (2027-01-01), with its first member, `"use crypto"`; the other candidates join as each is built. `docs/CONTRACT.md` §4 describes it, and the `spec-assists` and `spec-nanish` errors test its restrictions. **Kind:** a flag group, and the checks and replacements it turns on.
 
 ## Summary
 
@@ -150,3 +150,4 @@ None.
 - **2026-12-28:** the user put `"use strict"` as a way to enforce every standard where possible. A group of its own was proposed instead, built like the existing flag groups, with `"use crypto"` as one member and the rule that it can't stand beside `"ban assists"`. The user spitballed five names.
 - **2026-12-29:** drafted, with each of CONTRACT.md §6's differences sorted into those the group could close for the file, for the run, and those out of reach. Then the user's answers: `"use spec"`; `"use crypto"` first; a reach of the file and its children, where the draft had the replacements change the runtime for the whole run; a list that grows. The draft's other members became candidates.
 - **2026-12-31:** two questions the user had answered were taken off the open questions: the next members (no list yet) and `"use bigint"` (maybe). The user then said what "child processes" and "the tree" meant: the modules a file spawns, and the whole bloodline of modules. That bore out the draft's reading of a member's reach as the modules a file loads. Last, the user ruled on a child with two parents: the first file to load it decides. With no questions left, the draft became planning.
+- **2027-01-01:** built, with its first member: `"use spec"` turns `"use crypto"` on for the run, and refuses `"ban assists"`, `"use nanish"` and `"use es3"` beside it. No other candidate is built yet, so its reach of the file and its children has nothing to carry so far.

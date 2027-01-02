@@ -1,0 +1,8 @@
+an RSA key -> OperationError, a DOMException: true: PowerShell could not run: The system cannot find the file specified.
+
+another -> OperationError, a DOMException: true: PowerShell could not run: The system cannot find the file specified.
+
+PBKDF2 with a salt of 8 -> OperationError, a DOMException: true: PowerShell could not run: The system cannot find the file specified.
+
+PBKDF2 with a salt of 4, in ESX -> b56d0f38668b3d54118712011de69718
+an AES key, in ESX -> 128

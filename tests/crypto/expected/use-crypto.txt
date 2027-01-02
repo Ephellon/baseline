@@ -1,0 +1,5 @@
+a UUID: true true
+the folder took the seed: true
+48 bytes twice: true true
+three words: 3 true
+an AES key of 32 bytes
