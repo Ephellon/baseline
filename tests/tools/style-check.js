@@ -61,6 +61,7 @@ const FILES = [
     , ['domparser', 'esx']
     , ['encoding', 'esx']
     , ['fetch', 'esx']
+    , ['jsonl', 'esx']
     , ['highlight', 'esx']
     , ['markdown', 'esx']
 ];

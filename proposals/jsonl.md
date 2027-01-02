@@ -1,6 +1,6 @@
 # Proposal: JSONL
 
-**Status:** planning: decided, not built yet. **Kind:** a library: a module shipped beside baseline in `jsonl/`, as the console is in `console/`. No new syntax.
+**Status:** built (2027-01-01). `docs/JSONL.md` describes it, and `tests/jsonl/` tests it. **Kind:** a library: a module shipped beside baseline in `jsonl/`, as the console is in `console/`. No new syntax.
 
 ## Summary
 
@@ -219,7 +219,7 @@ export default JSONL;
 
 ## Decisions
 
-Decided 2026-12-24; nothing is built yet.
+Decided 2026-12-24.
 
 - **Where it lives:** a `jsonl/` folder beside `console/`.
 - **A global:** yes. Importing the module installs `JSONL` where none exists, as the console does.
@@ -228,3 +228,8 @@ Decided 2026-12-24; nothing is built yet.
 ## Open questions
 
 None.
+
+## History
+
+- **2026-12-24:** drafted, with the vanilla module tested, and decided the same day.
+- **2027-01-01:** built as planned, in ESX, as `jsonl/jsonl.esx.js`, with xscript loading it for a file that names `JSONL`. Building changed two details. A line that is not JSON is a `SyntaxError` with `JSON.parse`'s error as its `cause`, and an error of another kind that the reviver throws goes on as it is, where the vanilla made every error a `SyntaxError`. And `read`, whose ADODB.Stream loads the file's bytes into memory of its own, is described as keeping one line at a time in JavaScript, not as never holding the file.

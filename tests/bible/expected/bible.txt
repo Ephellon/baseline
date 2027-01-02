@@ -161,6 +161,7 @@
   +-------------------------+
   ok    JSON through a reviver into classes
   ok    the reviver made a BigInt and a Date
+  ok    the entries as JSON Lines, and back through CRLF
   ok    the clone streams the same body
   ok    a used body cannot be read again
   ok    a POST and its echo
@@ -197,6 +198,7 @@
   ok    the catch operator, plain and awaited
   ok    raw strings
   ok    .= on a string, then on an array
+  ok    an enum of the kinds in the ledger
   ok    a throw expression
   ok    a decorated method keeps its private name
   ok    the decorator saw each call
@@ -207,4 +209,4 @@
     /page.html: 3 values, 1050 in all
   ok    JSON and HTML through one pipeline
   ok    a fingerprint of the run
-160 checks: all passed
+162 checks: all passed

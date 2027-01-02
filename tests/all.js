@@ -39,6 +39,8 @@ const SUITES = [
     , ['domparser', 'node', ['tests/domparser/run.js']]
     , ['domparser, compiled', 'node', ['tests/domparser/run.js', '--compiled']]
     , ['fetch', 'node', ['tests/fetch/run.js']]
+    , ['jsonl', 'node', ['tests/jsonl/run.js']]
+    , ['jsonl, compiled', 'node', ['tests/jsonl/run.js', '--compiled']]
     , ['debugger', 'node', ['tests/debugger/run.js']]
     , ['markdown', 'node', ['tests/markdown/run.js']]
     , ['docs-check', 'node', ['tests/tools/docs-check.js']]

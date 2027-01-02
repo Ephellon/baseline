@@ -2,9 +2,9 @@
 // The bible: one program that uses every part of baseline together, run before the
 // other tests (tests\all.js). Each book below mixes several parts: the language, its
 // built-ins, baseline's additions, and the helper folders (console, fetch, crypto,
-// encoding, domparser). So one part that breaks another shows here first: a fetch that
-// leaves the console's groups wrong, or a decoder thrown off by a typed array's offset.
-// The tests of each part then say where.
+// encoding, domparser, jsonl). So one part that breaks another shows here first: a
+// fetch that leaves the console's groups wrong, or a decoder thrown off by a typed
+// array's offset. The tests of each part then say where.
 //
 // Each check prints "ok" or "FAIL" and its label, and the last line counts them; a run
 // with a failure ends with an error. tests\bible\run.js serves the web requests the
@@ -751,6 +751,10 @@ book('fetch, with JSON, streams and the console', async () => {
     check('JSON through a reviver into classes', entries.map((entry) => entry.cents), [12050, -2025, 75, -10000]);
     check('the reviver made a BigInt and a Date', [typeof ledger.big, ledger.opened.getUTCHours(), ledger.opened.toISOString()], ['bigint', 3, '2026-01-02T03:04:05.000Z']);
 
+    const lines = JSONL.stringify(ledger.entries.map(({ id, kind }) => ({ id, kind })));
+
+    check('the entries as JSON Lines, and back through CRLF', [lines.split('\n').length - 1, JSONL.parse(lines.replace(/\n/g, '\r\n')).map((line) => line.id).join() === entries.map((entry) => entry.id).join(), thrown(() => JSONL.parse(lines + '{oops}'))], [4, true, 'SyntaxError']);
+
     const reader = copy.body.getReader()
         , chunks = [];
 
@@ -874,6 +878,11 @@ book("baseline's additions, mixed with the rest", async () => {
     words .= split(' '); // ref: words = words.split(' ');
 
     check('.= on a string, then on an array', words, ['Ada', 'Lovelace']);
+
+    enum Kind { Deposit = 'deposit', Withdrawal = 'withdrawal' } // ref: const Kind = Object.freeze({ __proto__: null, Deposit: 'deposit', Withdrawal: 'withdrawal', *[Symbol.iterator]() { for(const name of Object.keys(this)) yield [name, this[name]]; } });
+    enum Step { Start, Stop, Skip = Stop + 10 } // ref: const Step = Object.freeze({ __proto__: null, Start: 0, Stop: 1, Skip: 11 });
+
+    check('an enum of the kinds in the ledger', [ledger.entries.filter((entry) => entry.kind === Kind.Deposit).length, [...Kind].map(([name]) => name), Object.isFrozen(Kind), [Step.Stop, Step.Skip]], [2, ['Deposit', 'Withdrawal'], true, [1, 11]]);
 
     const need = (value) => value ?? throw new TypeError("needed"); // ref: const need = (value) => value ?? (() => { throw new TypeError("needed"); })();
 

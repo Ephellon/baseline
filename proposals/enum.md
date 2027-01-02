@@ -1,6 +1,6 @@
 # Proposal: `enum` declarations
 
-**Status:** planning: decided, not built yet. **Kind:** syntax, one of baseline's own forms: TC39's enum proposal, with automatic numbering added.
+**Status:** built (2027-01-01). `docs/GRAMMAR.md` §6.9 describes it, and `docs/PROOF.md` R-ENUM-1 how it is compiled; the fixtures are `43-enum` and the `enum-*` errors. **Kind:** syntax, one of baseline's own forms: TC39's enum proposal, with automatic numbering added.
 
 ## Summary
 
@@ -192,7 +192,7 @@ It is deferred, and the preference is never to build it:
 
 ## Decisions
 
-Decided 2026-12-24; nothing is built yet.
+Decided 2026-12-24.
 
 - **The object's shape:** TC39's (a null prototype, frozen members, a loop over the entries), with automatic numbering kept. The value kinds stay this proposal's: one kind per enum, of strings, numbers or booleans.
 - **References to earlier members:** allowed.
@@ -206,3 +206,5 @@ None.
 ## History
 
 The first draft (2026-12-24) had an object shape of its own. The decisions of the same day took TC39's shape for the object and its iteration, and kept this proposal's automatic numbering and value kinds.
+
+Built 2027-01-01, as planned. The parser reads `enum E { … }` as the `const` it is, working out each value as it reads it, so both engines get the same constants; the runtime makes the object (`runtime.enumOf`). Two details the plan left to building: unary `~` joined `-` and `+` among the number operators, since it is a bitwise one; and a read of a member through the enum's own name is checked once the names are resolved, so a binding that shadows the enum (`let E = {}` in a function) is not checked. A write through the enum's name (`Direction.Up = 9`), which the known issues say the compiler could refuse, is not refused: the restrictions did not list it.

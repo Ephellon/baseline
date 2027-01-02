@@ -1294,7 +1294,7 @@ function stableGuid(text /*:string*/) /*:string*/ {
 
 /**
  * Windows Script Host has no console, no fetch, no crypto, atob or btoa, no
- * TextEncoder or TextDecoder, and no DOMParser or XMLSerializer.
+ * TextEncoder or TextDecoder, no DOMParser or XMLSerializer, and no JSONL.
  * Code that uses one without importing it gets the one in its folder beside this file:
  * the copy compiling made, which starts faster, while it is up to date, or else the
  * source, interpreted.
@@ -1309,6 +1309,7 @@ function loadHelpersFor(source /*:string*/) /*:void*/ {
     loadFolderFor(source, 'crypto', /\b(crypto|Crypto|SubtleCrypto|CryptoKey|atob|btoa|DOMException|QuotaExceededError)\b/);
     loadFolderFor(source, 'encoding', /\b(TextEncoder|TextDecoder)\b/);
     loadFolderFor(source, 'domparser', /\b(DOMParser|XMLSerializer)\b/);
+    loadFolderFor(source, 'jsonl', /\bJSONL\b/);
 }
 
 /**
@@ -1316,7 +1317,7 @@ function loadHelpersFor(source /*:string*/) /*:void*/ {
  * runFile runs it, and stops before its first statement; the inspector opens in a
  * window of its own (debugger\inspector.js, with debugger\keys.ps1 reading its keys),
  * and the two talk through a folder under %TEMP% (debugger\program.esx.js). The
- * console, fetch, crypto, encoding and domparser load first, so their own code
+ * console, fetch, crypto, encoding, domparser and jsonl load first, so their own code
  * never stops.
  *
  * @param {string} path - the file to run

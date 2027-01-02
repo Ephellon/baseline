@@ -3,7 +3,8 @@
 // small HTTP server on 127.0.0.1:47917 answering its requests. Three runs:
 //   Node, the reference for the checks: its copy has each line that ends with a ref
 //     comment replaced by the ref, since Node runs none of baseline's additions, and
-//     the domparser folder's module loaded first, since Node has no DOMParser. Its
+//     the domparser and jsonl folders' modules loaded first, since Node has neither
+//     DOMParser nor JSONL. Its
 //     "ok" and "FAIL" lines must be the expected output's, every one "ok". The rest of
 //     what it prints is Node's own console, which writes values its own way;
 //   xscript, interpreted, and xscript //C //R, compiled: each must print exactly the
@@ -223,7 +224,8 @@ async function main() {
         fs.writeFileSync(copy, nodeCopy(fs.readFileSync(bible, 'utf8')));
 
         const preload = url.pathToFileURL(path.join(root, 'domparser', 'domparser.esx.js')).href
-            , node    = await run(process.execPath, ['--no-warnings', '--import', preload, copy], {}, 'utf8')
+            , jsonl   = url.pathToFileURL(path.join(root, 'jsonl', 'jsonl.esx.js')).href
+            , node    = await run(process.execPath, ['--no-warnings', '--import', preload, '--import', jsonl, copy], {}, 'utf8')
             , ascii   = (text) => text.replace(/[^\x00-\x7F]/g, '?')
             , plain   = await run('cmd', ['/c', path.join(root, 'xscript.bat'), bible], { NO_COLOR: '1' }, 'latin1')
             , built   = await run('cmd', ['/c', path.join(root, 'xscript.bat'), '//C', '//R', bible], { NO_COLOR: '1' }, 'latin1');

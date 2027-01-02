@@ -2447,8 +2447,8 @@
     // "ban proposals" the additions' tags (the proposals baseline supports and its
     // own forms), and "ban bloat" the tags whose lowering rewrites a whole function
     // body or class.
-    var FEATURE_TAGS = wordSet('accessors keyword-properties trailing-commas let-const arrows classes templates destructuring defaults rest spread object-shorthand for-of generators modules binary-octal unicode-escapes regex-es2015 exponent async object-spread regex-es2018 optional-catch optional-chaining nullish bigint logical-assignment numeric-separators class-fields top-level-await regex-es2022 regex-es2024 regex-es2025 import-attributes pipeline using base36 radix-fractions dot-assign raw-string catch-expressions bigint-statements throw-expressions decorators')
-        , PROPOSAL_TAGS = wordSet('pipeline using base36 radix-fractions dot-assign raw-string catch-expressions bigint-statements throw-expressions decorators')
+    var FEATURE_TAGS = wordSet('accessors keyword-properties trailing-commas let-const arrows classes templates destructuring defaults rest spread object-shorthand for-of generators modules binary-octal unicode-escapes regex-es2015 exponent async object-spread regex-es2018 optional-catch optional-chaining nullish bigint logical-assignment numeric-separators class-fields top-level-await regex-es2022 regex-es2024 regex-es2025 import-attributes pipeline using base36 radix-fractions dot-assign raw-string catch-expressions bigint-statements throw-expressions decorators enum')
+        , PROPOSAL_TAGS = wordSet('pipeline using base36 radix-fractions dot-assign raw-string catch-expressions bigint-statements throw-expressions decorators enum')
         , BLOAT_TAGS    = wordSet('generators async decorators');
 
     // What may not follow a throw expression's operand (proposal-throw-expressions
@@ -3304,6 +3304,10 @@
                     return this.parseVariableStatement('const')
                 } break;
 
+                case 'enum': {
+                    return this.parseEnumDeclaration()
+                } break;
+
                 case 'let': {
                     if(this.isLetDeclaration())
                         return this.parseVariableStatement('let');
@@ -3604,6 +3608,170 @@
         this.semicolon();
 
         return this.finish(node, 'VariableDeclaration');
+    };
+
+    // -- Enum declarations (GRAMMAR.md §6.9) --
+
+    // The operators an enum's number values may use (proposals/enum.md), and what
+    // each binary one gives on two numbers.
+    var ENUM_UNARY = wordSet('- + ~');
+
+    var ENUM_BINARY = {
+        '+': function(left /*:number*/, right /*:number*/) /*:number*/ { return left + right; }
+        , '-': function(left /*:number*/, right /*:number*/) /*:number*/ { return left - right; }
+        , '*': function(left /*:number*/, right /*:number*/) /*:number*/ { return left * right; }
+        , '/': function(left /*:number*/, right /*:number*/) /*:number*/ { return left / right; }
+        , '%': function(left /*:number*/, right /*:number*/) /*:number*/ { return left % right; }
+        , '**': function(left /*:number*/, right /*:number*/) /*:number*/ { return runtime.pow(left, right); }
+        , '<<': function(left /*:number*/, right /*:number*/) /*:number*/ { return left << right; }
+        , '>>': function(left /*:number*/, right /*:number*/) /*:number*/ { return left >> right; }
+        , '>>>': function(left /*:number*/, right /*:number*/) /*:number*/ { return left >>> right; }
+        , '&': function(left /*:number*/, right /*:number*/) /*:number*/ { return left & right; }
+        , '|': function(left /*:number*/, right /*:number*/) /*:number*/ { return left | right; }
+        , '^': function(left /*:number*/, right /*:number*/) /*:number*/ { return left ^ right; }
+    };
+
+    /**
+     * `enum Name { … }` (GRAMMAR.md §6.9), read as the const declaration it is:
+     * `const Name = enum { … }`, whose value is an EnumExpression holding each
+     * member's name and value, worked out here. Members with no value come first and
+     * are numbered from 0; once one has a value, each after it needs one; every value is
+     * of one kind, strings, numbers or booleans. The binding records its members, so
+     * that a read of one the enum does not declare is refused (Analyzer, walk).
+     *
+     * @returns {object}
+     */
+    Parser.prototype.parseEnumDeclaration = function() /*:object*/ {
+        var token      = this.advance()
+            , node       = this.begin(token)
+            , declarator = this.begin(this.peek())
+            , value      = this.begin(token)
+            , members    = {}
+            , kind       = null
+            , valued     = false
+            , name, constant;
+
+        this.feature('enum', token);
+        declarator.id = this.identifier(true);
+
+        if(declarator.id.name === 'let')
+            this.fail("'let' cannot be the name of a lexical binding", declarator.id);
+
+        value.names  = [];
+        value.values = [];
+        this.expect('{');
+
+        members: while(!this.is('}')) {
+            name = this.identifierName();
+
+            if(own(members, '$' + name.name))
+                this.fail("Enum member '" + name.name + "' is declared twice", name);
+
+            if(this.eat('=')) {
+                constant = this.enumValue(this.parseAssign(false), members);
+                valued   = true;
+            } else if(valued) {
+                this.fail("Enum member '" + name.name + "' needs a value: every member after one with a value has one", name)
+            } else {
+                constant = { kind: 'number', value: value.names.length }
+            }
+
+            if(kind !== null && constant.kind !== kind)
+                this.fail("An enum's members are of one kind: '" + name.name + "' is a " + constant.kind + ", and the members before it are " + kind + "s", name);
+
+            kind = constant.kind;
+            members['$' + name.name] = constant;
+            value.names.push(name.name);
+            value.values.push(constant.value);
+
+            if(!this.eat(','))
+                break members;
+        } // :members
+
+        this.expect('}');
+        value.members = members;
+        declarator.init = this.finish(value, 'EnumExpression');
+        node.kind = 'const';
+        node.declarations = [this.finish(declarator, 'VariableDeclarator')];
+
+        return this.finish(node, 'VariableDeclaration');
+    };
+
+    /**
+     * An enum member's value, worked out while parsing: `{ kind, value }`. A string is one
+     * string literal or an earlier string member; a boolean is `true`, `false` or an earlier
+     * boolean member; a number is numeric literals, `NaN`, `Infinity` and earlier number
+     * members, with unary `-`, `+` and `~`, the arithmetic and bitwise operators, and
+     * parentheses. Anything else is a SyntaxError: a template, a call, a BigInt, a
+     * variable, or a string joined with `+`.
+     *
+     * @param {object} node
+     * @param {object} members - the members declared before this one, by "$" + name
+     * @returns {object}
+     */
+    Parser.prototype.enumValue = function(node /*:object*/, members /*:object*/) /*:object*/ {
+        var left, right;
+
+        switch(node.type) {
+            case 'NumericLiteral': {
+                return { kind: 'number', value: node.value }
+            } break;
+
+            case 'StringLiteral': {
+                return { kind: 'string', value: node.value }
+            } break;
+
+            case 'BooleanLiteral': {
+                return { kind: 'boolean', value: node.value }
+            } break;
+
+            case 'Identifier': {
+                if(own(members, '$' + node.name))
+                    return members['$' + node.name];
+
+                if(node.name === 'NaN' || node.name === 'Infinity')
+                    return { kind: 'number', value: node.name === 'NaN' ? NaN : Infinity };
+
+                this.fail("An enum member's value is a constant: '" + node.name + "' is not a member declared before it", node);
+            } break;
+
+            case 'UnaryExpression': {
+                if(!own(ENUM_UNARY, node.operator))
+                    break;
+
+                left = this.enumNumber(node.argument, members);
+
+                return { kind: 'number', value: node.operator === '-' ? -left : node.operator === '+' ? left : ~left };
+            } break;
+
+            case 'BinaryExpression': {
+                if(!own(ENUM_BINARY, node.operator))
+                    break;
+
+                left  = this.enumNumber(node.left, members);
+                right = this.enumNumber(node.right, members);
+
+                return { kind: 'number', value: ENUM_BINARY[node.operator](left, right) };
+            } break;
+        } // :switch node.type
+
+        this.fail("An enum member's value is a constant: a string, number or boolean literal, an earlier member, or numbers joined by operators", node);
+    };
+
+    /**
+     * An operand of an enum value's operator, which must be a number.
+     *
+     * @param {object} node
+     * @param {object} members
+     * @returns {number}
+     */
+    Parser.prototype.enumNumber = function(node /*:object*/, members /*:object*/) /*:number*/ {
+        var constant = this.enumValue(node, members);
+
+        if(constant.kind !== 'number')
+            this.fail("An enum member's operators take numbers, not a " + constant.kind, node);
+
+        return constant.value;
     };
 
     /**
@@ -7544,6 +7712,7 @@
     // Fields named here are walked; everything else is data.
     var CHILDREN = {
         'Program': ['body']
+        , 'EnumExpression': []
         , 'ExpressionStatement': ['expression']
         , 'BlockStatement': ['body']
         , 'StaticBlock': ['body']
@@ -7882,7 +8051,11 @@
                         names = boundNamesOf(node.declarations[index].id, []);
 
                         names: for(var item = 0; item < names.length; ++item)
-                            this.declare(blockScope, names[item], node.kind === 'await using' ? 'using' : node.kind);
+                            binding = this.declare(blockScope, names[item], node.kind === 'await using' ? 'using' : node.kind);
+
+                        // An enum's binding knows its members (GRAMMAR.md §6.9).
+                        if(node.declarations[index].init != null && node.declarations[index].init.type === 'EnumExpression')
+                            binding.enumMembers = node.declarations[index].init.members;
                     } // :switch node.type | case 'VariableDeclaration' | declarations
                 }
             } break;
@@ -8163,6 +8336,17 @@
                     this.legacyStatics = true;
 
                 this.walk(node.object);
+
+                // A member read by name through the enum's own name is one it declares.
+                if(true
+                    && !node.computed
+                    && node.object.type === 'Identifier'
+                    && node.property.type === 'Identifier'
+                    && node.object.binding != null
+                    && node.object.binding.enumMembers != null
+                    && !own(node.object.binding.enumMembers, '$' + node.property.name)
+                )
+                    this.fail(node.object.name + " has no member '" + node.property.name + "'", node.property);
 
                 if(node.computed)
                     this.walk(node.property);
@@ -11742,6 +11926,36 @@
     // ---- 6j. Expressions ----
 
     /**
+     * R-ENUM-1: an enum's object, made by the runtime from its names and the values
+     * worked out while parsing (GRAMMAR.md §6.9). A negative number, -0 among them, is
+     * written as a minus before its size, which the printer writes as a literal.
+     *
+     * @param {object} node - an EnumExpression
+     * @returns {object}
+     */
+    Lowerer.prototype.enumObject = function(node /*:object*/) /*:object*/ {
+        var names    = []
+            , values   = []
+            , value;
+
+        members: for(var index = 0; index < node.names.length; ++index) {
+            value = node.values[index];
+            names.push(esString(node.names[index]));
+
+            if(typeof value === 'string')
+                values.push(esString(value));
+            else if(typeof value === 'boolean')
+                values.push(esBoolean(value));
+            else if(value < 0 || value === 0 && 1 / value < 0)
+                values.push({ type: 'UnaryExpression', operator: '-', prefix: true, argument: esNumber(-value) });
+            else
+                values.push(esNumber(value));
+        } // :members
+
+        return this.call('enumOf', [{ type: 'ArrayExpression', elements: names }, { type: 'ArrayExpression', elements: values }]);
+    };
+
+    /**
      * One source expression as an ES3 expression. `used` is false when the value is
      * discarded; `name` is the binding name for NamedEvaluation of anonymous
      * functions and classes.
@@ -11782,6 +11996,10 @@
             case 'BigIntLiteral': {
                 // R-BIGINT-1: BigInt values are interned runtime objects (CONTRACT.md D5).
                 return this.call('bigint', [esString(node.value)])
+            } break;
+
+            case 'EnumExpression': {
+                return this.enumObject(node)
             } break;
 
             case 'RegExpLiteral': {
@@ -19023,6 +19241,13 @@
         return null;
     };
 
+    INTERPRETER_STEPS.EnumExpression = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
+        // The values were worked out while parsing (GRAMMAR.md §6.9).
+        machine.yieldValue(runtime.enumOf(frame.node.names, frame.node.values));
+
+        return null;
+    };
+
     INTERPRETER_STEPS.RegExpLiteral = function(machine /*:Machine*/, frame /*:object*/) /*:?object*/ {
         // A new object each evaluation (§13.2.7.3); the pattern was checked before
         // the program ran (checkRegexLiteral).
@@ -24929,6 +25154,46 @@
 
         return error;
     }
+
+    // -- Enums (GRAMMAR.md §6.9) --
+
+    /**
+     * An enum's object, shaped as TC39's enum proposal shapes one: a null prototype,
+     * its members as its own properties in the order written, a Symbol.iterator
+     * method that gives [name, value] pairs in that order, and frozen, which baseline
+     * records but does not enforce (CONTRACT.md D27).
+     *
+     * @param {Array} names
+     * @param {Array} values
+     * @returns {object}
+     */
+    runtime.enumOf = function(names /*:Array*/, values /*:Array*/) /*:object*/ {
+        var object = runtime.withPrototype({}, null);
+
+        members: for(var index = 0; index < names.length; ++index)
+            object[names[index]] = values[index];
+
+        install(object, SymbolIterator.key, enumEntries);
+
+        return setIntegrity(object, 3);
+    };
+
+    /**
+     * An enum's Symbol.iterator: its members as [name, value] pairs, in order.
+     *
+     * @returns {object}
+     */
+    function enumEntries() /*:object*/ {
+        var names   = Object.keys(this)
+            , entries = [];
+
+        members: for(var index = 0; index < names.length; ++index)
+            entries.push([names[index], this[names[index]]]);
+
+        return listIterator(entries, 'values');
+    }
+
+    runtime.named(enumEntries, '[Symbol.iterator]', null);
 
     // -- Private names (§6.2.12) --
 

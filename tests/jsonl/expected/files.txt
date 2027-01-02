@@ -1,0 +1,12 @@
+written: 7b226e616d65223a22636166c3a9227d0a5b312c325d0a2278220a
+appended: 7b226e616d65223a22636166c3a9227d0a5b312c325d0a2278220a7b226e616d65223a225c7530306539205c75643833645c7564653030227d0a
+read back -> [{"name":"caf\u00e9"},[1,2],"x",{"name":"\u00e9 \ud83d\ude00"}]
+a file append made: 226669727374220a
+no values, bytes: 0
+read an empty file -> []
+another tool wrote: efbbbf7b2261223a317d0d0a0d0a7b2262223a22c3bc227d0d0a
+read it -> [{"a":1},{"b":"\u00fc"}]
+a bad line -> SyntaxError: %TEMP%\baseline-jsonl-test\bad.jsonl, line 3
+a loop that breaks: [{"name":"caf\u00e9"}]
+a reviver -> [{"name":"caf\u00e9"},[-1,-2],"x",{"name":"\u00e9 \ud83d\ude00"}]
+a missing file -> Error: File could not be opened.

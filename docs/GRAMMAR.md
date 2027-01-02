@@ -310,7 +310,37 @@ PropertyDefinition[Yield, Await] :
 
 This was [the proposal of `~=` for BigInt arithmetic](../proposals/bigint-statements.md), decided 2026-12-27; `~:` joined it on 2027-01-01.
 
-### 6.9 Not accepted
+### 6.9 Enum declarations (`enum`, in the `proposals` group)
+
+TC39's enum proposal (stage 1), with baseline's automatic numbering and its value kinds. **Source:** the proposal's README, <https://github.com/rbuckton/proposal-enum>.
+
+```
+Declaration[Yield, Await] :
+    …
+    EnumDeclaration[?Yield, ?Await]
+
+EnumDeclaration[Yield, Await] :
+    enum BindingIdentifier[?Yield, ?Await] { EnumMemberList? }
+
+EnumMemberList :
+    EnumMember
+    EnumMemberList , EnumMember ,?
+
+EnumMember :
+    IdentifierName
+    IdentifierName = AssignmentExpression[+In, ?Yield, ?Await]
+```
+
+`enum` is a reserved word in all code (ES2025 §12.7.2), so `enum Name {` is a `SyntaxError` in standard code, and no valid program changes meaning. `export enum Name { … }` exports it.
+
+- **Its value** is worked out when the file is parsed, and must be a constant of one of three kinds: a **string**, one string literal (a raw one too) or the name of an earlier string member; a **boolean**, `true`, `false` or an earlier boolean member; or a **number**, numeric literals, `NaN`, `Infinity` and earlier number members, with unary `-`, `+` and `~`, the binary arithmetic and bitwise operators (`+ - * / % ** << >> >>> & | ^`) and parentheses. A name in a value is an earlier member of the same enum, never a variable.
+- **A member with no value** is a number: its position, from 0. Members with no value come first.
+- **Meaning:** `enum E { … }` declares the constant `E`, scoped to its block as `const` is, with its temporal dead zone. Its value is an object with a null prototype, its members as its own properties in the order written, a `Symbol.iterator` method that gives `[name, value]` pairs in that order, and frozen (`runtime.enumOf`; `CONTRACT.md` D14 and D27 say what baseline enforces of the last two).
+- **Early errors:** members of two kinds; a member with no value after one with a value; a value that is not a constant (a template, a call, a BigInt, a variable, a string joined by `+`, a later member or the member itself); a member name used twice; and a read of a member the enum does not declare, by name, through the enum's own binding (`Direction.Upp`), found once the names are resolved. A read through anything else (`const d = Direction; d.Upp`) is not checked, and gives `undefined`. `enum` is a declaration only: not an expression, and not the body of an `if` or a loop.
+
+This was [the proposal of `enum` declarations](../proposals/enum.md), decided 2026-12-24 and built 2027-01-01.
+
+### 6.10 Not accepted
 - Any proposal not listed in this section.
 
 ---
@@ -351,6 +381,7 @@ Nodes follow the [`@babel/parser` AST specification](https://github.com/babel/ba
 - **`~=`:** an `AssignmentExpression` with `operator: '='`, a declarator's `init` or a field's `value`, whose operator and test nodes on the right, down through the functions written there, are marked `bigint: true` (§6.8).
 - **`~:`:** an `ObjectProperty` marked `bigintValue: true`, whose value's nodes are marked as `~=`'s are (§6.8).
 - **`catch`:** a `CatchExpression { expression, fallback }` node (§6.7).
+- **`enum`:** a `VariableDeclaration` with `kind: 'const'`, whose one declarator's `init` is an `EnumExpression { names, values, members }`: the member names in order, their values as worked out, and each member's `{ kind, value }` by `"$" + name` (§6.9).
 - **Call targets:** like Node, `f() = 1`, `f()++` and `for (f() in o)` parse. The call node is marked `callTarget: true`, and evaluating the assignment calls `f` and then throws a `ReferenceError`. The exception is JScript's own: when `=` or a compound operator assigns to `object.m(args)` (or `object[k](args)`, without spread) and `object` is a host (COM) object, the assignment puts that parameterized property, as JScript does (`dictionary.Item(key) = value`, `host-call-assignment`): the object, key and arguments are evaluated, then the right side, then the put; a compound operator first reads the property by calling it. Logical assignment to a call stays a SyntaxError (§13.15.1).
 - **`using`:** `VariableDeclaration` with `kind: 'using'` or `kind: 'await using'`.
 - **Radix literals:** `NumericLiteral` / `BigIntLiteral`, with `value` already computed. A `BigIntLiteral`'s value is its decimal digit string.
@@ -409,6 +440,7 @@ Each syntax feature has a tag. Tags are not flags: they are banned in groups (`C
 | `bigint-statements` | *baseline* | `~=` and `~:` before BigInt arithmetic (§6.8) |
 | `throw-expressions` | *proposal* | `throw` as an expression (§6.5) |
 | `decorators` | *proposal*, *bloat* | `@decorators` and `accessor` (§6.6) |
+| `enum` | *proposal* | `enum` declarations (§6.9) |
 
 ---
 

@@ -12,8 +12,10 @@ tests/actual/
 /crypto/dist.aside/
 /encoding/dist.aside/
 /domparser/dist.aside/
+/jsonl/dist.aside/
 tests/fetch/actual/
 tests/crypto/actual/
 tests/encoding/actual/
 tests/domparser/actual/
+tests/jsonl/actual/
 tests/bible/actual/

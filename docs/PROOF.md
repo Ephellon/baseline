@@ -806,6 +806,10 @@ In every other case the check is emitted, so the output throws exactly where E2 
 - **Lowered to:** a Script's top-level binding named `arguments` is `bl$.global.arguments` wherever the Script reads or writes it, its arrows included. It leaves the prelude's `var` list. A `var` or function one is made a global property by `runtime.declareGlobals` before anything runs (undefined unless it exists), and a function one is assigned on entry; a `let`, `const` or `class` one takes its TDZ marker there. `delete arguments` is `false`.
 - **Matches** §9.1.1.4 for the `var` and function forms (CreateGlobalVarBinding, CreateGlobalFunctionBinding; a declared binding is not deleted), and D22 for the lexical ones, which compiled code keeps as globals. A var of the name could not do it: the ES3 function an arrow becomes has an arguments object of its own, and in code JScript runs with `eval` a top-level `arguments` is a binding of that code, which a write never takes past (`eval-arguments-write`). Strict code cannot declare the name, and a module's code is strict.
 
+**R-ENUM-1 — `enum` declarations** (`enumObject`).
+- **Lowered to:** the `const` declaration the parser reads, whose value is `runtime.enumOf([names], [values])`: the member names, and the values the parser worked out, written as literals (a negative number, `-0` included, as a minus before its size).
+- **Matches** the interpreter's `EnumExpression` step, which calls `runtime.enumOf` with the same two lists, and the `const` it is, so its block scope and temporal dead zone are `const`'s (R-BLOCK-1, R-TDZ-1). The analyzer refuses a read by name of a member the enum does not declare, before either engine runs (GRAMMAR.md §6.9).
+
 **R-FLAGS-1 — the run-wide flags** (`lowerProgram`).
 - **Lowered to:** a program whose flags, the file's or the caller's, include `"use crypto"`, `"use powershell"` or `"use spec"` starts with `runtime.runFlags(names)`, before its prologue's other statements and so before its imports: `"powershell"` first when it is on, then `"crypto"` for either of the others (`runFlagNames`). The first `"crypto"` of the run draws the seed, and throws when it cannot, before anything of the program runs.
 - **Matches** `baseline.eval` and the interpreter's import of a module, which call `runtime.runFlags` with the same names once the file is checked, before it runs or loads what it imports. Both engines share the one record, so a flag read by either holds for both; the crypto tests' `use-crypto`, `use-crypto-fails`, `use-powershell` and `use-powershell-fails` run the flags in each. `checkFlags` refuses the flags beside `"use es3"`, whose file is passed through with nothing to record them, and `"use spec"` beside `"ban assists"` and `"use nanish"` (CONTRACT.md §4).
@@ -979,6 +983,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-GLOBAL-1 | 37-globals |
 | R-GLOBAL-2 | arguments-script-var, arguments-script-function, arguments-script-let |
 | R-FLAGS-1 | crypto-es3, spec-assists, spec-nanish, and `parse-check.js` |
+| R-ENUM-1 | 43-enum, the `enum-*` errors, and `parse-check.js` |
 | R-THROW-1 | 38-throw-expressions |
 | R-CATCH-1 | 41-catch-expressions |
 | R-BIGINT-2 | 42-bigint-statements, and `bigint-check.js` |

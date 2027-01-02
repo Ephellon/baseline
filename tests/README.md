@@ -18,7 +18,7 @@ node tests/run.js --baseline=OTHER.js --modes=compiled --preload=A.js;B.js
 
 `bible/bible.esx.js` is one program that uses every part of baseline at once. A part that breaks another shows up there: the console's groups after a fetch, a decoder reading past a typed array's offset, a decorator beside a private name. The suites below each test one part alone, so they say where the trouble is, and the bible runs before them.
 
-It has twelve books. Each one mixes several parts: the language, its built-ins, baseline's additions, and the console, fetch, crypto, encoding and domparser folders. Each check prints `ok` or `FAIL` with its label, and the last line counts the checks. A run with a failure ends with an error.
+It has twelve books. Each one mixes several parts: the language, its built-ins, baseline's additions, and the console, fetch, crypto, encoding, domparser and jsonl folders. Each check prints `ok` or `FAIL` with its label, and the last line counts the checks. A run with a failure ends with an error.
 
 `node tests\bible\run.js` answers the bible's web requests from a small server on `127.0.0.1:47917`, and runs it three ways:
 
@@ -133,7 +133,9 @@ So does crypto (`crypto/`), in `tests/crypto/fixtures/`: `node tests\crypto\run.
 
 So does encoding (`encoding/`), in `tests/encoding/fixtures/`: `node tests\encoding\run.js` runs each one under Node, whose own `TextEncoder` and `TextDecoder` are the reference, and under `xscript.bat`, and compares the output with `tests/encoding/expected/`; `--compiled` runs the compiled copy ([docs/ENCODING.md](../docs/ENCODING.md#tests)).
 
-So does domparser (`domparser/`), in `tests/domparser/fixtures/`: `node tests\domparser\run.js` runs each one under Node, which has no `DOMParser` and so loads the folder's own module first and runs it natively, and under `xscript.bat`, and compares the output with `tests/domparser/expected/`; `--compiled` runs the compiled copy. A browser's own `DOMParser` checked the expected output ([docs/DOMPARSER.md](../docs/DOMPARSER.md#tests)). The crypto, encoding and domparser runners are all `tests/tools/helper-run.js`, given the folder.
+So does domparser (`domparser/`), in `tests/domparser/fixtures/`: `node tests\domparser\run.js` runs each one under Node, which has no `DOMParser` and so loads the folder's own module first and runs it natively, and under `xscript.bat`, and compares the output with `tests/domparser/expected/`; `--compiled` runs the compiled copy. A browser's own `DOMParser` checked the expected output ([docs/DOMPARSER.md](../docs/DOMPARSER.md#tests)).
+
+So does jsonl (`jsonl/`), in `tests/jsonl/fixtures/`: `node tests\jsonl\run.js` runs each one under Node, which has no `JSONL` and so loads the folder's own module first and runs it natively, and under `xscript.bat`, and compares the output with `tests/jsonl/expected/`; `--compiled` runs the compiled copy. Its files fixture runs under xscript only ([docs/JSONL.md](../docs/JSONL.md#tests)). The crypto, encoding, domparser and jsonl runners are all `tests/tools/helper-run.js`, given the folder.
 
 So does fetch (`fetch/`), in `tests/fetch/fixtures/`: `node tests\fetch\run.js` runs each one under Node, whose own `fetch` is the reference, and under `xscript.bat`, with a small HTTP server on `127.0.0.1:47913` answering both, and compares the output with `tests/fetch/expected/`; `--compiled` runs them on the compiled `fetch\dist` ([docs/FETCH.md](../docs/FETCH.md#tests)). The fixtures print with `console.log`, which xscript loads for them, and escape every character outside ASCII themselves.
 

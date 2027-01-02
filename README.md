@@ -50,6 +50,7 @@ The guide starts with what everyone needs, and each part after it builds on the 
    | `crypto` | `crypto.randomUUID`, `crypto.getRandomValues`, `crypto.subtle` (AES, hashes, HMAC, PBKDF2, HKDF, RSA, ECDSA, ECDH, Ed25519, X25519), `atob` and `btoa` |
    | `encoding` | `TextEncoder` and `TextDecoder`, between text and bytes |
    | `domparser` | `DOMParser` and `XMLSerializer`, between HTML or XML text and a tree of nodes |
+   | `jsonl` | `JSONL`, for JSON Lines files: one JSON value on each line |
    | `highlight` | your code in color (`xscript //highlight`) |
    | `markdown` | Markdown shown in the console; it needs `console` and `highlight` too |
    | `debugger` | stepping through your code (`xscript //debugger`) |
@@ -220,6 +221,7 @@ A file beside your script is written `./name`, as in `import`; `../`, a full pat
 | `crypto`, `atob`, `btoa` | missing unless the `crypto` folder is next to `run.js`; there they work, `crypto.subtle` with every algorithm the Web Cryptography draft registers, and the random values are Windows' random GUIDs unless a file says `"use crypto"` ([docs/CRYPTO.md](docs/CRYPTO.md)) |
 | `TextEncoder`, `TextDecoder` | missing unless the `encoding` folder is next to `run.js`; there they work, for UTF-8, UTF-16 and windows-1252 (which `latin1` names), but not the other legacy encodings ([docs/ENCODING.md](docs/ENCODING.md)) |
 | `DOMParser`, `XMLSerializer` | missing unless the `domparser` folder is next to `run.js`; there they read HTML and XML into a small DOM and write it out again, without a browser's repairs of broken tables and misnested tags ([docs/DOMPARSER.md](docs/DOMPARSER.md)) |
+| `JSONL` | not a standard global; with the `jsonl` folder next to `run.js`, it reads and writes JSON Lines text and files ([docs/JSONL.md](docs/JSONL.md)) |
 | `Intl`, `structuredClone`, a page's `document` and `window` | missing (they aren't part of the language; Windows objects cover most of what they do) |
 | Getters, setters and Symbol keys | work in your code, but plain JScript code and Windows objects can't see them: pass plain data to `ActiveXObject` methods |
 | `Object.freeze`, read-only properties | reported (`Object.isFrozen` says true) but not enforced: writes still go through |
@@ -456,6 +458,7 @@ The details, for the curious. These documents call modern JavaScript (ES2025) **
 - [docs/CRYPTO.md](docs/CRYPTO.md): crypto, atob and btoa, where the random values come from, and what could come next.
 - [docs/ENCODING.md](docs/ENCODING.md): TextEncoder and TextDecoder, and the encodings they know.
 - [docs/DOMPARSER.md](docs/DOMPARSER.md): DOMParser and XMLSerializer, what they build, and where they differ from a browser.
+- [docs/JSONL.md](docs/JSONL.md): JSONL, for JSON Lines text and files.
 - [docs/DEBUGGER.md](docs/DEBUGGER.md): the debugger, its window and keys, and what stops.
 - [docs/COVERAGE.md](docs/COVERAGE.md): which tests exercise each built-in.
 
@@ -470,6 +473,7 @@ node tests\fetch\run.js
 node tests\crypto\run.js
 node tests\encoding\run.js
 node tests\domparser\run.js
+node tests\jsonl\run.js
 node tests\markdown\run.js
 node tests\tools\docs-check.js
 ```

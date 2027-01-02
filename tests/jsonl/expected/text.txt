@@ -1,0 +1,25 @@
+two lines, CRLF -> [{"id":1},{"id":2}]
+a byte order mark -> [[1],[2]]
+blank and space-only lines -> [1,2]
+no line feed at the end -> ["a","b"]
+text outside ASCII -> ["caf\u00e9 \ud83d\ude00","caf\u00e9"]
+every kind of value -> [null,true,-1500,"s",[],{}]
+a reviver -> [{"n":10},{"n":20}]
+nothing -> []
+a bad line -> SyntaxError: line 3 (caused by a SyntaxError)
+pretty-printed JSON -> SyntaxError: line 1 (caused by a SyntaxError)
+a comment -> SyntaxError: line 1 (caused by a SyntaxError)
+a reviver that throws -> RangeError: refused 
+values -> "{\"id\":1}\n\"two\"\n3\nnull\n[true]\n"
+a Set and a generator -> "1\n2\n\"a\"\n\"b\"\n"
+a replacer -> "{\"a\":1}\n{}\n"
+no values -> ""
+a line feed inside a string -> "\"a\\nb\"\n\"c\\r\\nd\"\n"
+spaces in a string -> "\"   \"\n"
+undefined -> TypeError: A JSON Lines line must hold a JSON value, not undefined 
+a function -> TypeError: A JSON Lines line must hold a JSON value, not function 
+a Symbol -> TypeError: A JSON Lines line must hold a JSON value, not symbol 
+a replacer that drops a value -> TypeError: A JSON Lines line must hold a JSON value, not number 
+there and back -> [{"text":"caf\u00e9 \ud83d\ude00","list":[1,[2]]},"   "]
+the global is the default export: true true true
+its functions: parse, stringify, read, append, write
