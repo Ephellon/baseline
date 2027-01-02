@@ -1,4 +1,4 @@
-// tour.js: a quick look at what works. cscript //nologo run.js examples\tour.js
+// 2_Tour.js: a quick look at what works. cscript //nologo run.js examples\2_Tour.js
 
 // Windows Script Host has no console; WScript.Echo prints a line.
 const log = (...values) => WScript.Echo(values.join(" "));

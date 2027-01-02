@@ -4,7 +4,7 @@ Windows Script Host has no `console`. The `console/` folder is one: the WHATWG C
 
 ## Using it
 
-- **With `run.js`:** do nothing. A file that uses `console` gets it: `cscript //nologo run.js examples\console.js`.
+- **With `run.js`:** do nothing. A file that uses `console` gets it: `cscript //nologo run.js examples\3_Console.js`.
 - **Faster start:** compile it once with `cscript //nologo compile.js console`, and again after updating `baseline.js`. `run.js` then uses `console\dist`.
 - **From your own module:** `import "./console/console.esx.js";` (the path relative to your file). Importing it installs `globalThis.console` when there is none.
 - **From a plain JScript host:** `baseline.importModule("C:\\…\\console\\console.esx.js")` after loading `baseline.js`.

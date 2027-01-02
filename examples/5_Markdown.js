@@ -1,4 +1,4 @@
-// markdown.js: cscript //nologo run.js examples\markdown.js [file.md] [width]
+// 5_Markdown.js: cscript //nologo run.js examples\5_Markdown.js [file.md] [width]
 // Shows a Markdown file in the console, with its headings, lists, tables and code
 // in color: baseline's README.md, unless you name another file.
 //
@@ -6,7 +6,7 @@
 // highlight folders beside it. Importing it puts a markdown object on the global
 // object, so a script can simply call markdown.print(text). Lines fit the
 // console window; a width in columns, after the file, sets them yourself:
-//   cscript //nologo run.js examples\markdown.js README.md 80
+//   cscript //nologo run.js examples\5_Markdown.js README.md 80
 
 import "../markdown/markdown.esx.js";
 

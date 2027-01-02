@@ -5,7 +5,7 @@ Windows Script Host's own debugger needs Visual Studio, and it would step throug
 ## Using it
 
 ```bat
-xscript //debugger examples\hello.js
+xscript //debugger examples\1_Hello.js
 ```
 
 - **The first stop** is before the program's first statement, so breakpoints can be set before anything runs. F8 runs it from there.

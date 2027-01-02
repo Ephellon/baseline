@@ -1,5 +1,5 @@
-// SCP.js - ESX (baseline) port. Run via cscript (not wscript):
-//   cscript //nologo C:\baseline\run.js SCP.js
+// 6_SCP.js - ESX (baseline) port. Run via cscript (not wscript):
+//   cscript //nologo C:\baseline\run.js 6_SCP.js
 // WScript.StdIn/StdOut exist only under cscript, and the typewriter
 // effect needs unbuffered character output.
 

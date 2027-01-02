@@ -1,4 +1,4 @@
-// console.js: console.log and friends. cscript //nologo run.js examples\console.js
+// 3_Console.js: console.log and friends. cscript //nologo run.js examples\3_Console.js
 // Windows Script Host has no console of its own; run.js loads the one in the
 // console folder for any file that uses it.
 console.log("Hello from console.log:", { name: "baseline", tags: ["es2025", "wsh"] }, 42n);

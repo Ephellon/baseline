@@ -1,17 +1,17 @@
-// fluid.js: water in the console, drawn with Braille dots. It also shows the
+// 7_Fluid.js: water in the console, drawn with Braille dots. It also shows the
 // difference between baseline's two ways of running a file. Run it as it is,
 //
-//   xscript examples\fluid.js [scene.txt] [seconds]
+//   xscript examples\7_Fluid.js [scene.txt] [seconds]
 //
 // and baseline interprets it, reading and running each step itself: a frame
 // every several seconds. Compile it first, and run the compiled copy,
 //
-//   xscript //C //R examples\fluid.js [scene.txt] [seconds]
+//   xscript //C //R examples\7_Fluid.js [scene.txt] [seconds]
 //
 // and the same code runs as JScript itself, a hundred times faster or more:
-// the water flows. (Without xscript: `cscript //nologo run.js examples\fluid.js`,
-// or `cscript //nologo compile.js examples\fluid.js` and then `cscript //nologo
-// run.js examples\dist\fluid.js`.) The line under the picture says which way
+// the water flows. (Without xscript: `cscript //nologo run.js examples\7_Fluid.js`,
+// or `cscript //nologo compile.js examples\7_Fluid.js` and then `cscript //nologo
+// run.js examples\dist\7_Fluid.js`.) The line under the picture says which way
 // it runs, and how fast.
 //
 // A scene is a text file: `#` is a wall, any other character is water, and a
