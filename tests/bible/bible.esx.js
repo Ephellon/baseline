@@ -696,6 +696,13 @@ book('encoding, base64 and crypto', async () => {
     check('an Ed25519 public key in DER', hex(spki.subarray(0, 12)), '302a300506032b6570032100');
     check('and back, as a JWK', [(await crypto.subtle.exportKey('jwk', again)).x, again.type, again.usages], ['11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo', 'public', ['verify']]);
     check('a public key cannot sign', await rejected(crypto.subtle.importKey('raw', edwards, 'Ed25519', true, ['sign'])), 'SyntaxError');
+
+    // RFC 6979's P-256 public key, a point checked on its curve: a few multiplications.
+    const point = Uint8Array.from(('04' + '60fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb6' + '7903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299').match(/../g), (pair) => parseInt(pair, 16))
+        , nist  = await crypto.subtle.importKey('raw', point, { name: 'ECDSA', namedCurve: 'P-256' }, true, ['verify']);
+
+    check('a P-256 public key, as a JWK', [(await crypto.subtle.exportKey('jwk', nist)).y, nist.algorithm.namedCurve], ['eQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk', 'P-256']);
+    check('a point off the curve', await rejected(crypto.subtle.importKey('raw', point.map((byte, at) => at === 64 ? byte ^ 1 : byte), { name: 'ECDSA', namedCurve: 'P-256' }, true, ['verify'])), 'DataError');
 });
 
 book('fetch, with JSON, streams and the console', async () => {

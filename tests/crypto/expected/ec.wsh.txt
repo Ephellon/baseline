@@ -1,0 +1,60 @@
+the private key as a JWK -> {"crv":"P-256","d":"ya-p2EW6dRZrXCFXZ7HWk05Qw9s26JsSe4piKxIPZyE","ext":true,"key_ops":["sign"],"kty":"EC","x":"YP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7Y","y":"eQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk"}
+RFC 6979's signature verifies -> true
+and not with SHA-384 -> false
+or for another message -> false
+a signature of our own is RFC 6979's -> true
+and verifies, with each hash -> 64 true 64 true 64 true 64 true
+raw -> 0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299
+spki -> 3059301306072a8648ce3d020106082a8648ce3d0301070342000460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299
+pkcs8 -> 308193020100301306072a8648ce3d020106082a8648ce3d030107047930770201010420c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721a00a06082a8648ce3d030107a1440342000460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299
+public jwk -> {"crv":"P-256","ext":true,"key_ops":["verify"],"kty":"EC","x":"YP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7Y","y":"eQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk"}
+spki back -> {"algorithm":{"name":"ECDSA","namedCurve":"P-256"},"extractable":false,"type":"public","usages":["verify"]}
+spki back, as raw -> 0460fed4ba255a9d31c9
+jwk back -> {"algorithm":{"name":"ECDSA","namedCurve":"P-256"},"extractable":false,"type":"private","usages":["sign"]}
+compressed -> true
+shapes -> {"algorithm":{"name":"ECDSA","namedCurve":"P-256"},"extractable":true,"type":"private","usages":["sign"]} {"algorithm":{"name":"ECDSA","namedCurve":"P-256"},"extractable":true,"type":"public","usages":["verify"]}
+raw, a curve not supported -> NotSupportedError
+raw, usage sign -> SyntaxError
+raw, off the curve -> DataError
+raw, on P-384 -> DataError
+raw, the point at infinity -> DataError
+raw, x of p -> DataError
+spki, on P-384 -> DataError
+spki, no parameters -> DataError
+spki, Ed25519's identifier -> DataError
+pkcs8, usage verify -> SyntaxError
+pkcs8, a key of 0 -> DataError
+pkcs8, a key of n -> DataError
+pkcs8, version 2 inside -> DataError
+pkcs8, P-384 named inside -> DataError
+jwk, kty -> DataError
+jwk, crv -> DataError
+jwk, alg ES384 -> DataError
+jwk, alg ES256 -> {"algorithm":{"name":"ECDSA","namedCurve":"P-256"},"extractable":true,"type":"private","usages":["sign"]}
+jwk, use enc -> DataError
+jwk, x of another point -> DataError
+jwk, d short -> DataError
+jwk, d with usage verify -> SyntaxError
+sign with a public key -> InvalidAccessError
+sign without a hash -> TypeError
+verify, 63 bytes -> false
+verify, s of 0 -> false
+export pkcs8 of a public key -> InvalidAccessError
+RFC 5903, one way -> d6840f6b42f6edafd13116e0e12565202fef8e9ece7dce03812464d04b9442de
+RFC 5903, the other -> d6840f6b42f6edafd13116e0e12565202fef8e9ece7dce03812464d04b9442de
+RFC 5903, 100 bits -> d6840f6b42f6edafd13116e0e0
+ECDH deriveKey -> {"algorithm":{"hash":{"name":"SHA-256"},"length":256,"name":"HMAC"},"extractable":true,"type":"secret","usages":["sign"]} d6840f6b42f6edafd13116e0e12565202fef8e9ece7dce03812464d04b9442de
+ECDH public jwk -> {"crv":"P-256","ext":true,"key_ops":[],"kty":"EC","x":"0S37UonI1PgSCLcCcDmMNCKWlwoLzLdMc2_HVUSUv2M","y":"VvvzyjZswj6BV4VME8WNaqwj8Eatow-DU-dPMwOYcqs"}
+ECDH, 257 bits -> OperationError
+ECDH, public is a private key -> InvalidAccessError
+ECDH, public is an ECDSA key -> InvalidAccessError
+ECDH, raw with a usage -> SyntaxError
+ECDH, jwk use sig -> DataError
+P-384 generated -> {"algorithm":{"name":"ECDSA","namedCurve":"P-384"},"extractable":false,"type":"private","usages":["sign"]} {"algorithm":{"name":"ECDSA","namedCurve":"P-384"},"extractable":true,"type":"public","usages":["verify"]}
+P-384, signed and verified -> true
+generated, usage deriveBits -> SyntaxError
+generated, a curve not supported -> NotSupportedError
+generated, no curve -> TypeError
+P-521 generated -> {"algorithm":{"name":"ECDH","namedCurve":"P-521"},"extractable":true,"type":"private","usages":["deriveBits"]} {"algorithm":{"name":"ECDH","namedCurve":"P-521"},"extractable":true,"type":"public","usages":[]}
+P-521, a secret of 66 bytes -> 66
+P-521, the curves differ -> InvalidAccessError

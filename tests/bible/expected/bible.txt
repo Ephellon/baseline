@@ -142,6 +142,8 @@
   ok    an Ed25519 public key in DER
   ok    and back, as a JWK
   ok    a public key cannot sign
+  ok    a P-256 public key, as a JWK
+  ok    a point off the curve
 == fetch, with JSON, streams and the console
   requests
     fetched the ledger: 200 application/json
@@ -202,4 +204,4 @@
     /page.html: 3 values, 1050 in all
   ok    JSON and HTML through one pipeline
   ok    a fingerprint of the run
-155 checks: all passed
+157 checks: all passed

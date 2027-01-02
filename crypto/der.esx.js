@@ -3,7 +3,7 @@
 // Distinguished Encoding Rules (ITU-T X.690, §8 and §10): a SubjectPublicKeyInfo
 // (RFC 5280 §4.1.1.2), which holds a public key, a PrivateKeyInfo (RFC 5208 §5),
 // which holds a private one, and the integers, octet strings, bit strings and object
-// identifiers inside them.
+// identifiers inside them, and an elliptic curve's private key (RFC 5915 §3).
 //
 // An element is its tag, then its length, then its content. DER allows one encoding
 // of each value, so reading refuses any other: a length written longer than it must
@@ -20,6 +20,11 @@ export const OCTETS     = 0x04;
 export const NULL       = 0x05;
 export const OID        = 0x06;
 export const SEQUENCE   = 0x30;
+
+// The context-specific tags [0] and [1] of a constructed element (X.690 §8.1.2.2),
+// an ECPrivateKey's parameters and public key.
+const FIRST  = 0xA0;
+const SECOND = 0xA1;
 
 /**
  * Throws the DataError for key data that is not the structure asked for.
@@ -379,4 +384,63 @@ export function writeSpki(algorithm /*:string*/, parameters /*:?number[]*/, key 
  */
 export function writePkcs8(algorithm /*:string*/, parameters /*:?number[]*/, key /*:number[]*/) /*:number[]*/ {
     return sequence(writeInteger([0]), algorithmIdentifier(algorithm, parameters), write(OCTETS, key));
+}
+
+/**
+ * Parses an ECPrivateKey (RFC 5915 §3): version 1, the private key's bytes, then its
+ * curve's parameters and its public key, each there or not, in that order.
+ *
+ * @param {number[]} bytes
+ * @returns {object} { key, parameters, publicKey }: the parameters' element and the
+ *     public key's bytes, or null for each one absent
+ */
+export function readEcPrivateKey(bytes /*:number[]*/) /*:object*/ {
+    const parts = children(whole(bytes, SEQUENCE));
+
+    if(parts.length < 2)
+        refuse("an ECPrivateKey holds a version and a key");
+
+    const version = integer(expect(parts[0], INTEGER, "the version"));
+
+    if(version.length !== 1 || version[0] !== 1)
+        refuse("an ECPrivateKey's version is 1");
+
+    const info = { key: expect(parts[1], OCTETS, "the private key").content, parameters: null, publicKey: null };
+
+    let at = 2;
+
+    if(at < parts.length && parts[at].tag === FIRST) {
+        const inner = children(parts[at++]);
+
+        if(inner.length !== 1)
+            refuse("an ECPrivateKey's parameters are one element");
+
+        info.parameters = inner[0];
+    }
+
+    if(at < parts.length && parts[at].tag === SECOND) {
+        const inner = children(parts[at++]);
+
+        if(inner.length !== 1)
+            refuse("an ECPrivateKey's public key is one element");
+
+        info.publicKey = bitString(expect(inner[0], BIT_STRING, "the public key"));
+    }
+
+    if(at !== parts.length)
+        refuse("an ECPrivateKey holds a version, a key, parameters and a public key");
+
+    return info;
+}
+
+/**
+ * An ECPrivateKey of version 1, written, with its parameters and its public key.
+ *
+ * @param {number[]} key
+ * @param {number[]} parameters - their element
+ * @param {number[]} publicKey
+ * @returns {number[]}
+ */
+export function writeEcPrivateKey(key /*:number[]*/, parameters /*:number[]*/, publicKey /*:number[]*/) /*:number[]*/ {
+    return sequence(writeInteger([1]), write(OCTETS, key), write(FIRST, parameters), write(SECOND, write(BIT_STRING, [0, ...publicKey])));
 }
