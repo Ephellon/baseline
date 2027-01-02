@@ -18915,28 +18915,42 @@
         return null;
     };
 
+    // What a module is read with before its own flags: the Module goal, as
+    // runtime.importModule compiles one.
+    var IMPORTED_FLAGS = { use: { module: true }, ban: {} };
+
     /**
      * Loads, interprets and evaluates a module once (the runtime's module
-     * registry, shared with compiled code), relative to this module's path.
+     * registry, shared with compiled code), relative to this module's path. The
+     * module runs under its own flags, not this one's, as a compiled import does
+     * (CONTRACT.md §4); one that bans eval, or claims to be ES3, runs as
+     * runtime.importModule runs it for compiled code: compiled, or as it is.
      *
      * @param {string} specifier
      * @returns {object}
      */
     Interpreter.prototype.importModule = function(specifier /*:string*/) /*:object*/ {
-        var flags = this.flags;
-
         return runtime.importModule(specifier, function(source /*:string*/, record /*:object*/) /*:void*/ {
-            var program = parse(source, { module: true, use: flags.use, ban: flags.ban, path: record.path })
+            var program = parse(source, { module: true, use: IMPORTED_FLAGS.use, ban: IMPORTED_FLAGS.ban, path: record.path })
+                , flags   = mergeFlags(IMPORTED_FLAGS, program.flags)
                 , interpreter, outcome;
 
             analyze(program, source);
+            checkFlags(flags, program);
+
+            if(flags.ban['eval'] || flags.use.es3) {
+                runtime.globalEval(NativeString(baseline(source, { use: ['module'], ban: ['headers'] })));
+
+                return;
+            }
+
             checkSupported(program.body, source, false, false);
 
             // Importing is synchronous here, so an imported module cannot wait.
             if(own(program.features, 'top-level-await'))
                 throw inputError(UnsupportedError, "Top-level await in an imported module is not supported (https://github.com/Ephellon/baseline/blob/master/docs/CONTRACT.md#5-what-raises-baselineunsupportederror)", source, 0, 1, 1);
 
-            runtime.runFlags(runFlagNames(program.flags));
+            runtime.runFlags(runFlagNames(flags));
 
             interpreter = new Interpreter(program, source, flags, record);
             outcome     = interpreter.runProgram();

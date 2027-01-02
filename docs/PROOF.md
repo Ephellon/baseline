@@ -229,6 +229,7 @@ Each lemma states what a runtime helper computes, in spec terms. Both engines ca
 - A cycle sees the namespace as it is so far.
 - Exports are accessors (`exportLive`, `reexport`, `exportAll`), so reads are live (§16.2.1.6.2).
 - Compiled modules run through `runtime.globalEval`, in a function scope of their own, as a module's declarations should (§16.2.1.7.3.1).
+- Each module is read and run under its own flags, in both engines: compiled, it is compiled with them alone, and interpreted, `Interpreter.prototype.importModule` parses it with the Module goal alone and merges the flags it carries, where it once passed on the importer's (`module-own-flags`). A module that bans eval, or claims ES3, goes the compiled way there too.
 - The source comes from `baseline.loader`, which a host may replace. A file `baseline()` already compiled (`isPrecompiled`) runs natively under either engine, and its footer does nothing while it is imported (R7). **Tested:** `host-check.js` imports a precompiled module through a host loader, in both modes.
 
 **R12 — Iterators.** `IteratorPrototype` is %Iterator.prototype% (§27.1.4); each built-in iterator kind has one prototype inheriting it, with a shared `next` over the instance's hidden step function.
@@ -971,7 +972,7 @@ Before this document was written, it found one reachable `InternalError`: top-le
 | R-PIPE-1, R-DOT-1 | 24-pipeline, 27-dot-assign |
 | R-CLASS-1…4, R9 | 06-classes, class-private-getter, 33-classes-advanced, 35-function-names, class-extends-object, new-target-super |
 | R-SWITCH-1, R-TRY-1 | 30-control-flow |
-| R-MOD-1, R11 | 04-modules (compile check), 34-modules, and `host-check.js` (precompiled modules, a host loader) |
+| R-MOD-1, R11 | 04-modules (compile check), 34-modules, module-own-flags, and `host-check.js` (precompiled modules, a host loader) |
 | R7 (footers) | `host-check.js` (natively, under `globalEval`, in an import) |
 | R-USING-1/2 | 29-using, await-using-order, disposable-stack |
 | R-REGEX-1/2, R-PROP-4 | regex-engine, regex-native, and `regex-check.js` |
